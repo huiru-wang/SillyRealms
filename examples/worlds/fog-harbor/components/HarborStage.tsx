@@ -1,12 +1,12 @@
 import WorldStory from './WorldStory';
 import ActionSuggestions from './ActionSuggestions';
 import React from 'react';
-import {SR, useSRActionSuggestions, useSRWorld, useSRComposerButtons, useSRSession, useSRState} from '@sillyrealms/sdk';
+import {SR, useSRWorld, useSRComposerButtons, useSRSession, useSRState} from '@sillyrealms/sdk';
 
 // The platform owns the conversation and composer. This component only combines
 // the official story and action components with three reactive state roots.
 const styles = `
-.fh-stage{box-sizing:border-box;height:100%;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden;padding-bottom:var(--sr-story-bottom-inset,0px);color:var(--sr-story-text,var(--text,#263138));background:var(--sr-story-bg,var(--bg,#f7f7f3));font-family:var(--font-ui,system-ui,sans-serif);--fh-muted:var(--sr-story-muted,var(--text-muted,#727e80));--fh-line:var(--sr-story-line,var(--border,#e2e5df));--fh-accent:#b58c58}
+.fh-stage{box-sizing:border-box;height:100%;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden;color:var(--sr-story-text,var(--text,#263138));background:var(--sr-story-bg,var(--bg,#f7f7f3));font-family:var(--font-ui,system-ui,sans-serif);--fh-muted:var(--sr-story-muted,var(--text-muted,#727e80));--fh-line:var(--sr-story-line,var(--border,#e2e5df));--fh-accent:#b58c58}
 .fh-stage *{box-sizing:border-box}
 .fh-stage-header{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 22px;border-bottom:1px solid var(--fh-line);min-height:64px}
 .fh-stage-brand{display:flex;align-items:center;gap:11px;min-width:0}
@@ -18,10 +18,10 @@ const styles = `
 .fh-notes-toggle{display:none;appearance:none;min-height:32px;border:1px solid var(--fh-line);border-radius:8px;padding:5px 11px;color:inherit;background:transparent;font-size:12px}
 .fh-notes-toggle:focus-visible{outline:2px solid var(--focus,#b58c58);outline-offset:3px}
 .fh-stage-body{flex:1;min-height:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) 232px}
-.fh-reading{min-height:0;min-width:0;display:flex;flex-direction:column}
-.fh-story{flex:1;min-height:0;min-width:0;--sr-story-reading-bottom-space:16px;--sr-story-content-bottom-inset:0px}
-.fh-actions{flex:none;min-height:0;max-height:clamp(calc(var(--control-height,36px) + 20px),30%,240px);overflow:auto;overscroll-behavior:contain;padding:10px 16px}
+.fh-reading{position:relative;min-height:0;min-width:0;display:flex;flex-direction:column}
+.fh-story{flex:1;min-height:0;min-width:0}
 .fh-notes{min-width:0;overflow:auto;overscroll-behavior:contain;padding:23px 20px 26px;border-left:1px solid var(--fh-line);background:color-mix(in srgb,var(--fh-accent) 3%,transparent);scrollbar-width:thin}
+@media(min-width:761px) and (max-width:1064px){.fh-notes{padding-bottom:calc(26px + var(--sr-composer-inset,0px))}}
 .fh-notes-heading{display:flex;align-items:center;gap:10px;margin-bottom:24px}
 .fh-notes-heading img{display:block;width:34px;height:34px;border-radius:50%;border:1px solid color-mix(in srgb,var(--fh-accent) 25%,transparent)}
 .fh-notes-heading h2{font-size:12px;font-weight:600;margin:0;letter-spacing:.06em}
@@ -42,7 +42,6 @@ const styles = `
 `;
 
 export default function HarborStage() {
-  const {items} = useSRActionSuggestions();
   const session = useSRSession();
   const portrait = useSRWorld().assetUrl('sr-asset://assets/traveler.svg');
   const {value:coins,loading:coinsLoading,error:coinsError}=useSRState('coins');
@@ -76,7 +75,7 @@ export default function HarborStage() {
     <div className="fh-stage-body">
       <div className="fh-reading">
         <section className="fh-story" aria-label="雾港的故事"><WorldStory/></section>
-        {items.length > 0 && <div className="fh-actions"><ActionSuggestions/></div>}
+        <ActionSuggestions/>
       </div>
       <aside className="fh-notes" id="harbor-notebook" data-open={notesOpen} aria-label="旅人手记">
         <div className="fh-notes-heading">{portrait && <img src={portrait} alt=""/>}<div><h2>旅人手记</h2><p>THE TRAVELER'S NOTES</p></div></div>

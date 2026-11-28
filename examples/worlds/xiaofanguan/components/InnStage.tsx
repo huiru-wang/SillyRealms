@@ -1,7 +1,7 @@
 import WorldStory from './WorldStory';
 import ActionSuggestions from './ActionSuggestions';
 import React, {useEffect, useRef, useState} from 'react';
-import {SR, useSRActionSuggestions, useSRStateAPI,useSRSession} from '@sillyrealms/sdk';
+import {useSRStateAPI,useSRSession} from '@sillyrealms/sdk';
 
 import InnLedger from './InnLedger';
 
@@ -38,7 +38,6 @@ export default function InnStage() {
     if(session.status!=='unknown')void read();
     return ()=>{off();ac?.abort();};
   },[api,session.events,session.status]);
-  const {items} = useSRActionSuggestions();
   const scene = record(data.时日与场景 ?? data.当前场景), business = record(data.饭馆营业);
   const place = text(record(data.掌柜).所在位置 ?? scene.掌柜所在 ?? scene.地点), hour = text(scene.时段), phase = text(business.营业阶段);
   const closed = phase === '打烊收拾' || phase === '已歇业';
@@ -73,7 +72,7 @@ export default function InnStage() {
     </header>
     <div className="inn-body"><main className="inn-reading">
       <div className="inn-story"><WorldStory/></div>
-      {items.length > 0 && <div className="inn-actions"><ActionSuggestions/></div>}
+      <ActionSuggestions/>
     </main>
       {!narrow && <aside className="inn-paper" aria-label="柜台账页">{ledger}</aside>}
     </div>
@@ -99,7 +98,6 @@ const styles = `
   --muted:color-mix(in srgb,var(--ink) 77%,var(--paper));
   --serif:"Songti SC","STSong","Noto Serif CJK SC",serif;
   box-sizing:border-box; height:100%; min-height:0; display:flex; flex-direction:column; overflow:hidden;
-  padding-bottom:var(--sr-story-bottom-inset,0px);
   color:var(--ink); background:var(--surface); font:400 15px/1.55 system-ui,sans-serif;
 }
 .inn-stage[data-tone="kitchen"] {--grain:#98604b; --seal:#47613c}
@@ -117,12 +115,13 @@ const styles = `
 .inn-location strong {font-size:22px; line-height:1.3}
 .inn-business {margin:4px 0 12px}
 .inn-body {display:flex; flex:1; min-height:0}
-.inn-reading {min-width:0; min-height:0; flex:1; display:flex; flex-direction:column}
-.inn-story {flex:1; min-width:0; min-height:0; --sr-story-reading-bottom-space:16px; --sr-story-content-bottom-inset:0px}
-.inn-actions {box-sizing:border-box; flex:none; min-height:0; max-height:clamp(calc(var(--control-height,36px) + 20px),30%,240px); overflow:auto; overscroll-behavior:contain; padding:10px 16px}
+.inn-reading {position:relative; min-width:0; min-height:0; flex:1; display:flex; flex-direction:column}
+.inn-story {flex:1; min-width:0; min-height:0}
 .inn-stage .sr-story-content {font-family:var(--serif)}
 .inn-paper,.inn-sheet {background:var(--paper); color:var(--ink); overflow-wrap:anywhere; overscroll-behavior:contain}
 .inn-paper {width:clamp(250px,29%,350px); flex:none; overflow:auto; border-left:1px solid var(--line); padding:24px 20px}
+/* Below 1300px the centered 600px composer can overlap the ledger column. */
+@media(min-width:820px) and (max-width:1300px){.inn-paper{padding-bottom:calc(var(--space-6,24px) + var(--sr-composer-inset,0px))}}
 .inn-paper h2,.inn-sheet h2 {font-size:20px; margin:0; line-height:1.4}
 .inn-pages {display:grid; grid-template-columns:repeat(4,1fr); border-bottom:1px solid var(--line); margin-bottom:20px}
 .inn-pages button {min-height:44px; background:transparent; color:var(--muted); border:0; border-bottom:2px solid transparent; font:inherit; cursor:pointer}
@@ -161,7 +160,7 @@ const styles = `
 .inn-trigger,.inn-sheet-head button {font:inherit; color:inherit; border:0; background:transparent; cursor:pointer}
 .inn-trigger {display:flex; align-items:center; justify-content:space-between; width:100%; gap:8px; padding:8px 14px; min-height:46px; text-align:left}
 .inn-trigger>span:last-child {white-space:nowrap; font-size:13px; color:var(--muted)}
-.inn-sheet {position:fixed; inset:auto 0 var(--sr-story-bottom-inset,0px); margin:0; width:100%; max-width:100%; max-height:calc(93% - var(--sr-story-bottom-inset,0px)); overflow:auto; padding:16px 20px max(18px,env(safe-area-inset-bottom)); border:0; border-top:3px solid var(--grain); border-radius:14px 14px 0 0}
+.inn-sheet {position:fixed; inset:auto 0 0; margin:0; width:100%; max-width:100%; max-height:93%; overflow:auto; padding:16px 20px max(18px,env(safe-area-inset-bottom)); border:0; border-top:3px solid var(--grain); border-radius:14px 14px 0 0}
 .inn-sheet::backdrop {background:rgb(24 20 16 / .42)}
 .inn-sheet-head {display:flex; align-items:center; justify-content:space-between; gap:12px}
 .inn-sheet-head button {min-height:44px; padding:0 10px}

@@ -14,6 +14,20 @@ export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
     [error, setError] = useState('');
   const lock = useRef(false),
     editor = useRef<HTMLDivElement>(null);
+  const overlay = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = overlay.current;
+    const shell = element?.parentElement;
+    if (!element || !shell) return;
+    const measure = () => shell.style.setProperty('--sr-composer-inset', element.offsetHeight + 'px');
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element, {box:'border-box'});
+    return () => {
+      observer.disconnect();
+      shell.style.removeProperty('--sr-composer-inset');
+    };
+  }, []);
   const focusOnExpand = useRef(false);
   useLayoutEffect(() => {
     if (expanded && focusOnExpand.current) {
@@ -53,7 +67,7 @@ export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
   }
   const buttons = [...r.buttons.values()].flat();
   return (
-    <footer className="frame-composer">
+    <div ref={overlay} className="frame-composer">
       {error && (
         <div role="alert">
           {error} <button onClick={() => setError('')}>×</button>
@@ -126,6 +140,6 @@ export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
           )
         )}
       </div>
-    </footer>
+    </div>
   );
 }

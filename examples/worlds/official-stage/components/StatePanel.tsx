@@ -20,10 +20,11 @@ export default function StatePanel() {
         position: 'absolute',
         right: 0,
         top: 0,
-        maxHeight: '80%',
+        maxHeight: 'min(80%, calc(100% - var(--sr-composer-inset, 0px)))',
+        zIndex: 2,
         overflow: 'auto',
         background: 'var(--reading-bg)',
-        padding: 16,
+        padding: '16px 16px var(--space-6, 24px)',
       }}
     >
       <button onClick={() => setOpen(false)}>关闭</button>

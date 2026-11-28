@@ -432,9 +432,9 @@
       ],
       "creator_notes": "SR 内置整理版本；源文件未提供作者署名。保留原作品内容、素材及 extensions.author_terms 中的作者条款。此记录不表示 SR 拥有原作版权，也未配置公开更新源。",
       "release": {
-        "version": "1.0.1",
-        "published_at": "2026-11-26T18:00:00+08:00",
-        "notes": "内置整理包采用统一 content / presentation / description 字段；保留原有剧情、组件、素材和作者条款。"
+        "version": "1.0.2",
+        "published_at": "2026-11-28T13:32:38Z",
+        "notes": "行动选项悬浮于正文列，阅读区和状态面板保留滚动尾距。"
       }
     },
     "presentation": {

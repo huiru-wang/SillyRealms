@@ -30,7 +30,7 @@
 
 ## 会话运行与 Stage SDK
 
-- 会话 Host 负责端口生命周期、绑定命令代理、原生 SSE 转发及外观。frame 管理草稿、平台 Composer 和作者按钮。阅读器和作者组件使用公开 SDK，按执行身份归并临时与持久内容。
+- 会话 Host 负责端口生命周期、绑定命令代理、原生 SSE 转发及外观。frame 管理草稿、悬浮的平台 Composer 和作者按钮，通过 CSS 长度 `--sr-composer-inset` 提供实时底部遮挡高度。作品把行动选项放在正文列中，分别在正文和状态栏的滚动容器内留出尾距。阅读器和作者组件使用公开 SDK，按执行身份归并临时与持久内容。
 - 官方根来自正常世界包，作品与舞台模块图分别解析。预览仅开放显式 global 读取。详见 [运行契约](../../docs/runtime/web-runtime.md) 与 [作者 SDK](../../docs/sdk/README.md)。
 
 - 世界、角色和开局的作者展示统一为 presentation（markdown.text / component.component）；角色正文仅为 content，介绍缺省不回退角色正文。开局缺省展示可使用公开 content，组件不替代首条会话消息。角色组件弹窗复用同一 FIFO 预览池与源码请求；Modal open=false 保留 portal/iframe DOM，但释放焦点、Escape/Tab 监听及 root inert，隐藏弹窗移除 dialog/aria-modal 并 inert；只有前台预览保持活跃。消息替换 markdown/html 载荷使用 text。

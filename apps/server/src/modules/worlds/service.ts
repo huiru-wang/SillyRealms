@@ -29,7 +29,7 @@ type WorldReadSnapshot = World & { readEpoch: number };
 export type WorldReplacementOptions = {
   expectedRevision: number;
   packageId: string;
-  updateUrl: string;
+  updateUrl?: string;
   playerCharacterIds: readonly string[];
   permit: WorldUpdatePermit;
   guard?: (snapshot: ReleaseIndexSnapshot | null) => void;
@@ -442,6 +442,10 @@ export class WorldService {
     try {
       return await this.#files.replaceImport(files, snapshot => { current(snapshot); }, snapshot => {
         const world = current(snapshot);
+        const publication = { ...incoming.publication! };
+        // Retain the installed source. Local-only packages omit this optional JSON key.
+        if (options.updateUrl === undefined) delete publication.update_url;
+        else publication.update_url = options.updateUrl;
         const content: WorldContent = {
           ...incoming,
           name: world.name,
@@ -449,7 +453,7 @@ export class WorldService {
           defaultReplyAssistPresetId: world.defaultReplyAssistPresetId,
           defaultApiModelConfigId: world.defaultApiModelConfigId,
           extensions: withCoverMosaic(incoming.extensions, world.coverMosaicEnabled),
-          publication: { ...incoming.publication!, update_url: options.updateUrl },
+          publication,
         };
         const row = this.#repository.replaceContent(stage.id, toContentRow(content), options.expectedRevision);
         if (!row) throw new AppError('WORLD_REVISION_CONFLICT');

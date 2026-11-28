@@ -26,9 +26,9 @@
         }
       ],
       "release": {
-        "version": "1.0.0",
-        "published_at": "2026-11-28T00:00:00Z",
-        "notes": "首发会话舞台。"
+        "version": "1.0.1",
+        "published_at": "2026-11-28T13:32:38Z",
+        "notes": "行动选项悬浮于正文列，阅读区和状态面板保留滚动尾距。"
       }
     },
     "components": [

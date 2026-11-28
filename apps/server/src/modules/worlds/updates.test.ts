@@ -43,8 +43,8 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-async function install(format: 'json' | 'zip' = 'json') {
-  const content = format === 'zip' ? await zipBytes([{ name: 'world.json', data: bytes(card()) }]) : bytes(card());
+async function install(format: 'json' | 'zip' = 'json', source = card()) {
+  const content = format === 'zip' ? await zipBytes([{ name: 'world.json', data: bytes(source) }]) : bytes(source);
   const stage = await services.worlds.prepareImport({ format, bytes: content }, 'installed');
   await services.worlds.publishImport(stage);
   const world = services.worlds.create({ ...stage.content, id: stage.id });
@@ -61,13 +61,23 @@ async function replacement(world: World, value = card('1.1.0'), guard?: () => vo
   const permit = services.cache.acquireWorldUpdate(world.id);
   try {
     return await services.worlds.applyPreparedReplacement(stage, {
-      expectedRevision: world.revision, packageId, updateUrl, playerCharacterIds: ['player'], permit, guard,
+      expectedRevision: world.revision, packageId, updateUrl: world.publication.update_url, playerCharacterIds: ['player'], permit, guard,
     });
   } finally {
     services.cache.releaseWorldUpdate(permit);
     await services.worlds.discardImport(stage);
   }
 }
+
+it('retains an absent update source when replacing a local world package', async () => {
+  const initial = card();
+  delete initial.data.publication.update_url;
+  const world = await install('json', initial);
+  const updated = await replacement(world);
+  expect(updated.id).toBe(world.id);
+  expect(updated.publication.release.version).toBe('1.1.0');
+  expect(services.worlds.require(world.id).publication).not.toHaveProperty('update_url');
+});
 
 describe('raw release directory storage', () => {
   it('preserves exact text and mtime, ignores stale guards and rechecks source binding before rename', async () => {

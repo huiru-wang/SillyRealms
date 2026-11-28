@@ -13,11 +13,8 @@ const styles = `.sr-story {
   --_story-focus: var(--sr-story-focus, #8b76b6);
   --_story-danger: var(--sr-story-danger, #a33e52);
   --_story-speech: var(--sr-story-speech, #a65b00);
-  --_story-bottom-inset: max(0px, var(--sr-story-bottom-inset, 0px));
-  /* A composed stage can reserve the Host inset outside the reading surface. */
-  --_story-content-bottom-inset: max(0px, var(--sr-story-content-bottom-inset, var(--sr-story-bottom-inset, 0px)));
-  /* Standalone stories retain stable reading space when the composer toggles. */
-  --_story-reading-bottom-space: max(0px, var(--sr-story-reading-bottom-space, 128px));
+  --_story-overlay: calc(var(--sr-composer-inset, 0px) + var(--sr-actions-inset, 0px));
+  --_story-reading-bottom-space: calc(var(--_story-overlay) + var(--space-6, 24px));
   box-sizing: border-box;
   width: 100%;
   height: 100%;
@@ -78,8 +75,7 @@ const styles = `.sr-story {
 }
 .sr-story .sr-reasoning[open] > summary::after { transform: rotate(135deg); }
 .sr-story .sr-reasoning-content { box-sizing: border-box; height: 192px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; padding: 12px 16px; border: 1px solid var(--_story-line); border-radius: 12px; background: var(--_story-surface); color: var(--_story-muted); font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
-.sr-story{--_story-reading-bottom-space:18px}
-.sr-jump{position:absolute;bottom:8px;right:16px;border-radius:50%;width:36px;height:36px;color:inherit;background:var(--_story-surface);border:1px solid var(--_story-line)}
+.sr-jump{position:absolute;bottom:calc(var(--_story-overlay) + 8px);right:16px;border-radius:50%;width:36px;height:36px;color:inherit;background:var(--_story-surface);border:1px solid var(--_story-line)}
 @media(max-width:600px){.sr-story .sr-chat-messages{padding-inline:14px;gap:20px}}
 `;
 
@@ -95,6 +91,7 @@ export default function WorldStory() {
   const pending = React.useRef<AbortController | null>(null),
     list = React.useRef<HTMLDivElement>(null);
   const [away, setAway] = React.useState(false);
+  const lastScrollTop = React.useRef(0);
   const pinned = React.useRef(true),
     anchor = React.useRef<{ id: string; offset: number } | null>(null);
   const refreshRef = React.useRef<(() => void) | null>(null);
@@ -221,7 +218,21 @@ export default function WorldStory() {
       if (item) el.scrollTop += item.getBoundingClientRect().top - anchor.current.offset;
       anchor.current = null;
     } else if (pinned.current) el.scrollTop = el.scrollHeight;
+    lastScrollTop.current = el.scrollTop;
   }, [page, live]);
+  React.useLayoutEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    // The content box changes when floating controls change the scrollable tail.
+    const observer = new ResizeObserver(() => {
+      if (pinned.current) {
+        el.scrollTop = el.scrollHeight;
+        lastScrollTop.current = el.scrollTop;
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   function message(m: Pick<Message, 'id' | 'content' | 'role'>, runId: string, thought?: string) {
     return (
       <article
@@ -250,7 +261,9 @@ export default function WorldStory() {
         ref={list}
         onScroll={() => {
           const el = list.current!;
-          pinned.current = el.scrollHeight - el.clientHeight - el.scrollTop < 48;
+          if (el.scrollHeight - el.clientHeight - el.scrollTop < 48) pinned.current = true;
+          else if (el.scrollTop < lastScrollTop.current) pinned.current = false;
+          lastScrollTop.current = el.scrollTop;
           setAway(!pinned.current);
         }}
       >
