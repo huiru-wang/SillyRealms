@@ -4,8 +4,6 @@
 
 当前 SR 导入器接受 SR 格式的 JSON / ZIP，不直接把酒馆 PNG、原始角色卡 JSON 或扩展脚本转换成世界卡。可以由人或 Agent 阅读原文件后制作新作品；[sr-tavern-migrate Skill](../../skills/sr-tavern-migrate/SKILL.md)就是这条流程的仓库入口。
 
-仓库提供[原创迁移练习输入](../../examples/worlds/fixtures/tavern-letter.json)和[练习说明](../../examples/worlds/fixtures/README.md)，可先用它验证迁移流程，再处理自己的作品。它不是 SR 格式文件，不能直接导入。
-
 ## 1. 盘点原材料
 
 保存原文件的只读副本，整理可以取得的角色定义、开场、世界书、变量初值、正则、脚本和媒体。仅有世界书标题或角色简介不足以还原按钮与变量行为。

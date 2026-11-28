@@ -4,7 +4,13 @@
 /docs/prompt-construction-design.md
 
 # Local runtime, databases, and credentials
-/data/
+/data/*
+!/data/initial/
+!/data/components/
+/data/components/*
+!/data/components/sillyrealms/
+/data/components/sillyrealms/*
+!/data/components/sillyrealms/stage-components/
 /runtime/
 /db/
 /backups/

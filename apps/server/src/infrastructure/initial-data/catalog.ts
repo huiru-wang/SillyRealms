@@ -4,11 +4,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
-const bundledRoot = fileURLToPath(new URL('../../../../../initial-data/', import.meta.url));
+const bundledRoot = fileURLToPath(new URL('../../../../../data/initial/', import.meta.url));
 const id = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/);
 const filename = z.string().min(1).regex(/^[^/\\:\x00]+$/);
 const manifestSchema = z.object({
-  defaultStageWorldId: id,
   defaultPresetId: id,
   defaultReplyAssistPresetId: id.optional(),
   presets: z.array(z.object({ id, file: filename.endsWith('.json') }).strict()).min(1),
@@ -18,7 +17,6 @@ const manifestSchema = z.object({
 type Entry = { id: string; file: string };
 export type InitialWorld = Entry & { readBytes: () => Promise<Uint8Array> };
 export type InitialData = {
-  defaultStageWorldId: string;
   defaultPresetId: string;
   defaultReplyAssistPresetId?: string;
   presets: (Entry & { document: unknown })[];
@@ -41,9 +39,6 @@ export function loadInitialData(root = bundledRoot): InitialData {
   try {
     const manifestPath = checkedFile(root, 'manifest.json');
     const manifest = manifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
-    if (!manifest.worlds.some(world => world.id === manifest.defaultStageWorldId)) {
-      throw new Error('unknown defaultStageWorldId ' + manifest.defaultStageWorldId);
-    }
     if (!manifest.presets.some(preset => preset.id === manifest.defaultPresetId)) {
       throw new Error('unknown defaultPresetId ' + manifest.defaultPresetId);
     }
@@ -68,7 +63,6 @@ export function loadInitialData(root = bundledRoot): InitialData {
 
     return {
       defaultReplyAssistPresetId: manifest.defaultReplyAssistPresetId,
-      defaultStageWorldId: manifest.defaultStageWorldId,
       defaultPresetId: manifest.defaultPresetId,
       presets: loadEntries('presets', (entry, path) => ({
         ...entry, document: JSON.parse(readFileSync(path, 'utf8')) as unknown,

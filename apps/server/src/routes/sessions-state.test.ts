@@ -95,7 +95,7 @@ describe('session HTTP operations', () => {
     const check = async () => {
       const scoped = await request('GET', path + '?sessionId=one');
       expect(scoped.headers.get('cache-control')).toBe('no-store');
-      expect(await data(scoped)).toEqual({ ...deployment, defaultStageWorldId: services.defaultStageWorldId });
+      expect(await data(scoped)).toEqual(deployment);
     };
     await check();
     services.worlds.update('world', { characters: [

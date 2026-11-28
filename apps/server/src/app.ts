@@ -60,8 +60,10 @@ export function createApp({ events, services, usecases, canAccessSession, webOri
     if (id === undefined) return success(c, deployment);
 
     await requireSessionAccess(services.sessions, id, c.req.raw, canAccessSession, shutdown.signal);
-    return success(c, { ...deployment, defaultStageWorldId: services.defaultStageWorldId });
+    return success(c, deployment);
   });
+  app.get('/api/v1/components/sillyrealms/stage-components', async c =>
+    success(c, { items: await services.components.readStagePackage() }));
   app.route('/api/v1/presets', createPresetRoutes(services.presets, usecases.deletePreset));
   app.route('/api/v1/api-model-configs', createModelRoutes(
     services.models, services.credentials, usecases.modelConfigs, usecases.testModel, shutdown.signal,

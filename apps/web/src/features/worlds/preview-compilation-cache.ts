@@ -3,9 +3,9 @@ import type {ComponentSource} from '../../../../../packages/sr-ui-compiler/src/m
 type CompiledPreview={code:Record<string,string>;errors:Record<string,string>};
 
 /** Application-wide compiled code only; the detail page separately owns its bounded iframe pool. */
-export function createPreviewCompiler(compile:(sources:ComponentSource[])=>Promise<CompiledPreview>) {
-  const cache=new Map<string,{source:string;result:Promise<CompiledPreview>}>();
-  return (worldId:string,sources:ComponentSource[]):Promise<CompiledPreview>=>{
+export function createPreviewCompiler<T extends CompiledPreview>(compile:(sources:ComponentSource[])=>Promise<T>) {
+  const cache=new Map<string,{source:string;result:Promise<T>}>();
+  return (worldId:string,sources:ComponentSource[]):Promise<T>=>{
     // Snapshot before compilation awaits; source changes invalidate even reused arrays.
     const snapshot=sources.map(({id,component})=>({id,component})),source=JSON.stringify(snapshot);
     const existing=cache.get(worldId);

@@ -5,7 +5,6 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { loadInitialData } from './catalog.js';
 
 const manifest = {
-  defaultStageWorldId: 'inn',
   defaultPresetId: 'template',
   presets: [{ id: 'template', file: '标准.json' }],
   worlds: [{ id: 'inn', file: '小饭馆.zip' }],

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../apps/server/src/app.ts';
@@ -69,14 +69,8 @@ test(
     const stream = new AbortController();
     try {
       await usecases.initialize();
-      assert.equal(services.worlds.require('sr-world-xiaofanguan').stageComponent, 'InnStage');
-      const fog = await usecases.importWorld({
-        format: 'zip',
-        bytes: readFileSync(new URL('../examples/worlds/packages/fog-harbor.zip', import.meta.url)),
-      });
-      assert.equal(services.worlds.require(fog.id).stageComponent, 'HarborStage');
-      const { id: worldId, stageComponent } = services.worlds.require(services.defaultStageWorldId);
-      assert.equal(stageComponent, 'Stage');
+      const worldId = 'sr-world-xiaofanguan';
+      assert.equal(services.worlds.require(worldId).stageComponent, 'InnStage');
       services.presets.create({ ...narrativePreset(), id: 'test-preset' });
       const ref = services.credentials.referenceFor('test-model');
       await services.credentials.set(ref, 'test-only');
@@ -97,12 +91,15 @@ test(
         assert.equal(result.success, true, JSON.stringify(result));
         return result.data;
       }
+      const stage = await request('v1/components/sillyrealms/stage-components');
+      assert.deepEqual(stage.items.map(item => item.id).sort(),
+        ['ActionSuggestions', 'CharacterSprites', 'ReadingPane', 'Stage', 'WorldStory']);
       const { item, opening } = await request('v1/sessions', {
         method: 'POST',
         body: JSON.stringify({
           worldId,
-          openingId: 'start',
-          userCharacterId: 'player',
+          openingId: 'morning-service',
+          userCharacterId: 'keeper',
           runtimeConfig: { narrativePresetId: 'test-preset', apiModelConfigId: 'test-model' },
         }),
       });

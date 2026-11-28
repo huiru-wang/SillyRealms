@@ -2,11 +2,11 @@
 
 从一个可玩的世界开始，再逐步设计你自己的角色、玩法和界面。
 
-[返回项目首页](../README.md) · [示例作品](../examples/worlds/README.md) · [创作 Skills](../skills/README.md)
+[返回项目首页](../README.md) · [内置作品《小饭馆》](../data/initial/worlds/xiaofanguan/world.json) · [创作 Skills](../skills/README.md)
 
 ## 我想先体验
 
-[快速体验](getting-started.md)会带你启动 SR、配置模型、导入《雾港来信》并完成第一次互动。首次体验不需要阅读 SDK。
+[快速体验](getting-started.md)会带你启动 SR、配置模型、进入《小饭馆》并完成第一次互动。首次体验不需要阅读 SDK。
 
 ## 我想创作自己的世界
 

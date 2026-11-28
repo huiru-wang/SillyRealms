@@ -76,24 +76,30 @@ test('reconnect checks the current release without recompiling unchanged author 
   assert.equal(next.world.publication.release.version,'1.3.0');
 });
 
-test('default stage and work retain distinct modules, rules and asset bases across reconnection', async()=>{
-  const work={...world(),id:'work',stageComponent:null},official={...world(),id:'official',stageComponent:'Stage'};
-  const compiled=[];
-  const deps={origin:'https://web.test',request:async path=>({item:path.endsWith('/work')?work:official}),
-    loadComponents:async card=>{compiled.push(card.id);return {code:{Stage:card.id},errors:{}};}};
-  const signal=new AbortController().signal;
-  const result=await loadStageRender(work.id,official.id,false,false,signal,undefined,deps);
-  assert.equal(result.render.world.id,work.id);
-  assert.equal(result.render.modules.code.Stage,work.id);
-  assert.equal(result.render.stageModules.code.Stage,official.id);
-  assert.notEqual(result.render.stageBaseUrl,result.render.assetBaseUrl);
-  assert.deepEqual(result.render.rules,work.messageRender.rules);
-  await loadStageRender(work.id,official.id,false,false,signal,result.sources,deps);
-  assert.deepEqual(compiled,['work','official']);
-  work.stageComponent='BrokenRoot';
-  const explicit=await loadStageRender(work.id,official.id,false,false,signal,undefined,deps);
-  assert.equal(explicit.render.main,'BrokenRoot');
-  assert.equal(explicit.render.modules,explicit.render.stageModules);
-  const recovery=await loadStageRender(work.id,official.id,true,false,signal,undefined,deps);
-  assert.equal(recovery.render.main,'Stage');assert.deepEqual(recovery.render.rules,[]);
+test('default root and rescue resolve the installed package alongside world-owned modules', async () => {
+  const work = {...world(), id:'work', stageComponent:null};
+  const root = 'sillyrealms/stage-components/Stage', compiled = [];
+  const deps = {
+    origin: 'https://web.test',
+    request: async path => { assert.equal(path, 'v1/worlds/work'); return {item:work}; },
+    loadComponents: async () => { compiled.push('work'); return {code:{Stage:'local'},errors:{}}; },
+    loadPackage: async () => { compiled.push('package'); return {code:{[root]:'installed'},errors:{}}; },
+  };
+  const signal = new AbortController().signal;
+  const result = await loadStageRender(work.id,false,false,signal,undefined,deps);
+  assert.equal(result.render.world.id, work.id);
+  assert.equal(result.render.main, root);
+  assert.equal(result.render.modules.code.Stage, 'local');
+  assert.equal(result.render.modules.code[root], 'installed');
+  assert.equal(result.render.stageBaseUrl, null);
+  assert.deepEqual(result.render.rules, work.messageRender.rules);
+  await loadStageRender(work.id,false,false,signal,result.sources,deps);
+  assert.deepEqual(compiled, ['work','package']);
+  work.stageComponent='Stage';
+  const explicit = await loadStageRender(work.id,false,false,signal,undefined,deps);
+  assert.equal(explicit.render.main, 'Stage');
+  assert.equal(explicit.render.stageBaseUrl, explicit.render.assetBaseUrl);
+  const recovery = await loadStageRender(work.id,true,false,signal,explicit.sources,deps);
+  assert.equal(recovery.render.main, root);
+  assert.deepEqual(recovery.render.rules, []);
 });

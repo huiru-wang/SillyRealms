@@ -16,7 +16,7 @@
 
 如果作品来自酒馆迁移，附上内容与行为映射、必要的原作署名及使用授权说明。模型密钥、私人会话和用户数据库不属于可分享作品。
 
-公开教学示例应小而完整，让读者能够理解每一部分的作用。参考[雾港来信](examples/worlds/README.md)。
+公开教学示例应小而完整，让读者能够理解每一部分的作用。
 
 ## 反馈问题
 
@@ -42,8 +42,8 @@
 pnpm typecheck
 pnpm lint
 pnpm test
-pnpm world:check examples/worlds/minimal
-pnpm world:check examples/worlds/fog-harbor
+pnpm world:check data/initial/worlds/xiaofanguan
+pnpm world:check data/initial/worlds/小饭馆.zip
 ```
 
 运行受影响范围的检查即可；交付说明记录真实结果。创建 PR 时描述问题、变化后的行为、验证结果和剩余限制。

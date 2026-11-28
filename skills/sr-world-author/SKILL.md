@@ -12,16 +12,16 @@ description: "在 SillyRealms 仓库中，从创作想法新建世界卡，或�
 3. 用简短说明确定玩家身份、当前目标、核心人物、开局、需要持久化的变化及呈现方式。没有自定义 UI 需求时复用官方正文。
 4. 编辑创作源，不直接改运行数据库或 data 下已导入的副本。源目录与输出文件可由用户指定；没有指定时选清晰的新目录，避免覆盖同名作品。
 
-本 Skill 是仓库内流程，依赖同一 checkout 的 docs、examples 与 scripts；不要求全局安装、AgentDock 专用命令或私有环境变量。
+本 Skill 是仓库内流程，依赖同一 checkout 的 docs、内置作品与 scripts；不要求全局安装、AgentDock 专用命令或私有环境变量。
 
 ## 按需读取
 
 | 当前工作 | 读取 |
 | --- | --- |
-| 首次创作或字段不确定 | [世界卡格式](../../docs/reference/world-card.md)、[最小示例](../../examples/worlds/minimal/world.json) |
+| 首次创作或字段不确定 | [世界卡格式](../../docs/reference/world-card.md)、[格式文档](../../docs/world-card.json) |
 | 角色、世界书、开局与变量 | [世界内容](../../docs/creator/world-content.md) |
 | 状态与加载条件 | [状态与规则](../../docs/creator/state-and-rules.md) |
-| 自定义界面或消息标记 | [呈现](../../docs/creator/presentation.md)、[SDK 入口](../../docs/sdk/README.md)、[完整示例](../../examples/worlds/fog-harbor/world.json) |
+| 自定义界面或消息标记 | [呈现](../../docs/creator/presentation.md)、[SDK 入口](../../docs/sdk/README.md)、[内置作品](../../data/initial/worlds/xiaofanguan/world.json) |
 | 预设或模型要求 | [预设与模型](../../docs/creator/presets-and-models.md) |
 | 打包、资源及诊断 | [打包](../../docs/creator/packaging.md)、[排错](../../docs/creator/troubleshooting.md) |
 
@@ -31,7 +31,7 @@ description: "在 SillyRealms 仓库中，从创作想法新建世界卡，或�
 
 1. 从最小示例或用户现有作品出发，保留稳定 ID，写清玩家能做什么。使用当前世界卡 0.2，提供完整 publication、至少一个可扮演角色和有效开局。复制示例创作新作品时生成独立 package_id，填写实际署名；不要沿用教学身份。角色/世界书/开局正文写 content；世界、角色和开局预览统一写 presentation（markdown 的 text 或 component 引用），状态和立绘 description 保持语义说明。不使用旧字段或字符串展示简写。
 2. 先把内容跑通，再增加最少必要状态。为每个状态选择生命周期、初值、含义和容易误判的更新依据；让界面与叙事读取同一事实。按格式参考区分定义、开局覆盖和当前值。
-3. 需要 UI 时确认它运行在世界介绍、角色介绍、开局预览、会话舞台还是消息片段。按 SDK 的实际环境选接口；保留平台输入和历史同步职责，优先组合 随卡 WorldStory。
+3. 需要 UI 时确认它运行在世界介绍、角色介绍、开局预览、会话舞台还是消息片段。按 SDK 的实际环境选接口；保留平台输入和历史同步职责，优先从 sillyrealms/stage-components 导入 WorldStory。
 4. 把可分发素材放入包内，按声明登记组件和资源。保留作者与来源说明；缺少素材时明确记录，不能用失效占位 URL 冒充完成。
 5. 将作品说明保存在创作源目录，记录身份、开局、玩法、状态、版本和试玩步骤。JSON 与 TSX 保持可读，不压成难以继续修改的一行。
 

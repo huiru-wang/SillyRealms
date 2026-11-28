@@ -1,3 +1,5 @@
+import { isStageImport } from './stage-package.ts';
+
 /** The evaluator is supplied only by the sandboxed iframe, never by the Host. */
 export function createModuleLoader(
   code:Record<string,string>, errors:Record<string,string>, externals:Record<string,unknown>,
@@ -15,7 +17,9 @@ export function createModuleLoader(
       const module={exports:{} as any};
       evaluate(code[id]!,module,name=>{
         if(Object.hasOwn(externals,name))return externals[name];
-        if(name.startsWith('./'))return {default:load(name.slice(2)),__esModule:true};
+        const prefix = id.slice(0, id.lastIndexOf('/') + 1);
+        if(name.startsWith('./') && !name.slice(2).includes('/'))return {default:load(prefix + name.slice(2)),__esModule:true};
+        if(isStageImport(name))return {default:load(name),__esModule:true};
         throw Error('禁止的依赖：'+name);
       });
       const value=module.exports.default;

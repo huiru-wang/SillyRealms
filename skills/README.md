@@ -11,7 +11,7 @@
 
 ~~~text
 请阅读 skills/sr-world-author/SKILL.md，
-基于 examples/worlds/minimal 制作一张港口探索世界卡，
+按 docs/world-card.json 的格式 制作一张港口探索世界卡，
 保留官方正文界面，增加金币和已知线索，交付可导入 ZIP。
 ~~~
 

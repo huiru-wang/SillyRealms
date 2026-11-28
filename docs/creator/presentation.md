@@ -2,7 +2,7 @@
 
 同一份世界内容可以用官方正文界面游玩，也可以增加状态面板、插图、角色资料或自定义布局。本章先保留官方叙事能力，再逐步加入作者界面。
 
-完整示例：[雾港来信组件](../../examples/worlds/README.md)；精确接口：[SDK 手册](../sdk/README.md)。
+内置作品的[舞台和账页组件](../../data/initial/worlds/xiaofanguan/components/)；精确接口：[SDK 手册](../sdk/README.md)。
 
 ## 先决定组件出现在哪里
 
@@ -34,25 +34,25 @@
 
 ~~~tsx
 import React from 'react';
-import WorldStory from './WorldStory';
+import ReadingPane from 'sillyrealms/stage-components/ReadingPane';
+import WorldStory from 'sillyrealms/stage-components/WorldStory';
 import { useSRState } from '@sillyrealms/sdk';
 
 export default function MyStage() {
   const {value} = useSRState('coins');
   const coins = typeof value === 'number' ? value : 0;
-  return <main style={{minHeight: '100%', padding: 16}}>
+  return <main style={{height: '100%', display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr)'}}>
     <aside aria-label="旅人状态">银币：{coins}</aside>
-    <WorldStory />
+    <ReadingPane><WorldStory /></ReadingPane>
   </main>;
 }
 ~~~
 
-将官方卡的 WorldStory.tsx 复制到作品 components 目录。这要求已有 message.coins 定义，见[状态教程](state-and-rules.md)。在 `data.components` 数组中添加注册项，并把 `data.stage_component` 指向该 ID：
+官方组件由应用安装，作品只登记自己的组件。这要求已有 message.coins 定义，见[状态教程](state-and-rules.md)。在 `data.components` 数组中添加注册项，并把 `data.stage_component` 指向该 ID：
 
 ~~~json
 {
   "components": [
-    {"id":"WorldStory","path":"sr-asset://components/WorldStory.tsx"},
     {"id": "MyStage", "path": "sr-asset://components/MyStage.tsx"}
   ],
   "stage_component": "MyStage"
@@ -61,7 +61,7 @@ export default function MyStage() {
 
 片段合并到 `data`，保留原有组件。打包、导入并进入新会话，应该同时看到银币和官方正文。平台仍负责输入框、会话设置和事件同步，无需作者另建一套发送栏。
 
-缺省舞台由官方世界包提供。自定义舞台可随卡携带阅读器和独立的行动建议组件。见 [作者部件](../sdk/components.md)。
+缺省舞台由官方组件包提供。自定义舞台可从同一包导入阅读器和独立的行动建议组件。见 [作者部件](../sdk/components.md)。
 
 指定的舞台组件必须已登记；新卡引用不存在的组件会在导入时拒绝。已登记组件编译或运行失败会显示错误，不能依赖静默回退。
 
@@ -134,6 +134,6 @@ export default function MyStage() {
 
 先确定阅读正文和输入行动的主路径。桌面可以用侧栏显示状态，窄屏改为可收起面板或弹层；不要覆盖平台输入区。图片限宽，长线索换行，按钮要能触摸，键盘能关闭弹层。
 
-「雾港来信」演示响应式状态布局；[已有响应式状态示例](../../examples/responsive-state-ui.tsx)可用于研究更完整的弹层处理。状态值、可访问名称和焦点行为比只缩小字号更值得检查。
+[小饭馆舞台](../../data/initial/worlds/xiaofanguan/components/InnStage.tsx)在窄屏下通过弹层显示账页。状态值、可访问名称和焦点行为比只缩小字号更值得检查。
 
 最后运行 `pnpm world:check <目录>`，然后实际打开介绍、开局和会话。工具能检查模块语法与依赖，不能证明渲染布局、媒体行为或点击逻辑正确。出现问题见[排错](troubleshooting.md)。

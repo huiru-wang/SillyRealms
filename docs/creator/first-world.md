@@ -1,28 +1,28 @@
 # 制作第一张世界卡
 
-目标：以最小「雾港来信」为基础，修改玩家身份和开场，检查文件，导入 SR 并开始一局。无需先写 React 组件。
+目标：从世界卡格式文档提供的 JSON 开始，修改玩家身份和开场，检查文件，导入 SR 并开始一局。无需先写 React 组件。
 
 先按[开始使用](../getting-started.md)完成依赖安装、启动和模型配置。下面的命令都在仓库根目录运行；需要 Node.js 22.19+ 和仓库指定的 pnpm。
 
 ## 1. 复制一份创作源
 
 ~~~sh
-cp -R examples/worlds/minimal examples/worlds/my-first-world
+mkdir my-first-world && cp docs/world-card.json my-first-world/world.json
 ~~~
 
-如果目标目录已存在，换一个名称，保留原来的作品。打开 `examples/worlds/my-first-world/world.json`；这是接下来要编辑的源文件。最小示例可直接作为 JSON 导入，外置组件和包内素材则需要 ZIP。
+如果目标目录已存在，换一个名称，保留原来的作品。打开 `my-first-world/world.json`；这是接下来要编辑的源文件。最小示例可直接作为 JSON 导入，外置组件和包内素材则需要 ZIP。
 
 先执行一次检查，确认环境可用：
 
 ~~~sh
-pnpm world:check examples/worlds/my-first-world
+pnpm world:check my-first-world
 ~~~
 
 **预期结果：**命令成功退出，JSON 报告的 `ok` 为 `true`。检查不调用模型，也不往你的运行数据库导入数据。
 
 ## 2. 改三个位置
 
-在 `data.name` 中给作品起一个新名字，例如“雾港来信 · 我的第一版”。保持 `spec_version: "0.2"`、数组结构和角色/开局引用 ID；修改名称不需要修改这些引用。创建自己的作品时还应生成独立的 `publication.package_id`，填写实际作者署名、版本与说明，不能沿用示例作品身份；没有远端更新源时省略 update_url。详见[作者发行](world-publishing.md)。
+在 `data.name` 中给作品起一个新名字，例如“雾港来信 · 我的第一版”。保持 `spec_version: "0.2"`、数组结构和角色/开局引用 ID；修改名称不需要修改这些引用。创建自己的作品时还应生成独立的 `publication.package_id`，填写实际作者署名、版本与说明，不能沿用示例作品身份；移除格式文档中的示意网址，没有远端更新源时省略 update_url。详见[作者发行](world-publishing.md)。
 
 在 `characters` 中找到 `id: "traveler"`。它的 `player_selectable: true` 表示玩家可扮演这一身份。把 `content` 改为：
 
@@ -45,8 +45,8 @@ pnpm world:check examples/worlds/my-first-world
 ## 3. 再检查并打包
 
 ~~~sh
-pnpm world:check examples/worlds/my-first-world
-pnpm world:pack examples/worlds/my-first-world --out dist/worlds/my-first-world.zip
+pnpm world:check my-first-world
+pnpm world:pack my-first-world --out dist/worlds/my-first-world.zip
 pnpm world:check dist/worlds/my-first-world.zip
 ~~~
 
@@ -57,7 +57,7 @@ pnpm world:check dist/worlds/my-first-world.zip
 ## 4. 导入并玩一轮
 
 1. 在世界库导入生成的 ZIP；也可导入最小示例的 `world.json`。
-2. 打开新世界，选择“旅人”和“渡轮靠岸”，创建会话。选用已配置模型和「标准叙事」预设。
+2. 打开新世界，选择“旅人”和“抵达”，创建会话。选用已配置模型和「标准叙事」预设。
 3. 确认第一条消息是刚写的开场，再输入：“我拿出信封，问林舟是否认识这个灯塔印记。”
 4. 观察回复是否延续场景、尊重玩家决定权，并围绕信件与灯塔展开。
 

@@ -1,3 +1,4 @@
+import { createComponentCatalog } from './modules/components/service.js';
 import { loadInitialData } from './infrastructure/initial-data/catalog.js';
 import { RuntimeCache } from './infrastructure/cache/index.js';
 import type { DatabaseSync } from 'node:sqlite';
@@ -19,7 +20,7 @@ export function createServices(database: DatabaseSync, dataRoot: string, credent
   const worlds = new WorldService(database, { presets, models, cache }, dataRoot);
   const sessions = new SessionService(database, { worlds, presets, models, cache });
   const state = new StateService({ worlds, sessions });
-  return { defaultStageWorldId: initialData.defaultStageWorldId, initialWorlds: initialData.worlds, cache, credentials, presets, models, settings, worlds, sessions, state };
+  return { components: createComponentCatalog(dataRoot), initialWorlds: initialData.worlds, cache, credentials, presets, models, settings, worlds, sessions, state };
 }
 
 export type Services = ReturnType<typeof createServices>;

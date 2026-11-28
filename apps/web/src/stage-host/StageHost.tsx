@@ -14,7 +14,6 @@ import styles from '../features/sessions/Sessions.module.css';
 export type StageRender = {
   world: WorldInfo;
   modules: StageWorld['modules'];
-  stageModules: StageWorld['modules'];
   main: string;
   rules: StageWorld['rules'];
   assetBaseUrl: string | null;

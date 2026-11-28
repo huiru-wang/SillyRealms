@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./stage-package": "./src/stage-package.ts",
     "./modules": "./src/modules.ts"
   },
   "dependencies": {

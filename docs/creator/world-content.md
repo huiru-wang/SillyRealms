@@ -1,6 +1,6 @@
 # 组织世界内容
 
-把作品拆成玩家身份、其他人物、开局和世界资料，模型就能在合适的时候获得合适的内容。本章中的片段应合并到已有 `world.json`，完整可运行版本见[最小示例](../../examples/worlds/minimal/world.json)与[雾港来信](../../examples/worlds/fog-harbor/world.json)。
+把作品拆成玩家身份、其他人物、开局和世界资料，模型就能在合适的时候获得合适的内容。本章中的片段应合并到已有 `world.json`，可在[小饭馆世界卡](../../data/initial/worlds/xiaofanguan/world.json)中查看角色、开局和世界书的实际声明。
 
 ## 角色：区分玩家身份与其他人物
 

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import standardPreset from '../../../initial-data/presets/标准叙事.json' with {type:'json'};
+import standardPreset from '../../../data/initial/presets/标准叙事.json' with {type:'json'};
 import {fromServer,presetInput,getPresetValidationError} from '../src/features/presets/adapter.ts';
 
 const detail=()=>({

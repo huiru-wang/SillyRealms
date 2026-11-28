@@ -38,9 +38,9 @@ ZIP 根必须直接包含固定名称 `world.json`，不能再包一层同名目
 在仓库根运行：
 
 ~~~sh
-pnpm world:check examples/worlds/fog-harbor
-pnpm world:pack examples/worlds/fog-harbor --out dist/worlds/fog-harbor.zip
-pnpm world:check dist/worlds/fog-harbor.zip
+pnpm world:check my-first-world
+pnpm world:pack my-first-world --out dist/worlds/my-first-world.zip
+pnpm world:check dist/worlds/my-first-world.zip
 ~~~
 
 `world:check` 接受创作目录、JSON 或 ZIP。`world:pack` 接受目录，省略 `--out` 时在源码目录同级生成 `<目录名>.zip`。相对路径均以仓库根解析；指定输出可以是相对或绝对路径。不要把输出 ZIP 放进被打包的 components/assets。

@@ -60,9 +60,11 @@ pnpm stop && pnpm debug
 
 ## 内置预设与世界卡
 
-Server 在监听前读取仓库的 [初始化资源清单](../../initial-data/manifest.json)。首次启动会安装「标准叙事」「标准帮答」两个预设，以及「小饭馆」和官方舞台两张世界卡。每次启动按 ID 补齐缺项，已安装世界的进度、会话、文件与用户编辑过的预设继续保留。删除清单内的世界后，下次启动会从原包新建该世界，已删除的进度和会话无法借此恢复。手动导入的同名世界拥有独立 ID。
+Server 在监听前读取仓库的 [初始化资源清单](../../data/initial/manifest.json)。首次启动会安装「标准叙事」「标准帮答」两个预设，以及「小饭馆」世界卡。每次启动按 ID 补齐缺项，已安装世界的进度、会话、文件与用户编辑过的预设继续保留。删除清单内的世界后，下次启动会从原包新建该世界，已删除的进度和会话无法借此恢复。手动导入的同名世界拥有独立 ID。
 
-增加资源时，把导出的预设 JSON 放入 `initial-data/presets/`，或把世界卡 ZIP 放入 `initial-data/worlds/`，在清单对应数组中填写固定的 `id` 和文件名 `file`，并将两者一同提交。ID 使用小写字母、数字、下划线或连字符，以小写字母或数字开头。顶层 `defaultPresetId` 和 `defaultReplyAssistPresetId` 指定默认预设，`defaultStageWorldId` 指向已安装且声明舞台根的世界卡。更换同一 ID 的资源文件只影响后续新装或补建的副本。
+内置作品的可编辑源码与发行 ZIP 同置于 `data/initial/worlds/`。例如修改 `xiaofanguan/` 后，用 `pnpm world:pack` 打包、校验，再替换清单中的 `小饭馆.zip`。启动仅导入清单登记的发行包。
+
+增加资源时，把导出的预设 JSON 放入 `data/initial/presets/`，或把世界卡 ZIP 放入 `data/initial/worlds/`，在清单对应数组中填写固定的 `id` 和文件名 `file`，并将两者一同提交。ID 使用小写字母、数字、下划线或连字符，以小写字母或数字开头。顶层 `defaultPresetId` 和 `defaultReplyAssistPresetId` 指定默认预设。仓库的 `data/components/sillyrealms/stage-components/` 保存随应用发行的舞台组件；自定义 `SERVER_DATA_ROOT` 时，启动会将该包的发行文件同步到对应组件目录。更换同一 ID 的资源文件只影响后续新装或补建的副本。
 
 启动错误会标出失败条目。修复文件后重启即可继续。如果数据库缺少世界记录，但数据根目录已存在同 ID 的世界目录，先备份数据库和目录，核对后移开残留目录再重启。
 

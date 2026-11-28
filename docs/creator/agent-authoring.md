@@ -18,7 +18,7 @@
 界面：优先复用官方 WorldStory，添加一个移动端可收起的状态面板。
 素材：使用可分发的本地资源，缺少素材时明确说明。
 
-在 examples/worlds/my-harbor/ 保存可编辑源文件。
+在 my-harbor/ 保存可编辑源文件。
 交付 world.json、所需组件与素材、ZIP、实际检查结果和三步试玩说明。
 ~~~
 
@@ -30,7 +30,7 @@
 
 ~~~text
 请阅读 skills/sr-world-author/SKILL.md。
-修改 examples/worlds/my-harbor 中的世界：
+修改 my-harbor 中的世界：
 加入“向林舟询问信件”的快捷按钮，点击后填入平台草稿，不直接发送。
 保留原角色设定、开局、状态字段和素材；检查组件在手机窄屏下的布局。
 重新检查并输出一个新的 ZIP 文件名，同时说明本次改动。

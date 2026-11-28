@@ -7,7 +7,7 @@ export async function readSession(id:string,signal?:AbortSignal):Promise<Session
 export async function updateSession(id:string,patch:SessionPatch,signal?:AbortSignal):Promise<Session>{
   return (await api<{item:Session}>('v1/sessions/'+encodeURIComponent(id),{method:'PATCH',body:json(patch),signal})).item;
 }
-export type RuntimeConfig={stage:{origin:string;entryPath:'/frame.html'};debug:boolean;defaultStageWorldId:string};
+export type RuntimeConfig={stage:{origin:string;entryPath:'/frame.html'};debug:boolean};
 export function readRuntimeConfig(sessionId:string,signal?:AbortSignal){
   return api<RuntimeConfig>('v1/runtime/config?'+new URLSearchParams({sessionId}),{signal,cache:'no-store'});
 }

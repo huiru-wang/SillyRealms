@@ -99,10 +99,9 @@ function render(payload: StageRender, r: SessionRuntime) {
         new Function('module', 'exports', 'require', 'React', source)(module, module.exports, require, React)
     );
   const load = loader(payload.modules);
-  const loadRoot = payload.stageModules === payload.modules ? load : loader(payload.stageModules);
   let Component: React.ComponentType;
   try {
-    Component = loadRoot(payload.main) as React.ComponentType;
+    Component = load(payload.main) as React.ComponentType;
   } catch (error) {
     const reason = error;
     Component = () => {

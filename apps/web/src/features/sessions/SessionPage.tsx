@@ -104,7 +104,6 @@ function SessionScreen({ id }: { id: string }) {
         setConfig((old) => (old && JSON.stringify(old) === JSON.stringify(c) ? old : c));
         const next = await loadStageRender(
           s.worldId,
-          c.defaultStageWorldId,
           rescue,
           c.debug,
           ac.signal,

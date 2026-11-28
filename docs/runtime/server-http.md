@@ -483,7 +483,7 @@ HTTP 历史与 SSE 均携带本轮捕获的 asset。包内素材通过 GET /worl
 
 `GET /runtime/config` 返回 `data:{stage:{origin,entryPath:"/frame.html"},debug}`，Cache-Control 为 no-store。origin 是含端口的完整公开 HTTP(S) 来源。本地默认从启动时枚举的回环及网卡 IPv4 主站来源中精确匹配请求来源，为匹配的主站返回同一主机的 5177 端口；未知来源使用固定默认值。显式配置部署来源时使用固定配置。来源不能与 Web 同源；HTTPS Web 不允许 HTTP 舞台。debug 是前端调试开关，不返回内部环境变量或凭据。
 
-传入 `?sessionId=:id` 后校验访问权限并增加 defaultStageWorldId，供可信装载器读取默认舞台世界。会话的 runtimeConfig 持久化 characterSprites、actionSuggestions、replyAssist 三个布尔开关，创建默认均为 true。不存在或无权访问的会话返回 404 SESSION_NOT_FOUND。
+传入 `?sessionId=:id` 后校验会话访问权限并返回同一部署配置。会话的 runtimeConfig 持久化 characterSprites、actionSuggestions、replyAssist 三个布尔开关，创建默认均为 true。不存在或无权访问的会话返回 404 SESSION_NOT_FOUND。
 
 默认舞台来源 `http://127.0.0.1:5177`；CLI 配置 SERVER_STAGE_ORIGIN、SERVER_DEBUG=true，以及已有 SERVER_WEB_ORIGIN。舞台由独立静态来源提供，Server 配置接口不启动额外监听器。Web 隔离构建包含 frame.html 和 world-component.html，管理来源仅有 index.html；运行 UI 与 Stage SDK 使用本节叙事和 state 契约。
 
@@ -560,3 +560,7 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 ## 验证
 
 函数验证使用内存或临时 SQLite、临时文件和最小 CredentialStore 替身，不访问真实凭据。配合 `typecheck`、`lint` 检查接口和边界。state 路由通过进程内请求验证，不启动真实服务或执行浏览器链路测试，前端另有函数级控制器与桥接验证，见 Web 文档。架构lint覆盖modules属主、模块唯一出口、Reader依赖、usecases边界、context唯一公开出口及无叙事/EventHub反向依赖、跨层存储访问和SQL属主；类型检查验证Reader不可调用写方法及事务不能接受异步回调。
+
+## 已安装的舞台组件
+
+`GET /api/v1/components/sillyrealms/stage-components` 返回 `{items: [{id, component}]}`。每项包含发布的组件名与 TSX 源码。Web 按组件包名解析导入，复用世界组件编译器及 iframe 执行环境。

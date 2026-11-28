@@ -16,7 +16,7 @@ SillyRealms（SR）是面向多角色故事的 AI 叙事创作与游玩平台。
 
 ![雾港来信操作演示](docs/assets/fog-harbor-play.gif)
 
-[体验完整示例](docs/getting-started.md#体验雾港来信) · [查看示例源码与素材](examples/worlds/README.md) · [查看演示录制与验证说明](docs/assets/README.md)
+[查看演示录制与验证说明](docs/assets/README.md)
 
 ## 你可以创作什么
 
@@ -56,16 +56,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-打开 [http://127.0.0.1:5176](http://127.0.0.1:5176)，配置自己的模型接口，然后导入示例世界。首次启动也会安装内置的「标准叙事」预设和「小饭馆」。
-
-可以直接下载[《雾港来信》示例包](examples/worlds/packages/fog-harbor.zip)，也可以从源码检查并打包：
-
-```sh
-pnpm world:check examples/worlds/fog-harbor
-pnpm world:pack examples/worlds/fog-harbor
-```
-
-在「世界卡」页面导入生成的 `examples/worlds/fog-harbor.zip`，选择身份和开局开始会话。模型推理使用你配置的服务；包内素材可以随作品携带。[完整体验步骤](docs/getting-started.md)
+打开 [http://127.0.0.1:5176](http://127.0.0.1:5176)，配置模型，在世界库进入内置作品《小饭馆》，选择「掌柜的」和「小馆开门」即可开始会话。[完整体验步骤](docs/getting-started.md) · [小饭馆源码](data/initial/worlds/xiaofanguan/world.json)
 
 [Linux 单机部署](deploy/README.md) · [本地运行、调试与备份](docs/runtime/local-development.md)
 

@@ -1,3 +1,4 @@
+import {loadStagePackage, withStagePackage} from './stage-package';
 import {i18n} from '../../i18n/instance.ts';
 import type {ComponentSource} from '../../../../../packages/sr-ui-compiler/src/modules.js';
 import {api,ApiError} from '../../api.js';
@@ -9,7 +10,7 @@ type ResolvedComponents={items:ComponentSource[];errors:Record<string,string>};
 /** Keep manifest definitions separate from runtime source. Missing files never select inline fallback. */
 export async function compileWorldComponents(
   world:WorldDetail,
-  compile:(sources:ComponentSource[])=>Promise<CompiledComponents>,
+  compile:(sources:ComponentSource[])=>Promise<CompiledComponents & {imports: string[]}>,
   signal?:AbortSignal,
 ):Promise<CompiledComponents> {
   const resolved=await api<ResolvedComponents>('v1/worlds/'+encodeURIComponent(world.id)+'/components',{signal});
@@ -29,5 +30,9 @@ export async function compileWorldComponents(
     errors[id]=i18n.t('worlds:component')+id+(path?'（'+path+'）':'')+'：'+reason;
   }
   Object.assign(errors,resolved.errors);
-  return {code:compiled.code,errors};
+  const work = {code:compiled.code,errors};
+  if (compiled.imports.length) {
+    return withStagePackage(work, await loadStagePackage(signal));
+  }
+  return work;
 }

@@ -231,7 +231,7 @@ export declare const SR: {
 };
 ```
 
-WorldStory、ActionSuggestions、Portraits、StatePanel、加载提示和默认根是**世界组件源码**，不是第二套特权 SDK。可按普通 ./ID 默认导入，也可完全重写。官方 WorldStory 负责加载、滚动锚点、消息规则、可选的思考文本展示、可读中断反馈和轮次分页；独立状态面板与建议区由根决定是否挂载。主题取公开语义 CSS token、字号 CSS 变量、浏览器 reduced-motion。工具包的校验/发行函数仍供仓库工具使用，不在卡内额外注入 npm 子路径。
+WorldStory、ActionSuggestions、CharacterSprites、StatePanel、加载提示和默认根是**世界组件源码**，不是第二套特权 SDK。可按普通 ./ID 默认导入，也可完全重写。官方 WorldStory 负责加载、滚动锚点、消息规则、可选的思考文本展示、可读中断反馈和轮次分页；独立状态面板与建议区由根决定是否挂载。主题取公开语义 CSS token、字号 CSS 变量、浏览器 reduced-motion。工具包的校验/发行函数仍供仓库工具使用，不在卡内额外注入 npm 子路径。
 
 ## 4. 作者用例
 
