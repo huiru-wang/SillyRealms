@@ -19,7 +19,7 @@ export function createServices(database: DatabaseSync, dataRoot: string, credent
   const worlds = new WorldService(database, { presets, models, cache }, dataRoot);
   const sessions = new SessionService(database, { worlds, presets, models, cache });
   const state = new StateService({ worlds, sessions });
-  return { initialWorlds: initialData.worlds, cache, credentials, presets, models, settings, worlds, sessions, state };
+  return { defaultStageWorldId: initialData.defaultStageWorldId, initialWorlds: initialData.worlds, cache, credentials, presets, models, settings, worlds, sessions, state };
 }
 
 export type Services = ReturnType<typeof createServices>;

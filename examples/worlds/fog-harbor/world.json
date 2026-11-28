@@ -217,6 +217,18 @@
       {
         "id": "ArrivalPreview",
         "path": "sr-asset://components/ArrivalPreview.tsx"
+      },
+      {
+        "id": "WorldStory",
+        "path": "sr-asset://components/WorldStory.tsx"
+      },
+      {
+        "id": "ActionSuggestions",
+        "path": "sr-asset://components/ActionSuggestions.tsx"
+      },
+      {
+        "id": "LoadingText",
+        "path": "sr-asset://components/LoadingText.tsx"
       }
     ],
     "message_render": {
@@ -252,7 +264,7 @@
       ],
       "creator_notes": "仓库内原创教学示例，发行信息用于演示当前协议；没有远端更新源。创作自己的作品时请生成独立的 package_id 并填写实际署名。",
       "release": {
-        "version": "1.0.0",
+        "version": "1.0.1",
         "published_at": "2026-11-26T18:00:00+08:00",
         "notes": "采用统一 content / presentation / description 字段的仓库示例版本。"
       }

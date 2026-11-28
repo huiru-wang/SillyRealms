@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {loadStageWorld} from '../src/features/worlds/stage-world.ts';
+import {loadStageWorld, loadStageRender} from '../src/features/worlds/stage-world.ts';
 
 const world=()=>({
   id:'world/one',publication:{release:{version:'1.0.0'}},revision:2,name:'世界',characters:[],openings:[],components:[{id:'stage',path:'components/stage.tsx'},{id:'bad',path:'components/bad.tsx'}],
@@ -74,4 +74,26 @@ test('reconnect checks the current release without recompiling unchanged author 
   assert.equal(next.modules,compiled);
   assert.deepEqual(next.modules.errors,{});
   assert.equal(next.world.publication.release.version,'1.3.0');
+});
+
+test('default stage and work retain distinct modules, rules and asset bases across reconnection', async()=>{
+  const work={...world(),id:'work',stageComponent:null},official={...world(),id:'official',stageComponent:'Stage'};
+  const compiled=[];
+  const deps={origin:'https://web.test',request:async path=>({item:path.endsWith('/work')?work:official}),
+    loadComponents:async card=>{compiled.push(card.id);return {code:{Stage:card.id},errors:{}};}};
+  const signal=new AbortController().signal;
+  const result=await loadStageRender(work.id,official.id,false,false,signal,undefined,deps);
+  assert.equal(result.render.world.id,work.id);
+  assert.equal(result.render.modules.code.Stage,work.id);
+  assert.equal(result.render.stageModules.code.Stage,official.id);
+  assert.notEqual(result.render.stageBaseUrl,result.render.assetBaseUrl);
+  assert.deepEqual(result.render.rules,work.messageRender.rules);
+  await loadStageRender(work.id,official.id,false,false,signal,result.sources,deps);
+  assert.deepEqual(compiled,['work','official']);
+  work.stageComponent='BrokenRoot';
+  const explicit=await loadStageRender(work.id,official.id,false,false,signal,undefined,deps);
+  assert.equal(explicit.render.main,'BrokenRoot');
+  assert.equal(explicit.render.modules,explicit.render.stageModules);
+  const recovery=await loadStageRender(work.id,official.id,true,false,signal,undefined,deps);
+  assert.equal(recovery.render.main,'Stage');assert.deepEqual(recovery.render.rules,[]);
 });

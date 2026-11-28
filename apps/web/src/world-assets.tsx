@@ -1,5 +1,5 @@
 import {useEffect,useState,type ImgHTMLAttributes,type ReactNode} from 'react';
-import {SRAssetProvider} from '@sillyrealms/sdk';
+import {SRAssetProvider} from '../../../packages/sr-sdk/src/asset-context';
 import {safeImage,worldAssetBaseUrl} from './features/worlds/resources';
 export {worldAssetBaseUrl} from './features/worlds/resources';
 export function useWorldAssetBaseUrl(worldId:string|null|undefined) {return worldAssetBaseUrl(location.origin,worldId);}

@@ -5,8 +5,7 @@ import {ApiError} from '../src/api.ts';
 import {errorKey} from '../src/i18n/errors.ts';
 import {stageURL} from '../src/stage-url.ts';
 import {FrameLocale, StageBridge} from '../src/stage-frame-protocol.ts';
-import {dispatchStageCommand} from '../src/stage-host/commands.ts';
-import {runNotice, streamNotice, messageNotice, stageErrorMessage} from '../../../packages/sr-sdk/src/stage/feedback.ts';
+import {stageErrorMessage} from '../src/i18n/stage-error.ts';
 import {stageZh, stageEn, stageJa} from '../src/i18n/locales/stage.ts';
 import {errorsZh, errorsEn, errorsJa} from '../src/i18n/locales/errors.ts';
 
@@ -58,56 +57,13 @@ test('closed or superseded locale initialization cannot mount stale frame conten
   assert.deepEqual(rendered, ['latest render']);
 });
 
-test('existing run notices resolve in the new language without changing narrative or outcome', async () => {
-  const i18n = translations();
-  const message = {id: 'a', role: 'assistant', content: '', reasoning_content: '原始思考', saved: true};
-  const run = {runId: 'r', status: 'stopped', stopReason: 'output_limit_reached', messages: [message]};
-  const saved = structuredClone(run);
-  assert.match(i18n.t(runNotice(run)), /最大输出长度/);
-  assert.match(i18n.t(messageNotice(message, run.status)), /只有思考/);
-  await i18n.changeLanguage('en');
-  assert.match(i18n.t(runNotice(run)), /Maximum output length/);
-  assert.match(i18n.t(messageNotice(message, run.status)), /reasoning only/);
-  assert.match(i18n.t(streamNotice({streamIncomplete: true})), /disconnected/);
-  assert.equal(i18n.t('state.message'), 'Current story');
-  await i18n.changeLanguage('ja');
-  assert.match(i18n.t(runNotice(run)), /最大出力長/);
-  assert.match(i18n.t(messageNotice(message, run.status)), /思考内容のみ/);
-  assert.match(i18n.t(streamNotice({streamIncomplete: true})), /接続が切れている間/);
-  assert.equal(i18n.t('state.message'), '現在の展開');
-  assert.deepEqual(run, saved);
-});
-
-test('the same command and transport errors remain stable while the display language changes', async () => {
-  const i18n = translations();
-  const display = reason => stageErrorMessage(errorKey(reason), key => i18n.t(key), key => i18n.exists(key));
-  const bridge = new StageBridge(1000);
-  const connectionError = await bridge.command('state.read', {}).catch(reason => reason);
-  const commandError = await dispatchStageCommand(async () => {}, 'state.write', {updates: [{scope: 'invalid'}]}).catch(reason => reason);
-  assert.equal(connectionError.message, 'stage:bridge.notConnected');
-  assert.equal(commandError.message, 'stage:commands.invalidState');
-  assert.match(display(connectionError), /尚未连接/);
-  assert.match(display(commandError), /状态更新参数无效/);
-  await i18n.changeLanguage('en');
-  assert.match(display(connectionError), /not connected/);
-  assert.equal(display(commandError), 'Invalid state update');
-  await i18n.changeLanguage('ja');
-  assert.equal(display(connectionError), 'セッション画面に接続されていません。');
-  assert.equal(display(commandError), '状態更新のパラメーターが無効です。');
-  assert.equal(connectionError.message, 'stage:bridge.notConnected');
-  assert.equal(commandError.message, 'stage:commands.invalidState');
-  let calls = 0;
-  await assert.rejects(dispatchStageCommand(async () => {calls++;}, 'appearance', {locale: 'ja'}), /stage:commands.unsupported/);
-  assert.equal(calls, 0);
-});
-
 test('a real API error keeps its code across the bridge and can be translated again later', async () => {
   const i18n = translations();
   const apiError = new ApiError('SESSION_WRITE_LOCKED', '会话正在运行，暂不允许修改', 409);
   const sent = [];
   const bridge = new StageBridge(1000);
   bridge.connect({postMessage(value) {sent.push(value);}, close() {}});
-  const pending = bridge.command('state.read', {}).catch(reason => reason);
+  const pending = bridge.command('state.query', {}).catch(reason => reason);
   bridge.receive({type: 'response', id: sent[0].id, error: errorKey(apiError, 'stage:host.operationFailed')});
   const retainedError = await pending;
   assert.equal(retainedError.message, 'SESSION_WRITE_LOCKED');

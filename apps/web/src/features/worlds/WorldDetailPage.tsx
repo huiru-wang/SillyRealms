@@ -7,7 +7,7 @@ import {Link,useParams,useSearchParams} from 'react-router-dom';
 import {BookOpen,BookText,ChevronDown,ChevronLeft,ChevronRight,ChevronUp,Compass,Ellipsis,MessageCircle,Settings2,SlidersHorizontal} from 'lucide-react';
 import {WorldPresentation} from './WorldPresentation';
 import {presentationPreview} from './preview-cache';
-import {useSRAssetBaseUrl} from '@sillyrealms/sdk';
+import {useSRAssetBaseUrl} from '../../../../../packages/sr-sdk/src/asset-context';
 import {WorldAssetsProvider} from '../../world-assets';
 import {Modal} from '../../components/ui/Modal';
 import type {Character,WorldDetail,WorldVersionsView} from './api/worlds';

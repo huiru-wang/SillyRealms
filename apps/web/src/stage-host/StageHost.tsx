@@ -1,91 +1,175 @@
-import {useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {errorKey} from '../i18n/errors';
-import {useTranslation} from 'react-i18next';
-import {DEFAULT_LOCALE,isAppLocale} from '@sillyrealms/sdk/locale';
-import {readAppearance} from '../styles/theme';
-import {randomId} from '../random-id';
-import {stageURL} from '../stage-url';
-import {bindComposerButtons, type HostedComposerButton} from './composer-buttons';
-import {dispatchStageCommand} from './commands';
-import {stageErrorMessage} from '../../../../packages/sr-sdk/src/stage/feedback';
-import type {SessionEvent,StageCommand,StageSnapshot} from '../../../../packages/sr-sdk/src/stage-contract';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { currentLocale, i18n } from '../i18n/instance';
+import { readAppearance } from '../styles/theme';
+import { stageURL } from '../stage-url';
+import { randomId } from '../random-id';
+import type { SessionChannel } from '../transport/session-events';
+import type { SessionCapabilities } from '../../../../packages/sr-sdk/src/stage-contract';
+import type { WorldInfo } from '../../../../packages/sr-sdk/src/stage/context';
+import type { StageWorld } from '../features/worlds/stage-world';
+import { sessionOperations } from './commands';
+import { ApiError } from '../api';
 import styles from '../features/sessions/Sessions.module.css';
 
 export type StageRender = {
-  modules: {code: Record<string,string>; errors: Record<string,string>};
-  main?: string | null; rules: unknown[]; state: unknown; assetBaseUrl: string | null; debug: boolean;
+  world: WorldInfo;
+  modules: StageWorld['modules'];
+  stageModules: StageWorld['modules'];
+  main: string;
+  rules: StageWorld['rules'];
+  assetBaseUrl: string | null;
+  stageBaseUrl: string | null;
+  debug: boolean;
 };
 type Props = {
-  config: unknown; render: StageRender; snapshot: StageSnapshot; command: StageCommand;
-  subscribeEvents: (listener:(event:SessionEvent)=>void)=>()=>void;
-  onComposerButtons: (buttons: HostedComposerButton[]) => void;
-  fontSize: number; bottomInset: number; onNotice?: (message:string)=>void;
+  config: unknown;
+  render: StageRender;
+  channel: SessionChannel;
+  sessionId: string;
+  capabilities: SessionCapabilities;
+  fontSize: number;
+  onFailure: (error: string) => void;
 };
-/** Only iframe and MessagePort lifetime live here. Session execution survives a frame remount. */
-export function StageHost(props: Props){
-  const {t,i18n}=useTranslation('stage');
-  const locale=isAppLocale(i18n.resolvedLanguage)?i18n.resolvedLanguage:DEFAULT_LOCALE;
-  const latest=useRef({...props,t,locale});latest.current={...props,t,locale};
-  const displayError=(value:string)=>stageErrorMessage(value,key=>latest.current.t(key),key=>i18n.exists(key,{ns:'stage'}));
-  const frame=useRef<HTMLIFrameElement>(null),port=useRef<MessagePort|null>(null);
-  const [attempt,setAttempt]=useState(0),[error,setError]=useState(''),[mounted,setMounted]=useState(false);
-  const [source,setSource]=useState<{url:string;origin:string;nonce:string}|null>(null);
-  const onLoad=useRef<()=>void>(()=>{});
-  const send=(value:unknown)=>{try{port.current?.postMessage(value);}catch{/* Navigation invalidates a port; the next handshake installs a fresh one. */}};
-  const appearance=()=>send({type:'appearance',locale:latest.current.locale,fontSize:latest.current.fontSize,bottomInset:latest.current.bottomInset,...readAppearance()});
-  useLayoutEffect(()=>{
-    let disposed=false,connected=false,ready=false,timer:ReturnType<typeof setTimeout>|undefined;
-    let sourceValue:{url:string;origin:string;nonce:string};
-    setError('');setMounted(false);setSource(null);
-    let buttons: ReturnType<typeof bindComposerButtons> | undefined;
-    const close=()=>{buttons?.close();buttons=undefined;clearTimeout(timer);port.current?.close();port.current=null;connected=false;ready=false;};
-    const fail=(message:string)=>{if(disposed)return;close();setMounted(false);setError(message);};
-    try{const nonce=randomId(),url=stageURL(props.config,location.origin,nonce);sourceValue={url:url.href,origin:url.origin,nonce};}
-    catch(reason){setError(errorKey(reason,'stage:host.invalidAddress'));return;}
-    const publish=()=>{
-      appearance();send({type:'snapshot',snapshot:latest.current.snapshot});
-      send({type:'render',...latest.current.render});
+export function StageHost(props: Props) {
+  const latest = useRef(props);
+  latest.current = props;
+  const frame = useRef<HTMLIFrameElement>(null),
+    current = useRef<MessagePort | null>(null);
+  const [source, setSource] = useState<URL | null>(null);
+  const probe = useRef(() => {});
+  function appearance() {
+    current.current?.postMessage({
+      type: 'appearance',
+      locale: currentLocale(),
+      fontSize: latest.current.fontSize,
+      ...readAppearance(),
+    });
+  }
+  useLayoutEffect(() => {
+    const nonce = randomId(),
+      url = stageURL(props.config, location.origin, nonce);
+    let ready = false,
+      timer: ReturnType<typeof setTimeout>;
+    const pending = new Map<number, AbortController>();
+    const close = () => {
+      ready = false;
+      current.current?.close();
+      current.current = null;
+      clearTimeout(timer);
+      for (const ac of pending.values()) ac.abort();
+      pending.clear();
     };
-    const listener=(event:MessageEvent)=>{
-      if(disposed||connected||event.source!==frame.current?.contentWindow||event.origin!==sourceValue.origin||
-        event.data?.type!=='sr-ready'||event.data.nonce!==sourceValue.nonce)return;
-      connected=true;const channel=new MessageChannel();port.current=channel.port1;
-      buttons=bindComposerButtons(channel.port1,latest.current.onComposerButtons);
-      channel.port1.onmessage=async({data})=>{
-        if(disposed||port.current!==channel.port1||!data||typeof data!=='object')return;
-        if(data.type==='ready-ack'){ready=true;publish();}
-        else if(data.type==='page-mounted'){clearTimeout(timer);setMounted(true);}
-        else if(data.type==='composer-buttons'&&ready)buttons?.receive(data);
-        else if(data.type==='ui-error')fail(errorKey(data.message,'stage:host.componentFailed'));
-        else if(data.type==='sdk-error'||data.type==='message-error')latest.current.onNotice?.(errorKey(data.message,'stage:host.processingFailed'));
-        else if(data.type==='request'&&Number.isSafeInteger(data.id)&&data.id>0){
-          try{
-            if(new TextEncoder().encode(JSON.stringify(data)).byteLength>2*1024*1024)throw Error('stage:host.requestTooLarge');
-            const result=await dispatchStageCommand(latest.current.command,data.method,data.data??{});
-            if(!disposed&&port.current===channel.port1)channel.port1.postMessage({type:'response',id:data.id,data:result});
-          }catch(reason){if(!disposed&&port.current===channel.port1)channel.port1.postMessage({type:'response',id:data.id,error:errorKey(reason,'stage:host.operationFailed')});}
+    function timeout() {
+      clearTimeout(timer);
+      timer = setTimeout(() => latest.current.onFailure('STAGE_TIMEOUT'), 15000);
+    }
+    const listen = (e: MessageEvent) => {
+      if (
+        current.current ||
+        e.source !== frame.current?.contentWindow ||
+        e.origin !== url.origin ||
+        e.data?.type !== 'sr-ready' ||
+        e.data.nonce !== nonce
+      )
+        return;
+      const { port1, port2 } = new MessageChannel();
+      current.current = port1;
+      const ops = sessionOperations(props.sessionId, props.render.world.id, () => latest.current.capabilities);
+      port1.onmessage = async ({ data }) => {
+        if (current.current !== port1 || !data || typeof data !== 'object') return;
+        if (data.type === 'ready-ack' && !ready) {
+          ready = true;
+          appearance();
+          port1.postMessage({
+            type: 'init',
+            render: props.render,
+            capabilities: latest.current.capabilities,
+            connected: props.channel.connected,
+          });
+          return;
+        }
+        if (!ready) return;
+        if (data.type === 'mounted') {
+          clearTimeout(timer);
+          return;
+        }
+        if (data.type === 'root-error') {
+          clearTimeout(timer);
+          latest.current.onFailure(String(data.error));
+          return;
+        }
+        if (data.type === 'cancel') {
+          pending.get(data.id)?.abort();
+          return;
+        }
+        if (data.type !== 'request' || !Number.isSafeInteger(data.id) || data.id <= 0 || pending.has(data.id))
+          return;
+        const ac = new AbortController();
+        pending.set(data.id, ac);
+        try {
+          if (pending.size > 100 || new TextEncoder().encode(JSON.stringify(data)).byteLength > 2 * 1024 * 1024)
+            throw Error('REQUEST_LIMIT');
+          const result = await ops.dispatch(data.method, data.data, ac.signal);
+          if (!ac.signal.aborted) port1.postMessage({ type: 'response', id: data.id, data: result });
+        } catch (error) {
+          if (!ac.signal.aborted)
+            port1.postMessage({
+              type: 'response',
+              id: data.id,
+              error:
+                error instanceof ApiError
+                  ? error.errorCode
+                  : String(error instanceof Error ? error.message : error),
+              status: error instanceof ApiError ? error.status : undefined,
+            });
+        } finally {
+          if (pending.get(data.id) === ac) pending.delete(data.id);
         }
       };
-      channel.port1.start();
-      frame.current?.contentWindow?.postMessage({type:'sr-connect',nonce:sourceValue.nonce},sourceValue.origin,[channel.port2]);
+      frame.current?.contentWindow?.postMessage({ type: 'sr-connect', nonce }, url.origin, [port2]);
     };
-    onLoad.current=()=>{
-      if(disposed)return;close();setMounted(false);
-      timer=setTimeout(()=>fail('stage:host.connectionTimeout'),15000);
-      frame.current?.contentWindow?.postMessage({type:'sr-probe',nonce:sourceValue.nonce},sourceValue.origin);
+    probe.current = () => {
+      close();
+      timeout();
+      frame.current?.contentWindow?.postMessage({ type: 'sr-probe', nonce }, url.origin);
     };
-    window.addEventListener('message',listener);
-    const unsubscribe=props.subscribeEvents(event=>{if(ready)send({type:'event',event});});
-    const observer=new MutationObserver(appearance);observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-theme-id','style','class']});
-    timer=setTimeout(()=>fail('stage:host.loadTimeout'),15000);setSource(sourceValue);
-    return()=>{disposed=true;close();unsubscribe();observer.disconnect();onLoad.current=()=>{};window.removeEventListener('message',listener);};
-  },[props.config,props.subscribeEvents,attempt]);
-  useEffect(()=>{
-    const id=requestAnimationFrame(()=>send({type:'snapshot',snapshot:props.snapshot}));
-    return()=>cancelAnimationFrame(id);
-  },[props.snapshot]);
-  useEffect(()=>{appearance();},[props.fontSize,props.bottomInset,locale]);
-  useEffect(()=>{send({type:'render',...props.render});},[props.render]);
-  if(error)return <div className="stage-error" role="alert"><h2>{t('host.unavailable')}</h2><p>{displayError(error)}</p><button type="button" onClick={()=>setAttempt(value=>value+1)}>{t('host.reload')}</button></div>;
-  return <>{!mounted&&<p className="stage-loading" role="status">{t('host.loading')}</p>}{source&&<iframe ref={frame} key={source.nonce} className={styles.preview} title={t('host.title')} sandbox="allow-scripts allow-same-origin" src={source.url} onLoad={()=>onLoad.current()}/>}</>;
+    const off = props.channel.subscribe((event) => {
+      if (ready) current.current?.postMessage({ type: 'event', event });
+    });
+    const watch = props.channel.watch(() => {
+      if (ready) current.current?.postMessage({ type: 'connection', connected: props.channel.connected });
+    });
+    const observer = new MutationObserver(appearance);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['style', 'class', 'data-theme', 'data-theme-id'],
+    });
+    i18n.on('languageChanged', appearance);
+    window.addEventListener('message', listen);
+    timeout();
+    setSource(url);
+    return () => {
+      close();
+      off();
+      watch();
+      observer.disconnect();
+      i18n.off('languageChanged', appearance);
+      window.removeEventListener('message', listen);
+    };
+  }, [props.render, props.config, props.sessionId, props.channel]);
+  useEffect(appearance, [props.fontSize]);
+  useEffect(() => {
+    current.current?.postMessage({ type: 'configuration', capabilities: props.capabilities });
+  }, [props.capabilities]);
+  return source ? (
+    <iframe
+      ref={frame}
+      key={source.hash}
+      title="舞台"
+      className={styles.preview}
+      sandbox="allow-scripts allow-same-origin"
+      src={source.href}
+      onLoad={() => probe.current()}
+    />
+  ) : null;
 }

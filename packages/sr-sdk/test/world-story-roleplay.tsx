@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import '../src/world-story.css';
+import '../src/message-body.css';
 import {createRoot} from 'react-dom/client';
 import {MessageContent} from '../src/message-content';
 import {StoryContext,type MessageComponent,type StoryConfiguration} from '../src/story-context';
@@ -12,7 +12,7 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,250));
 const rule={id:'dice',roles:['user' as const,'assistant' as const],pattern:'DICE',replacement:{type:'component' as const,component:'Dice'}};
 const replace={id:'author',roles:['user' as const,'assistant' as const],pattern:'作者',replacement:{type:'html' as const,text:'<em>“作者替换”</em>'}};
 const Dice:MessageComponent=()=>{const [count,setCount]=useState(0);return <button id="dice" onClick={()=>setCount(n=>n+1)}>count:{count}</button>};Dice.srDisplay='inline';
-const config:StoryConfiguration={rules:[rule,replace],components:{Dice},state:{},ready:()=>{},match:async text=>({warning:false,matches:[rule,replace].flatMap(item=>{const start=text.indexOf(item.pattern);return start<0?[]:[{start,end:start+item.pattern.length,ruleId:item.id,replacement:item.replacement,match:item.pattern,groups:[],namedGroups:{}}]})})};
+const config:StoryConfiguration={rules:[rule,replace],components:{Dice},match:async text=>({warning:false,matches:[rule,replace].flatMap(item=>{const start=text.indexOf(item.pattern);return start<0?[]:[{start,end:start+item.pattern.length,ruleId:item.id,replacement:item.replacement,match:item.pattern,groups:[],namedGroups:{}}]})})};
 const root=createRoot(document.querySelector('#root')!);
 const show=(text:string,role:'user'|'assistant'='user')=>root.render(<StoryContext.Provider value={config}><div className="sr-story"><article className="sr-message"><MessageContent message={{id:'m',role,content:text}} runId="r"/></article></div></StoryContext.Provider>);
 async function run(){

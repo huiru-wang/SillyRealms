@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {worldAssetBaseUrl,safeImage} from '../src/features/worlds/resources.ts';
 import {worldPreviewURL} from '../src/features/worlds/preview-url.ts';
-import {worldStateQueries,readWorldState} from '../src/features/worlds/world-component-protocol.ts';
+import {previewPaths} from '../src/features/worlds/world-component-protocol.ts';
 import {parseTags,libraryReturn} from '../src/features/worlds/management.ts';
 import {readWorldDownload} from '../src/features/worlds/download.ts';
 import {createPreviewCompiler} from '../src/features/worlds/preview-compilation-cache.ts';
@@ -25,11 +25,10 @@ test('preview origins are isolated and HTTPS hosts cannot downgrade',()=>{
  assert.throws(()=>worldPreviewURL('http://localhost:5177','https://web.test','nonce'));
 });
 test('the host projects only requested global paths and rejects every write/scope escalation',()=>{
- assert.deepEqual(worldStateQueries('world.state.read',{entries:[{path:'weather.sky'}]}),[{path:'weather.sky',scope:'global'}]);
- assert.equal(readWorldState({weather:{sky:'clear'},private:'not requested'},'weather.sky'),'clear');
- assert.throws(()=>worldStateQueries('state.set',{entries:[]}));
- assert.throws(()=>worldStateQueries('world.state.read',{entries:[{path:'x',scope:'session'}]}));
- assert.throws(()=>worldStateQueries('world.state.read',{entries:[{path:'__proto__.x'}]}));
+ assert.deepEqual(previewPaths('world.queryGlobal',{paths:['weather.sky']}),['weather.sky']);
+ assert.throws(()=>previewPaths('state.update',{paths:[]}));
+ assert.throws(()=>previewPaths('world.queryGlobal',{paths:['x'],scope:'session'}));
+ assert.throws(()=>previewPaths('world.queryGlobal',{paths:['__proto__.x']}));
 });
 test('tag normalization is ordered and list navigation stays inside worlds',()=>{
  assert.deepEqual(parseTags(' 夜，海港\n夜, 山 '),['夜','海港','山']);

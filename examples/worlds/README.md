@@ -49,6 +49,9 @@ fog-harbor/
 │   ├── KeeperIntroduction.tsx
 │   ├── ArrivalPreview.tsx
 │   ├── HarborStage.tsx
+│   ├── WorldStory.tsx
+│   ├── LoadingText.tsx
+│   ├── ActionSuggestions.tsx
 │   └── HarborScene.tsx
 └── assets/
     ├── harbor.svg
@@ -91,7 +94,7 @@ SDK 将 scope 和 path 分开传递。例如 `useSRState('coins', 0)` 默认读�
 
 **世界卡写内容。** 角色、开局、世界书与状态定义都在 `world.json` 中。剧情状态只有 message scope，便于观察同一局故事中已发生的变化。没有长期记忆、视觉小说演出协议或自动角色代理等未实现功能。
 
-**组件负责展示。** `Introduction`、`KeeperIntroduction` 和 `ArrivalPreview` 分别演示世界、角色和开局的组件展示；旅人仍用 Markdown 介绍，灯塔开局未提供 presentation，直接预览其公开 content。`HarborStage` 用官方 `SR.WorldStory` 显示消息，再用 `useSRState` 显示平台提供的状态。它不另写消息历史、不模拟银币扣减、不创建输入框。
+**组件负责展示。** `Introduction`、`KeeperIntroduction` 和 `ArrivalPreview` 分别演示世界、角色和开局的组件展示；旅人仍用 Markdown 介绍，灯塔开局未提供 presentation，直接预览其公开 content。`HarborStage` 用官方 `随卡 WorldStory` 显示消息，再用 `useSRState` 显示平台提供的状态。它不另写消息历史、不模拟银币扣减、不创建输入框。
 
 **插图只改变显示。** `[CG:harbor]` 和 `[CG:lighthouse]` 由 `message_render` 匹配后显示成 `HarborScene`。标记本身不移动人物、不消费银币、不完成任务；状态仍依据实际叙事独立更新。
 

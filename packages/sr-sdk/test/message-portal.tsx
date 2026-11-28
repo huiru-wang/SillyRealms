@@ -11,7 +11,7 @@ const waitFor=async(predicate:()=>boolean)=>{for(let attempt=0;attempt<10;attemp
 const rule={id:'dice',roles:['assistant' as const],pattern:'DICE',replacement:{type:'component' as const,component:'Dice'}};
 const Dice:MessageComponent=()=>{const [count,setCount]=useState(0),asset=useSRAssetUrl('sr-asset://assets/images/dice.webp'),empty=useSRAssetUrl(null);return <button id="dice" data-asset={asset} data-empty={empty===null} onClick={()=>setCount(n=>n+1)}>count:{count}</button>};
 Dice.srDisplay='inline';
-const config:StoryConfiguration={rules:[rule],components:{Dice},state:{},ready:()=>{},match:async text=>{if(text.includes('FAIL'))throw Error('failure');const start=text.indexOf('DICE');return {warning:false,matches:start<0?[]:[{start,end:start+4,ruleId:'dice',replacement:rule.replacement,match:'DICE',groups:[],namedGroups:{}}]}}};
+const config:StoryConfiguration={rules:[rule],components:{Dice},match:async text=>{if(text.includes('FAIL'))throw Error('failure');const start=text.indexOf('DICE');return {warning:false,matches:start<0?[]:[{start,end:start+4,ruleId:'dice',replacement:rule.replacement,match:'DICE',groups:[],namedGroups:{}}]}}};
 const root=createRoot(document.querySelector('#root')!);
 const base='http://127.0.0.1:5189/api/v1/worlds/card-one/resources/';
 const show=(text:string,configuration=config,baseUrl=base)=>root.render(<SRAssetProvider baseUrl={baseUrl}><StoryContext.Provider value={configuration}><MessageContent message={{id:'m',role:'assistant',content:text}} runId="r"/></StoryContext.Provider></SRAssetProvider>);

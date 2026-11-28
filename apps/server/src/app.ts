@@ -3,7 +3,6 @@ import { localWebOrigins } from '../../../scripts/local-network.mjs';
 import { runtimeConfig } from './http/runtime-config.js';
 import type { EventHub } from './infrastructure/events/event-hub.js';
 import { requireSessionAccess, type SessionAccessCheck } from './http/session-access.js';
-import { characterSpriteAvailable, resolvePostprocessPrompts } from './modules/presets/service.js';
 import { errorHandler, failure, success } from './http/response.js';
 import { createModelRoutes } from './routes/models.js';
 import { createReplyAssistRoutes } from './routes/reply-assist.js';
@@ -61,13 +60,7 @@ export function createApp({ events, services, usecases, canAccessSession, webOri
     if (id === undefined) return success(c, deployment);
 
     await requireSessionAccess(services.sessions, id, c.req.raw, canAccessSession, shutdown.signal);
-    const session = services.sessions.require(id);
-    const prompts = resolvePostprocessPrompts(services.presets.require(session.runtimeConfig.narrativePresetId).config);
-    const catalog = services.worlds.getCharacterSpriteCatalog(session.worldId);
-    return success(c, {
-      ...deployment,
-      capabilities: { characterSprite: { available: characterSpriteAvailable(prompts, catalog.items.length) } },
-    });
+    return success(c, { ...deployment, defaultStageWorldId: services.defaultStageWorldId });
   });
   app.route('/api/v1/presets', createPresetRoutes(services.presets, usecases.deletePreset));
   app.route('/api/v1/api-model-configs', createModelRoutes(

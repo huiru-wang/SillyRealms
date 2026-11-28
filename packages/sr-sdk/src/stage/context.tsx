@@ -1,57 +1,233 @@
-import {createContext, useContext, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode} from 'react';
-import type {ActionSuggestionsState, StageSnapshot, StateScope, StateValue} from '../stage-contract.js';
-import type {SRWorldStateAPI} from '../world-state.js';
-import {StageRuntime, stateValue, type SRSessionAPI, type SRStateAPI} from './runtime.js';
-import type {SRComposerButton, StageComposerButtons} from './composer-buttons.js';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { statePathParts } from '../state-validation.ts';
+import { resolveSRAssetUrl } from '../asset-url.ts';
+import type { ReadStatus, SessionView, Sprite, Target, Value, WorldView } from '../stage-contract.ts';
+import type { ComposerButton, SessionRuntime } from './runtime.ts';
 
-const ButtonsContext = createContext<StageComposerButtons | null>(null);
-const RuntimeContext = createContext<StageRuntime | null>(null);
-
-/** Internal frame entry: author modules receive only the hooks and command interfaces. */
-export function StageProvider({runtime, buttons, children}: {runtime: StageRuntime; buttons: StageComposerButtons; children: ReactNode}) {
-  return <RuntimeContext.Provider value={runtime}>
-    <ButtonsContext.Provider value={buttons}>{children}</ButtonsContext.Provider>
-  </RuntimeContext.Provider>;
+export const RuntimeContext = createContext<SessionRuntime | null>(null);
+export const WorldContext = createContext<WorldView | null>(null);
+export type WorldInfo = Pick<WorldView, 'id' | 'name' | 'characters' | 'stateRoots'>;
+export function worldView(
+  info: WorldInfo,
+  worldBase: string | null,
+  stageBase: string | null,
+  queryGlobal: WorldView['queryGlobal']
+): WorldView {
+  return {
+    ...info,
+    async queryGlobal(paths, options) {
+      if (
+        !Array.isArray(paths) ||
+        paths.length > 100 ||
+        paths.some((path) => typeof path !== 'string' || path.length > 2048 || !statePathParts(path))
+      )
+        throw Error('INVALID_STATE_PATH');
+      return queryGlobal(paths, options);
+    },
+    assetUrl: (ref, source) => resolveSRAssetUrl(ref, source === 'stage' ? stageBase : worldBase),
+  };
 }
-export function useSRComposerButtons(buttons: readonly SRComposerButton[]): void {
-  const registry = useContext(ButtonsContext);
-  const owner = useRef(Symbol());
-  if (!registry) throw Error('SR stage provider unavailable');
-  useLayoutEffect(() => () => registry.release(owner.current), [registry]);
-  useLayoutEffect(() => { registry.update(owner.current, buttons); });
+export function useSRWorld() {
+  const world = useContext(WorldContext);
+  if (!world) throw Error('WORLD_UNAVAILABLE');
+  return world;
 }
-
-function useRuntime(): StageRuntime {
+function useRuntime() {
   const runtime = useContext(RuntimeContext);
-  if (!runtime) throw Error('SR stage provider unavailable');
+  if (!runtime) throw Error('SESSION_UNAVAILABLE');
   return runtime;
 }
-export function useSRStageSnapshot(): StageSnapshot {
-  const runtime = useRuntime();
-  return useSyncExternalStore(runtime.observe, runtime.getSnapshot, runtime.getSnapshot);
+export function useSRSession(): SessionView {
+  const r = useRuntime();
+  const status = useSyncExternalStore(r.watch, () => r.status);
+  const capabilities = useSyncExternalStore(r.watch, () => r.capabilities);
+  return useMemo(
+    () => ({ status, capabilities, runs: r.runs, events: r.events, send: r.send, setDraft: r.setDraft }),
+    [r, status, capabilities]
+  );
 }
-/** Read the Host projection through the existing stage store; rendering never restores suggestions. */
-export function useSRActionSuggestions(): ActionSuggestionsState { return useSRStageSnapshot().suggestions; }
-export function useSRSession(): SRSessionAPI { return useRuntime().session; }
-export function useSRStateAPI(): SRStateAPI { return useRuntime().state; }
-export function useSRHistory() {
-  const runtime = useRuntime();
-  const snapshot = useSRStageSnapshot();
-  return useMemo(() => ({
-    runs: snapshot.runs, ...snapshot.history, ...runtime.history,
-  }), [runtime, snapshot.runs, snapshot.history]);
+export function useSRStateAPI() {
+  return useRuntime().state;
 }
-export function useSRState<T extends StateValue>(path: string, defaultValue: T, options?: {scope?: StateScope}) {
-  const runtime = useRuntime(), snapshot = useSRStageSnapshot(), scope = options?.scope ?? 'message';
-  const value = stateValue(snapshot.state, scope, path);
-  return [value === undefined ? defaultValue : value as T, (next: T) => runtime.state.updateState(path, next, scope)] as const;
+const noWatch = () => () => {};
+export function useSRState(path: string, target: Target = { scope: 'message' }) {
+  const runtime = useContext(RuntimeContext),
+    world = useSRWorld();
+  const { scope } = target,
+    entryId = target.scope === 'message' ? target.entryId : undefined;
+  if (!runtime && scope !== 'global') throw Error('STATE_SCOPE_NOT_ALLOWED');
+  const identity = useSyncExternalStore(runtime?.watch ?? noWatch, () =>
+    runtime
+      ? JSON.stringify([
+          runtime.connected,
+          runtime.stateRevision,
+          scope === 'message' && !entryId ? runtime.tip : null,
+        ])
+      : ''
+  );
+  const [view, setView] = useState<ReadStatus & { value: Value | undefined }>({
+    loading: true,
+    error: null,
+    value: undefined,
+  });
+  const pending = useRef<AbortController | null>(null);
+  const owner: Target = useMemo(() => (scope === 'message' ? { scope, entryId } : { scope }), [scope, entryId]);
+  const refresh = useCallback(async () => {
+    pending.current?.abort();
+    const read = new AbortController();
+    pending.current = read;
+    setView((v) => ({ ...v, loading: true, error: null }));
+    try {
+      const rows = runtime
+        ? await runtime.state.query(owner, [path], read)
+        : await world.queryGlobal([path], read);
+      if (!read.signal.aborted) setView({ value: rows[0]?.value, error: null, loading: false });
+    } catch (reason) {
+      if (!read.signal.aborted) setView({ value: undefined, error: reason as Error, loading: false });
+    }
+  }, [runtime, world, owner, path]);
+  useEffect(() => {
+    const off = runtime?.events.subscribe(['state.changed'], (e) => {
+      if (
+        e.data.scope === scope &&
+        (!e.data.path ||
+          e.data.path === path ||
+          path.startsWith(e.data.path + '.') ||
+          e.data.path.startsWith(path + '.'))
+      )
+        void refresh();
+    });
+    void refresh();
+    return () => {
+      off?.();
+      pending.current?.abort();
+    };
+  }, [runtime, refresh, identity, path, scope]);
+  return {
+    ...view,
+    refresh,
+    ...(runtime ? { set: async (value: Value) => (await runtime.state.update(owner, [{ path, value }]))[0] } : {}),
+  };
 }
-export function useSRWorldStateAPI(): SRWorldStateAPI {
-  const state = useSRStateAPI();
-  return useMemo(() => ({
-    getState: (path: string) => state.getState(path, 'global'),
-    batchGetState: (entries: Array<{path: string; scope?: 'global'}>) =>
-      state.batchGetState(entries.map(entry => ({path: entry.path, scope: 'global' as const})))
-        .then(values => values.map(value => ({...value, scope: 'global' as const}))),
-  }), [state]);
+export function useSRComposerButtons(buttons: readonly ComposerButton[]) {
+  const r = useRuntime(),
+    group = useRef(Symbol()),
+    current = useRef(buttons);
+  useLayoutEffect(() => {
+    current.current = buttons;
+  });
+  const labels = JSON.stringify(buttons.map((b) => b.label));
+  useLayoutEffect(() => {
+    const names: string[] = JSON.parse(labels);
+    r.buttons.set(
+      group.current,
+      names.map((label, i) => ({ label, onClick: () => current.current[i]?.onClick() }))
+    );
+    r.changed();
+  }, [r, labels]);
+  useLayoutEffect(
+    () => () => {
+      r.buttons.delete(group.current);
+      r.changed();
+    },
+    [r]
+  );
+}
+function useOutput(kind: 'characterSprite' | 'actionSuggestions') {
+  const r = useRuntime();
+  const connection = useSyncExternalStore(r.watch, () => r.connected);
+  const [result, setResult] = useState<
+    { items: readonly string[] | readonly Sprite[]; messageId: string | null } & ReadStatus
+  >({ items: [], messageId: null, loading: true, error: null });
+  useEffect(() => {
+    let request: AbortController | undefined, execution: string | undefined;
+    const clear = (messageId: string | null) => setResult({ items: [], messageId, loading: false, error: null });
+    async function read() {
+      request?.abort();
+      const ac = new AbortController();
+      request = ac;
+      try {
+        const page = await r.runs.query({ limit: 1 }, ac);
+        if (ac.signal.aborted) return;
+        const run = page.items[0],
+          message = run?.messages.at(-1);
+        execution = run?.assistantEntryId;
+        const output =
+          message?.role === 'assistant' && message.id === execution ? run.capabilities[kind] : undefined;
+        setResult({
+          items: output && ['success', 'partial_success'].includes(output.status) ? output.items : [],
+          messageId: message?.id ?? null,
+          error: null,
+          loading: false,
+        });
+      } catch (reason) {
+        if (!ac.signal.aborted) setResult({ items: [], messageId: null, error: reason as Error, loading: false });
+      }
+    }
+    // A submission receipt and run.created may arrive in either order.
+    const stopWatching = r.watch(() => {
+      if (!r.active || r.active.assistantEntryId === execution) return;
+      request?.abort();
+      execution = r.active.assistantEntryId;
+      clear(r.latestUserId);
+    });
+    const off = r.events.subscribe(
+      [
+        'message.deleted',
+        'character_sprite.changed',
+        'action_suggestions.created',
+        'run.completed',
+        'run.stopped',
+      ],
+      (e) => {
+        if (e.event === 'message.deleted') {
+          request?.abort();
+          execution = e.data.assistantEntryId;
+          clear(null);
+        } else if (e.event === 'run.stopped' || e.event === 'run.completed') {
+          if (!execution || execution === e.data.assistantEntryId) void read();
+        } else if (
+          e.event === (kind === 'characterSprite' ? 'character_sprite.changed' : 'action_suggestions.created')
+        ) {
+          if (!execution || execution === e.data.messageId) {
+            request?.abort();
+            execution = e.data.messageId;
+            setResult({ messageId: execution, items: e.data.items, error: null, loading: false });
+          }
+        }
+      }
+    );
+    if (connection) void read();
+    return () => {
+      request?.abort();
+      off();
+      stopWatching();
+    };
+  }, [r, kind, connection]);
+  return result;
+}
+export function useSRCharacterSprites() {
+  const { items, ...rest } = useOutput('characterSprite'),
+    world = useSRWorld();
+  return {
+    ...rest,
+    items: (items as readonly Sprite[]).map((i) => ({
+      ...i,
+      name: world.characters.find((c) => c.id === i.characterId)?.name ?? i.characterId,
+    })),
+  };
+}
+export function useSRActionSuggestions() {
+  const { items, loading, error } = useOutput('actionSuggestions');
+  return { items: items as readonly string[], loading, error };
 }

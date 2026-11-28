@@ -81,9 +81,3 @@ export default function HostPreview() {
     presentation="isolated" density="reading" showStyleWarning />;
 }
 ```
-
-## @sillyrealms/sdk/world-story.css
-
-宿主构建时用静态导入 `import '@sillyrealms/sdk/world-story.css';` 提供官方正文样式。当前会话 frame 已加载此样式，卡内直接渲染 `<SR.WorldStory />` 即可。本子路径是样式文件，没有 JavaScript 函数或返回值。
-
-全部公开子路径见[包导出表](../../packages/sr-sdk/package.json)，卡内模块允许列表见[组件编译规则](../../packages/sr-ui-compiler/src/modules.ts)。

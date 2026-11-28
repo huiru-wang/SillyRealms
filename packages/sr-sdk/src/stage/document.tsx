@@ -1,12 +1,9 @@
-import {WorldDocumentRenderer as DocumentContent} from '../world-document/WorldDocumentRenderer.js';
+import {useMemo} from 'react';
+import {renderWorldDocument} from '../world-document/render.js';
+import {useSRAssetBaseUrl} from '../asset-context.js';
 
-export type WorldDocumentRendererProps = {
-  content: string;
-  density?: 'reading' | 'chat';
-  className?: string;
-};
-
-/** The Stage is already isolated. Documents render within it, never in a nested iframe. */
-export function WorldDocumentRenderer({content, density = 'reading', className = ''}: WorldDocumentRendererProps) {
-  return <DocumentContent content={content} presentation="inline" density={density} className={className}/>;
+export function WorldDocumentRenderer({content,density='reading',className}:{content:string;density?:'reading'|'chat';className?:string}) {
+  const assetBaseUrl=useSRAssetBaseUrl();
+  const rendered=useMemo(()=>renderWorldDocument(content,{profile:'document',assetBaseUrl}),[content,assetBaseUrl]);
+  return <div data-density={density} className={className} dangerouslySetInnerHTML={{__html:rendered.head+rendered.html}}/>;
 }

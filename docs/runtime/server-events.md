@@ -1,6 +1,6 @@
 # Server 会话事件
 
-Server 的叙事用例和会话 SSE 共用一个 EventHub。业务消息遵循 Server 自有契约，pi 只负责 SDK 适配；消息结算属于 `usecases/narrative/`，传输位于 `infrastructure/events/`。本页定义服务端事件；各前端能力按已接入的契约消费。Web 宿主消费立绘事件，并通过现有会话事件订阅转发给舞台。
+Server 的叙事用例和会话 SSE 共用一个 EventHub。业务消息遵循 Server 自有契约，pi 只负责 SDK 适配；消息结算属于 `usecases/narrative/`，传输位于 `infrastructure/events/`。本页定义服务端事件；各前端能力按已接入的契约消费。Host 完整转发会话事件，立绘由舞台内组件读取。
 
 EventHub 按 sessionId 同步通知监听器。事件仅包含 event 和 JSON 对象 data；不生成 SSE `id:`，没有确认或回放。单个订阅者失败不影响业务执行或其他连接。SSE 不读取数据库、不判断运行是否结束。
 
@@ -277,4 +277,4 @@ SSE 不重复传输行错误诊断。部分成功时仍发送完整有效数组�
 | reply_assist.completed | snapshot.content 为完整草稿，整体替换缓冲 |
 | reply_assist.stopped | stop_reason 及 snapshot.content，保留可用的部分正文 |
 
-受理前的错误由 HTTP 返回。终态在会话锁释放后发布，断线后草稿没有历史回放。宿主不向 Stage 转发这三个事件。
+受理前的错误由 HTTP 返回。终态在会话锁释放后发布，断线后草稿没有历史回放。Host 完整转发这三个事件，只有发起 Composer 按 requestId 自动写入本地草稿。

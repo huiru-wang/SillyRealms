@@ -1,3 +1,4 @@
+import {worldInfo} from './stage-world';
 import {useEffect,useState} from 'react';
 import {compileComponents} from '../../../../../packages/sr-ui-compiler/src/index';
 import {Modal} from '../../components/ui/Modal';
@@ -27,7 +28,7 @@ function PreviewPool({world,active,dialog,dialogOpen,onCloseDialog}:Props) {
   useEffect(()=>()=>source.dispose(),[source]);
   return <>{retained.map(item=>{
     const visible=item.surface==='dialog'?item.id===dialog?.id:item.id===active?.id;
-    const preview=<WorldComponentView worldId={world.id} entry={item.entry} title={item.title}
+    const preview=<WorldComponentView worldInfo={worldInfo(world)} worldId={world.id} entry={item.entry} title={item.title}
       active={visible&&(item.surface==='dialog'||!dialogOpen)} dialog={item.surface==='dialog'} load={source.read}/>;
     const key=JSON.stringify([item.id,item.entry]);
     // The retained portal never changes container or DOM position, so closing

@@ -1,0 +1,61 @@
+{
+  "spec_version": "0.2",
+  "data": {
+    "name": "SillyRealms 官方舞台",
+    "stage_component": "Stage",
+    "characters": [
+      {
+        "id": "player",
+        "name": "旅人",
+        "player_selectable": true,
+        "content": "旅人由玩家扮演。"
+      }
+    ],
+    "openings": [
+      {
+        "id": "start",
+        "name": "启程",
+        "content": "旅程从这里开始。"
+      }
+    ],
+    "publication": {
+      "package_id": "7e0d18fa-920b-4732-b95b-32884ba59e44",
+      "authors": [
+        {
+          "name": "SillyRealms"
+        }
+      ],
+      "release": {
+        "version": "1.0.0",
+        "published_at": "2026-11-28T00:00:00Z",
+        "notes": "首发会话舞台。"
+      }
+    },
+    "components": [
+      {
+        "id": "Stage",
+        "path": "sr-asset://components/Stage.tsx"
+      },
+      {
+        "id": "WorldStory",
+        "path": "sr-asset://components/WorldStory.tsx"
+      },
+      {
+        "id": "ActionSuggestions",
+        "path": "sr-asset://components/ActionSuggestions.tsx"
+      },
+      {
+        "id": "Portraits",
+        "path": "sr-asset://components/Portraits.tsx"
+      },
+      {
+        "id": "StatePanel",
+        "path": "sr-asset://components/StatePanel.tsx"
+      },
+      {
+        "id": "LoadingText",
+        "path": "sr-asset://components/LoadingText.tsx"
+      }
+    ]
+  }
+}

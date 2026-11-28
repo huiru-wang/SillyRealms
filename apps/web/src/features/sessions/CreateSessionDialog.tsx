@@ -1,3 +1,4 @@
+import {CapabilityFields,initialCapabilities} from './CapabilityFields';
 import {errorKey} from '../../i18n/errors.ts';
 import {useTranslation} from 'react-i18next';
 import {i18n} from '../../i18n/instance.ts';
@@ -39,9 +40,10 @@ export function CreateSessionDialog({onClose,worldId:initialWorldId,lockedWorld=
  const openings=world.value?.item.openings??[];
  const selectedOpening=openings.find(item=>item.id===opening);
  const valid=world.value?.item.id===worldId&&!!selectedOpening&&roles.some(c=>c.id===character)&&presets.presets.some(p=>p.id===preset)&&!!models.page?.items.some(m=>m.id===model);
+ const [capabilities,setCapabilities]=useState(initialCapabilities);
  const submit=async()=>{
   if(!valid||pending.current)return;pending.current=true;setBusy(true);setError('');
-  const input={worldId,openingId:opening,userCharacterId:character,runtimeConfig:{narrativePresetId:preset,apiModelConfigId:model,replyAssistPresetId:replyPreset},...(title.trim()?{title:title.trim()}: {})};
+  const input={worldId,openingId:opening,userCharacterId:character,runtimeConfig:{...capabilities,narrativePresetId:preset,apiModelConfigId:model,replyAssistPresetId:replyPreset},...(title.trim()?{title:title.trim()}: {})};
   const key=JSON.stringify(input);
   if(creationRequest.current?.key!==key)creationRequest.current={key,id:randomId()};
   const body={...input,id:creationRequest.current.id};
@@ -63,7 +65,7 @@ export function CreateSessionDialog({onClose,worldId:initialWorldId,lockedWorld=
    <div><dt>{i18n.t("sessions:currentOpening")}</dt><dd>{worldContext.openingName}</dd></div>
    <div><dt>{i18n.t("sessions:playAs")}</dt><dd><span className={worldStyles.startAvatar} aria-hidden="true"><WorldAssetImage worldId={worldId} source={selectedRole?.avatar}/></span><span>{selectedRole?.name??i18n.t("sessions:loadingCharacters")}</span></dd></div>
   </dl><p>{i18n.t("sessions:openingConfirmation")}</p></>:<p>{i18n.t("sessions:createDescription")}</p>}
-  <div className="editor-form">
+  <div className="editor-form"><CapabilityFields value={capabilities} onChange={setCapabilities} disabled={busy}/>
    {!worldContext&&<><label>{i18n.t("common:title")}<Input aria-label={i18n.t("sessions:title")} value={title} disabled={busy} onChange={e=>setTitle(e.target.value)} placeholder={i18n.t("sessions:optional")}/></label>
    <label>{i18n.t("common:world")}<Select aria-label={i18n.t("common:world")} value={worldId} disabled={busy||lockedWorld} onChange={e=>{setWorldId(e.target.value);setOpening('');setCharacter('');setPreset('');setReplyPreset(null);setModel('');setError('');}}><option value="">{i18n.t("sessions:chooseWorld")}</option>{worldId&&!worlds.page?.items.some(w=>w.id===worldId)&&<option value={worldId}>{world.value?.item.name??i18n.t("sessions:currentWorld")}</option>}{worlds.page?.items.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</Select></label>
    <label>{i18n.t("sessions:opening")}<Select aria-label={i18n.t("sessions:openingLabel")} value={opening} disabled={busy||world.loading} onChange={e=>setOpening(e.target.value)}><option value="">{i18n.t("sessions:chooseOpening")}</option>{openings.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</Select></label>

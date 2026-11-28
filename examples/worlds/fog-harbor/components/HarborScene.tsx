@@ -1,5 +1,5 @@
 import React from 'react';
-import {useSRAssetUrl} from '@sillyrealms/sdk';
+import {useSRWorld} from '@sillyrealms/sdk';
 import type {MessageComponentProps} from '@sillyrealms/sdk';
 
 // Only these two authored resources can be selected by a message marker.
@@ -11,7 +11,7 @@ const scenes = {
 export default function HarborScene({groups}: MessageComponentProps) {
   const key = groups[0];
   const scene = key === 'harbor' || key === 'lighthouse' ? scenes[key] : null;
-  const src = useSRAssetUrl(scene?.asset ?? null);
+  const src = useSRWorld().assetUrl(scene?.asset ?? null);
   if (!scene || !src) return null;
   return <figure style={{margin: '0 0 22px', overflow: 'hidden', borderRadius: 12, border: '1px solid var(--sr-story-line, #dce2dd)'}}>
     <img src={src} alt={scene.title + '的原创场景插图'} style={{display: 'block', width: '100%', maxWidth: '100%', height: 'clamp(130px, 20vw, 220px)', objectFit: 'cover', margin: 0, borderRadius: 0}}/>

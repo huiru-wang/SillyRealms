@@ -4,7 +4,7 @@
 
 Server 在现有会话上提供按预设整理上下文、可选一次摘要调用、一次正文调用、正文/公开 reasoning/工具请求增量和显式停止。用户受理时先保存；助手完整或部分公开内容在正常结束、失败或停止时独立结算。用户、成功摘要及助手各自保存，不使用跨模型调用的整体事务。SSE 只使用 Server 自有契约，外部仅发布一次 run 总 usage，异常终态仅使用 stop_reason。
 
-现有 Web 运行页的实现见 [运行接入](web-runtime.md)。前端需另行适配 v15 契约。Server 处理正文尾部的状态 JSONL、行动建议数组和独立角色立绘 JSONL 快照；执行状态保存在 runs，独占启动时收尾遗留活动轮。SSE 传递实时输出。
+现有 Web 运行页的实现见 [运行接入](web-runtime.md)。前端直接消费 Run 查询与原生会话事件。Server 处理正文尾部的状态 JSONL、行动建议数组和独立角色立绘 JSONL 快照；执行状态保存在 runs，独占启动时收尾遗留活动轮。SSE 传递实时输出。
 
 会话创建由独立 create-session 用例完成开局选择、{{user}} 替换、session/message 初始状态和首条 assistant 消息的一次事务保存，只发 session.created。首条消息是普通 run 分组的一部分，不分类；其正文参与后续历史，状态被后继继承。服务端按应用开局覆盖后的 message 快照逐根写入 Run.capabilities.stateUpdate.updates，每行保存成功状态、根路径及完整值。有更新时状态为 success，空快照为 no_updates。行动建议保存为 no_suggestions 和空数组，模型请求计数为零。开局不自动创建持久立绘结果。
 
@@ -72,7 +72,7 @@ run.completed 要求模型正常 done、finishReason=stop、无工具请求、�
 
 ## 消息与计量
 
-SQLite v15 使用 runs 和 entries。每次发送先预留 assistantEntryId。Run 保存执行状态、终止原因、分页键、时间、能力和请求指标。entry 维护轮次归属、父链、正文和有效消息状态。用户与开场消息完整性为 complete，助手可为 complete 或 partial，摘要的 status 为 null。
+SQLite v16 使用 runs 和 entries。每次发送先预留 assistantEntryId。Run 保存执行状态、终止原因、分页键、时间、能力和请求指标。entry 维护轮次归属、父链、正文和有效消息状态。用户与开场消息完整性为 complete，助手可为 complete 或 partial，摘要的 status 为 null。
 
 开场 Run 直接完成。正常发送的写入顺序为用户、可选摘要、可选助手。助手可以只有公开思考或工具片段。中断且没有公开内容时，预留的助手 ID 仍属于本次执行，详情只显示用户。
 

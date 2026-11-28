@@ -75,11 +75,13 @@ export const runtimeConfigSchema = z.object({
   apiModelConfigId: identifier,
   replyAssistPresetId: identifier.nullable(),
   replyAssistGoal: z.string().max(2000),
+  characterSprites: z.boolean(), actionSuggestions: z.boolean(), replyAssist: z.boolean(),
   fontSize: z.number().int().min(13).max(21),
 }).strict();
 const initialRuntimeConfig = runtimeConfigSchema.extend({
   replyAssistPresetId: runtimeConfigSchema.shape.replyAssistPresetId.default(null),
   replyAssistGoal: runtimeConfigSchema.shape.replyAssistGoal.default(''),
+  characterSprites: z.boolean().default(true), actionSuggestions: z.boolean().default(true), replyAssist: z.boolean().default(true),
   fontSize: runtimeConfigSchema.shape.fontSize.default(16),
 });
 export const createSessionSchema = z.object({

@@ -1,5 +1,7 @@
+import WorldStory from './WorldStory';
+import ActionSuggestions from './ActionSuggestions';
 import React from 'react';
-import {SR, useSRActionSuggestions, useSRAssetUrl, useSRComposerButtons, useSRSession, useSRStageSnapshot, useSRState} from '@sillyrealms/sdk';
+import {SR, useSRActionSuggestions, useSRWorld, useSRComposerButtons, useSRSession, useSRState} from '@sillyrealms/sdk';
 
 // The platform owns the conversation and composer. This component only combines
 // the official story and action components with three reactive state roots.
@@ -40,23 +42,20 @@ const styles = `
 `;
 
 export default function HarborStage() {
-  const snapshot = useSRStageSnapshot();
   const {items} = useSRActionSuggestions();
   const session = useSRSession();
-  const portrait = useSRAssetUrl('sr-asset://assets/traveler.svg');
-  const [coins] = useSRState<number>('coins', 0);
-  const [clues] = useSRState<string[]>('clues', []);
-  const [quest] = useSRState<string>('quest', '');
+  const portrait = useSRWorld().assetUrl('sr-asset://assets/traveler.svg');
+  const {value:coins,loading:coinsLoading,error:coinsError}=useSRState('coins');
+  const {value:clues,loading:cluesLoading,error:cluesError}=useSRState('clues');
+  const {value:quest,loading:questLoading,error:questError}=useSRState('quest');
   const [notesOpen, setNotesOpen] = React.useState(false);
-  const ready = !snapshot.stateLoading && !snapshot.stateError;
+  const ready = !coinsLoading && !cluesLoading && !questLoading && !coinsError && !cluesError && !questError;
   const knownClues = Array.isArray(clues) ? clues.filter(item => typeof item === 'string') : [];
 
   // This fills an editable draft; it does not send a message or change state.
   useSRComposerButtons([{
-    id: 'inspect-letter',
     label: '看看信封',
-    disabled: !snapshot.connected || snapshot.sending || !!snapshot.activeRunId || snapshot.history.loading,
-    onClick: () => session.setDraft('我仔细查看信封上的地址与灯塔印记，再向林舟询问它的来历。'),
+    onClick: async () => {await session.setDraft('我仔细查看信封上的地址与灯塔印记，再向林舟询问它的来历。');},
   }]);
 
   return <main className="fh-stage">
@@ -69,19 +68,19 @@ export default function HarborStage() {
         </svg>
         <div><h1>雾港来信</h1><p className="fh-stage-subtitle">A LETTER IN THE FOG</p></div>
       </div>
-      <span className="fh-stage-status">{snapshot.connected ? snapshot.activeRunId ? '故事正在继续' : '灯还亮着' : '正在连接故事'}</span>
+      <span className="fh-stage-status">{session.status!=='unknown' ? session.status==='generating' ? '故事正在继续' : '灯还亮着' : '正在连接故事'}</span>
       <button className="fh-notes-toggle" type="button" aria-controls="harbor-notebook" aria-expanded={notesOpen} onClick={() => setNotesOpen(value => !value)}>
         {notesOpen ? '收起手记' : '旅人手记'}
       </button>
     </header>
     <div className="fh-stage-body">
       <div className="fh-reading">
-        <section className="fh-story" aria-label="雾港的故事"><SR.WorldStory showState={false}/></section>
-        {items.length > 0 && <div className="fh-actions"><SR.ActionSuggestions/></div>}
+        <section className="fh-story" aria-label="雾港的故事"><WorldStory/></section>
+        {items.length > 0 && <div className="fh-actions"><ActionSuggestions/></div>}
       </div>
       <aside className="fh-notes" id="harbor-notebook" data-open={notesOpen} aria-label="旅人手记">
         <div className="fh-notes-heading">{portrait && <img src={portrait} alt=""/>}<div><h2>旅人手记</h2><p>THE TRAVELER'S NOTES</p></div></div>
-        {snapshot.stateError && <p className="fh-notes-error" role="status">手记暂时无法同步，请稍后重试。</p>}
+        {(coinsError || cluesError || questError) && <p className="fh-notes-error" role="status">手记暂时无法同步，请稍后重试。</p>}
         <p className="fh-notes-label">此刻的目标</p>
         <p className="fh-notes-goal">{ready && typeof quest === 'string' && quest ? quest : '正在翻开手记…'}</p>
         <div className="fh-notes-divider"/>

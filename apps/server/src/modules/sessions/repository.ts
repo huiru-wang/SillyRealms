@@ -21,6 +21,7 @@ function encodeConfig(config: SessionRuntimeConfig) {
   return encodeJson({
     narrative_preset_id: config.narrativePresetId, api_model_config_id: config.apiModelConfigId,
     reply_assist_preset_id: config.replyAssistPresetId, reply_assist_goal: config.replyAssistGoal,
+    character_sprites: config.characterSprites, action_suggestions: config.actionSuggestions, reply_assist: config.replyAssist,
     font_size: config.fontSize,
   }, 'object');
 }
@@ -32,6 +33,7 @@ function decodeSession(row: Record<string, unknown>): SessionRow {
     runtime_config: runtimeConfigSchema.parse({
       narrativePresetId: config.narrative_preset_id, apiModelConfigId: config.api_model_config_id,
       replyAssistPresetId: config.reply_assist_preset_id, replyAssistGoal: config.reply_assist_goal,
+      characterSprites: config.character_sprites, actionSuggestions: config.action_suggestions, replyAssist: config.reply_assist,
       fontSize: config.font_size,
     }),
     tip_entry_id: row.tip_entry_id === null ? null : String(row.tip_entry_id),

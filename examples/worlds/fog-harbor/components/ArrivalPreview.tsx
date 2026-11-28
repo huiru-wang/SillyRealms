@@ -1,9 +1,9 @@
 import React from 'react';
-import {useSRAssetUrl} from '@sillyrealms/sdk';
+import {useSRWorld} from '@sillyrealms/sdk';
 
 // This previews the opening; opening.content still supplies the first saved assistant message.
 export default function ArrivalPreview() {
-  const harbor = useSRAssetUrl('sr-asset://assets/harbor.svg');
+  const harbor = useSRWorld().assetUrl('sr-asset://assets/harbor.svg');
   return <article style={{maxWidth: 760, margin: '0 auto', color: 'var(--text)', lineHeight: 1.8}}>
     {harbor && <img src={harbor} alt="雾中的港口和灯塔" style={{display: 'block', width: '100%', borderRadius: 12}} />}
     <h2 style={{margin: '16px 0 6px', fontSize: 20}}>从一封旧信开始</h2>

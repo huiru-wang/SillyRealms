@@ -169,7 +169,7 @@ function Controls({value, disabled, onChange, onSubmit}: {
   </>;
 }
 
-/** Host-owned block editor; the serialized SR-RP v1 text is its only outward representation. */
+/** Platform Composer block editor; the serialized SR-RP v1 text is its only outward representation. */
 export function RoleplayComposer({value, disabled, onChange, onSubmit}: {
   value: string;
   disabled: boolean;

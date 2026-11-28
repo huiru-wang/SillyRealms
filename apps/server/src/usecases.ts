@@ -32,7 +32,7 @@ export function createUsecases({ services, transaction, events, modelClient = ne
     testModel: createTestModel({ models: services.models, credentials: services.credentials, modelClient }),
     listProviders: () => modelClient.listProviders(),
     modelConfigs: createModelConfigUsecases(services),
-    initialize: createInitialize({ presets, settings, worlds, initialWorlds: services.initialWorlds, importWorld, transaction }),
+    initialize: createInitialize({ presets, settings, worlds, defaultStageWorldId: services.defaultStageWorldId, initialWorlds: services.initialWorlds, importWorld, transaction }),
     state: createStateUsecase({ worlds, sessions, state: services.state, transaction, events, cache: services.cache }),
     deleteWorld: createDeleteWorld({ worlds, sessions, transaction, onWorldDeleted: worldUpdates.cancelForWorld }),
     importWorld,

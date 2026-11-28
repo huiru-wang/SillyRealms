@@ -1,4 +1,4 @@
-import type {StateScope} from '../../../../../packages/sr-sdk/src/stage-contract.js';
+import type {Scope as StateScope} from '../../../../../packages/sr-sdk/src/stage-contract.js';
 import {isSafeStateKey} from '@sillyrealms/sdk/state-validation';
 
 export type StateManifest={scopes:Partial<Record<StateScope,Record<string,true>>>};

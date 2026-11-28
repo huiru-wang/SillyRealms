@@ -2,7 +2,7 @@ import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {WorldDocumentRenderer} from '../src/world-document/WorldDocumentRenderer';
 import {SRAssetProvider} from '../src/asset-context';
-import {WorldDocumentContent} from '../src/world-state';
+import {WorldDocumentRenderer as WorldDocumentContent} from '../src/stage/document';
 const checks:Array<{name:string;pass:boolean}>=[];
 const wait=()=>new Promise(resolve=>setTimeout(resolve,250));
 const root=createRoot(document.querySelector('#root')!);

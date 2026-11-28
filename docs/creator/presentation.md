@@ -34,22 +34,25 @@
 
 ~~~tsx
 import React from 'react';
-import { SR, useSRState } from '@sillyrealms/sdk';
+import WorldStory from './WorldStory';
+import { useSRState } from '@sillyrealms/sdk';
 
 export default function MyStage() {
-  const [coins] = useSRState<number>('coins', 0);
+  const {value} = useSRState('coins');
+  const coins = typeof value === 'number' ? value : 0;
   return <main style={{minHeight: '100%', padding: 16}}>
     <aside aria-label="旅人状态">银币：{coins}</aside>
-    <SR.WorldStory showState={false} />
+    <WorldStory />
   </main>;
 }
 ~~~
 
-这要求已有 message.coins 定义，见[状态教程](state-and-rules.md)。在 `data.components` 数组中添加注册项，并把 `data.stage_component` 指向该 ID：
+将官方卡的 WorldStory.tsx 复制到作品 components 目录。这要求已有 message.coins 定义，见[状态教程](state-and-rules.md)。在 `data.components` 数组中添加注册项，并把 `data.stage_component` 指向该 ID：
 
 ~~~json
 {
   "components": [
+    {"id":"WorldStory","path":"sr-asset://components/WorldStory.tsx"},
     {"id": "MyStage", "path": "sr-asset://components/MyStage.tsx"}
   ],
   "stage_component": "MyStage"
@@ -58,7 +61,7 @@ export default function MyStage() {
 
 片段合并到 `data`，保留原有组件。打包、导入并进入新会话，应该同时看到银币和官方正文。平台仍负责输入框、会话设置和事件同步，无需作者另建一套发送栏。
 
-不指定 stage_component 时使用官方舞台，平台组合正文和独立行动建议。上例只演示状态与正文；自定义舞台如果需要行动建议，在顶层调用 `useSRActionSuggestions()`，并在 `items.length > 0` 时挂载整个行动区 wrapper，内部放 `SR.ActionSuggestions` 或自己的视图。WorldStory 与行动区是兄弟，不再自动在消息内插入建议。正文占剩余空间，行动区限高滚动，输入区避让由外壳统一处理；可直接采用 [SDK 的完整组合示例](../sdk/components.md#行动建议与舞台组合)。
+缺省舞台由官方世界包提供。自定义舞台可随卡携带阅读器和独立的行动建议组件。见 [作者部件](../sdk/components.md)。
 
 指定的舞台组件必须已登记；新卡引用不存在的组件会在导入时拒绝。已登记组件编译或运行失败会显示错误，不能依赖静默回退。
 
@@ -68,10 +71,10 @@ export default function MyStage() {
 
 ~~~tsx
 import React from 'react';
-import { useSRAssetUrl } from '@sillyrealms/sdk';
+import { useSRWorld } from '@sillyrealms/sdk';
 
 export default function Introduction() {
-  const cover = useSRAssetUrl('sr-asset://assets/harbor.svg');
+  const cover = useSRWorld().assetUrl('sr-asset://assets/harbor.svg');
   return <section>
     {cover && <img src={cover} alt="雾港与灯塔" style={{maxWidth: '100%'}} />}
     <h1>雾港来信</h1>
@@ -80,7 +83,7 @@ export default function Introduction() {
 }
 ~~~
 
-`useSRAssetUrl` 解析地址，不检查文件是否存在。不要把 `sr-asset://...` 原样赋给普通浏览器 img.src，也不要假定 iframe 与管理页同源。图片、音频、视频和字体的包内布局见[打包与分享](packaging.md)。
+`world.assetUrl` 解析地址，不检查文件是否存在。不要把 `sr-asset://...` 原样赋给普通浏览器 img.src，也不要假定 iframe 与管理页同源。图片、音频、视频和字体的包内布局见[打包与分享](packaging.md)。
 
 ## 3. 将正文标记变成插图
 
@@ -107,20 +110,20 @@ import { SR, useSRComposerButtons, useSRSession } from '@sillyrealms/sdk';
 export default function MyStage() {
   const session = useSRSession();
   useSRComposerButtons([
-    {id: 'ask-keeper', label: '询问信件',
-      onClick: () => session.setDraft('我拿出信封，请林舟辨认印记。')},
+    {label: '询问信件',
+      onClick: async () => { await session.setDraft('我拿出信封，请林舟辨认印记。'); }},
   ]);
-  return <SR.WorldStory />;
+  return null;
 }
 ~~~
 
-点击后草稿被替换，玩家可以修改再发送。每个舞台最多提供五个有效按钮；组件只在会话中声明。按钮直接发送消息会发起一次真实模型调用，只有作品明确需要这种交互时才使用 send。
+点击后草稿被替换，玩家可以修改再发送。所有按钮等宽单行，溢出时横滑；组件只在会话中声明。按钮直接发送消息会发起一次真实模型调用，只有作品明确需要这种交互时才使用 send。
 
 这里是作者声明的输入区快捷按钮，与模型生成的行动建议分别管理。行动建议视图用 `useSRActionSuggestions()` 读取只含 items 的数据，由作者选择普通 `session.setDraft(text)` 或 `session.send(text)`；不需要正文正则、专用注册字段或建议事件订阅。直接 send 不先写草稿，也不会清除现有草稿。宿主负责进入、刷新、重连时从已有历史恢复，组件不自行查历史。
 
 ## 组件编写约束
 
-- 舞台直接呈现正文，不另加「故事」「正文」等重复标题栏。日期、地点、当前目标和必要操作可放在紧凑场景栏中。已有自定义状态栏或账页时使用 `<SR.WorldStory showState={false} />`，官方正文不会保留空工具栏。
+- 舞台直接呈现正文，不另加「故事」「正文」等重复标题栏。日期、地点、当前目标和必要操作可放在紧凑场景栏中。已有自定义状态栏或账页时使用 `<WorldStory />`，官方正文不会保留空工具栏。
 - 每个模块默认导出一个组件。卡内模块通过已登记 ID 引用，例如 `import Panel from './Panel'`；这不是磁盘相对文件路径解析。
 - 普通组件使用平台提供的 React 和 `@sillyrealms/sdk` 包根。不能从卡内导入任意 npm 包或 SDK 子路径；不支持动态 import、require、转发导出或循环依赖。
 - 在组件或自定义 Hook 顶层调用 Hook。订阅、定时器和异步查询要在 effect 清理；详情切换可能隐藏并保留组件，隐藏不等于卸载。

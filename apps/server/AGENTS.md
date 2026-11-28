@@ -2,7 +2,7 @@
 
 - 预设严格变量模式与世界卡宽容变量模式共用 Server 纯语法模块。作者正文条件由 lib/author-template.ts 统一解析与渲染，仅用于原始角色 content（含玩家身份）和世界书 content，主叙事与帮答共用。支持 {% if %}/{% elif %}/{% else %}/{% endif %}、32 层嵌套、256 个 if/elif 条件及 \{% 字面起始标记；条件复用 when 的语法校验与只读求值。导入和世界内容更新校验所有保留条件块，但不求值、不初始化状态、不拒绝未知普通 {{...}} 变量，并保留原始字符串。运行保留原有 load 与状态根选择；仅本候选实际编译的预设节点消费 persona.content、characters.content 或 world.lore 时惰性渲染对应作者材料，关闭/跳过节点和未引用变量不触发正文条件，启用的自定义节点同样可以消费，不能按固定节点 ID 判断。同一候选多次引用同一材料复用渲染结果。条件读取捕获 tip 的完整三域视图，状态插值沿用当前候选可见根；只求值必要条件、只渲染命中分支。条件失败必须中止准备并在 context.failed 诊断保留源字段和 1-based 行列，不能当 false 进入 else；主叙事沿用 invalid_context，不新增 SSE 诊断协议。预设节点继续严格变量语法，开局/presentation/历史/模型输出不执行作者条件。不改变 message 写授权、不回写世界卡、不再次解析填入值或已组装消息。
 
-- 本期在 modules/usecases 管理能力上实施叙事首版：SDK 无关模型流、可选一次滚动摘要或滑动窗口裁剪（pi 适配实现）、核心提示词编译、统一 SSE、提交/停止、消息独立持久化、目录和连通性检测。通过 narrative/postprocess 实施模型输出的 message 状态更新、行动建议与独立角色立绘；不设计 runtime、engine、通用任务、Agent/tool loop 或执行恢复。Web 与 Stage SDK 的 Run v15 适配在后续前端阶段完成。
+- 本期在 modules/usecases 管理能力上实施叙事首版：SDK 无关模型流、可选一次滚动摘要或滑动窗口裁剪（pi 适配实现）、核心提示词编译、统一 SSE、提交/停止、消息独立持久化、目录和连通性检测。通过 narrative/postprocess 实施模型输出的 message 状态更新、行动建议与独立角色立绘；不设计 runtime、engine、通用任务、Agent/tool loop 或执行恢复。Web 与 Stage SDK 的 Run v16 适配在后续前端阶段完成。
 - 单域操作采用 `route → service → repository`；应用流程采用 `route → usecase → service → repository`。route 可以调用读写能力，跨模块只读展示投影可在 route 组合；跨模块写编排必须进入 usecases。route 不写 SQL、不管理事务。
 - 业务模块统一位于 `modules/<name>`，以 `service.ts` 为唯一公开出口。Repository、存储 Row、schema、parser、validation、assets、archive、card、default、files 均为内部实现；公开领域类型从 service 显式 export type，不使用 export *。启动 services.ts/usecases.ts 显式装配依赖。
 - Service 承担本域规则和持久化能力。跨模块只依赖显式 Reader 类型并调用其只读能力，服务本域校验与计算；不依赖对方完整 Service 或调用写能力。模块不能反向依赖 usecases、routes、http 或启动装配，不得循环依赖。
@@ -28,7 +28,7 @@
 - 会话路由先经 SessionService 检查真实会话，再执行可选 canAccessSession；等待后先检查关闭信号，再确认会话仍存在。访问适配器不能代替会话存在性检查。
 - 普通 HTTP 统一 `{ success, errorCode, errorMessage, data }`，错误集中 errors.ts 映射并保留正确状态码；未知异常不泄漏 SQL、路径或堆栈。SSE/文件下载保留原始正文，传输开始前错误仍用 JSON 失败包络。
 - routes 使用 http/response.ts，HTTP 正文/query/游标处理留在传输层，业务校验留在 Service。跨模块列表/详情展示投影由 route 调公开 Service 组合。接口契约见 `../../docs/runtime/server-http.md`。
-- 当前数据库 user_version=15，直接建立完整当前结构：世界 presentation_json 保存展示对象或 NULL，publication_json 为必填对象。只重开结构完全匹配的当前版本，所有旧版本明确拒绝且不迁移、不重置、不删除已有数据；新目录由启动 initialize 幂等安装当前格式内置内容。
+- 当前数据库 user_version=16，直接建立完整当前结构：世界 presentation_json 保存展示对象或 NULL，publication_json 为必填对象。只重开结构完全匹配的当前版本，所有旧版本明确拒绝且不迁移、不重置、不删除已有数据；新目录由启动 initialize 幂等安装当前格式内置内容。
 - 本轮仅做函数级测试、typecheck、lint，不启动真实服务或执行 HTTP/浏览器链路验证。函数测试使用内存或临时库、临时文件以及最小凭据替身，不访问真实 Keychain；架构测试检查入口/层级/SQL属主，类型测试检查 Reader 不具有写方法。关闭 HTTP/SSE 后再关库。
 
 ## 世界卡发行与 OTA

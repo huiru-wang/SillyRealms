@@ -10,12 +10,13 @@ type Dependencies = {
   presets: Pick<PresetService, 'ensureBuiltins' | 'defaultReplyAssistId'>;
   settings: Pick<SettingsService, 'ensure'>;
   worlds: Pick<WorldService, 'get'>;
+  defaultStageWorldId: string;
   initialWorlds: readonly InitialWorld[];
   importWorld: ReturnType<typeof createImportWorld>;
   transaction: TransactionRunner;
 };
 
-export function createInitialize({ presets, settings, worlds, initialWorlds, importWorld, transaction }: Dependencies) {
+export function createInitialize({ presets, settings, worlds, defaultStageWorldId, initialWorlds, importWorld, transaction }: Dependencies) {
   return async () => {
     const defaults = transaction(() => settings.ensure({
       locale: DEFAULT_LOCALE, defaultPresetId: presets.ensureBuiltins(), defaultReplyAssistPresetId: presets.defaultReplyAssistId, defaultApiModelConfigId: null,
@@ -28,6 +29,7 @@ export function createInitialize({ presets, settings, worlds, initialWorlds, imp
         throw resourceError('worlds/' + file + ' (' + id + ', data path worlds/' + id + ')', error);
       }
     }
+    if (!worlds.get(defaultStageWorldId)?.stageComponent) throw new Error('DEFAULT_STAGE_ROOT_MISSING');
     return defaults;
   };
 }

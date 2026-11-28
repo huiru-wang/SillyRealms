@@ -1,9 +1,9 @@
 import React from 'react';
-import {useSRAssetUrl} from '@sillyrealms/sdk';
+import {useSRWorld} from '@sillyrealms/sdk';
 
 // A public character introduction. It has no session API or model-only character content.
 export default function KeeperIntroduction() {
-  const avatar = useSRAssetUrl('sr-asset://assets/keeper.svg');
+  const avatar = useSRWorld().assetUrl('sr-asset://assets/keeper.svg');
   return <article style={{display: 'flex', alignItems: 'center', gap: 16, padding: 8, color: 'var(--text)', lineHeight: 1.8}}>
     {avatar && <img src={avatar} alt="林舟" style={{width: 80, maxWidth: '30%', borderRadius: 12}} />}
     <div style={{minWidth: 0}}>

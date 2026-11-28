@@ -1,11 +1,10 @@
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {useTranslation} from 'react-i18next';
 import {createPortal} from 'react-dom';
 import {parseRoleplay} from '@sillyrealms/roleplay';
 import {applyRoleplayMarkers,roleplayMarkers} from './world-story-roleplay.js';
 import {localizeDocumentTasks,renderWorldDocument} from './world-document/render.js';
 import {useStoryConfiguration,type MessageComponentProps,type MessageMatch} from './story-context.js';
-import type {StageMessage} from './stage-contract.js';
+import type {Message as StageMessage} from './stage-contract.js';
 import {canShowLiteralPlaceholder,protectedRanges,selectMessageMatches} from './message-ranges.js';
 import {updateMessageDOM} from './message-dom.js';
 import {useSRAssetBaseUrl} from './asset-context.js';
@@ -25,7 +24,6 @@ class ComponentBoundary extends React.Component<{children:React.ReactNode;fallba
   render(){return this.state.failed?<span>{this.props.fallback} <small role="status">{this.props.notice}</small></span>:this.props.children;}
 }
 export const MessageContent = React.memo(function MessageContent({message,runId}:{message:Pick<StageMessage, 'id' | 'role' | 'content'>;runId:string}){
-  const {t}=useTranslation('stage');
   const config=useStoryConfiguration();
   const assetBaseUrl=useSRAssetBaseUrl();
   const [matches,setMatches]=useState<MessageMatch[]>([]),[targets,setTargets]=useState<Element[]>([]),[failed,setFailed]=useState(false),[warning,setWarning]=useState(false);
@@ -104,10 +102,10 @@ export const MessageContent = React.memo(function MessageContent({message,runId}
     updateMessageDOM(container,template.content);
     setTargets(Array.from(container.querySelectorAll('[data-sr-slot]')));
   },[rendered]);
-  useLayoutEffect(()=>{if(ref.current)localizeDocumentTasks(ref.current,t('document.taskComplete'),t('document.taskIncomplete'));},[rendered,t]);
-  return <div className="sr-rich"><div className="sr-message-markdown" ref={ref}/>{rendered.assetErrors.length>0&&<small role="status" title={rendered.assetErrors.join('; ')}>{t('document.invalidAsset')}</small>}{rendered.instructions.length>0&&<div className="sr-rp-instruction-panel"><span>{t('message.instructions')}</span>{rendered.instructions.map((text,index)=><p key={index}>{text}</p>)}</div>}{failed&&<small role="status">{t('message.matchingFailed')}</small>}{(warning||rendered.structuralWarning)&&<small role="status">{t('message.invalidRules')}</small>}{rendered.missingComponent&&<small role="status">{t('message.missingComponent')}</small>}{rendered.portals.map(portal=>{
+  useLayoutEffect(()=>{if(ref.current)localizeDocumentTasks(ref.current,'已完成','未完成');},[rendered]);
+  return <div className="sr-rich"><div className="sr-message-markdown" ref={ref}/>{rendered.assetErrors.length>0&&<small role="status" title={rendered.assetErrors.join('; ')}>{'资源无效'}</small>}{rendered.instructions.length>0&&<div className="sr-rp-instruction-panel"><span>{'指令'}</span>{rendered.instructions.map((text,index)=><p key={index}>{text}</p>)}</div>}{failed&&<small role="status">{'匹配失败'}</small>}{(warning||rendered.structuralWarning)&&<small role="status">{'规则无效'}</small>}{rendered.missingComponent&&<small role="status">{'组件缺失'}</small>}{rendered.portals.map(portal=>{
     const target=targets.find(node=>node.getAttribute('data-sr-slot')===portal.key);if(!target)return null;
-    const Component=portal.component;return createPortal(<ComponentBoundary fallback={portal.props.match} notice={t('message.componentFailed')}><Component {...portal.props}/></ComponentBoundary>,target,portal.key);
+    const Component=portal.component;return createPortal(<ComponentBoundary fallback={portal.props.match} notice={'组件错误'}><Component {...portal.props}/></ComponentBoundary>,target,portal.key);
   })}</div>;
 }, (previous,next) => previous.runId===next.runId && previous.message.id===next.message.id &&
   previous.message.role===next.message.role && previous.message.content===next.message.content);

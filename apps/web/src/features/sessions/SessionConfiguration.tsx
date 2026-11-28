@@ -18,6 +18,7 @@ export function SessionConfiguration(props:Props){
   const [baseline]=useState(session);
   const config=baseline.runtimeConfig;
   const [replyPreset,setReplyPreset]=useState(config.replyAssistPresetId);
+  const [capabilities,setCapabilities]=useState({characterSprites:config.characterSprites,actionSuggestions:config.actionSuggestions,replyAssist:config.replyAssist});
   const [goal,setGoal]=useState(config.replyAssistGoal);
   const [title,setTitle]=useState(session.title??''),[preset,setPreset]=useState(config.narrativePresetId),[model,setModel]=useState(config.apiModelConfigId);
   const [font,setFont]=useState(config.fontSize),[saving,setSaving]=useState(false),[error,setError]=useState('');
@@ -26,6 +27,9 @@ export function SessionConfiguration(props:Props){
     if(pending.current)return;
     const patch:SessionPatch={};
     const changes:Partial<Session['runtimeConfig']>={};
+    for(const key of ['characterSprites','actionSuggestions','replyAssist'] as const){
+      if(config[key]!==capabilities[key])changes[key]=capabilities[key];
+    }
     if(replyPreset!==config.replyAssistPresetId)changes.replyAssistPresetId=replyPreset;
     if(goal!==config.replyAssistGoal)changes.replyAssistGoal=goal;
     if((title.trim()||null)!==baseline.title)patch.title=title.trim()||null;
@@ -50,7 +54,7 @@ export function SessionConfiguration(props:Props){
   }
   const modelOptions=(models.page?.items??[]).map(item=>({id:item.id,name:item.name,modelId:item.modelId}));
   if(!modelOptions.some(item=>item.id===config.apiModelConfigId))modelOptions.unshift({id:config.apiModelConfigId,name:i18n.t("sessions:currentModel"),modelId:''});
-  return <SessionSettingsDialog goal={goal} onGoalChange={setGoal} title={title} preset={preset} model={model} presets={presetOptions} models={modelOptions}
+  return <SessionSettingsDialog capabilities={capabilities} onCapabilities={setCapabilities} goal={goal} onGoalChange={setGoal} title={title} preset={preset} model={model} presets={presetOptions} models={modelOptions}
     replyPreset={replyPreset} replyPresets={replyOptions} onReplyPresetChange={setReplyPreset}
     fontSize={font} saving={saving} error={errorMessage(error||presets.error||presets.replyCatalog.error||models.error)} disabled={saving||props.disabled} canSave={!saving&&!props.disabled&&!!preset&&!!model}
     onTitleChange={setTitle} onPresetChange={setPreset} onModelChange={setModel}

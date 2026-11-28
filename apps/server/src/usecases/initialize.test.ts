@@ -32,7 +32,7 @@ describe('application initialization', () => {
   function dependencies() {
     return {
       presets: services.presets, settings: services.settings, worlds: services.worlds,
-      initialWorlds: [], importWorld: createImportWorld(services), transaction: bindTransaction(database),
+      defaultStageWorldId: services.defaultStageWorldId, initialWorlds: services.initialWorlds.filter(w => w.id === services.defaultStageWorldId), importWorld: createImportWorld(services), transaction: bindTransaction(database),
     };
   }
 
@@ -64,6 +64,7 @@ describe('application initialization', () => {
       name: 'Chosen', providerId: 'test', modelId: 'test-model', credentialRef: 'test-ref',
     });
     const settings = services.settings.update({ defaultPresetId: preset.id, defaultApiModelConfigId: model.id });
+    await services.worlds.delete(services.defaultStageWorldId);
     services.presets.delete('sr-default-preset');
     expect(await initialize()).toEqual(settings);
     const restored = services.presets.require('sr-default-preset');
@@ -78,6 +79,7 @@ describe('application initialization', () => {
   it('restores missing initial data while preserving explicitly empty defaults', async () => {
     await initialize();
     const settings = services.settings.update({ defaultPresetId: null, defaultApiModelConfigId: null, defaultReplyAssistPresetId: null });
+    await services.worlds.delete(services.defaultStageWorldId);
     services.presets.delete('sr-default-preset');
     expect(await initialize()).toEqual(settings);
     expect(services.presets.list().map(preset => preset.id)).toEqual(['sr-default-preset']);
@@ -184,7 +186,7 @@ describe('application initialization', () => {
     expect(Buffer.from(original!.bytes).equals(await read.mock.results[0]!.value)).toBe(true);
     const components = await services.worlds.getComponents(world.id);
     expect(components.errors).toEqual({});
-    expect(components.items.map(item => item.id)).toEqual(['InnStage', 'InnIntroduction', 'InnLedger']);
+    expect(components.items.map(item => item.id)).toEqual(['InnStage', 'InnIntroduction', 'InnLedger', 'WorldStory', 'ActionSuggestions', 'LoadingText']);
     const cover = (await services.worlds.resolvePackageFile(world.id, 'assets/cover.png')).path;
     expect(readFileSync(cover).subarray(1, 4).toString()).toBe('PNG');
 
@@ -200,7 +202,8 @@ describe('application initialization', () => {
     const readOnRestart = vi.spyOn(services.initialWorlds[0]!, 'readBytes');
     await reopened();
     expect(readOnRestart).not.toHaveBeenCalled();
-    expect(services.worlds.list()).toEqual([edited]);
+    expect(services.worlds.require(world.id)).toEqual(edited);
+    expect(services.worlds.require(services.defaultStageWorldId).stageComponent).toBe('Stage');
     expect(readFileSync(cover, 'utf8')).toBe('user asset');
 
     await services.worlds.delete(world.id);
@@ -224,7 +227,7 @@ describe('application initialization', () => {
     expect(services.worlds.require('sr-world-xiaofanguan')).toMatchObject({ name: manual.name, ...defaults });
     expect(services.worlds.require(manual.id)).toEqual(manual);
     expect(services.sessions.get(session.id)).toEqual(session);
-    expect(services.worlds.list()).toHaveLength(2);
+    expect(services.worlds.list()).toHaveLength(3);
   });
 
   it('retries only missing resources after a later world fails to import', async () => {
@@ -238,11 +241,11 @@ describe('application initialization', () => {
     const init = createUsecases({ services, events: new EventHub(), transaction: bindTransaction(database) }).initialize;
     await expect(init()).rejects.toThrow(/worlds\/extra.zip.*extra-world.*INVALID_WORLD_PACKAGE/);
     expect(services.presets.require('extra-template').name).toBe('标准叙事(1)');
-    expect(services.worlds.list().map(item => item.id)).toEqual([world.id]);
-    catalog.worlds[1]!.readBytes = loadInitialData().worlds[0]!.readBytes;
+    expect(services.worlds.list().map(item => item.id).sort()).toEqual([world.id,services.defaultStageWorldId].sort());
+    catalog.worlds[2]!.readBytes = loadInitialData().worlds[0]!.readBytes;
     await init();
     expect(readFirst).toHaveBeenCalledOnce();
-    expect(services.worlds.list()).toHaveLength(2);
+    expect(services.worlds.list()).toHaveLength(3);
   });
 
   it('reports the install target and retains existing files when the database record is absent', async () => {

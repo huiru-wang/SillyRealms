@@ -85,30 +85,30 @@ async function failure(response: Response, code: string, status: number) {
 }
 
 describe('session HTTP operations', () => {
-  it('reports the active preset and world sprite capability only for an accessible session', async () => {
+  it('resolves the default stage independently of sprites for an authorized session', async () => {
     app = createApp({ events, services, usecases, canAccessSession: id => id === 'one' });
     const path = '/runtime/config';
     const response = await request('GET', path);
     expect(response.headers.get('cache-control')).toBe('no-store');
     const deployment = await data<object>(response);
     expect(Object.keys(deployment).sort()).toEqual(['debug', 'stage']);
-    const check = async (available: boolean) => {
+    const check = async () => {
       const scoped = await request('GET', path + '?sessionId=one');
       expect(scoped.headers.get('cache-control')).toBe('no-store');
-      expect(await data(scoped)).toEqual({ ...deployment, capabilities: { characterSprite: { available } } });
+      expect(await data(scoped)).toEqual({ ...deployment, defaultStageWorldId: services.defaultStageWorldId });
     };
-    await check(false);
+    await check();
     services.worlds.update('world', { characters: [
       { id: 'player', name: 'Player', player_selectable: true },
       { id: 'keeper', name: 'Keeper', sprites: [{ id: 'default', description: 'At rest', asset: 'https://example.test/keeper.png' }] },
     ] });
-    await check(true);
+    await check();
     const { config } = narrativePreset();
     services.presets.update('preset', { config: { ...config, nodes: config.nodes.map(node =>
       node.id === 'characterSprite' ? { ...node, enabled: false } : node) } });
-    await check(false);
+    await check();
     services.presets.update('preset', { config: { ...config, nodes: config.nodes.filter(node => node.id !== 'characterSprite') } });
-    await check(false);
+    await check();
     for (const id of ['blocked', 'missing', '']) {
       await failure(await request('GET', path + '?sessionId=' + id), 'SESSION_NOT_FOUND', 404);
     }
@@ -165,21 +165,21 @@ describe('session HTTP operations', () => {
   it('creates with a reply preset and merges later configuration edits without losing other fields', async () => {
     const reply = services.presets.create(services.presets.getDefault('reply_assist'));
     const input = sessionInput('configured');
-    const runtimeConfig = { ...input.runtimeConfig, replyAssistPresetId: reply.id, replyAssistGoal: 'Explore' };
+    const runtimeConfig = { ...input.runtimeConfig, replyAssistPresetId: reply.id, replyAssistGoal: 'Explore', characterSprites: false };
     const { item } = await data<{ item: SessionView }>(await request('POST', '/sessions', {
       ...input, openingId: 'start', runtimeConfig,
     }), 201);
-    expect(item.runtimeConfig).toEqual({ ...runtimeConfig, fontSize: 16 });
+    expect(item.runtimeConfig).toEqual({ ...runtimeConfig, actionSuggestions: true, replyAssist: true, fontSize: 16 });
     await failure(await request('PATCH', '/sessions/configured', { runtimeConfig: { fontSize: 22, replyAssistGoal: 'invalid' } }), 'INVALID_REQUEST', 400);
     await failure(await request('PATCH', '/sessions/configured', { presetId: 'preset' }), 'INVALID_REQUEST', 400);
-    const changed = await data<{ item: SessionView }>(await request('PATCH', '/sessions/configured', { runtimeConfig: { fontSize: 19 } }));
-    expect(changed.item.runtimeConfig).toEqual({ ...runtimeConfig, fontSize: 19 });
+    const changed = await data<{ item: SessionView }>(await request('PATCH', '/sessions/configured', { runtimeConfig: { actionSuggestions: false, fontSize: 19 } }));
+    expect(changed.item.runtimeConfig).toEqual({ ...runtimeConfig, actionSuggestions: false, replyAssist: true, fontSize: 19 });
     const saved = await data<{ item: SessionView }>(await request('GET', '/sessions/configured'));
     expect(saved.item.runtimeConfig).toEqual(changed.item.runtimeConfig);
     const row = db.prepare('SELECT runtime_config FROM sessions WHERE id=?').get(item.id);
     expect(JSON.parse(String(row?.runtime_config))).toEqual({
       narrative_preset_id: 'preset', api_model_config_id: 'model', reply_assist_preset_id: reply.id,
-      reply_assist_goal: 'Explore', font_size: 19,
+      reply_assist_goal: 'Explore', character_sprites: false, action_suggestions: false, reply_assist: true, font_size: 19,
     });
     await failure(await request('POST', '/sessions', { ...input, id: 'bad-config', openingId: 'start',
       runtimeConfig: { ...runtimeConfig, replyAssistPresetId: 'preset' } }), 'PRESET_TYPE_MISMATCH', 400);

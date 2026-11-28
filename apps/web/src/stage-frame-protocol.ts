@@ -1,8 +1,8 @@
-import {isAppLocale, type AppLocale} from '@sillyrealms/sdk/locale';
-import type {StageCommand, StageCommandMap} from '../../../packages/sr-sdk/src/stage-contract.js';
+import { isAppLocale, type AppLocale } from '@sillyrealms/sdk/locale';
+import type { Command } from '../../../packages/sr-sdk/src/stage-contract.js';
 
 type Port = Pick<MessagePort, 'postMessage' | 'close'>;
-type Pending = {resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout>};
+type Pending = { resolve(value: unknown): void; reject(error: Error): void; cleanup(): void };
 
 /** Frame command transport. It has no API access and does not own feature state. */
 export class StageBridge {
@@ -10,48 +10,76 @@ export class StageBridge {
   private sequence = 0;
   private readonly pending = new Map<number, Pending>();
   private readonly timeout: number;
-  constructor(timeout = 30_000) { this.timeout = timeout; }
+  constructor(timeout = 30_000) {
+    this.timeout = timeout;
+  }
 
   connect(port: Port): void {
     this.disconnect();
     this.port = port;
   }
 
-  command: StageCommand = <K extends keyof StageCommandMap>(
-    method: K, input: StageCommandMap[K]['input'],
-  ): Promise<StageCommandMap[K]['output']> => {
+  command: Command = <T>(method: string, input: object, signal?: AbortSignal): Promise<T> => {
     const port = this.port;
-    if (!port) return Promise.reject(Error('stage:bridge.notConnected'));
-    if (this.pending.size >= 100) return Promise.reject(Error('stage:bridge.pendingLimit'));
+    if (!port) return Promise.reject(Error('SESSION_CLOSED'));
+    if (this.pending.size >= 100) return Promise.reject(Error('PENDING_LIMIT'));
+    signal?.throwIfAborted();
     const id = ++this.sequence;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id); reject(Error('stage:bridge.timeout'));
-      }, this.timeout);
-      this.pending.set(id, {resolve: resolve as (value: unknown) => void, reject, timer});
-      try { port.postMessage({type: 'request', id, method, data: input}); }
-      catch (error) {
-        clearTimeout(timer); this.pending.delete(id);
-        reject(error instanceof Error ? error : Error('stage:bridge.sendFailed'));
+      const cancel = (reason: Error) => {
+        if (!this.pending.delete(id)) return;
+        cleanup();
+        try {
+          port.postMessage({ type: 'cancel', id });
+        } catch {
+          /* The port may already have closed. */
+        }
+        reject(reason);
+      };
+      const abort = () => cancel(new DOMException('Aborted', 'AbortError'));
+      const timer = setTimeout(() => cancel(Error('REQUEST_TIMEOUT')), this.timeout);
+      const cleanup = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
+      };
+      this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, cleanup });
+      signal?.addEventListener('abort', abort, { once: true });
+      try {
+        port.postMessage({ type: 'request', id, method, data: input });
+      } catch (error) {
+        this.pending.delete(id);
+        cleanup();
+        reject(error);
       }
     });
   };
 
   receive(payload: unknown): boolean {
     if (!payload || typeof payload !== 'object') return false;
-    const response = payload as {type?: unknown; id?: unknown; data?: unknown; error?: unknown};
+    const response = payload as { type?: unknown; id?: unknown; data?: unknown; error?: unknown };
     if (response.type !== 'response' || !Number.isSafeInteger(response.id)) return false;
     const request = this.pending.get(response.id as number);
     if (!request) return false;
-    this.pending.delete(response.id as number); clearTimeout(request.timer);
-    if (typeof response.error === 'string') request.reject(Error(response.error));
+    this.pending.delete(response.id as number);
+    request.cleanup();
+    if (typeof response.error === 'string')
+      request.reject(
+        Object.assign(Error(response.error), {
+          code: response.error,
+          status: (payload as { status?: number }).status,
+        })
+      );
     else request.resolve(response.data);
     return true;
   }
 
   disconnect(message = 'stage:bridge.disconnected'): void {
-    this.port?.close(); this.port = null;
-    for (const request of this.pending.values()) { clearTimeout(request.timer); request.reject(Error(message)); }
+    this.port?.close();
+    this.port = null;
+    for (const request of this.pending.values()) {
+      request.cleanup();
+      request.reject(Error(message));
+    }
     this.pending.clear();
   }
 }
@@ -59,12 +87,20 @@ export class StageBridge {
 /** Deployment and the parent handshake must agree on the exact trusted Web origin. */
 export function stageHostOrigin(search: string, frameOrigin: string, allowedOrigin: string): string | null {
   try {
-    const raw = new URLSearchParams(search).get('hostOrigin'), host = new URL(raw ?? ''), frame = new URL(frameOrigin);
-    return raw === allowedOrigin && raw === host.origin && ['http:', 'https:'].includes(host.protocol) &&
-      host.origin !== frame.origin && !(host.protocol === 'https:' && frame.protocol !== 'https:') ? host.origin : null;
-  } catch { return null; }
+    const raw = new URLSearchParams(search).get('hostOrigin'),
+      host = new URL(raw ?? ''),
+      frame = new URL(frameOrigin);
+    return raw === allowedOrigin &&
+      raw === host.origin &&
+      ['http:', 'https:'].includes(host.protocol) &&
+      host.origin !== frame.origin &&
+      !(host.protocol === 'https:' && frame.protocol !== 'https:')
+      ? host.origin
+      : null;
+  } catch {
+    return null;
+  }
 }
-
 
 /** Wait for a validated Host locale before mounting content; later changes never replay the render. */
 export class FrameLocale {
@@ -73,7 +109,9 @@ export class FrameLocale {
   private revision = 0;
   private pending: (() => void) | undefined;
   private readonly apply: (locale: AppLocale) => unknown | Promise<unknown>;
-  constructor(apply: (locale: AppLocale) => unknown | Promise<unknown>) { this.apply = apply; }
+  constructor(apply: (locale: AppLocale) => unknown | Promise<unknown>) {
+    this.apply = apply;
+  }
 
   render(render: () => void): void {
     if (!this.active) return;
@@ -93,5 +131,10 @@ export class FrameLocale {
     return true;
   }
 
-  close(): void { this.active = false; this.ready = false; this.pending = undefined; this.revision++; }
+  close(): void {
+    this.active = false;
+    this.ready = false;
+    this.pending = undefined;
+    this.revision++;
+  }
 }

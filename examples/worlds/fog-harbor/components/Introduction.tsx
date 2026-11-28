@@ -1,5 +1,5 @@
 import React from 'react';
-import {useSRAssetUrl} from '@sillyrealms/sdk';
+import {useSRWorld} from '@sillyrealms/sdk';
 
 // World-detail preview: use assets only. There is no session or writable state here.
 const styles = `
@@ -23,7 +23,7 @@ const styles = `
 `;
 
 export default function Introduction() {
-  const cover = useSRAssetUrl('sr-asset://assets/harbor.svg');
+  const cover = useSRWorld().assetUrl('sr-asset://assets/harbor.svg');
   return <article className="fh-intro">
     <style>{styles}</style>
     <header className="fh-intro-hero">
