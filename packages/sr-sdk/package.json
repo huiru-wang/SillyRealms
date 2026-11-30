@@ -3,12 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "imports": {
-    "#id-selector": "./src/id-selector.ts"
-  },
   "exports": {
     ".": "./src/stage/index.tsx",
     "./assets": "./src/asset-url.ts",
+    "./id-selector": "./src/id-selector.ts",
+    "./context-reference": "./src/context-reference.ts",
+    "./lorebook-reference": "./src/lorebook-reference.ts",
     "./character-reference": "./src/character-reference.ts",
     "./state-reference": "./src/state-reference.ts",
     "./state-validation": "./src/state-validation.ts",

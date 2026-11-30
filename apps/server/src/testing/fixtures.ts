@@ -4,11 +4,11 @@ export function narrativePreset(name = 'Story'): Extract<CreatePresetInput, { ty
   return {
     type: 'narrative', name, description: 'Narrative preset',
     config: {
-      schemaVersion: 2,
+      schemaVersion: 3,
       nodes: [...['main', 'characterInfo', 'worldInfo', 'worldState', 'chatHistory', 'userInput'].map(id => ({
         id, name: id, kind: 'system' as const, enabled: true,
         role: id === 'chatHistory' ? 'auto' as const : id === 'userInput' ? 'user' as const : 'system' as const,
-        prompt: id === 'chatHistory' ? '{{history.summary}}{{history.messages}}' : id === 'userInput' ? '{{input.text}}'
+        prompt: id === 'chatHistory' ? '{{context.messages}}' : id === 'userInput' ? '{{user.input}}'
           : id === 'worldState' ? '{{state.global}}\n{{state.session}}\n{{state.message}}' : '',
       })),
       ...(['stateUpdate', 'actionSuggestions', 'characterSprite'] as const).map(id => ({

@@ -126,15 +126,16 @@ export function useSRComposerButtons(buttons: readonly ComposerButton[]) {
   useLayoutEffect(() => {
     current.current = buttons;
   });
-  const labels = JSON.stringify(buttons.map((b) => b.label));
+  const presentation = JSON.stringify(buttons.map(({ label, pressed, toggleIcon }) => ({ label, pressed, toggleIcon })));
   useLayoutEffect(() => {
-    const names: string[] = JSON.parse(labels);
     r.buttons.set(
       group.current,
-      names.map((label, i) => ({ label, onClick: () => current.current[i]?.onClick() }))
+      current.current.map(({ label, pressed, toggleIcon }, i) => ({
+        label, pressed, toggleIcon, onClick: () => current.current[i]?.onClick(),
+      }))
     );
     r.changed();
-  }, [r, labels]);
+  }, [r, presentation]);
   useLayoutEffect(
     () => () => {
       r.buttons.delete(group.current);

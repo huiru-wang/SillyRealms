@@ -173,8 +173,13 @@ function assertLifecycle(assistantEntryId: string) {
 describe('unified narrative events and independent persistence', () => {
   it('saves the user before model work, then publishes one usage total and the committed assistant result', async () => {
     const observedPersisted: string[] = [];
+    let committedActivation: unknown;
     events.subscribe('session', event => {
       if (event.event === 'run.created') observedPersisted.push(...services.sessions.getRun('session', String(event.data.runId)).messages.map(entry => entry.id));
+      if (event.event === 'session.context_activation.updated') {
+        services.cache.assertSessionWrite('session');
+        committedActivation = services.sessions.getContextActivation('session').ids;
+      }
       if (event.event === 'run.usage') observedPersisted.push(services.sessions.require('session').tipEntryId!);
     });
     const { accepted, finished } = submit();
@@ -190,6 +195,7 @@ describe('unified narrative events and independent persistence', () => {
       runId: accepted.runId, provider: model.providerId, model: model.modelId,
       savedMessageIds: [accepted.userEntryId, accepted.assistantEntryId], tipEntryId: accepted.assistantEntryId,
     } });
+    expect(committedActivation).toEqual({ characters: ['traveler'], lorebook: [] });
     expect(observedPersisted).toEqual([accepted.userEntryId, accepted.assistantEntryId]);
     expect(seen[0]).toMatchObject({ event: 'run.created', data: { messages: [accepted.userMessage] } });
     expect(texts()).toEqual(['玩家输入', '完整正文']);
@@ -201,7 +207,7 @@ describe('unified narrative events and independent persistence', () => {
       stateUpdate: { status: 'no_updates', updates: [] }, actionSuggestions: { status: 'no_suggestions', items: [] },
     });
     expect(storedMetrics(db, history()[1]!.runId).main!.requests[0]!.requestId).not.toBe(accepted.runId);
-    expect(seen.map(event => event.event)).toEqual(['run.created', 'run.delta', 'run.delta', 'run.delta', 'run.usage', 'run.completed']);
+    expect(seen.map(event => event.event)).toEqual(['run.created', 'run.delta', 'run.delta', 'run.delta', 'session.context_activation.updated', 'run.usage', 'run.completed']);
     expect(deltas().slice(0, -1).map(event => event.data.messages[0].delta.content)).toEqual(['完整', '正文']);
     expect(finalMessage()).toEqual({ role: 'assistant', delta: {}, snapshot: snapshot('完整正文'), finish_reason: 'stop' });
     expect(runUsage(accepted.runId)).toEqual(wireUsage(usage));
@@ -215,7 +221,7 @@ describe('unified narrative events and independent persistence', () => {
     let tick = Date.now();
     vi.spyOn(Date, 'now').mockImplementation(() => tick++);
     await submit().finished;
-    const timestamps = seen.map(event => event.data.timestamp);
+    const timestamps = seen.filter(event => event.event.startsWith('run.')).map(event => event.data.timestamp);
     expect(timestamps).toEqual([...timestamps].sort((left, right) => left - right));
   });
 
@@ -363,21 +369,28 @@ describe('pre-request and persistence failures', () => {
     { kind: 'unavailable', reason: 'credential_unavailable' },
   ])('keeps the user when credentials are $kind, without a model request', async ({ kind, reason }) => {
     const get = vi.spyOn(services.credentials, 'get');
+    services.worlds.update('world', { characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, load: { mode: 'never' } }] });
     if (kind === 'missing') get.mockResolvedValueOnce(null);
     else get.mockRejectedValueOnce(new AppError('CREDENTIAL_STORE_ERROR', 'private-test-secret'));
     const { accepted, finished } = submit();
     expect(await finished).toMatchObject({ event: 'run.stopped', data: { stop_reason: reason } });
     expect(runUsage(accepted.runId)).toEqual(wireUsage(zeroUsage, 0));
     expect(stream).not.toHaveBeenCalled();
+    expect(services.sessions.getContextActivation('session').ids).toEqual({ lorebook: [], characters: [] });
+    expect(seen.map(e => e.event)).toContain('session.context_activation.updated');
   });
 
   it('retains saved users on unsupported context and preserves provider/model metadata where known', async () => {
     seedMessage(services, 'session', { id: 'bad', runId: 'old', type: 'message', role: 'assistant', payload: { message: { role: 'assistant', content: 'Wrong role', timestamp: 100 } } });
     db.prepare("UPDATE entries SET role='user' WHERE id='bad'").run();
+    const prior = { lorebook: ['prior'], characters: [] };
+    db.prepare('UPDATE sessions SET context_activation_json=? WHERE id=?').run(JSON.stringify(prior), 'session');
     const { accepted, finished } = submit();
     expect(await finished).toMatchObject({ event: 'run.stopped', data: { stop_reason: 'invalid_context' } });
     expect(seen[0]).toMatchObject({ event: 'run.created', data: { provider: model.providerId, model: model.modelId } });
     expect(history().at(-1)?.id).toBe(accepted.userEntryId);
+    expect(services.sessions.getContextActivation('session').ids).toEqual(prior);
+    expect(seen.map(e => e.event)).not.toContain('session.context_activation.updated');
     expect(runUsage(accepted.runId)).toEqual(wireUsage(zeroUsage, 0));
     expect(stream).not.toHaveBeenCalled();
   });
@@ -430,6 +443,8 @@ describe('pre-request and persistence failures', () => {
       } });
       expect(texts()).toEqual(['玩家输入']);
       expect(services.sessions.getRun('session', accepted.runId).messages).toHaveLength(1);
+      expect(services.sessions.getContextActivation('session').ids).toBeNull();
+      expect(seen.map(e => e.event)).not.toContain('session.context_activation.updated');
     },
   );
 
@@ -801,7 +816,7 @@ describe('run diagnostic logs', () => {
     expect(logs.map(item => item.event)).toEqual([
       'run.created', 'context.completed', 'model.request', 'model.response', 'postprocess.started',
       'state_update.raw', 'state_update.result', 'action_suggestions.raw', 'action_suggestions.result',
-      'character_sprite.raw', 'postprocess.completed', 'run.usage', 'run.completed',
+      'character_sprite.raw', 'postprocess.completed', 'session.context_activation.updated', 'run.usage', 'run.completed',
     ]);
     expect(logs[0]!.data).toMatchObject({ runId: accepted.runId, sessionId: 'session',
       messages: [{ content: '第一行\n第二行' }] });

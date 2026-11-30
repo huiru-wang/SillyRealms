@@ -5,8 +5,12 @@ button,textarea,input{font:inherit}
 .frame-shell{position:relative;display:flex;flex-direction:column;overflow:hidden}
 .frame-content{flex:1;min-height:0;position:relative;isolation:isolate;contain:paint;overflow:auto}
 .frame-composer{position:absolute;z-index:1;bottom:0;left:50%;transform:translateX(-50%);width:min(600px,calc(100% - 24px));pointer-events:none;padding:0 0 max(8px,env(safe-area-inset-bottom));--composer-glass-bg:var(--glass-bg);--composer-glass-edge:var(--glass-border);--composer-glass-shadow:var(--glass-shadow);--session-toolbar-height:0px;--composer-width:600px}
-.frame-capsules{width:max-content;max-width:100%;margin:0 auto 6px;overflow-x:auto;scrollbar-width:thin}
-.frame-capsules>div{display:flex;justify-content:center;min-width:100%;width:max-content;gap:4px}
+.frame-capsules{width:max-content;max-width:100%;margin:0 0 6px;overflow-x:auto;scrollbar-width:thin}
+.frame-capsules>div{display:flex;width:max-content;gap:4px}
 .frame-capsules button{pointer-events:auto;background:var(--composer-glass-bg);color:var(--text);border:1px solid var(--composer-glass-edge);flex:0 0 84px;width:84px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:999px}
 
 .frame-composer>[role="alert"]{pointer-events:auto;width:fit-content;max-width:100%;margin:0 auto 6px;padding:4px 12px;overflow-wrap:anywhere;border-radius:8px;background:var(--surface);color:var(--text)}
+.frame-capsules button[aria-pressed]{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1)}
+.frame-capsules button svg{flex:none}
+.frame-capsules button[aria-pressed="true"] svg{color:var(--accent)}
+.frame-capsules button span{overflow:hidden;text-overflow:ellipsis}

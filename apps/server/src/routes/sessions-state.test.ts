@@ -85,6 +85,33 @@ async function failure(response: Response, code: string, status: number) {
 }
 
 describe('session HTTP operations', () => {
+  it('resolves recorded IDs in selection order against the current world under session access', async () => {
+    const path = '/sessions/one/context-activation';
+    const read = async () => data(await request('GET', path));
+    expect(await read()).toEqual({ sessionId: 'one', contextActivation: null });
+    const save = db.prepare('UPDATE sessions SET context_activation_json=? WHERE id=?');
+    save.run(JSON.stringify({ lorebook: [], characters: [] }), 'one');
+    expect(await read()).toEqual({ sessionId: 'one', contextActivation: { lorebook: [], characters: [] } });
+    const ids = { lorebook: ['gone', 'port'], characters: ['traveler', 'gone'] };
+    save.run(JSON.stringify(ids), 'one');
+    services.worlds.update('world', {
+      characters: [{ id: 'traveler', name: 'New name', user_selectable: true, avatar: 'sr-asset://assets/new.png' }],
+      lorebook: { entries: [{ id: 'port', title: 'New title', content: 'Hidden prose', enabled: false,
+        load: { mode: 'on_mention', keywords: ['tide'], exclude_keywords: ['sleep'], when: 'true' } }] },
+    });
+    const response = await request('GET', path);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await data(response)).toEqual({ sessionId: 'one', contextActivation: {
+      lorebook: [{ id: 'gone' }, { id: 'port', title: 'New title', condition: {
+        enabled: false, mode: 'on_mention', keywordLogic: 'any', keywords: ['tide'], excludeKeywords: ['sleep'], when: 'true',
+      } }],
+      characters: [{ id: 'traveler', name: 'New name', avatar: 'sr-asset://assets/new.png' }, { id: 'gone' }],
+    } });
+    expect(services.sessions.getContextActivation('one').ids).toEqual(ids);
+    access = () => false;
+    await failure(await request('GET', path), 'SESSION_NOT_FOUND', 404);
+  });
+
   it('resolves the default stage independently of sprites for an authorized session', async () => {
     app = createApp({ events, services, usecases, canAccessSession: id => id === 'one' });
     const path = '/runtime/config';

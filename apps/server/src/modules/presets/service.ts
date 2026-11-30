@@ -71,7 +71,7 @@ export class PresetService {
 
   ensureBuiltins(): string {
     const legacy = this.#repository.firstLegacyPresetId();
-    if (legacy) throw new Error('预设 ' + legacy + ' 使用 v1。停服后运行 pnpm preset:upgrade-characters --db <数据库路径> 预检。');
+    if (legacy) throw new Error('预设 ' + legacy + ' 使用旧版配置。停服后运行 pnpm preset:upgrade-context --db <数据库路径> 预检。');
     this.#repository.removeReplyAssistInputLimits();
     for (const [id, { file, value }] of this.#templates) {
       try {

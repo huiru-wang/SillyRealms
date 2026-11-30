@@ -1,3 +1,5 @@
+import { sourceHash } from './stages/compact/saved-summary.js';
+import { prepareReplyAssistContext } from './prepare-reply-assist.js';
 import { seedMessage } from '../../testing/run-fixtures.js';
 import { worldPublication } from '../../testing/fixtures.js';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -96,6 +98,30 @@ describe('public context preparation', () => {
     expect(summarize).toHaveBeenCalledOnce();
   });
 
+  it('sends the saved summary before retained turns and the unsent draft in the standard preset', () => {
+    services.presets.ensureBuiltins();
+    const presetId = services.presets.defaultReplyAssistId!;
+    services.presets.update(presetId, { apiModelConfigId: 'model' });
+    const add = (runId: string, role: 'assistant' | 'user', content: string) =>
+      seedMessage(services, 'session', { type: 'message', runId, role, payload: { message: { role, content, timestamp: 1 } } });
+    const opening = add('opening', 'assistant', 'Covered opening');
+    const covered = services.sessions.getHistory('session');
+    add('turn', 'user', 'A retained question');
+    add('turn', 'assistant', 'A retained answer');
+    seedMessage(services, 'session', { type: 'compaction', role: null, runId: 'turn', payload: { summary: 'Earlier events' },
+      extData: { summary: { coveredThroughEntryId: opening.id, sourceHash: sourceHash(covered) } } });
+    const { messages } = prepareReplyAssistContext({ ...services, modelClient: dependencies.modelClient }, {
+      sessionId: 'session', presetId, draftText: 'An unsent draft', signal: new AbortController().signal,
+    });
+    expect(messages.slice(-4)).toMatchObject([
+      { role: 'system', content: 'Earlier events' },
+      { role: 'user', content: 'A retained question' },
+      { role: 'assistant', content: 'A retained answer' },
+      { role: 'user', content: expect.stringContaining('An unsent draft') },
+    ]);
+    expect(messages.filter(item => item.content.includes('Earlier events'))).toHaveLength(1);
+    expect(messages.some(item => item.content.includes('Covered opening'))).toBe(false);
+  });
   it('renders author conditions from one captured state and switches on the next preparation only', async () => {
     const content = "{% if state.message['affinity'].value >= 60 %}Trusted {{user.name}}/{{state.message[\"affinity\"].value}}{% else %}Guarded {{user.name}}/{{state.message[\"affinity\"].value}}{% endif %}";
     services.worlds.update('world', {
@@ -145,7 +171,7 @@ describe('public context preparation', () => {
   it.each([
     ['characters["traveler"].content', 'characterInfo', 'characters[0].content'],
     ['characters["alice"].content', 'characterInfo', 'characters[1].content'],
-    ['world.lore', 'worldInfo', 'lorebook.entries[0].content'],
+    ['lorebook.entries[*].content', 'worldInfo', 'lorebook.entries[0].content'],
   ] as const)('evaluates %s only when an enabled preset node actually references it', async (variable, builtinId, path) => {
     const source = "Role\n{% if state.message['missing'].value > 0 %}unreachable facts{% endif %}";
     services.worlds.update('world', {
@@ -153,7 +179,7 @@ describe('public context preparation', () => {
         { id: 'traveler', name: 'Traveler', user_selectable: true, content: variable === 'characters["traveler"].content' ? source : 'Traveler facts' },
         { id: 'alice', name: 'Alice', content: variable === 'characters["alice"].content' ? source : 'Alice facts' },
       ],
-      lorebook: { entries: [{ id: 'facts', content: variable === 'world.lore' ? source : 'World facts' }] },
+      lorebook: { entries: [{ id: 'facts', content: variable === 'lorebook.entries[*].content' ? source : 'World facts' }] },
     });
     const preset = services.presets.require('preset');
     // Narrative system nodes stay enabled; removing their variable reference is supported.
@@ -181,7 +207,7 @@ describe('public context preparation', () => {
 
   it('builds an empty session without saving a user or inventing an input turn', async () => {
     const preset = services.presets.require('preset');
-    preset.config.nodes.find(node => node.id === 'userInput')!.prompt = 'User says: {{input.text}}';
+    preset.config.nodes.find(node => node.id === 'userInput')!.prompt = 'User says: {{user.input}}';
     services.presets.update('preset', { config: preset.config });
     const prepared = await prepareContext(dependencies, { sessionId: 'session', signal: new AbortController().signal });
     expect(prepared).toMatchObject({ ok: true, parentEntryId: null });
@@ -199,7 +225,7 @@ describe('public context preparation', () => {
       payload: { message: { role: 'assistant', content, reasoning_content: 'Hidden reasoning', timestamp: 3 } },
     });
     const preset = services.presets.require('preset');
-    preset.config.nodes.find(node => node.id === 'userInput')!.prompt = 'User says: {{input.text}}';
+    preset.config.nodes.find(node => node.id === 'userInput')!.prompt = 'User says: {{user.input}}';
     services.presets.update('preset', { config: preset.config });
     const prepared = await prepareContext(dependencies, { sessionId: 'session', signal: new AbortController().signal });
     expect(prepared).toMatchObject({ ok: true, parentEntryId: 'answer' });
@@ -311,13 +337,17 @@ describe('public context preparation', () => {
   it('returns only final-candidate diagnostics after compaction and keeps them outside the model request', async () => {
     seedCompaction();
     services.worlds.update('world', { lorebook: { entries: [
+      { id: 'summary-topic', content: 'Selected by summary', load: { mode: 'on_mention', keywords: ['Short'] } },
       { id: 'old-topic', title: 'Old topic', content: 'PRIVATE_LORE_CONTENT', load: { mode: 'on_mention', keywords: ['Old story'] } },
     ] } });
     const prepared = await prepareContext(dependencies, input());
     expect(prepared.ok).toBe(true);
     if (!prepared.ok) throw new Error(prepared.failure.code);
     expect(summarize).toHaveBeenCalledOnce();
+    expect(prepared.activation).toEqual({ lorebook: ['summary-topic'], characters: ['traveler'] });
+    expect(prepared.request).not.toHaveProperty('activation');
     expect(prepared.diagnostics.lore).toMatchObject([
+      { id: 'summary-topic', matched: true },
       { id: 'old-topic', name: 'Old topic', matched: false, reason: 'keyword_unmatched',
         keywordMatch: { matchedKeywords: [], excludedKeywords: [], result: false } },
     ]);

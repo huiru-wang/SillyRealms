@@ -18,7 +18,7 @@ export function projectHistory(entries: readonly SessionEntry[]): NarrativeHisto
   return entries.map(narrativeMessage).filter((item): item is NarrativeHistoryMessage => item !== null);
 }
 
-/** Only a trailing user turn moves to input.text; never reorder an answered user message. */
+/** Only a trailing user turn moves to user.input; never reorder an answered user message. */
 export function projectContextMessages(entries: readonly SessionEntry[]) {
   const history = projectHistory(entries);
   const last = [...entries].reverse().find(entry => entry.type === 'message');

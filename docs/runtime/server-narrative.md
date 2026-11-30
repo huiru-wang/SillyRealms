@@ -58,7 +58,7 @@ pi-ai 1.5.0 的 OpenAI 兼容适配器在模型及思考档位默认值之后合
 
 1. HTTP 检查来源、真实会话和可选访问权限。用例检查输入非空白、expectedTipEntryId、同会话并发和停机状态；拒绝的请求不追加消息。
 2. 首次 await 前占用当前会话，生成 runId、userEntryId、assistantEntryId。running Run 与 complete 用户消息同时写入，追加到请求指定的前驱；写入失败则不受理、不调用模型。
-3. 用户保存后仅传 sessionId 及执行控制参数调用 prepareContext；其同步部分在首次异步等待前捕获 session 当前领域快照。Context 自行识别末尾用户消息并映射 input.text，message 状态从实际 tip 读取；普通发送保存的用户 state=null，继续继承此前状态。上下文准备失败作为本轮执行错误处理，已经保存的用户消息保留。
+3. 用户保存后仅传 sessionId 及执行控制参数调用 prepareContext；其同步部分在首次异步等待前捕获 session 当前领域快照。Context 自行识别末尾用户消息并映射 user.input，message 状态从实际 tip 读取；普通发送保存的用户 state=null，继续继承此前状态。上下文准备失败作为本轮执行错误处理，已经保存的用户消息保留。
 4. 返回 202 及受理标识、已保存的 userMessage，发布携带同一用户消息的 run.created；客户端可按 HTTP 响应立即展示，SSE 按消息 ID 确认或补偿。后续上下文准备包括模型预算、候选评估、顺序检查和可选一次摘要。context 编排器独立保存成功摘要并回传准备结果、后续父节点和摘要回执；外层取得可用请求后调用正文模型。摘要进度必须在 run.created 后，保存成功后才发布 run.summarized。尚未取得模型配置时 provider/model 为 null。
 5. 模型 content 经流式分离后映射为 run.delta，能力块保持隐藏；公开 reasoning 和工具参数继续独立累积。最终模型快照重新分离，干净 snapshot 权威替换公开内容，不要求与之前 delta 拼接完全一致。没有增量时也可输出最终快照。
 6. 模型结束、错误、输出不完整或停止都进入保存步骤。仅正常 stop、无工具请求且干净正文有效时执行后处理，分别记录能力结果并准备 message 状态候选。助手正文、output、state 和 metrics 同步事务保存；部分助手保存公开内容但不生成 output。parentId 为成功 compaction ID，没有摘要时为 userEntryId；完全没有公开内容时不造空助手。
@@ -86,11 +86,11 @@ SQLite v16 使用 runs 和 entries。每次发送先预留 assistantEntryId。Ru
 
 角色与世界书保留 load.mode、keywords、keyword_logic、exclude_keywords、when 及 order 语义。角色通过 load.mode=never 禁用；世界书条目还支持 enabled=false。角色卡协议没有角色 enabled 字段，导入不会保留该字段。匹配区分大小写，扫描本次保留的历史叙事、有效摘要与当前输入；每个裁剪候选重新激活材料，不假定 token 估算随裁剪单调递减。用户系统指令块不用于触发关键词。when 通过 StateService 对已捕获的 global/session/message 视图进行受限 AST 求值，不执行任意 JavaScript，也不写状态。
 
-预设节点按原顺序编译。history.messages 展开为原角色消息，自定义文本节点保留位置和角色；最新普通消息为 user 时，该消息从 history.messages 的投影中移至 input.text，按作者对 input.text 的引用渲染；尾部 compaction 不改变这一判定。最新普通消息为 assistant（包括无可见正文的部分输出）或会话为空时，input.text 为空，userInput 节点不产生消息，即使节点包含包装文字；之前的用户消息仍留在历史原位置。预设模板支持固定变量、状态字段路径与原有转义，未知变量和非法路径仍报错。
+预设按节点顺序编译。两类预设的「上下文」默认在 auto 节点展开 {{context.messages}}。先投递候选采用的摘要（system），再按时间正序投递普通消息。明确角色的节点在正文内插入 JSON，公开记录只含 role 和 content。模板的 [0] 刻意表示最新普通消息，后续下标向过去回查。assistant 和 user 可单独筛选及索引。只有整组可读取摘要。叙事将待回应的尾部普通 user 移至 user.input，尾部 compaction 不影响这项判定。尾部为 assistant 或会话为空时跳过 userInput 节点。帮答保留已提交用户消息并独立发送草稿任务。
 
 预设节点和已选中的玩家/NPC content、世界书 content 支持 `{{state.<global|session|message>.<路径>}}`：从本轮捕获视图逐段读对象自有属性，只能读取当前裁剪候选按 load 激活的根，不增加写授权。字符串原样填入（作者素材保留原有正文转义），其余值输出紧凑 JSON；缺值或不可见根留空。世界卡导入不检查变量；作者素材中非法的闭合 state 路径留空，不支持的自定义变量和未闭合正文原样保留。只扫描源字段，输入、历史、替换结果和最终消息均不再扫描；状态规则、开局、摘要提示不新增插值。
 
-stateUpdate、actionSuggestions、characterSprite 与自定义节点均按 config.nodes 顺序渲染。各节点独立生成消息，引用历史时在所在位置展开原角色消息。运行时按已保存节点的启停状态确定历史旁注与写授权。可见输出协议写在各能力节点的提示词中，空提示词不产生消息；模板编译失败明确报错，无默认回退。默认正文来自发行模板或用户显式恢复默认。main 使用遵守本轮实际构建能力的通用措辞。
+stateUpdate、actionSuggestions、characterSprite 与自定义节点均按 config.nodes 顺序渲染。各节点独立生成消息，读取上下文时遵循节点角色，auto 在引用位置展开原生对话，明确角色在本节点文本中插入投影。运行时按已保存节点的启停状态确定历史旁注与写授权。可见输出协议写在各能力节点的提示词中，空提示词不产生消息；模板编译失败明确报错，无默认回退。默认正文来自发行模板或用户显式恢复默认。main 使用遵守本轮实际构建能力的通用措辞。
 
 worldState 是 chatHistory 前的固定 system 节点。三域状态依本轮候选的加载条件选择一次，任一域有适用根就渲染事实；缺失快照值时记录省略 value。stateUpdate 开启且有适用事实时，最近两条可见助手消息沿用历史状态更新旁注。最终候选中有当前值的激活 message 根决定本轮后处理的写权限。三域材料包含 id、type、当前 value、description 与已提供的 rules；标准状态更新节点默认只写协议，作者可引用叙事预设变量。缺失或关闭更新节点时写授权为空，模型自行输出的更新仍逐行解析并记录校验结果。
 
@@ -137,7 +137,7 @@ model-notes 构建按 entryId 关联的独立内存数据，历史正文始终�
 
 - sliding_window：从最旧完整 run 开始移除模型输入中的历史，选择符合软目标的最长连续后缀；达不到软目标则使用符合硬预算的最长候选。允许移除全部旧历史，不删除或改写数据库条目，不生成摘要，也不复用旧摘要替代原文。
 - rolling_summary：复用有效旧摘要及未覆盖原文，保护最近 5 个历史 run，末尾受保护的用户 run 另计；选择更早的完整前缀，必要时与旧摘要合并生成一份摘要。摘要输入排除玩家指令区段，不携带 reasoning/tool_calls。每次构建最多一次摘要，不为单独重写旧摘要发起调用；无可压缩前缀且超限时报 summary_capacity_exceeded。
-- history.summary 单独承载摘要，history.messages 只承载未覆盖原文，移至 input.text 的末尾用户消息不重复出现。两种上下文策略均按作者的引用次数展开变量。能力节点与普通节点共用展开逻辑，历史保留原角色及模型旁注，每次展开计入预算。摘要与保留原文重新参与材料激活。
+- 候选只暴露本次选用的摘要及未被覆盖的对话。每个集合引用在其节点位置展开并独立计入预算。原生叙事助手消息附带适用的历史能力旁注，JSON 投影和单取 .content 使用公开正文。摘要与保留原文重新参与材料激活。
 - 摘要和正文共用本轮模型与凭据。摘要只接受正常 stop、非空正文且无工具请求的最终快照；允许最终快照修正之前增量。摘要失败/截断/中断不保存任何摘要记录及指标，不生成空 compaction。
 - compact 使用真实摘要复核最终候选，同时保留成功摘要草稿，即使最终预算或编译失败也不能丢失草稿。context 编排器独立保存成功摘要后才发布 run.summarized，返回实际 parentEntryId 与计量回执。不超过硬预算即可继续；仍超限直接 summary_capacity_exceeded 结束，保留用户、完整摘要及其 metrics。不再次摘要、不额外裁剪、不切换策略。
 
@@ -322,3 +322,9 @@ API Key、鉴权 header、明确凭据字段及模型错误中的已知密钥值
 `usecases/reply-assist/` 在检查配置前按会话取得 RuntimeCache 占用。`prepareReplyAssistContext` 通过 context 的公开入口同步读取帮答模型、参数、可见材料、会话目标和历史。保留真实消息角色，按完整轮裁剪并保护最近情境，可使用来源匹配的旧摘要。生成只调用一次模型，结束时释放占用，再发布终态。
 
 叙事持锁期间帮答返回 409 RUN_ALREADY_ACTIVE。帮答持锁期间叙事发送、重新生成和重复帮答返回 409 REPLY_ASSIST_ALREADY_ACTIVE。会话写入和本地状态写入分别返回 SESSION_WRITE_LOCKED 和 STATE_WRITE_LOCKED。帮答不持有叙事写许可，不阻塞世界全局状态，不生成 entry、摘要或用量。
+
+## 会话上下文激活
+
+主叙事的 prepareContext 成功回执携带最终采用候选的 activation。lorebook 为通过加载条件并已排序的条目 ID，characters 为通过同次加载判定的角色 ID（含命中的玩家角色）。重复引用同一记录只计一次。采集复用选择结果，保持正文惰性读取。
+
+叙事在同一结算事务中覆盖 sessions.context_activation_json。SQL NULL 表示尚无记录；本轮零命中时两个数组均为空。准备成功后凭据失败、模型失败或取消，只要主结算提交就保存该次结果。准备失败、主事务回滚、失败补偿、开局和帮答保留原记录。重生成按新执行结果覆盖。每次写入后由叙事在释放许可后通知平台。

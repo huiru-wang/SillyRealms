@@ -1,7 +1,10 @@
+import { createContextReader } from '../../lib/context-variable.js';
+import { readLorebookVariable } from '../../lib/lorebook-variable.js';
 import { readCharacterVariable } from '../../lib/character-variable.js';
 import { systemVariableNames } from '../../../../modules/presets/service.js';
 import { parsePromptTemplate } from '../../../../lib/prompt-template.js';
 import type { ModelInfo, ModelMessage, ModelParameters } from '../../../../infrastructure/model/client.js';
+import type { ContextActivation } from '../../../../modules/sessions/service.js';
 import type { ContextSnapshot } from '../../capture.js';
 import type { CharacterSpriteCatalogItem } from '../../../../modules/worlds/service.js';
 import { resolveContextCapabilities } from '../../capabilities.js';
@@ -31,6 +34,7 @@ export type CompiledNarrativeContext = {
     contextComposition: ContextComposition;
   };
   diagnostics: ContextDiagnostics;
+  activation: ContextActivation;
 };
 
 /** Pure compilation of the selected history; budget enforcement belongs to context preparation. */
@@ -39,7 +43,8 @@ export function compileNarrativeContext(snapshot: ContextSnapshot, model: Pick<M
   const nodes: ContextNodeDiagnostic[] = [], composition = emptyComposition();
   const capabilities = resolveContextCapabilities(config, snapshot.materials, snapshot.characterSpriteCatalog);
   // Select the recent assistant entries before applying the candidate's history window.
-  const modelNotes = buildNarrativeNotes(snapshot.historyEntries, capabilities);
+  let modelNotes: ReturnType<typeof buildNarrativeNotes> | undefined;
+  const readContext = createContextReader(snapshot.materials.context);
   for (const node of config.nodes) {
     const diagnostic: ContextNodeDiagnostic = {
       id: node.id, name: node.name, kind: node.kind, role: node.role, enabled: node.enabled, included: false,
@@ -79,14 +84,27 @@ export function compileNarrativeContext(snapshot: ContextSnapshot, model: Pick<M
         append(readCharacterVariable(segment, snapshot.materials.characters), 'systemBytes');
         continue;
       }
-      const variable = snapshot.materials.variables[segment.name];
-      if (variable.type === 'text') {
-        append(variable.value, segment.name === 'history.summary' ? 'summaryBytes'
-          : segment.name === 'input.text' ? 'historyBytes' : 'systemBytes');
+      if (segment.type === 'lorebook') {
+        append(readLorebookVariable(segment, snapshot.materials.lore), 'systemBytes');
+        continue;
       }
-      else {
+      if (segment.type === 'variable') {
+        append(snapshot.materials.variables[segment.name].value, segment.name === 'user.input' ? 'historyBytes' : 'systemBytes');
+        continue;
+      }
+      const selected = readContext(segment, node.role === 'auto');
+      if (selected.type === 'text') {
+        append(selected.value, 'historyBytes');
+        pendingComposition.historyBytes -= selected.summaryBytes;
+        pendingComposition.summaryBytes += selected.summaryBytes;
+      } else {
         flush();
-        for (const item of variable.value) {
+        if (selected.summary) {
+          messages.push({ role: 'system', content: selected.summary, timestamp: 0 });
+          composition.summaryBytes += byteLength(selected.summary) + messageOverhead;
+        }
+        for (const item of selected.history) {
+          modelNotes ??= buildNarrativeNotes(snapshot.historyEntries, capabilities);
           const notes = modelNotes.get(item.id);
           if (notes?.length) modelNoteEntryIds.push(item.id);
           const content = renderModelNotes(item.text, notes);
@@ -111,6 +129,7 @@ export function compileNarrativeContext(snapshot: ContextSnapshot, model: Pick<M
       apiModelConfigId: snapshot.modelConfig.id, contextWindowTokens: model.contextWindow,
       contextComposition: composition,
     },
+    activation: snapshot.materials.activation,
     diagnostics: {
       nodes, characters: snapshot.materials.selection.characters, lore: snapshot.materials.selection.lore,
       activeRoots: [...snapshot.materials.activeRoots], messageCount: messages.length, estimatedInputTokens, inputBudget,

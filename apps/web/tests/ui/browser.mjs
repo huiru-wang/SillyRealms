@@ -104,6 +104,20 @@ try{
   assert(await evaluate(`document.querySelector('[role=dialog]').textContent.includes('确认删除')`),'Delete confirmation missing');
   await click('取消');await until('!document.querySelector("[role=dialog]")');
   await call('Page.navigate',{url:origin+'/sessions/'+encodeURIComponent(session.id)});await until('!!document.querySelector("iframe[title=会话页面]")');await pause(1000);
+  await call('Emulation.setDeviceMetricsOverride',{width:375,height:800,deviceScaleFactor:2,mobile:true});
+  await call('Emulation.setTouchEmulationEnabled',{enabled:true});
+  for(const label of ['上下文激活','用量']){
+   const button=`[...document.querySelectorAll('.host-usage-toggle')].find(b=>b.textContent.trim()===${JSON.stringify(label)})`;
+   for(const expanded of [true,false]){
+    const point=await evaluate(`(()=>{const r=${button}.querySelector('svg').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+    await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+    await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    // Flush the synthesized click and the resulting React commit before reading expanded.
+    await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+    assert(await evaluate(`${button}.getAttribute('aria-expanded')`)===String(expanded),label+' touch toggle '+expanded);
+   }
+  }
+  await call('Emulation.setTouchEmulationEnabled',{enabled:false});
   const stageTree=await call('Page.getFrameTree');
   const findStage=node=>new URL(node.frame.url).pathname==='/frame.html'?node.frame:(node.childFrames??[]).map(findStage).find(Boolean);
   const stage=findStage(stageTree.frameTree);assert(stage,'Missing stage frame');

@@ -84,6 +84,8 @@ describe('AI reply assist',()=>{
   it('keeps the latest user in history, expands each goal once and emits only text without writing entries',async()=>{
     f.bind();
     const {sessions}=f.services;
+    const previous = { lorebook: ['previous'], characters: [] };
+    f.db.prepare('UPDATE sessions SET context_activation_json=? WHERE id=?').run(JSON.stringify(previous), 'a');
     const entry=seedMessage(f.services, 'a',{type:'message',role:'user',runId:'n',payload:{message:{role:'user',content:'saved input',timestamp:1}}});
     sessions.update('a',{runtimeConfig:{replyAssistGoal:'find {{user.name}}'}});sessions.update('b',{runtimeConfig:{replyAssistGoal:'different goal'}});
     f.submit('a','draft {{user.name}}');
@@ -104,6 +106,7 @@ describe('AI reply assist',()=>{
     expect(f.seen[1]!.data.snapshot).toEqual({content:'new draft'});
     expect(JSON.stringify(f.seen)).not.toContain('private');
     expect(sessions.getHistory('a')).toEqual([entry]);
+    expect(sessions.getContextActivation('a').ids).toEqual(previous);
   });
   it('loads history for a custom node when the history node is disabled and main is empty',async()=>{
     const preset=f.bind()!;
@@ -111,14 +114,12 @@ describe('AI reply assist',()=>{
     config.nodes.find(node=>node.id==='main')!.prompt='';
     config.nodes.find(node=>node.id==='chatHistory')!.enabled=false;
     config.nodes.push({id:'custom',name:'Recall',kind:'text',role:'system',enabled:true,
-      prompt:'Before{{history.summary}}{{history.messages}}After'});
+      prompt:'Before{{context.messages.user[0].content}}After'});
     f.services.presets.update(preset.id,{config});
     seedMessage(f.services,'a',{type:'message',role:'user',runId:'n',payload:{message:{role:'user',content:'prior',timestamp:1}}});
     f.submit('a');
     await vi.waitFor(()=>expect(f.stream).toHaveBeenCalledOnce());
-    expect(f.stream.mock.calls[0]![1].slice(-4,-1)).toMatchObject([
-      {role:'system',content:'Before'},{role:'user',content:'prior'},{role:'system',content:'After'},
-    ]);
+    expect(f.stream.mock.calls[0]![1].at(-2)).toMatchObject({role:'system',content:'BeforepriorAfter'});
   });
   it('uses the same state-driven author templates for persona, characters and lore without persisting rendered text',async()=>{
     f.bind();
@@ -168,7 +169,7 @@ describe('AI reply assist',()=>{
   it.each([
     ['characters["p"].content','characterInfo','characters[0].content'],
     ['characters["alice"].content','characterInfo','characters[1].content'],
-    ['world.lore','worldInfo','lorebook.entries[0].content'],
+    ['lorebook.entries[*].content','worldInfo','lorebook.entries[0].content'],
   ] as const)('ignores disabled %s material until a custom node consumes it',async(variable,builtinId,path)=>{
     const preset=f.bind()!;
     const source="Role\n{% if state.message['missing'].value > 0 %}unreachable facts{% endif %}";
@@ -177,7 +178,7 @@ describe('AI reply assist',()=>{
         {id:'p',name:'Traveler',user_selectable:true,content:variable==='characters["p"].content'?source:'Traveler facts'},
         {id:'alice',name:'Alice',content:variable==='characters["alice"].content'?source:'Alice facts'},
       ],
-      lorebook:{entries:[{id:'facts',content:variable==='world.lore'?source:'World facts'}]},
+      lorebook:{entries:[{id:'facts',content:variable==='lorebook.entries[*].content'?source:'World facts'}]},
     });
     preset.config.nodes.find(node=>node.id===builtinId)!.enabled=false;
     preset.config.nodes.push({id:'optionalAuthorMaterial',name:'Optional author material',

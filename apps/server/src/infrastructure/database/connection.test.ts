@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DATABASE_APPLICATION_ID, DATABASE_VERSION, encodeJson, openDatabase } from './connection.js';
+import { SCHEMA_SQL as SCHEMA_V19 } from './schema-v19.js';
+import { upgradeContextActivationDatabase } from './connection.js';
 import { transaction } from './transaction.js';
 
 describe('V2 database lifecycle and constraints', () => {
@@ -34,6 +36,35 @@ describe('V2 database lifecycle and constraints', () => {
     expect(db.prepare("SELECT name FROM sqlite_schema WHERE type='trigger'").all()).toEqual([]);
     expect(db.prepare('SELECT * FROM app_settings').all()).toEqual([]);
     expect(db.prepare('SELECT * FROM presets').all()).toEqual([]);
+  });
+
+  it('explicitly upgrades an exact v19 file with its session and can be repeated', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'sr-v19-upgrade-'));
+    directories.push(directory);
+    const path = join(directory, 'database.sqlite');
+    const old = new DatabaseSync(path);
+    old.exec(SCHEMA_V19);
+    old.exec(`PRAGMA application_id=${DATABASE_APPLICATION_ID}; PRAGMA user_version=19;
+      INSERT INTO presets(id,type,name,config_json,created_at,updated_at) VALUES('p','narrative','p','{}',1,2);
+      INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at)
+        VALUES('w','0.3','{}','World','[]','[]','{}',1,2);
+      INSERT INTO sessions(id,world_id,runtime_config,user_character_id,title,state,created_at,updated_at)
+        VALUES('s','w','{"narrative_preset_id":"p"}','user','Keep','{"gold":1}',1,2);
+      CREATE TABLE unrelated(id TEXT);`);
+    old.close();
+    expect(() => upgradeContextActivationDatabase(path)).toThrow('SCHEMA_MISMATCH');
+    const damaged = new DatabaseSync(path);
+    expect(damaged.prepare('PRAGMA user_version').get()?.user_version).toBe(19);
+    damaged.exec('DROP TABLE unrelated');
+    damaged.close();
+    upgradeContextActivationDatabase(path);
+    upgradeContextActivationDatabase(path);
+    const reopened = openDatabase(path);
+    try {
+      expect(reopened.prepare('SELECT title,state,updated_at,context_activation_json FROM sessions').get()).toEqual({
+        title: 'Keep', state: '{"gold":1}', updated_at: 2, context_activation_json: null,
+      });
+    } finally { reopened.close(); }
   });
 
   it('reopens persisted values without reseeding or mutating application content', () => {

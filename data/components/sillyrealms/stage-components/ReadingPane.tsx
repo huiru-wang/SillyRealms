@@ -11,9 +11,19 @@ const styles = `
 }
 .sr-reading-flow { padding-bottom: calc(var(--sr-composer-inset, 0px) + var(--space-6, 24px)); }
 .sr-jump {
-  position: absolute; bottom: calc(var(--sr-composer-inset, 0px) + 8px); right: 16px;
-  width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--sr-story-line, GrayText);
-  color: inherit; background: var(--sr-story-surface, Canvas); cursor: pointer;
+  position: absolute; bottom: calc(var(--sr-composer-inset, 0px) + 8px); left: 50%; transform: translateX(-50%);
+  display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 50%;
+  border: 1px solid var(--glass-border, var(--sr-story-line, GrayText));
+  color: inherit; background: var(--sr-story-surface, Canvas); box-shadow: var(--glass-shadow, none); cursor: pointer;
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .sr-jump {
+    background: color-mix(in srgb, var(--glass-bg, var(--sr-story-surface, Canvas)) 68%, transparent);
+    -webkit-backdrop-filter: blur(14px) saturate(150%); backdrop-filter: blur(14px) saturate(150%);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .sr-jump { background: var(--glass-fallback, var(--sr-story-surface, Canvas)); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 `;
 
@@ -50,7 +60,11 @@ export default function ReadingPane({ children }: { children: React.ReactNode })
       }}>
         <div className="sr-reading-flow" ref={flow}>{children}</div>
       </div>
-      {away && <button type="button" className="sr-jump" aria-label="回到最新" title="回到最新" onClick={jump}>↓</button>}
+      {away && <button type="button" className="sr-jump" aria-label="回到最新" title="回到最新" onClick={jump}>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 4v16m-7-7 7 7 7-7" />
+        </svg>
+      </button>}
     </div>
   );
 }

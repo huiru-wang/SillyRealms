@@ -78,7 +78,7 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 
 `setDraft(text)` 只替换本 frame 的草稿，允许空串。调用者可等待结果：成功为 `{ ok: true }`，失败为 `{ ok: false, reason }`。`assist_active` 表示当前输入框正由 AI 帮答写入，`draft_too_long` 表示长度超过 100,000 或运行时传入非字符串，`session_closed` 表示 frame 会话运行时已关闭。
 
-`useSRComposerButtons(buttons: readonly ComposerButton[]): void` 在挂载时登记、卸载时移除本组件的按钮。`ComposerButton` 提供 `label: string` 和 `onClick(): void | Promise<void>`。平台控制单行布局，点击直接执行当前回调。停止、重新生成和发起 AI 帮答由平台输入框提供。
+`useSRComposerButtons(buttons: readonly ComposerButton[]): void` 在挂载时登记、卸载时移除本组件的按钮。`ComposerButton` 提供 `label: string` 和 `onClick(): void | Promise<void>`，并可用 `pressed?: boolean` 声明开关状态。点击时平台执行当前 `onClick`，由创作者组件更新状态，并将新值传回 `pressed`。平台同步图标与 `aria-pressed`。显隐开关可指定 `toggleIcon: 'visibility'`，开启时显示睁眼，关闭时显示闭眼。胶囊从输入框左边缘起，从左到右单行排列。停止、重新生成和发起 AI 帮答由平台输入框提供。
 
 ```tsx
 import React from 'react';

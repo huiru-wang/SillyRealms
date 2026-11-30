@@ -1,3 +1,5 @@
+import { readLorebookVariable } from '../../lib/lorebook-variable.js';
+import { parseLorebookReference } from '@sillyrealms/sdk/lorebook-reference';
 import { parseCharacterReference } from '@sillyrealms/sdk/character-reference';
 import { readCharacterVariable } from '../../lib/character-variable.js';
 import { worldPublication } from '../../../../testing/fixtures.js';
@@ -21,7 +23,7 @@ function sources(): MaterialSources {
     views: { global: { day: 2 }, session: { unlocked: true }, message: { coins: 5 } },
   };
 }
-function variable(input: MaterialSources, name: 'user.name' | 'world.lore' | 'state.message') {
+function variable(input: MaterialSources, name: 'user.name' | 'state.message') {
   const value = selectNarrativeMaterials(input, conditions).variables[name];
   if (value.type !== 'text') throw new Error('Expected text variable');
   return value.value;
@@ -97,7 +99,7 @@ describe('narrative material selection', () => {
     const expected = '名={{state.message[\"coins\"].value}}/代号=&lt;{{user.name}}&gt;/城市=2/钱=0';
     expect(result.characters.get('traveler')?.content).toBe(expected);
     expect(result.characters.get('npc')?.content).toBe(expected);
-    expect(result.variables['world.lore'].value).toBe(expected + '{{ weather.today }}');
+    expect(result.lore.get('lore')?.content).toBe(expected + '{{ weather.today }}');
     expect(result.records.message[0]?.description).toBe('{{state.global[\"day\"].value}}');
     expect(result.activeRoots).toEqual(['coins']);
   });
@@ -129,7 +131,7 @@ describe('narrative material selection', () => {
       { id: 'bad', content: 'Bad', load: { when: 'state.message["missing"].value > 0' } },
     ] };
     const materials = selectNarrativeMaterials(input, conditions);
-    expect(materials.variables['world.lore']).toEqual({ type: 'text', value: 'Hello Robin\n\nLater' });
+    expect([...materials.lore.values()].map(item => item.content)).toEqual(['Hello Robin', 'Later']);
     expect(materials.diagnostics).toEqual([{ id: 'bad', reason: 'when_evaluation_failed', path: 'lorebook.bad' }]);
     expect(input.views.message).toEqual({ coins: 5 });
   });
@@ -141,8 +143,8 @@ describe('narrative material selection', () => {
       { id: 'secret', content: 'Must stay inactive', load: { mode: 'on_mention', keywords: ['secret trigger'] } },
       { id: 'action', content: 'Active', load: { mode: 'on_mention', keywords: ['Look around'] } },
     ] };
-    expect(variable(input, 'world.lore')).toBe('Active');
-    expect(selectNarrativeMaterials(input, conditions).variables['input.text']).toEqual({ type: 'text', value: input.inputText });
+    expect(selectNarrativeMaterials(input, conditions).lore.get('action')?.content).toBe('Active');
+    expect(selectNarrativeMaterials(input, conditions).variables['user.input']).toEqual({ type: 'text', value: input.inputText });
   });
 
   it('exposes active state declarations and existing values without initializing absent roots or emitting updates', () => {
@@ -216,7 +218,7 @@ describe('narrative material selection', () => {
       const result = selectNarrativeMaterials(input, conditions);
       expect(result.characters.get('traveler')?.content).toBe('Ready Robin');
       expect(result.characters.get('alice')?.content).toBe('Alice: ' + attitude + '/injured/' + affinity);
-      expect(result.variables['world.lore']).toEqual({ type: 'text', value: affinity >= 60 ? 'Known to Robin' : 'Hidden' });
+      expect(result.lore.get('attitude')?.content).toBe(affinity >= 60 ? 'Known to Robin' : 'Hidden');
       expect(result.activeRoots).toEqual(['alice']);
       expect(input).toEqual(before);
     },
@@ -251,7 +253,7 @@ describe('narrative material selection', () => {
     if (source === 'character') input.world.characters.push({ id: 'alice', name: 'Alice', content });
     else input.world.lorebook = { entries: [{ id: 'attitude', content }] };
     let error: unknown;
-    try { if (source === 'character') JSON.stringify(selectNarrativeMaterials(input, conditions).characters.get('alice')); else variable(input, 'world.lore'); } catch (caught) { error = caught; }
+    try { if (source === 'character') JSON.stringify(selectNarrativeMaterials(input, conditions).characters.get('alice')); else JSON.stringify(selectNarrativeMaterials(input, conditions).lore.get('attitude')); } catch (caught) { error = caught; }
     expect(error).toMatchObject({ code: 'INVALID_NARRATIVE_TEMPLATE' });
     expect(String(error)).toContain(source === 'character'
       ? 'characters[1].content (id: "alice")' : 'lorebook.entries[0].content (id: "attitude")');
@@ -358,4 +360,26 @@ describe('character record projections', () => {
     ]);
     expect(evaluateWhen).toHaveBeenCalledTimes(1);
   });
+});
+
+it('projects only active lore records and renders each selected body once per candidate', () => {
+  const input = sources(), evaluateWhen = vi.fn(conditions.evaluateWhen);
+  input.world.lorebook = {entries: [
+    {id:'dock', title:'渡口', content:'码头', load:{order:1}},
+    {id:'ferry', title:'渡口', content:'{% if true %}船费三枚银币{% endif %}'},
+    {id:'notes', content:'笔记'},
+    {id:'hidden', title:'秘密', content:'密道', load:{mode:'never'}},
+    {id:'bad', content:"{% if state.message['missing'].value > 0 %}错误{% endif %}"},
+  ]};
+  const { lore } = selectNarrativeMaterials(input, {evaluateWhen});
+  const read = (path: string) => readLorebookVariable(parseLorebookReference(path), lore);
+  expect(JSON.parse(read('lorebook.entries[*].id'))).toEqual(['ferry','notes','bad','dock']);
+  expect(JSON.parse(read("lorebook.entries['dock','hidden','notes','dock'].title"))).toEqual(['渡口',null]);
+  expect(read("lorebook.entries['渡口']")).toBe('');
+  expect(read("lorebook.entries['hidden']")).toBe('');
+  expect(evaluateWhen).not.toHaveBeenCalled();
+  expect(read("lorebook.entries['ferry'].content")).toBe('船费三枚银币');
+  expect(JSON.parse(read("lorebook.entries['ferry']"))).toEqual({id:'ferry',title:'渡口',content:'船费三枚银币'});
+  expect(evaluateWhen).toHaveBeenCalledTimes(1);
+  expect(() => read('lorebook.entries')).toThrow('lorebook.entries[4].content');
 });

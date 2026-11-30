@@ -1,3 +1,5 @@
+import { createContextReader } from './lib/context-variable.js';
+import { readLorebookVariable } from './lib/lorebook-variable.js';
 import { readCharacterVariable } from './lib/character-variable.js';
 import { DEFAULT_LOCALE } from '@sillyrealms/sdk/locale';
 import { AppError } from '../../errors.js';
@@ -35,8 +37,7 @@ export function prepareReplyAssistContext(deps: ReplyAssistSources, input: Reply
   const nodes = preset.config.nodes
     .filter(node => node.enabled && (node.id !== 'sessionGoal' || session.runtimeConfig.replyAssistGoal.trim()))
     .map(node => ({ role: node.role, segments: parsePromptTemplate(node.prompt, replyVariableNames) }));
-  const includeHistory = nodes.some(node => node.segments.some(part =>
-    part.type === 'variable' && (part.name === 'history.messages' || part.name === 'history.summary')));
+  const includeHistory = nodes.some(node => node.segments.some(part => part.type === 'context'));
   const entries = includeHistory ? deps.sessions.getHistory(session.id) : [];
   const messages = entries.filter(entry => entry.type === 'message');
   const boundaries = historyBoundaries(messages);
@@ -52,6 +53,7 @@ export function prepareReplyAssistContext(deps: ReplyAssistSources, input: Reply
     const history = projectHistory(messages.slice(start));
     const materials = selectNarrativeMaterials({ locale, world, views, userCharacterId: session.userCharacterId,
       history, summary, inputText: input.draftText }, deps.state);
+    const readContext = createContextReader(materials.context);
     const result: ModelMessage[] = [];
     for (const node of nodes) {
       let text = '';
@@ -63,13 +65,16 @@ export function prepareReplyAssistContext(deps: ReplyAssistSources, input: Reply
         if (part.type === 'text') text += part.value;
         else if (part.type === 'characters') text += readCharacterVariable(part, materials.characters);
         else if (part.type === 'state') text += readStateVariable(part, materials.records);
-        else if (part.name === 'session.reply.assist.goal') text += session.runtimeConfig.replyAssistGoal;
-        else {
-          const variable = materials.variables[part.name];
-          if (variable.type === 'text') text += variable.value;
+        else if (part.type === 'lorebook') text += readLorebookVariable(part, materials.lore);
+        else if (part.type === 'variable') {
+          text += part.name === 'session.reply.assist.goal' ? session.runtimeConfig.replyAssistGoal : materials.variables[part.name].value;
+        } else {
+          const selected = readContext(part, node.role === 'auto');
+          if (selected.type === 'text') text += selected.value;
           else {
             flush();
-            for (const item of variable.value) result.push({ role: item.role, content: item.text, timestamp: item.timestamp });
+            if (selected.summary) result.push({ role: 'system', content: selected.summary });
+            for (const item of selected.history) result.push({ role: item.role, content: item.text, timestamp: item.timestamp });
           }
         }
       }

@@ -3,7 +3,7 @@
   "name": "标准叙事",
   "description": "基于会话绑定的预设构建上下文。默认使用滚动摘要，按已启用节点生成世界状态更新、行动建议，并在世界提供立绘时输出完整立绘快照。",
   "config": {
-    "schemaVersion": 2,
+    "schemaVersion": 3,
     "nodes": [
       {
         "id": "main",
@@ -19,7 +19,7 @@
         "kind": "system",
         "role": "system",
         "enabled": true,
-        "prompt": "{{characters[*]}}"
+        "prompt": "{{characters}}"
       },
       {
         "id": "worldInfo",
@@ -27,7 +27,7 @@
         "kind": "system",
         "role": "system",
         "enabled": true,
-        "prompt": "<世界书>\n{{world.lore}}\n</世界书>"
+        "prompt": "{{lorebook.entries[*].content}}"
       },
       {
         "id": "worldState",
@@ -39,11 +39,11 @@
       },
       {
         "id": "chatHistory",
-        "name": "会话历史",
+        "name": "上下文",
         "kind": "system",
         "role": "auto",
         "enabled": true,
-        "prompt": "<已有摘要>\n{{history.summary}}\n</已有摘要>\n{{history.messages}}"
+        "prompt": "{{context.messages}}"
       },
       {
         "id": "userInput",
@@ -51,7 +51,7 @@
         "kind": "system",
         "role": "user",
         "enabled": true,
-        "prompt": "{{input.text}}"
+        "prompt": "{{user.input}}"
       },
       {
         "id": "stateUpdate",

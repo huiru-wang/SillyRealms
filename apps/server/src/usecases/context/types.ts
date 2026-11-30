@@ -2,7 +2,7 @@ import type { RunWritePermit } from '../../infrastructure/cache/index.js';
 import type { ErrorCode } from '../../errors.js';
 import type { ModelClient, ModelInfo, ModelMessage, ModelParameters } from '../../infrastructure/model/client.js';
 import type { ModelConfig } from '../../modules/models/service.js';
-import type { RequestMetrics, SessionService } from '../../modules/sessions/service.js';
+import type { ContextActivation, RequestMetrics, SessionService } from '../../modules/sessions/service.js';
 import type { ContextSources } from './capture.js';
 import type { CompiledNarrativeContext } from './stages/assemble/index.js';
 import type { SummaryOutcome } from './stages/compact/index.js';
@@ -33,7 +33,7 @@ export type ContextDependencies = Omit<ContextSources, 'sessions'> & {
   modelClient: Pick<ModelClient, 'resolve' | 'assertMessageOrder'>;
   summarize: (request: SummaryModelRequest) => Promise<SummaryModelResult>;
 };
-export type ContextModelRequest = Omit<CompiledNarrativeContext, 'diagnostics'> & {
+export type ContextModelRequest = Omit<CompiledNarrativeContext, 'diagnostics' | 'activation'> & {
   model: ModelInfo;
   credentialRef: ModelConfig['credentialRef'];
 };
@@ -45,6 +45,6 @@ export type ContextFailure = {
 export type SummaryReceipt = { entryId: string; metrics: RequestMetrics | null };
 type ContextReceipt = { parentEntryId: string | null; summary?: SummaryReceipt };
 export type PreparedContext = ContextReceipt & (
-  | { ok: true; request: ContextModelRequest; diagnostics: ContextDiagnostics }
+  | { ok: true; request: ContextModelRequest; diagnostics: ContextDiagnostics; activation: ContextActivation }
   | { ok: false; failure: ContextFailure }
 );

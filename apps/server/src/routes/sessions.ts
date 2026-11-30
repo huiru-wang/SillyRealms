@@ -6,9 +6,9 @@ import { decodeCursor, encodeCursor } from '../http/pagination.js';
 import { numberQuery, readJson, success } from '../http/response.js';
 import { assertAccepting, requireSessionAccess, type SessionAccessCheck } from '../http/session-access.js';
 import type {
-  Session, SessionListOptions, SessionService, UpdateSessionInput,
+  ContextActivation, Session, SessionListOptions, SessionService, UpdateSessionInput,
 } from '../modules/sessions/service.js';
-import type { WorldService } from '../modules/worlds/service.js';
+import type { World, WorldCard, WorldService } from '../modules/worlds/service.js';
 import type { CreateSession, CreateSessionInput } from '../usecases/create-session.js';
 
 export type SessionSummary = Pick<Session, 'id' | 'worldId' | 'runtimeConfig' | 'title' | 'updatedAt'>
@@ -36,6 +36,32 @@ function projectSession(item: Session, worlds: WorldService, sessions: SessionSe
   return {
     ...projectSessions([item], worlds)[0]!, capabilities: sessions.capabilitiesFor(item),
     userCharacterId: item.userCharacterId, tipEntryId: item.tipEntryId, createdAt: item.createdAt,
+  };
+}
+
+function projectContextActivation(ids: ContextActivation, world: World) {
+  // The worlds domain stores these validated author records using their portable keys.
+  const characters = world.characters as unknown as WorldCard['data']['characters'];
+  const lorebook = world.lorebook as unknown as WorldCard['data']['lorebook'];
+  const entries = new Map(lorebook?.entries.map(entry => [entry.id, entry]));
+  const roster = new Map(characters.map(character => [character.id, character]));
+  return {
+    lorebook: ids.lorebook.map(id => {
+      const entry = entries.get(id);
+      if (!entry) return { id };
+      const rule = entry.load;
+      const mode = rule?.mode ?? 'always';
+      return { id, title: entry.title ?? null, condition: {
+        mode, ...(entry.enabled === false && { enabled: false }),
+        ...(mode === 'on_mention' && { keywords: rule?.keywords ?? [], keywordLogic: rule?.keyword_logic ?? 'any',
+          excludeKeywords: rule?.exclude_keywords ?? [] }),
+        ...(rule?.when !== undefined && { when: rule.when }),
+      } };
+    }),
+    characters: ids.characters.map(id => {
+      const character = roster.get(id);
+      return character ? { id, name: character.name, avatar: character.avatar ?? null } : { id };
+    }),
   };
 }
 
@@ -127,6 +153,14 @@ export function createSessionRoutes({ events, sessions, worlds, createSession, c
     const id = c.req.param('id'), messageId = c.req.param('entryId');
     await access(id, c.req.raw);
     return success(c, { sessionId: id, messageId, result: sessions.getMessageCharacterSprites(id, messageId) });
+  });
+
+  routes.get('/:id/context-activation', async c => {
+    const sessionId = c.req.param('id');
+    await access(sessionId, c.req.raw);
+    const { worldId, ids } = sessions.getContextActivation(sessionId);
+    c.header('Cache-Control', 'no-store');
+    return success(c, { sessionId, contextActivation: ids && projectContextActivation(ids, worlds.require(worldId)) });
   });
 
   routes.get('/:id/events', async c => {

@@ -1,4 +1,15 @@
 export const sessionsZh = {
+  activation: "上下文激活",
+  activationLore: "世界书条目",
+  activationCharacters: "角色",
+  activationMissing: "当前世界卡已无此条目",
+  activationAny: "关键词任一",
+  activationAll: "关键词全部",
+  activationExclude: "排除词",
+  activationNone: "还没有叙事上下文记录",
+  activationEmptyLore: "本轮没有激活的世界书条目",
+  activationEmptyCharacters: "本轮没有激活的角色",
+  activationReadFailed: "读取上下文激活记录失败",
   followNarrativePreset: "跟随叙事预设",
   clearSessionModel: "清除会话模型",
   unboundModel: "未配置模型",
@@ -155,6 +166,17 @@ export const sessionsZh = {
 };
 
 export const sessionsEn = {
+  activation: "Context activation",
+  activationLore: "Lorebook entries",
+  activationCharacters: "Characters",
+  activationMissing: "Removed from this world card",
+  activationAny: "Any keyword",
+  activationAll: "All keywords",
+  activationExclude: "Exclude",
+  activationNone: "No narrative context recorded yet",
+  activationEmptyLore: "No lorebook entries activated this turn",
+  activationEmptyCharacters: "No characters activated this turn",
+  activationReadFailed: "Could not load context activation",
   followNarrativePreset: "Follow narrative preset",
   clearSessionModel: "Clear session model",
   unboundModel: "No model configured",
@@ -311,6 +333,17 @@ export const sessionsEn = {
 };
 
 export const sessionsJa = {
+  activation: "コンテキストの有効項目",
+  activationLore: "ロアブック項目",
+  activationCharacters: "キャラクター",
+  activationMissing: "現在の世界カードにこの項目はありません",
+  activationAny: "いずれかのキーワード",
+  activationAll: "すべてのキーワード",
+  activationExclude: "除外語",
+  activationNone: "物語のコンテキストはまだ記録されていません",
+  activationEmptyLore: "このターンで有効なロアブック項目はありません",
+  activationEmptyCharacters: "このターンで有効なキャラクターはいません",
+  activationReadFailed: "コンテキストの有効項目を読み込めませんでした",
   followNarrativePreset: "ナラティブプリセットに従う",
   clearSessionModel: "セッションのモデル設定をクリア",
   unboundModel: "モデル未設定",

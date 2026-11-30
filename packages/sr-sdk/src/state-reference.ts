@@ -1,4 +1,4 @@
-import { SelectorCursor } from '#id-selector';
+import { SelectorCursor } from '@sillyrealms/sdk/id-selector';
 import { isSafeStateKey, type StateScope } from '@sillyrealms/sdk/state-validation';
 
 export type StateReference = {

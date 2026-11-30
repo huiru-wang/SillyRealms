@@ -1,6 +1,6 @@
 # Server 会话事件
 
-Server 的叙事用例和会话 SSE 共用一个 EventHub。业务消息遵循 Server 自有契约，pi 只负责 SDK 适配；消息结算属于 `usecases/narrative/`，传输位于 `infrastructure/events/`。本页定义服务端事件；各前端能力按已接入的契约消费。Host 完整转发会话事件，立绘由舞台内组件读取。
+Server 的叙事用例和会话 SSE 共用一个 EventHub。业务消息遵循 Server 自有契约，pi 只负责 SDK 适配；消息结算属于 `usecases/narrative/`，传输位于 `infrastructure/events/`。本页定义服务端事件；各前端能力按已接入的契约消费。Host 消费平台专用激活通知，将其余会话事件完整转发，立绘由舞台内组件读取。
 
 EventHub 按 sessionId 同步通知监听器。事件仅包含 event 和 JSON 对象 data；不生成 SSE `id:`，没有确认或回放。单个订阅者失败不影响业务执行或其他连接。SSE 不读取数据库、不判断运行是否结束。
 
@@ -11,6 +11,10 @@ EventHub 按 sessionId 同步通知监听器。事件仅包含 event 和 JSON �
 SSE 握手前的错误仍用普通 HTTP JSON 包络；建立后返回原始 text/event-stream。HEAD 只检查响应头，不订阅或发送心跳。startServer 为叙事与 SSE 装配同一个 EventHub。
 
 客户端应先建立事件连接再提交叙事。事件可能早于提交请求的 202 响应，使用 runId/messageId 关联，不能依赖 HTTP 响应和事件先后顺序。
+
+## 会话上下文激活
+
+主叙事在成功提交激活记录并释放执行许可后发布 `session.context_activation.updated`。data 为 `{sessionId, runId, assistantEntryId}`。顺序为既有能力通知、激活通知、run.usage、终态。Web 收到后读取本会话的 context-activation 接口。事件留在平台 Host。
 
 ## 会话创建事件
 

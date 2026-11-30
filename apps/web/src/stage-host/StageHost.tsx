@@ -132,7 +132,7 @@ export function StageHost(props: Props) {
       timeout();
       frame.current?.contentWindow?.postMessage({ type: 'sr-probe', nonce }, url.origin);
     };
-    const off = props.channel.subscribe((event) => {
+    const off = props.channel.subscribeStage((event) => {
       if (ready) current.current?.postMessage({ type: 'event', event });
     });
     const watch = props.channel.watch(() => {

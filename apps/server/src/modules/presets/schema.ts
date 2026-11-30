@@ -5,8 +5,8 @@ export const systemNodeIds = ['main', 'characterInfo', 'worldInfo', 'worldState'
 export const postprocessNodeIds = ['stateUpdate', 'actionSuggestions', 'characterSprite'] as const;
 const builtinIds: readonly string[] = [...systemNodeIds, ...postprocessNodeIds];
 export const systemVariableNames = [
-  'system.language', 'user.name', 'user.id', 'world.lore',
-  'history.summary', 'history.messages', 'input.text', 'state.message', 'state.session', 'state.global',
+  'system.language', 'user.name', 'user.id',
+  'user.input', 'state.message', 'state.session', 'state.global',
 ] as const;
 
 export const presetNodeSchema = z.object({
@@ -19,7 +19,7 @@ export const presetNodeSchema = z.object({
 }).strict();
 
 const configShape = z.object({
-  schemaVersion: z.literal(2),
+  schemaVersion: z.literal(3),
   nodes: z.array(presetNodeSchema),
   contextStrategy: z.object({
     strategy: z.enum(['rolling_summary', 'sliding_window']),
@@ -71,8 +71,8 @@ export const narrativeConfigSchema = configShape.superRefine(({ nodes, contextSt
 });
 
 const replyNodeIds = ['main', 'sessionGoal', 'characterInfo', 'worldInfo', 'currentState', 'chatHistory'];
-export const replyVariableNames = ['system.language', 'user.name', 'user.id', 'world.lore',
-  'history.summary', 'history.messages', 'state.message', 'state.session', 'state.global', 'session.reply.assist.goal'] as const;
+export const replyVariableNames = ['system.language', 'user.name', 'user.id',
+  'state.message', 'state.session', 'state.global', 'session.reply.assist.goal'] as const;
 
 const replyConfigSchema = configShape.extend({
   contextStrategy: configShape.shape.contextStrategy.omit({ maxContextTokens: true }).extend({ strategy: z.literal('sliding_window'), summaryPrompt: z.literal('').default('') }),

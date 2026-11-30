@@ -17,7 +17,12 @@ import type {
   WriteResult,
 } from '../stage-contract.ts';
 
-export type ComposerButton = { readonly label: string; onClick(): void | Promise<void> };
+export type ComposerButton = {
+  readonly label: string;
+  readonly pressed?: boolean;
+  readonly toggleIcon?: 'visibility';
+  onClick(): void | Promise<void>;
+};
 export class SessionRuntime {
   private observers = new Set<() => void>();
   private listeners = new Set<(event: WireEvent) => void>();

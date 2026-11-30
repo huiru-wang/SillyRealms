@@ -25,13 +25,18 @@ describe('typed preset persistence', () => {
     const template = presets.getDefault();
     expect(template).toMatchObject({
       type: 'narrative', name: '标准叙事',
-      config: { schemaVersion: 2, contextStrategy: { maxContextTokens: 65536, maxOutputTokens: 4096 } },
+      config: { schemaVersion: 3, contextStrategy: { maxContextTokens: 65536, maxOutputTokens: 4096 } },
     });
     template.config.nodes[0]!.prompt = 'changed by caller';
     expect(presets.getDefault().config.nodes[0]!.prompt).not.toBe('changed by caller');
     expect(presets.list()).toEqual([]);
     const first = presets.require(presets.ensureBuiltins());
     expect(first.id).toBe('sr-default-preset');
+    for (const installed of [first, presets.require(presets.defaultReplyAssistId!)]) {
+      for (const config of [installed.config, presets.getDefault(installed.type).config]) {
+        expect(config.nodes.find(node => node.id === 'characterInfo')?.prompt).toBe('{{characters}}');
+      }
+    }
     const changed = presets.update(first.id, { name: 'My saved default' });
     expect(presets.require(presets.ensureBuiltins())).toEqual(changed);
     expect(presets.list()).toHaveLength(1);
@@ -175,7 +180,7 @@ describe('typed preset persistence', () => {
     expect(() => presets.create(input)).toThrow();
     expect(() => presets.create({ ...preset('Image'), type: 'image' } as never)).toThrow();
     expect(() => presets.create({
-      ...preset('Legacy'), config: { schemaVersion: 3, nodes: input.config.nodes },
+      ...preset('Legacy'), config: { schemaVersion: 4, nodes: input.config.nodes },
     } as never)).toThrow();
     expect(() => presets.create({ ...preset('Tagged'), tags: ['invalid'] } as never)).toThrow();
     expect(() => presets.create({ ...preset('Old params'), modelParameters: { temperature: 1 } } as never)).toThrow();
@@ -186,7 +191,7 @@ describe('typed preset persistence', () => {
   it('permits custom nodes between required nodes while enforcing flat, ordered system nodes', () => {
     const valid = preset();
     valid.config.nodes.splice(2, 0, {
-      id: 'extra', name: 'Extra', kind: 'text', role: 'assistant', enabled: false, prompt: '{{world.lore}}',
+      id: 'extra', name: 'Extra', kind: 'text', role: 'assistant', enabled: false, prompt: '{{lorebook.entries[*].content}}',
     });
     expect(presets.create(valid).config.nodes[2]?.id).toBe('extra');
 
@@ -223,10 +228,10 @@ describe('typed preset persistence', () => {
     unfinished.config.nodes[0]!.prompt = '{{world.lore';
     expect(() => presets.create(unfinished)).toThrow(/缺少结束标记/);
     const misplaced = preset('Misplaced');
-    misplaced.config.nodes[0]!.prompt = '{{input.text}}';
+    misplaced.config.nodes[0]!.prompt = '{{user.input}}';
     expect(presets.create(misplaced).config.nodes).toEqual(misplaced.config.nodes);
     const duplicated = preset('Duplicated');
-    duplicated.config.nodes.find(node => node.id === 'chatHistory')!.prompt = '{{history.messages}}{{history.messages}}';
+    duplicated.config.nodes.find(node => node.id === 'chatHistory')!.prompt = '{{context.messages}}{{context.messages}}';
     expect(presets.create(duplicated).config.nodes).toEqual(duplicated.config.nodes);
     const literal = preset('Literal');
     literal.config.nodes[0]!.prompt = '\\{{unknown.literal}}';
@@ -359,7 +364,7 @@ describe('declared postprocess prompt resolution', () => {
     expect(() => presets.importDocument(document)).toThrow('状态变量路径无效');
   });
 
-  it.each(['{{input.text}}', '{{history.messages}}', '{{history.summary}}'])('accepts conversational material in all nodes on save and import: %s', prompt => {
+  it.each(['{{user.input}}', '{{context.messages}}', '{{context.messages[0]}}'])('accepts conversational material in all nodes on save and import: %s', prompt => {
     const config = presets.getDefault().config;
     for (const node of config.nodes) node.prompt = prompt;
     const saved = presets.create({ ...preset(), config });

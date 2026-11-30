@@ -15,12 +15,15 @@ const previous = json(new URL('./fixtures/preset-v1-character-nodes.json', impor
 function documents(name: string) {
   const current = json(new URL('../data/initial/presets/' + name + '.json', import.meta.url));
   const old = structuredClone(current);
-  const known = structuredClone(previous[old.type]);
+  const v2 = json(new URL('./fixtures/preset-v2-upgrade-nodes.json', import.meta.url))[old.type];
+  const known = [...structuredClone(previous[old.type]), ...v2];
   old.config.schemaVersion = 1;
   old.config.nodes = old.config.nodes.flatMap(node => [
     ...(node.id === 'characterInfo' ? [known.find(item => item.id === 'personaInfo')] : []),
     known.find(item => item.id === node.id) ?? node,
   ]);
+  // Upgrades preserve this valid legacy spelling even when fresh installations use the shorter default.
+  current.config.nodes.find(node => node.id === 'characterInfo').prompt = '{{characters[*]}}';
   return { old, current };
 }
 
@@ -70,7 +73,26 @@ test('preflight, backup, revision-checked replacement and reopening the workspac
       const custom = services.presets.require('custom');
       assert.equal(custom.revision, 2);
       assert.equal(custom.config.nodes.at(-1)?.prompt, '保留此指令');
-      assert.equal(services.presets.require('plain').config.schemaVersion, 2);
+      assert.equal(services.presets.require('plain').config.schemaVersion, 3);
     } finally { db.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+for (const name of ['标准叙事', '标准帮答']) test(name + ' upgrades v2 standard nodes, including disabled and escaped custom source', () => {
+  const { current } = documents(name);
+  const source = structuredClone(current);
+  const frozen = json(new URL('./fixtures/preset-v2-upgrade-nodes.json', import.meta.url))[source.type];
+  source.config.schemaVersion = 2;
+  source.config.nodes = source.config.nodes.map(node => frozen.find(n => n.id === node.id) ?? node);
+  assert.deepEqual(upgradeDocument(source), current);
+  const custom = { id:'custom', name:'custom', kind:'text', role:'system', enabled:false, prompt:'\\{{history.summary}}' };
+  source.config.nodes.push(custom);
+  if (source.type === 'narrative') {
+    custom.prompt = String.raw`{{ input.text }} \\{{input.text}} \{{input.text}} {{characters['{{input.text}}'].name}}`;
+    assert.equal(upgradeDocument(source).config.nodes.at(-1)?.prompt,
+      String.raw`{{user.input}} \\{{user.input}} \{{input.text}} {{characters['{{input.text}}'].name}}`);
+  }
+  custom.prompt += ' {{history.messages}} {{world.lore}}';
+  assert.throws(() => upgradeDocument(source), error =>
+    String(error).includes('custom') && String(error).includes('人工确认 {{history.messages}}') && String(error).includes('人工确认 {{world.lore}}'));
 });

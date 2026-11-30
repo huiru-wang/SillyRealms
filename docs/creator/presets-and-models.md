@@ -59,10 +59,14 @@
 | `{{characters['keeper','guest'].content}}` | 指定角色正文数组，按所写 ID 排列 |
 | `{{characters[*].sprites[*]}}` | 每个角色各自的立绘数组，每个素材仅含 id、description |
 | `{{characters['keeper'].sprites['default']}}` | 该角色的一条立绘记录，追加 .description 可读说明文本 |
-| `{{world.lore}}` | 已激活的世界书正文 |
-| `{{history.summary}}` | 当前使用的摘要 |
-| `{{history.messages}}` | 保留历史消息，以原生消息角色加入 |
-| `{{input.text}}` | 叙事的本轮用户输入 |
+| `{{lorebook.entries}}` 或 `{{lorebook.entries[*]}}` | 已激活世界书条目数组，公开 id、可选 title、content |
+| `{{lorebook.entries['渡口'].content}}` | ID 为「渡口」的条目正文 |
+| `{{lorebook.entries['渡口','客栈'].title}}` | 按指定 ID 顺序取标题。两套标准预设用 `{{lorebook.entries[*].content}}` 获取全部激活正文 |
+| `{{context.messages}}` | 当前候选的完整上下文。已采用的摘要排第一，随后是从旧到新的普通消息，每项含 role 和 content |
+| `{{context.messages[0]}}` | 最新一条普通消息对象。模板索引刻意从最近往回数，跳过摘要 |
+| `{{context.messages.assistant}}`、`{{context.messages.user}}` | 该角色的普通消息集合，保持时间正序 |
+| `{{context.messages.assistant[0].content}}` | 最新一条助手正文。user 同理。单条也可取 .role，索引越界时留空 |
+| `{{user.input}}` | 仅叙事可用。本轮待回应的末尾用户输入，在标准预设中由「用户输入」独立发送 |
 | `{{session.reply.assist.goal}}` | 帮答的会话目标 |
 | `{{state.global}}` | 已加载的全局状态，只读背景 |
 | `{{state.session}}` | 已加载的本局状态，只读背景 |
@@ -73,9 +77,15 @@
 
 角色 load 控制 content。整份角色名册包含未激活角色的 ID、姓名、头像和立绘说明，因此需要剧情解锁的秘密应放在受 load 控制的正文中。未声明头像或未加载的正文在单个对象中省略，缺少立绘时 sprites 为 []。预设读取头像只得到卡内引用文本。世界卡作者正文仍只执行已有的作者模板，user.id 和角色选择器仅在预设中展开。
 
-叙事与帮答的每个节点都可使用本预设支持的任意变量。变量可省略或重复引用，每次展开都计入输入预算。例如，在叙事的「状态更新」写 `仅在 {{user.name}} 实际付款后更新盘缠。`，也可以把 `{{history.messages}}` 移到自定义节点。历史在引用位置按原消息角色插入，两侧文字沿用节点角色。未知变量、无效角色或内置节点顺序会导致保存校验失败。
+世界书只列出已启用并命中 load 的条目，按 load.order 升序，同序按卡内顺序。用条目 ID 精确选取。只取 id 或 title 时跳过正文渲染。单读缺项留空，多选跳过缺项，已选条目缺少 title 时标题数组保留 null。
 
-裸 `{{user}}` 会导致预设校验失败。预设导入、保存和使用均校验 v2 变量。旧工作区的预设须先做[离线预检与升级](../runtime/local-development.md#升级角色变量预设)。
+假设本轮采用的上下文依次是「摘要：到达渡口」「用户：还有船吗？」「助手：还有一班。」「用户：多少钱？」「助手：三枚银币。」。整组 JSON 的首元素是摘要。**模板里的 `context.messages[0]` 刻意取最新普通消息**，其正文是「三枚银币。」。`context.messages[1].content` 取「多少钱？」，`context.messages.assistant[1].content` 取「还有一班。」。在外部程序里对导出数组使用普通 JSON 数组下标，首元素仍是摘要。模板只提供 user 和 assistant 角色索引。只有摘要时整组有一项，单条索引均留空。
+
+两套标准预设的「上下文」使用 auto 角色，在节点所在位置展开集合。摘要按 system 消息发送，普通对话按原角色逐条发送。明确选了 system、user 或 assistant 的节点在正文中插入缩进 JSON。单读 .content 插入公开正文。叙事原生助手消息沿用能力旁注规则。只取一段正文时仅发送该段。帮答的未发送草稿由最终任务携带，已提交的用户消息仍可从帮答上下文读取。
+
+每个节点都可以省略或重复引用其预设支持的变量。每次实际发送的内容均计入输入预算。
+
+裸 `{{user}}` 会导致预设校验失败。预设导入、保存和使用均校验 v3 变量。旧工作区的预设须先做[离线预检与升级](../runtime/local-development.md#升级上下文与世界书变量预设)。
 
 角色正文、世界书以及两类预设共用按 ID 读取状态的写法，如 `{{state.message['coins'].value}}`。详见[世界内容变量](world-content.md#变量不要复制酒馆宏后就假定会展开)。
 

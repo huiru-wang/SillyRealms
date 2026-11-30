@@ -1,4 +1,4 @@
-import { SelectorCursor, type IdSelection } from '#id-selector';
+import { SelectorCursor, type IdSelection } from '@sillyrealms/sdk/id-selector';
 
 const fields = ['id', 'name', 'avatar', 'content', 'sprites'] as const;
 type CharacterField = typeof fields[number];

@@ -95,7 +95,7 @@ describe('preset HTTP operations', () => {
 
   it('accepts Web create/edit payloads and projects the detail shape it consumes', async () => {
     const input = { ...webPreset(), id: 'story' };
-    input.config.nodes[0]!.prompt = 'author_key stays unchanged {{world.lore}}';
+    input.config.nodes[0]!.prompt = 'author_key stays unchanged {{lorebook.entries[*].content}}';
     const created = await app.request(base, write('POST', input));
     expect(created.status).toBe(201);
     expect(await created.json()).toEqual({
@@ -103,7 +103,7 @@ describe('preset HTTP operations', () => {
       data: { item: { ...input, apiModelConfigId: null, revision: 1, createdAt: expect.any(Number), updatedAt: expect.any(Number) } },
     });
     expect(services.presets.require('story').config).toMatchObject({
-      schemaVersion: 2, nodes: input.config.nodes,
+      schemaVersion: 3, nodes: input.config.nodes,
       contextStrategy: { maxContextTokens: input.config.contextStrategy.maxContextTokens },
       modelParameters: { thinkingEnabled: input.config.modelParameters.thinkingEnabled },
     });
@@ -156,7 +156,7 @@ describe('preset HTTP operations', () => {
       ...webPreset(), config: { ...webPreset().config, extra: true },
     })), 400);
     await expectFailure(await app.request(base, write('POST', {
-      ...webPreset(), config: { ...webPreset().config, schemaVersion: 3 },
+      ...webPreset(), config: { ...webPreset().config, schemaVersion: 4 },
     })), 400);
 
     const invalid = webPreset();
@@ -196,7 +196,7 @@ describe('preset HTTP operations', () => {
     const body = await response.json();
     expect(body).toMatchObject({
       success: true, errorCode: null, errorMessage: '',
-      data: { item: { name: '标准叙事', config: { schemaVersion: 2 } } },
+      data: { item: { name: '标准叙事', config: { schemaVersion: 3 } } },
     });
     expect(body.data.item.config.nodes.map((node: { id: string }) => node.id)).toEqual([
       'main', 'characterInfo', 'worldInfo', 'worldState', 'chatHistory', 'userInput', 'stateUpdate', 'actionSuggestions', 'characterSprite',

@@ -63,3 +63,25 @@ test('hidden retained modals keep the portal and children but remove modal seman
   assert.equal(hiddenPanel.props.children[1].props.children,frame);
   assert.equal(openPanel.props.children[1].props.children,frame);
 });
+
+test('large activation lists open both groups and put each lore ID above its title', async t => {
+  const {ActivationGroups} = await import('../src/features/sessions/SessionContextActivation.tsx');
+  const before = globalThis.location;
+  globalThis.location = new URL('https://example.test/');
+  t.after(() => { if (before === undefined) delete globalThis.location; else globalThis.location = before; });
+  const lorebook = Array.from({length: 24}, (_, i) => ({id: 'lore-' + i, title: 'Entry ' + i, condition: {mode: 'always'}}));
+  const characters = Array.from({length: 12}, (_, i) => ({id: 'person-' + i, name: 'Person ' + i, avatar: null}));
+  function render(entries) {
+    return renderToStaticMarkup(React.createElement(ActivationGroups, {result: {lorebook: entries, characters}, worldId: 'world'}));
+  }
+  const lore = render(lorebook);
+  assert.match(lore, /<small>24<\/small>/);
+  assert.match(lore, /<small>12<\/small>/);
+  assert.equal((lore.match(/aria-expanded="true"/g) || []).length, 2);
+  assert.equal((lore.match(/role="region"/g) || []).length, 2);
+  assert.match(lore, /<code>lore-23<\/code><span>Entry 23<\/span>/);
+  assert.match(lore, /person-11/);
+  const people = render([]);
+  assert.match(people, /person-11/);
+  assert.equal((people.match(/<li>/g) || []).length, 12);
+});

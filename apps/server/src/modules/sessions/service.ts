@@ -16,6 +16,8 @@ import { aggregateUsage, publicMessage, runOptionsSchema, type MessageInput, typ
 export type { CreateSessionInput, RequestMetrics, SessionEntry, SessionListOptions, SessionPage, Session, UpdateSessionInput, NarrativeStopReason } from './types.js';
 export type { RunUsage, RunOptions, MessageInput, RunMessage, Capabilities } from './run.js';
 
+export type { ContextActivation } from './context-activation.js';
+import type { ContextActivation } from './context-activation.js';
 export { createSessionSchema } from './schema.js';
 
 export type {
@@ -154,6 +156,10 @@ export class SessionService {
     return this.#repository.assistantCapabilities(sessionId, [entryId]).get(entryId)?.characterSprite ?? null;
   }
 
+  getContextActivation(sessionId: string) {
+    return this.#repository.getContextActivation(identifier.parse(sessionId));
+  }
+
   createOpening(sessionId: string, runId: string, entry: MessageInput, output: NarrativeOutput) {
     this.#assertSessionWrite(sessionId);
     return publicMessage(toSessionEntry(this.#repository.createRun(sessionId, runId, entry.id, entry, 'assistant', narrativeOutputSchema.parse(output))));
@@ -171,10 +177,11 @@ export class SessionService {
   }
 
   settleRun(sessionId: string, runId: string, assistantId: string, reason: NarrativeStopReason | null,
-    reply: MessageInput | null, output: NarrativeOutput | null, metrics: RequestMetrics | null, permit: RunWritePermit) {
+    reply: MessageInput | null, output: NarrativeOutput | null, metrics: RequestMetrics | null, permit: RunWritePermit,
+    activation?: ContextActivation) {
     this.#assertRunWrite(sessionId, runId, permit);
     return this.#repository.finishRun(sessionId, runId, assistantId, narrativeStopReasonSchema.nullable().parse(reason),
-      reply, output ? narrativeOutputSchema.parse(output) : {}, metrics);
+      reply, output ? narrativeOutputSchema.parse(output) : {}, metrics, activation);
   }
 
   restartRun(sessionId: string, runId: string, previousId: string, assistantId: string, tip: string, permit: RunWritePermit) {

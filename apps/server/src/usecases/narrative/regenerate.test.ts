@@ -107,16 +107,22 @@ describe('regeneration of the latest user round', () => {
   it('deletes before creation, reuses the user and round, and replaces recorded usage', async () => {
     const first = submit(); await first.finished;
     const originalUsage = narrative.usage('session');
+    services.worlds.update('world', { lorebook: { entries: [{ id: 'added', content: 'New lore' }] } });
     seen.length = 0;
     const next = regenerate(first.accepted.runId, first.accepted.assistantEntryId);
     expect(next.accepted).toMatchObject({runId:first.accepted.runId,userEntryId:first.accepted.userEntryId,
       deletedMessageIds:[first.accepted.assistantEntryId],tipEntryId:first.accepted.userEntryId});
     expect(next.accepted.assistantEntryId).not.toBe(first.accepted.assistantEntryId);
+    expect(services.sessions.getContextActivation('session').ids?.lorebook).toEqual([]);
     expect(services.sessions.getEntry('session', first.accepted.assistantEntryId)).toBeNull();
     expect(services.sessions.getRun('session', first.accepted.runId).capabilities).toEqual({});
     expect(narrative.list('session').items[0]).toMatchObject({status:'running',assistantEntryId:next.accepted.assistantEntryId});
     expect(() => narrative.stop('session',first.accepted.runId,first.accepted.assistantEntryId)).toThrow('RUN_NOT_FOUND');
     expect((await next.finished).event).toBe('run.completed');
+    expect(services.sessions.getContextActivation('session').ids?.lorebook).toEqual(['added']);
+    expect(seen).toContainEqual({ event: 'session.context_activation.updated', data: {
+      sessionId: 'session', runId: first.accepted.runId, assistantEntryId: next.accepted.assistantEntryId,
+    } });
     expect(seen.slice(0,2).map(event=>event.event)).toEqual(['message.deleted','run.created']);
     expect(services.sessions.getHistory('session').map(entry=>entry.id)).toEqual([first.accepted.userEntryId,next.accepted.assistantEntryId]);
     expect(narrative.usage('session').knownUsage).toEqual(originalUsage.knownUsage);

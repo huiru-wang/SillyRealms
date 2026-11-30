@@ -158,7 +158,7 @@ export default function CharacterSprites() {
   const { items, messageId } = useSRCharacterSprites();
   const [visible, setVisible] = React.useState(true);
   const [placement, setPlacement] = React.useState<Placement>({ leftward: 0, upward: 0, scale: 1 });
-  useSRComposerButtons([{ label: '立绘', onClick: () => setVisible((v) => !v) }]);
+  useSRComposerButtons([{ label: '立绘', pressed: visible, toggleIcon: 'visibility', onClick: () => setVisible((v) => !v) }]);
   return visible && items.length > 0
     ? <SpriteViewer key={messageId} items={items} placement={placement} onPlace={setPlacement} />
     : null;

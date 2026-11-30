@@ -5,10 +5,11 @@ import type { RunPage } from '../../../../../packages/sr-sdk/src/stage-contract'
 import { ArrowLeft, Settings2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { readSession, readRuntimeConfig, type RuntimeConfig } from './client';
-import { SessionChannel } from '../../transport/session-events';
+import { contextActivationEvent, SessionChannel } from '../../transport/session-events';
 import { StageHost } from '../../stage-host/StageHost';
 import { loadStageRender } from '../worlds/stage-world';
 import { SessionConfiguration } from './SessionConfiguration';
+import { SessionContextActivation } from './SessionContextActivation';
 import { SessionTokenUsage } from './SessionTokenUsage';
 import type { Session } from './types';
 import styles from './Sessions.module.css';
@@ -34,6 +35,7 @@ function SessionScreen({ id }: { id: string }) {
   const [content, setContent] = useState<Awaited<ReturnType<typeof loadStageRender>>>();
   const [attempt, retry] = useState(0),
     [revision, refresh] = useState(0),
+    [activationRevision, refreshActivation] = useState(0),
     [usage, countUsage] = useState(0);
   const [error, setError] = useState(''),
     [rootError, setRootError] = useState(''),
@@ -66,10 +68,12 @@ function SessionScreen({ id }: { id: string }) {
       alignToolbar();
       if (stream.connected) {
         refresh((n) => n + 1);
+        refreshActivation(n => n + 1);
         countUsage((n) => n + 1);
       }
     });
     stream.subscribe((e) => {
+      if (e.event === contextActivationEvent || e.event === 'world.updated') refreshActivation(n => n + 1);
       if (e.event === 'world.updated' || e.event === 'session.configuration.updated') refresh((n) => n + 1);
       if (['run.created', 'run.completed', 'run.stopped', 'run.summarizing', 'run.summarized'].includes(e.event))
         calibration?.abort();
@@ -140,6 +144,7 @@ function SessionScreen({ id }: { id: string }) {
           </h1>
         </div>
         <div className={styles.topActions}>
+          <SessionContextActivation sessionId={id} worldId={session?.worldId} refreshKey={activationRevision} />
           <SessionTokenUsage sessionId={id} refreshKey={usage} />
           <span role="status" className={styles.status} data-connected={channel?.connected ?? false}>
             <i aria-hidden />

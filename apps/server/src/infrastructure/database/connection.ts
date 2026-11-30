@@ -1,10 +1,11 @@
-import { SCHEMA_SQL } from './schema-v19.js';
-import { mkdirSync } from 'node:fs';
+import { SCHEMA_SQL, ADD_CONTEXT_ACTIVATION } from './schema-v20.js';
+import { SCHEMA_SQL as V19 } from './schema-v19.js';
+import { mkdirSync, realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { AppError } from '../../errors.js';
 
-export const DATABASE_VERSION = 19;
+export const DATABASE_VERSION = 20;
 export const DATABASE_APPLICATION_ID = 0x53525632; // SRV2; distinct from the old Server database.
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 export type JsonObject = { [key: string]: JsonValue };
@@ -32,16 +33,35 @@ function isEmpty(info: ReturnType<typeof inspectDatabase>) {
   return info.version === 0 && info.applicationId === 0 && info.objects.length === 0;
 }
 
-function assertCompatible(info: ReturnType<typeof inspectDatabase>) {
-  if (info.version !== DATABASE_VERSION || info.applicationId !== DATABASE_APPLICATION_ID) {
+function assertCompatible(info: ReturnType<typeof inspectDatabase>, version = DATABASE_VERSION, schema = expectedSchema) {
+  if (info.version !== version || info.applicationId !== DATABASE_APPLICATION_ID) {
     throw new Error('SERVER_DATABASE_INCOMPATIBLE: expected an independent V2 database at version '
-      + DATABASE_VERSION + ', found version ' + info.version + ' (application_id=' + info.applicationId
+      + version + ', found version ' + info.version + ' (application_id=' + info.applicationId
       + '). Choose a V2 data directory; the existing database was not migrated or reset.');
   }
-  if (info.objects.length !== expectedSchema.size || info.objects.some(row =>
-    !expectedSchema.has(String(row.name))
-    || normalizeSql(String(row.sql)) !== normalizeSql(expectedSchema.get(String(row.name))!))) {
+  if (info.objects.length !== schema.size || info.objects.some(row =>
+    !schema.has(String(row.name))
+    || normalizeSql(String(row.sql)) !== normalizeSql(schema.get(String(row.name))!))) {
     throw new Error('SERVER_DATABASE_SCHEMA_MISMATCH: the V2 schema is incomplete or different; no automatic repair was performed');
+  }
+}
+
+/** Explicit offline upgrade. Opening a workspace never calls this function. */
+export function upgradeContextActivationDatabase(path: string): void {
+  const db = new DatabaseSync(realpathSync(path));
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    const info = inspectDatabase(db);
+    if (info.version !== DATABASE_VERSION) {
+      assertCompatible(info, 19, expectedObjects(V19));
+      db.exec(ADD_CONTEXT_ACTIVATION);
+      db.exec('PRAGMA user_version=' + DATABASE_VERSION);
+    }
+    assertCompatible(inspectDatabase(db));
+    db.exec('COMMIT');
+  } finally {
+    // Closing rolls back any uncommitted schema or version change.
+    db.close();
   }
 }
 

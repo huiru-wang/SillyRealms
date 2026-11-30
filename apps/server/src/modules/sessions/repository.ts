@@ -1,5 +1,6 @@
 import { validateStateItems } from '@sillyrealms/sdk/state-validation';
 import { transaction } from '../../infrastructure/database/transaction.js';
+import { contextActivationSchema, type ContextActivation } from './context-activation.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { identifier, metricsSchema, runtimeConfigSchema, validateMessagePayload } from './schema.js';
 import { AppError } from '../../errors.js';
@@ -72,6 +73,8 @@ function decodeEntry(row: Record<string, unknown>): EntryRow {
   };
 }
 
+const sessionColumns = 'id,world_id,runtime_config,user_character_id,tip_entry_id,title,state,created_at,updated_at';
+
 /** Module-private persistence for sessions, runs and entries. */
 export class SessionRepository {
   readonly #db: DatabaseSync;
@@ -79,8 +82,16 @@ export class SessionRepository {
   constructor(db: DatabaseSync) { this.#db = db; }
 
   get(id: string): SessionRow | null {
-    const row = this.#db.prepare('SELECT * FROM sessions WHERE id=?').get(id);
+    const row = this.#db.prepare('SELECT ' + sessionColumns + ' FROM sessions WHERE id=?').get(id);
     return row ? decodeSession(row) : null;
+  }
+
+  getContextActivation(id: string) {
+    const row = this.#db.prepare('SELECT world_id,context_activation_json FROM sessions WHERE id=?').get(id);
+    if (!row) throw new AppError('SESSION_NOT_FOUND');
+    const ids = row.context_activation_json === null ? null
+      : contextActivationSchema.parse(JSON.parse(String(row.context_activation_json)));
+    return { worldId: String(row.world_id), ids };
   }
 
   create(value: CreateSessionInput & { id: string; runtimeConfig: SessionRuntimeConfig }): SessionRow {
@@ -103,7 +114,7 @@ export class SessionRepository {
       values.push(options.before.updatedAt, options.before.updatedAt, options.before.id);
     }
     const where = clauses.length ? ' WHERE ' + clauses.join(' AND ') : '';
-    return this.#db.prepare('SELECT * FROM sessions' + where + ' ORDER BY updated_at DESC,id DESC LIMIT ?')
+    return this.#db.prepare('SELECT ' + sessionColumns + ' FROM sessions' + where + ' ORDER BY updated_at DESC,id DESC LIMIT ?')
       .all(...values, options.limit).map(decodeSession);
   }
 
@@ -255,7 +266,7 @@ export class SessionRepository {
   }
 
   finishRun(sessionId: string, runId: string, assistantId: string, reason: NarrativeStopReason | null,
-    reply: MessageInput | null, capabilities: Capabilities, main: RequestMetrics | null) {
+    reply: MessageInput | null, capabilities: Capabilities, main: RequestMetrics | null, activation?: ContextActivation) {
     return transaction(this.#db, () => {
       const run = this.requireRun(sessionId, runId);
       if (run.assistantEntryId !== assistantId || (run.status !== 'running' && run.status !== 'stopping')) throw new AppError('RUN_NOT_FOUND');
@@ -271,7 +282,11 @@ export class SessionRepository {
         "WHERE session_id=? AND id=? AND assistant_entry_id=? AND status IN ('running','stopping')")
         .run(reason ? 'stopped' : 'completed', reason, encodeJson(capabilities), encodeJson(run.metrics), Date.now(), sessionId, runId, assistantId);
       if (result.changes !== 1) throw new AppError('RUN_NOT_FOUND');
-      return { stopReason: reason, usage, tipEntryId: this.#requireSession(sessionId).tip_entry_id,
+      if (activation) {
+        const json = encodeJson(contextActivationSchema.parse(activation), 'object');
+        this.#db.prepare('UPDATE sessions SET context_activation_json=? WHERE id=?').run(json, sessionId);
+      }
+      return { activationSaved: activation !== undefined, stopReason: reason, usage, tipEntryId: this.#requireSession(sessionId).tip_entry_id,
         savedMessageIds: this.#db.prepare("SELECT id FROM entries WHERE session_id=? AND run_id=? AND type='message' ORDER BY seq")
           .all(sessionId, runId).map(row => String(row.id)) };
     });

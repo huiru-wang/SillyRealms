@@ -1,7 +1,7 @@
 import { AppError } from '../../errors.js';
 import type { ModelFinishReason, ModelSnapshot } from '../../infrastructure/model/client.js';
 import { processNarrativeOutput } from './postprocess/processor.js';
-import type { RequestMetrics } from '../../modules/sessions/service.js';
+import type { ContextActivation, RequestMetrics } from '../../modules/sessions/service.js';
 import type { CharacterSpriteCatalogItem } from '../../modules/worlds/service.js';
 import type { NarrativeEvent, NarrativeSettlement, NarrativeStopReason, RunEventFields } from './events.js';
 import type { NarrativeDependencies, NarrativeExecution } from './types.js';
@@ -12,6 +12,7 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
   const { sessions, modelClient, events } = dependencies;
   const { sessionId, runId, userEntryId, assistantEntryId, userMessage, tipEntryId: acceptedTipEntryId, deletedMessageIds, provider, model, prepared, getApiKey, signal, log, writePermit } = execution;
   let snapshot: ModelSnapshot = { role: 'assistant', content: '', reasoning_content: '', tool_calls: [] };
+  let activation: ContextActivation | undefined;
   let attempted = false, receivedTerminal = false, publishedDelta = false;
   let metrics: RequestMetrics | null = null;
   let finishReason: ModelFinishReason | undefined, stopReason: NarrativeStopReason | undefined;
@@ -26,6 +27,7 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
   try {
     assertRunning(signal);
     const context = await prepared;
+    if (context.ok) activation = context.activation;
     if (context.ok) log('context.completed', { ...context.diagnostics, parentEntryId: context.parentEntryId,
       summaryEntryId: context.summary?.entryId ?? null });
     else log('context.failed', { failure: context.failure, parentEntryId: context.parentEntryId,
@@ -87,7 +89,7 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
         }, (event, data) => log(event, { messageId: assistantEntryId, ...data }));
       }
       const saved = sessions.settleRun(sessionId, runId, assistantEntryId, stopReason ?? null,
-        reply ? { ...reply, state: processed?.state ?? null } : null, processed?.output ?? null, metrics, writePermit);
+        reply ? { ...reply, state: processed?.state ?? null } : null, processed?.output ?? null, metrics, writePermit, activation);
       return { saved, processed };
     });
   } catch (error) {
@@ -117,6 +119,7 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
     log('postprocess.completed', { messageId: assistantEntryId, persisted: true, stateChanged: change !== null,
       suggestionCount: suggestions.length, ...(applySprites && { characterSpriteCount: sprites.items.length }) });
   }
+  if (saved.activationSaved) notifications.push({ event: 'session.context_activation.updated', data: { sessionId, runId, assistantEntryId } });
   const usageEvent: NarrativeSettlement['usage'] = { event: 'run.usage', data: { ...fields(), usage: saved.usage } };
   const data = { ...fields(), savedMessageIds: saved.savedMessageIds, tipEntryId: saved.tipEntryId };
   return {

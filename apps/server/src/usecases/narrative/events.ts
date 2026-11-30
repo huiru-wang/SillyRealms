@@ -51,7 +51,9 @@ export type CharacterSpriteChangedEvent = {
   data: { sessionId: string; runId: string; messageId: string; items: CharacterSpriteOutput['items'] };
 };
 export type NarrativeSettlement = {
-  notifications: (StateEvent | ActionSuggestionsCreated | CharacterSpriteChangedEvent)[];
+  notifications: (StateEvent | ActionSuggestionsCreated | CharacterSpriteChangedEvent | {
+    event: 'session.context_activation.updated'; data: { sessionId: string; runId: string; assistantEntryId: string };
+  })[];
   usage: Extract<NarrativeEvent, { event: 'run.usage' }>;
   terminal: NarrativeTerminalEvent;
 };

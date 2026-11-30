@@ -1,5 +1,7 @@
 import type { WireEvent } from '../../../../packages/sr-sdk/src/stage-contract.ts';
 
+export const contextActivationEvent = 'session.context_activation.updated';
+
 /** Parse a named SSE independently of fetch chunk boundaries. Comments are transport heartbeats. */
 export async function readSessionEvents(body: ReadableStream<Uint8Array>, receive: (event: WireEvent) => void) {
   const reader = body.getReader();
@@ -65,6 +67,9 @@ export class SessionChannel {
       this.listeners.delete(listener);
     };
   };
+  subscribeStage = (listener: (event: WireEvent) => void) => this.subscribe(event => {
+    if (event.event !== contextActivationEvent) listener(event);
+  });
   watch = (listener: () => void) => {
     this.connections.add(listener);
     return () => {

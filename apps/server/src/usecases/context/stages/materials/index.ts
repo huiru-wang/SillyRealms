@@ -1,3 +1,6 @@
+import type { CandidateMessages } from '../../lib/context-variable.js';
+import type { LoreRecord } from '../../lib/lorebook-variable.js';
+import type { ContextActivation } from '../../../../modules/sessions/service.js';
 import type { CharacterRecord } from '../../lib/character-variable.js';
 import { languageNames, type AppLocale } from '@sillyrealms/sdk/locale';
 import { systemVariableNames } from '../../../../modules/presets/service.js';
@@ -23,9 +26,12 @@ export type MaterialSources = {
   summary?: string;
 };
 export type SystemVariableName = typeof systemVariableNames[number];
-export type PromptVariable = { type: 'text'; value: string } | { type: 'messages'; value: readonly NarrativeHistoryMessage[] };
+export type PromptVariable = { type: 'text'; value: string };
 export type NarrativeMaterials = {
+  activation: ContextActivation;
   variables: Record<SystemVariableName, PromptVariable>;
+  context: CandidateMessages;
+  lore: ReadonlyMap<string, LoreRecord>;
   characters: ReadonlyMap<string, CharacterRecord>;
   activeRoots: string[];
   records: StateRecords;
@@ -40,7 +46,7 @@ type Conditions = Pick<StateService, 'evaluateWhen'>;
 const text = (value: string): PromptVariable => ({ type: 'text', value });
 
 /** Author conditions run only when a compiled node consumes the material, once per candidate. */
-const lazyText = (render: () => string): Extract<PromptVariable, { type: 'text' }> => {
+const lazyText = (render: () => string): PromptVariable => {
   let value: string | undefined;
   return { type: 'text', get value() { return value ??= render(); } };
 };
@@ -149,10 +155,12 @@ export function selectNarrativeMaterials(input: MaterialSources, conditions: Con
     }
   };
   const roster = new Map<string, CharacterRecord>();
+  const activeCharacters: string[] = [];
   for (const { character, index } of characters.map((character, index) => ({ character, index }))
     .sort((a, b) => (a.character.order ?? 0) - (b.character.order ?? 0) || a.index - b.index)) {
     const { id, name, avatar, content } = character;
     const visible = active(character, 'characters.' + id, { target: selection.characters, name, role: id === userCharacterId ? 'user' : 'character' });
+    if (visible) activeCharacters.push(id);
     const record = { id, name, ...(avatar === undefined ? {} : { avatar }) };
     if (visible && content !== undefined) {
       const cached = lazyText(() => authorPrompt(content, 'characters[' + index + '].content (id: ' + JSON.stringify(id) + ')'));
@@ -161,19 +169,21 @@ export function selectNarrativeMaterials(input: MaterialSources, conditions: Con
     const sprites = (character.sprites ?? []).map(({ id, description }) => ({ id, description }));
     roster.set(id, Object.assign(record, { sprites }));
   }
+  const loreRecords = new Map<string, LoreRecord>();
+  for (const { entry, index } of lore) {
+    const cached = lazyText(() => authorPrompt(entry.content, 'lorebook.entries[' + index + '].content (id: ' + JSON.stringify(entry.id) + ')'));
+    loreRecords.set(entry.id, { id: entry.id, ...(entry.title === undefined ? {} : { title: entry.title }),
+      get content() { return cached.value; } });
+  }
   return {
     variables: {
       ...stateVariables,
       'system.language': text(languageNames[input.locale]),
       'user.name': text(userCharacterName),
       'user.id': text(userCharacterId),
-      'world.lore': lazyText(() => lore.map(({ entry, index }) =>
-        authorPrompt(entry.content, 'lorebook.entries[' + index + '].content (id: ' + JSON.stringify(entry.id) + ')')).join('\n\n')),
-      'history.summary': text(input.summary ?? ''),
-      'history.messages': { type: 'messages', value: history },
-      'input.text': text(inputText),
+      'user.input': text(inputText),
     },
-    characters: roster, records, activeRoots: records.message.filter(row => Object.hasOwn(row, 'value')).map(row => row.id),
-    diagnostics, selection,
+    context: { history, summary: input.summary ?? '' }, lore: loreRecords, characters: roster, records, activeRoots: records.message.filter(row => Object.hasOwn(row, 'value')).map(row => row.id),
+    diagnostics, selection, activation: { lorebook: [...loreRecords.keys()], characters: activeCharacters },
   };
 }

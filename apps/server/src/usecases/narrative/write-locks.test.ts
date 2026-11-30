@@ -224,7 +224,7 @@ describe('run write locks across session and state operations', () => {
     expect((await submit().finished).event).toBe('run.completed');
   });
 
-  it.each(['run.usage', 'run.completed'] as const)('does not let the old finalizer unlock a run submitted by a %s observer', async eventName => {
+  it.each(['session.context_activation.updated', 'run.usage', 'run.completed'] as const)('does not let the old finalizer unlock a run submitted by a %s observer', async eventName => {
     const enteredNext = deferred(), held = hold();
     stream.mockImplementation(async function* (_model, messages) {
       yield { type: 'request_started' };

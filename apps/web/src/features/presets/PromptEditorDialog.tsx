@@ -33,8 +33,8 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
   ["characters['keeper'].content", t('characterContent')],
   ["characters[*].sprites[*]", t('characterSprites')],
   ["characters['keeper'].sprites['default'].description", t('spriteDescription')],
-  ['world.lore', t('activeLorebook')],
-  ['history.summary', t('existingSummary')],
+  ['lorebook.entries[*].content', t('activeLorebook')],
+  ["lorebook.entries['ferry'].content", t('loreById')],
   ['state.global', t('globalStateReadOnly')],
   ['state.session', t('sessionStateReadOnly')],
   ['state.message', t('messageState')],
@@ -49,9 +49,12 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
   const dirty = JSON.stringify(value) !== JSON.stringify(initialValue);
   const variables: ReadonlyArray<readonly [string, string]> = [
     ...textVariables,
-    ['history.messages', t('originalHistoryMessages')],
+    ['context.messages', t('contextMessages')],
+    ['context.messages[0]', t('latestContextMessage')],
+    ['context.messages.assistant[0].content', t('latestAssistantContent')],
+    ['context.messages.user[0].content', t('latestUserContent')],
     ...(replyAssist ? [['session.reply.assist.goal', t('sessions:assistGoal')] as const] : []),
-    ...(!replyAssist ? [['input.text', t('currentTurnInput')] as const] : []),
+    ...(!replyAssist ? [['user.input', t('currentTurnInput')] as const] : []),
   ];
   useEffect(() => {alive.current = true; return () => {alive.current = false;};}, []);
   useEffect(() => {
@@ -136,6 +139,7 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
           <span>{label}</span><code>{'{{' + name + '}}'}</code>
         </button>)}</div>
         <p>{t('stateGroupsIncludeFieldDescriptionsToUse')}<code>{"{{state.session['人设'].value.姓名}}"}</code>{t('supportsGlobalSessionAndMessageMissingOr')}</p>
+        <p>{t('contextOrderHelp')}</p>
         <p>{t('presets:languageVariableHelp')}</p>
         <p>{t('clickAVariableToInsertItAt')}</p>
       </details>}

@@ -3,7 +3,7 @@
   "name": "标准帮答",
   "description": "根据当前会话为玩家拟写待发送的输入。",
   "config": {
-    "schemaVersion": 2,
+    "schemaVersion": 3,
     "nodes": [
       {
         "id": "main",
@@ -26,7 +26,7 @@
         "name": "角色信息",
         "kind": "system",
         "role": "system",
-        "prompt": "{{characters[*]}}",
+        "prompt": "{{characters}}",
         "enabled": true
       },
       {
@@ -34,7 +34,7 @@
         "name": "世界书",
         "kind": "system",
         "role": "system",
-        "prompt": "{{world.lore}}",
+        "prompt": "{{lorebook.entries[*].content}}",
         "enabled": true
       },
       {
@@ -47,10 +47,10 @@
       },
       {
         "id": "chatHistory",
-        "name": "聊天历史",
+        "name": "上下文",
         "kind": "system",
         "role": "auto",
-        "prompt": "{{history.summary}}\n{{history.messages}}",
+        "prompt": "{{context.messages}}",
         "enabled": true
       }
     ],

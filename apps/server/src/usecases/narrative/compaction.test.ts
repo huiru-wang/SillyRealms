@@ -111,7 +111,7 @@ describe('summary execution and accounting', () => {
     expect(storedMetrics(db, accepted.runId).summaries[summary.id]).toMatchObject({ requests: [{ provider: 'provider', modelId: 'model', usage }] });
     expect(services.sessions.getEntry('session', accepted.assistantEntryId)?.parentId).toBe(summary.id);
     expect(services.state.getCurrentMessage('session')).toEqual({ coins: 3 });
-    expect(seen.map(event => event.event)).toEqual(['run.created', 'run.summarizing', 'run.summarized', 'run.delta', 'run.usage', 'run.completed']);
+    expect(seen.map(event => event.event)).toEqual(['run.created', 'run.summarizing', 'run.summarized', 'run.delta', 'session.context_activation.updated', 'run.usage', 'run.completed']);
     expect(seen.every(event => !('phase' in event.data))).toBe(true);
     expect(stream).toHaveBeenCalledTimes(2);
     const summaryInput = JSON.parse(stream.mock.calls[0]![1][1]!.content);

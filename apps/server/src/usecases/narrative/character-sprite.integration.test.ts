@@ -123,7 +123,7 @@ describe('character sprite narrative integration', () => {
     expect(changes()).toEqual([{ event: 'character_sprite.changed', data: {
       sessionId: 'session', runId: accepted.runId, messageId: accepted.assistantEntryId, items: eventItems,
     } }]);
-    expect(seen.slice(-3).map(event => event.event)).toEqual(['character_sprite.changed', 'run.usage', 'run.completed']);
+    expect(seen.slice(-4).map(event => event.event)).toEqual(['character_sprite.changed', 'session.context_activation.updated', 'run.usage', 'run.completed']);
     expect(saved(accepted).payload.message).toMatchObject({ content: body });
     expect(JSON.stringify(seen.filter(event => event.event === 'run.delta'))).not.toMatch(/character_sprite/);
     const request = stream.mock.calls[0]![1].map(message => message.content).join('\n');

@@ -3,7 +3,6 @@ import { useSRActionSuggestions, useSRSession } from '@sillyrealms/sdk';
 const styles = `/* Optional official actions. The author or default Stage owns placement and scrolling. */
 .sr-action-suggestions {
   box-sizing: border-box; width: min(100% - 48px, 740px); margin: 16px auto 0;
-  container-type: inline-size; container-name: sr-actions;
   color: var(--reading-text, var(--sr-story-text, CanvasText));
   font-family: var(--font-ui, system-ui, sans-serif); font-size: var(--control-font, 14px); line-height: 1.6;
 }
@@ -32,10 +31,6 @@ const styles = `/* Optional official actions. The author or default Stage owns p
   }
 }
 @media (max-width: 600px) { .sr-action-suggestions { width: calc(100% - 28px); } }
-@container sr-actions (max-width: 600px) {
-  .sr-action-suggestions-items { flex-direction: column; }
-  .sr-action-suggestions .sr-action-suggestion { width: 100%; }
-}
 @media (prefers-reduced-motion: reduce) {
   .sr-action-suggestions .sr-action-suggestion { transition: none; }
 }

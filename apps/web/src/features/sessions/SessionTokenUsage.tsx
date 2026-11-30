@@ -1,9 +1,9 @@
 import {useTranslation} from 'react-i18next';
 import {i18n} from '../../i18n/instance.ts';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, RefreshCw } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { api } from '../../api';
-import {SessionUsagePopover} from './SessionUsagePopover';
+import {SessionToolbarPopover} from './SessionToolbarPopover';
 import {
   cacheHitRate, compactTokens as compact, contextSegments, contextSummary,
   cumulativeSegments, fullTokens as full, usagePercent as percent, type RecordedUsage,
@@ -15,9 +15,8 @@ export function SessionTokenUsage({ sessionId, refreshKey }: {
   useTranslation();
   const [usage, setUsage] = useState<RecordedUsage | null>(null);
   const [loading, setLoading] = useState(true), [error, setError] = useState(false);
-  const [expanded, setExpanded] = useState(false), [retry, setRetry] = useState(0);
-  const trigger=useRef<HTMLButtonElement>(null),panelId=useId();
-  useEffect(() => { setUsage(null); setExpanded(false); }, [sessionId]);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => { setUsage(null); }, [sessionId]);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true); setError(false);
@@ -39,11 +38,7 @@ export function SessionTokenUsage({ sessionId, refreshKey }: {
   const cumulativeParts = useMemo(() => cumulative ? cumulativeSegments(cumulative) : [], [cumulative,i18n.resolvedLanguage]);
   const hitRate = usage ? cacheHitRate(usage) : null;
 
-  return <section className="host-usage" aria-label={i18n.t("sessions:tokenUsage")}>
-    <button ref={trigger} className="host-usage-toggle" type="button" aria-expanded={expanded} aria-controls={expanded?panelId:undefined} onClick={() => setExpanded(value => !value)}>
-      {i18n.t("sessions:usage")}{expanded ? <ChevronUp size={15} aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />}
-    </button>
-    {expanded && <SessionUsagePopover id={panelId} anchor={trigger} onClose={()=>setExpanded(false)}>
+  return <SessionToolbarPopover key={sessionId} label={i18n.t("sessions:usage")} sectionLabel={i18n.t("sessions:tokenUsage")} panelLabel={i18n.t("sessions:usageDetails")}>
       {error && <div className="host-usage-error" role="status">{usage ? i18n.t("sessions:usageRefreshFailed") : i18n.t("sessions:usageUnavailable")} <button type="button" onClick={() => setRetry(value => value + 1)} aria-label={i18n.t("sessions:retryUsage")}><RefreshCw size={13} /></button></div>}
       {loading && !usage ? <div className="host-usage-loading" role="status">{i18n.t("sessions:loadingUsage")}</div> : usage && <>
         <section className="host-usage-context" aria-label={i18n.t("sessions:recentContext")}>
@@ -78,6 +73,5 @@ export function SessionTokenUsage({ sessionId, refreshKey }: {
           {usage.unknownUsageRequestCount > 0 && <div className="host-usage-caption incomplete">{i18n.t("sessions:unknownRequests",{count:usage.unknownUsageRequestCount})}</div>}
         </section>
       </>}
-    </SessionUsagePopover>}
-  </section>;
+  </SessionToolbarPopover>;
 }

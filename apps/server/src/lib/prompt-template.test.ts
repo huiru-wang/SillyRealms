@@ -43,3 +43,18 @@ it('preserves an unfinished unknown author placeholder before a supported identi
     { type: 'text', value: "{{characters['unfinished " }, { type: 'variable', name: 'user.name' },
   ]);
 });
+
+it.each(['context.messages.compaction', 'context.summary', 'context.messages.compaction[0]',
+  'context.messages[0].timestamp', 'context.messages[-1]', 'context.messages[0.5]', 'context.messages[9007199254740992]',
+  'context.messages[1].id', 'context.messages.assistant.content', 'lorebook.entries[0]', 'lorebook.entries[*].load',
+  'lorebook.entries.content', 'history.messages', 'history.summary', 'input.text', 'world.lore'])(
+  'rejects unsupported v3 template path %s', path => {
+    expect(() => parsePromptTemplate('{{' + path + '}}', [])).toThrow('INVALID_NARRATIVE_TEMPLATE');
+  });
+
+it('keeps literal delimiters in lore IDs and limits new variables to preset source', () => {
+  const token = "{{lorebook.entries['x}},y','x}},y'].title}}";
+  expect(parsePromptTemplate(token, [])).toEqual([{ type: 'lorebook', entries: { ids: ['x}},y'], multiple: true }, field: 'title' }]);
+  const source = token + ' {{context.messages[0]}} {{user.input}}';
+  expect(parsePromptTemplate(source, ['user.name'], 'author')).toEqual([{ type: 'text', value: source }]);
+});

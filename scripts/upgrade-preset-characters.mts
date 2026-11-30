@@ -10,6 +10,7 @@ import { presetDocumentSchema, systemVariableNames, replyVariableNames, type Pre
 
 const readJson = (file: string | URL) => JSON.parse(readFileSync(file, 'utf8'));
 const previous: Record<PresetDocument['type'], PresetNode[]> = readJson(new URL('./fixtures/preset-v1-character-nodes.json', import.meta.url));
+const v2: Record<PresetDocument['type'], PresetNode[]> = readJson(new URL('./fixtures/preset-v2-upgrade-nodes.json', import.meta.url));
 const current = Object.fromEntries(['标准叙事', '标准帮答'].map(name => {
   const doc = presetDocumentSchema.parse(readJson(new URL('../data/initial/presets/' + name + '.json', import.meta.url)));
   return [doc.type, doc.config.nodes];
@@ -25,29 +26,58 @@ const previousProtocolPrompts = new Map([
 export function upgradeDocument(raw: unknown, replacement?: unknown): PresetDocument {
   const source = structuredClone(raw) as PresetDocument;
   const version = Number(source?.config?.schemaVersion);
-  if (version === 2) return presetDocumentSchema.parse(source);
-  if (version !== 1 || !Object.hasOwn(previous, source.type) || !Array.isArray(source.config.nodes)) throw new Error('预设类型、版本或节点列表无效');
+  if (version === 3) return presetDocumentSchema.parse(source);
+  if (![1, 2].includes(version) || !Object.hasOwn(previous, source.type) || !Array.isArray(source.config.nodes)) throw new Error('预设类型、版本或节点列表无效');
   if (replacement !== undefined) {
     const doc = presetDocumentSchema.parse(replacement);
     if (doc.type !== source.type || doc.name !== source.name || doc.description !== (source.description ?? null))
       throw new Error('替换文档须保留原 type、name 和 description');
     return doc;
   }
+  const names: readonly string[] = source.type === 'narrative' ? systemVariableNames : replyVariableNames;
+  const oldNames = ['history.messages', 'history.summary', 'world.lore', ...(source.type === 'narrative' ? ['input.text'] : [])];
   const problems: string[] = [];
+  const originalPositions = new Map(source.config.nodes.map((node, index) => [node, index]));
+  if (version === 1) applyCharacterUpgrade(source, [...names, ...oldNames], problems);
+  source.config.nodes.forEach(node => {
+    const index = originalPositions.get(node)!;
+    const old = v2[source.type].find(item => item.id === node.id);
+    const target = current[source.type].find(item => item.id === node.id);
+    if (old && target && ['chatHistory', 'worldInfo'].includes(node.id) && node.prompt === old.prompt) {
+      node.prompt = target.prompt;
+    }
+    if (node.id === 'chatHistory' && node.name === old?.name && target) node.name = target.name;
+    const original = node.prompt;
+    const edits: {start: number; end: number}[] = [];
+    try {
+      parsePromptTemplate(original, [...names, ...oldNames], 'preset', (name, start, end) => {
+        if (name === 'input.text') edits.push({ start, end });
+        else if (oldNames.includes(name)) problems.push('nodes[' + index + '] ' + node.id +
+          ' — 需要人工确认 {{' + name + '}} 的输出格式或摘要位置。\n' + JSON.stringify(node));
+      });
+      for (const { start, end } of edits.reverse()) {
+        node.prompt = node.prompt.slice(0, start) + '{{user.input}}' + node.prompt.slice(end);
+      }
+    } catch (error) { problems.push('nodes[' + index + '] ' + node.id + ': ' + String(error) + '\n' + JSON.stringify(node)); }
+  });
+  if (problems.length) throw new Error(problems.join('\n'));
+  return presetDocumentSchema.parse({ ...source, config: { ...source.config, schemaVersion: 3 } });
+}
+
+function applyCharacterUpgrade(source: PresetDocument, names: readonly string[], problems: string[]) {
   if (source.config.nodes.filter(node => node.id === 'personaInfo').length !== 1) problems.push('v1 需要一个用户信息节点，请确认原文并提供替换文档');
   const nodes: PresetNode[] = [];
-  const names: readonly string[] = source.type === 'narrative' ? systemVariableNames : replyVariableNames;
   source.config.nodes.forEach((node, index) => {
     const legacy = previous[source.type].find(item => item.id === node.id);
     const report = (message: string) => problems.push('nodes[' + index + '] ' + node.id + ' — ' + message + '\n' + JSON.stringify(node));
     if (node.id === 'personaInfo') {
-      if (!isDeepStrictEqual(legacy, node)) report('用户信息节点已自定义，请提供 v2 替换文档');
+      if (!isDeepStrictEqual(legacy, node)) report('用户信息节点已自定义，请提供 v3 替换文档');
       return;
     }
     if (node.id === 'characterInfo' && (!node.enabled || node.prompt !== legacy?.prompt)) {
       report('角色信息已禁用或改写，请确认合并后的角色资料');
     }
-    const target = current[source.type].find(item => item.id === node.id);
+    const target = v2[source.type].find(item => item.id === node.id);
     const oldProtocol = source.type === 'narrative' && previousProtocolPrompts.has(node.id) &&
       createHash('sha256').update(node.prompt).digest('hex') === previousProtocolPrompts.get(node.id);
     if (target && (node.prompt === legacy?.prompt || oldProtocol)) node.prompt = target.prompt;
@@ -63,8 +93,7 @@ export function upgradeDocument(raw: unknown, replacement?: unknown): PresetDocu
     catch (error) { report(String(error)); }
     nodes.push(node);
   });
-  if (problems.length) throw new Error(problems.join('\n'));
-  return presetDocumentSchema.parse({ ...source, config: { ...source.config, schemaVersion: 2, nodes } });
+  source.config.nodes = nodes;
 }
 
 type Replacements = Record<string, { revision: number; document: unknown }>;
@@ -75,7 +104,7 @@ export async function upgradeDatabase(path: string, backupPath?: string, replace
   let locked = false;
   try {
     if (reader.prepare('PRAGMA application_id').get()?.application_id !== DATABASE_APPLICATION_ID ||
-        reader.prepare('PRAGMA user_version').get()?.user_version !== DATABASE_VERSION) throw new Error('需要 SillyRealms v19 数据库');
+        reader.prepare('PRAGMA user_version').get()?.user_version !== DATABASE_VERSION) throw new Error('需要 SillyRealms v' + DATABASE_VERSION + ' 数据库');
     if (backupPath) {
       db = new DatabaseSync(path);
       db.exec('BEGIN IMMEDIATE');
@@ -92,11 +121,11 @@ export async function upgradeDatabase(path: string, backupPath?: string, replace
         if (Object.hasOwn(replacements, id)) {
           if (!replacement || !Number.isSafeInteger(replacement.revision) || !Object.hasOwn(replacement, 'document'))
             throw new Error('替换项需要 revision 和 document');
-          if (config.schemaVersion !== 2 && replacement.revision !== revision) throw new Error('替换文档 revision 与原件不一致');
+          if (config.schemaVersion !== 3 && replacement.revision !== revision) throw new Error('替换文档 revision 与原件不一致');
         }
         unused.delete(id);
         const doc = upgradeDocument({ type: row.type, name: row.name, description: row.description, config }, replacement?.document);
-        if (config.schemaVersion !== 2) changed.push({ id, revision, config: doc.config });
+        if (config.schemaVersion !== 3) changed.push({ id, revision, config: doc.config });
       } catch (error) { errors.push(id + ' (revision ' + revision + '): ' + String(error)); }
     }
     if (unused.size) errors.push('不存在的预设 ID：' + [...unused].join(', '));

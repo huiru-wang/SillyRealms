@@ -128,8 +128,8 @@ describe('narrative postprocessing integration', () => {
     expect(visible().map(message => message.delta.content ?? '').join('')).toBe(body);
     expect(visible().at(-1)?.snapshot?.content).toBe(body);
     expect(JSON.stringify(visible())).not.toMatch(/state_update|action_suggestions/i);
-    expect(seen.slice(-4).map(event => event.event)).toEqual([
-      'state.changed', 'action_suggestions.created', 'run.usage', 'run.completed',
+    expect(seen.slice(-5).map(event => event.event)).toEqual([
+      'state.changed', 'action_suggestions.created', 'session.context_activation.updated', 'run.usage', 'run.completed',
     ]);
     expect(seen.find(event => event.event === 'state.changed')?.data).toEqual({
       scope: 'message', path: '', value: { coins: 8, energy: 7, secret: 99 },
@@ -166,8 +166,8 @@ describe('narrative postprocessing integration', () => {
     if (value.includes('"__proto__"')) expect(rejectedOutput).not.toHaveProperty('value');
     else expect(rejectedOutput.value).toEqual(JSON.parse(value));
     expect(saved(accepted).payload.message).toMatchObject({ content: body });
-    expect(seen.slice(-4).map(event => event.event)).toEqual([
-      'state.changed', 'action_suggestions.created', 'run.usage', 'run.completed',
+    expect(seen.slice(-5).map(event => event.event)).toEqual([
+      'state.changed', 'action_suggestions.created', 'session.context_activation.updated', 'run.usage', 'run.completed',
     ]);
     expect(capabilityLog('state_update.raw')).toMatchObject({ blocks: ['\n' + rows + '\n'] });
     expect(Object.hasOwn(Object.prototype, 'polluted')).toBe(false);
@@ -305,7 +305,7 @@ describe('narrative postprocessing integration', () => {
       publish(sessionId, event);
     });
     expect((await submit().finished).event).toBe('run.completed');
-    expect(seen.slice(-3).map(event => event.event)).toEqual(['action_suggestions.created', 'run.usage', 'run.completed']);
+    expect(seen.slice(-4).map(event => event.event)).toEqual(['action_suggestions.created', 'session.context_activation.updated', 'run.usage', 'run.completed']);
     expect(current().coins).toBe(8);
   });
 
