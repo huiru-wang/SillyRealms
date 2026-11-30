@@ -26,10 +26,10 @@
 
 每次值得让读者停一下时写一页。一个 <char id="角色ID">对白</char> 或 <narration>旁白</narration> 就是一页。对白和旁白写给玩家阅读，用与正文相同的语言。背景、音乐、进退场写在它们所服务的那一页前。场景指令本身不占页。最后一条阅读元素之后直接闭合 vn。
 
-沿用给定的起始舞台，只写变化。<background id="背景ID"/> 换布景并保留演员；<cut background="背景ID"/> 清掉在台角色并建立新画面。两者可写 transition="fade|iris|dissolve"，每次只选一个，默认 fade。音乐单独用 <music id="音乐ID"/> 切换，之后循环；切景不自动换曲。
+沿用给定的起始舞台，只写变化。<background id="背景ID"/> 只换背景，在场角色保持立绘、站位和持续动作。可选的 transition 取 fade（默认淡入）、iris（圆形揭幕）、dissolve（叠化）或 cut（立即换图）。要让谁离开镜头，就单独为谁写 hide。背景、进退场可以在同一页开始。音乐单独用 <music id="音乐ID"/> 切换，之后循环。
 用 <show char="角色ID" sprite="立绘ID" position="left|center|right"/> 登场或更新已有角色。首次默认居中、呼吸并轻微上浮淡入；可写 enter="from-left|from-right" 和 idle="breathe|sway"。已在场角色省略的属性沿用原值。对白页可用 char 的 sprite 属性换表情。<hide char="角色ID"/> 默认下沉淡出，也可写 exit="to-left|to-right"。
 在具体词句之后插入 <fx char="角色ID" name="hop|tilt|nod"/> 或 <sound id="音效ID"/>，到该词时触发一次。动作可交给听者。音效也可独立放在页首。普通对白可以只写台词，持续动作无需重复。
-只用所给 ID。角色的 sprite 必须属于该角色；background 和 cut 用 background 资源，music 用 music 资源，sound 用 sound 资源。缺少对应素材时用文字完成这部分表达。有可读剧情即可用纯旁白或对白演出。
+只用所给 ID。角色的 sprite 必须属于该角色；background 用 background 资源，music 用 music 资源，sound 用 sound 资源。缺少对应素材时用文字完成这部分表达。有可读剧情即可用纯旁白或对白演出。
 ```
 
 默认变量实际展开时用合法的单值示例帮助模型，例如提示末尾可以固定附以下一句；表述中的竖线表示可选值，禁止把整串写入输出。
@@ -104,7 +104,7 @@
 | --- | --- |
 | 缺 VN | 不建 vn 键。查询返回缺失，阅读显示正文。 |
 | 单个合法且至少一页 | `success`，保存可重播剧本、起止舞台与实际引用。 |
-| 正文可读、局部资源错误 | `partial_success`。保留原始 XML 和按白名单归一化的可播放 XML。错音效或失效动作略过；坏背景保持当前背景；有明确角色且能解析 default 才回退立绘；未知说话人保留为旁白并记录诊断。无合法目标的新 cut 不清掉原舞台。 |
+| 正文可读、局部资源错误 | `partial_success`。保留原始 XML 和按白名单归一化的可播放 XML。错音效或失效动作略过；坏背景保持当前背景；有明确角色且能解析 default 才回退立绘；未知说话人保留为旁白并记录诊断。背景引用错误只影响该条换图指令，同页合法的 show、hide 和 music 仍各自执行。 |
 | 根边界损坏、重复块、未知版本、结构错误、空幕 | `invalid_tag / unsupported_version / invalid_script`，保存错误码和可可靠归属的原始 VN，不产生可播放数据。不能确定边界时不把整段含其他能力的输出复制进 VN 记录。 |
 | 处理器或存储投影错误 | 隔离为 VN 的 `processing_error`，可读正文和其他能力仍可使用。结算事务整体失败则无任何新提交。 |
 | 用户停止、超长截断等走 stopped 结算 | 按现有规则保留可见的部分正文及停止原因，不从半截响应执行/提交能力。已提交 run 的能力才代表可用演出。 |

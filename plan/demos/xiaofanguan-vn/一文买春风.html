@@ -44,14 +44,16 @@
   <hide char="li-niaoer" exit="to-right"/>
   <narration>鸟儿一溜烟钻进后厨。鱼儿把那一文单独搁在砚台边，没往账上记。</narration>
 
-  <cut background="kitchen-prep" transition="iris"/>
+  <hide char="li-yuer"/>
+  <background id="kitchen-prep" transition="iris"/>
   <show char="li-niaoer" sprite="salty" position="center" idle="breathe"/>
   <char id="li-niaoer">要不拿个大碗扣住？<fx char="li-niaoer" name="tilt"/>……坏了，揭盖交货的时候，不就全跑了？</char>
 
   <sound id="lid"/>
   <narration>锅盖边的小葱被热气一烘，香味一下钻进袖口。鸟儿低头闻了闻，又闻了闻。</narration>
 
-  <cut background="hall-closing" transition="dissolve"/>
+  <hide char="li-niaoer"/>
+  <background id="hall-closing" transition="dissolve"/>
   <music id="quiet-company"/>
   <show char="li-yuer" sprite="calligraphy" position="left" idle="breathe"/>
   <narration>到了打烊的时候，柜台上多了个洗净的小瓷罐。鱼儿把纸签压平，提笔写了一个「春」字。</narration>
@@ -123,7 +125,7 @@ function setBg(id,transition,on){
   const older=[...el('scenery').children];el('scenery').append(image);
   const frames=transition==='iris'?[{clipPath:'circle(0% at 70% 52%)'},{clipPath:'circle(135% at 70% 52%)'}]:
     [{opacity:0,transform:transition==='dissolve'?'scale(1.04)':'none'},{opacity:1,transform:'none'}];
-  animate(image,frames,transition==='iris'?770:620,on,()=>older.forEach(n=>n.remove()));
+  animate(image,frames,transition==='iris'?770:620,on && transition!=='cut',()=>older.forEach(n=>n.remove()));
   currentBg=id;el('place').textContent=places[id];
 }
 function showActor(id,sprite,position,idle,entry,on){
@@ -163,7 +165,6 @@ function stagePage(page,on){
     const attr=name=>item.getAttribute(name);
     switch(item.tagName){
       case 'background':setBg(attr('id'),attr('transition'),on);break;
-      case 'cut':for(const id of [...liveActors.keys()])hideActor(id,'',false);setBg(attr('background'),attr('transition'),on);break;
       case 'music':track=attr('id');if(on)playTrack();break;
       case 'show':showActor(attr('char'),attr('sprite'),attr('position'),attr('idle'),attr('enter'),on);break;
       case 'hide':hideActor(attr('char'),attr('exit'),on);break;

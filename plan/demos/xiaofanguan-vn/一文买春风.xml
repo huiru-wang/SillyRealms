@@ -16,14 +16,16 @@
   <hide char="li-niaoer" exit="to-right"/>
   <narration>鸟儿一溜烟钻进后厨。鱼儿把那一文单独搁在砚台边，没往账上记。</narration>
 
-  <cut background="kitchen-prep" transition="iris"/>
+  <hide char="li-yuer"/>
+  <background id="kitchen-prep" transition="iris"/>
   <show char="li-niaoer" sprite="salty" position="center" idle="breathe"/>
   <char id="li-niaoer">要不拿个大碗扣住？<fx char="li-niaoer" name="tilt"/>……坏了，揭盖交货的时候，不就全跑了？</char>
 
   <sound id="lid"/>
   <narration>锅盖边的小葱被热气一烘，香味一下钻进袖口。鸟儿低头闻了闻，又闻了闻。</narration>
 
-  <cut background="hall-closing" transition="dissolve"/>
+  <hide char="li-niaoer"/>
+  <background id="hall-closing" transition="dissolve"/>
   <music id="quiet-company"/>
   <show char="li-yuer" sprite="calligraphy" position="left" idle="breathe"/>
   <narration>到了打烊的时候，柜台上多了个洗净的小瓷罐。鱼儿把纸签压平，提笔写了一个「春」字。</narration>
