@@ -1,3 +1,4 @@
+import { requireNarrativeModelId } from '../../lib/narrative-model.js';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { JsonObject, JsonValue } from '../../infrastructure/database/connection.js';
@@ -82,10 +83,13 @@ export class SessionService {
     if (value.id !== undefined) this.#assertSessionWrite(value.id);
     const world = this.#dependencies.worlds.require(value.worldId);
     if (!world.characters.some(character => character && typeof character === 'object' && !Array.isArray(character)
-      && character.id === value.userCharacterId && character.player_selectable === true)) {
+      && character.id === value.userCharacterId && character.user_selectable === true)) {
       throw new AppError('INVALID_SESSION_CHARACTER');
     }
-    this.#validateConfigReferences(value.runtimeConfig);
+    const config = value.runtimeConfig;
+    const preset = this.#dependencies.presets.require(config.narrativePresetId, 'narrative');
+    this.#dependencies.models.require(requireNarrativeModelId(config.apiModelConfigId ?? preset.apiModelConfigId));
+    if (config.replyAssistPresetId) this.#dependencies.presets.require(config.replyAssistPresetId, 'reply_assist');
     return toSession(this.#repository.create({ ...value, id: value.id ?? randomUUID() }));
   }
 
@@ -100,6 +104,13 @@ export class SessionService {
 
   countByWorldIds(worldIds: readonly string[]): Record<string, number> {
     return this.#repository.countByWorldIds([...new Set(worldIds.map(id => identifier.parse(id)))]);
+  }
+
+  capabilitiesFor({ runtimeConfig }: Session) {
+    return {
+      characterSprites: this.#dependencies.presets.characterSpritesEnabled(runtimeConfig.narrativePresetId),
+      actionSuggestions: runtimeConfig.actionSuggestions,
+    };
   }
 
   listUsingPreset(presetId: string, type: 'narrative' | 'reply_assist' = 'narrative') {
@@ -213,11 +224,13 @@ export class SessionService {
     if (latest) {
       const request = latest.metrics.requests.at(-1)!;
       const snapshot = latest.metrics.context?.requestId === request.requestId ? latest.metrics.context : undefined;
-      const selected = this.#dependencies.models.get(session.runtimeConfig.apiModelConfigId);
+      const config = session.runtimeConfig;
+      const modelId = config.apiModelConfigId ?? this.#dependencies.presets.require(config.narrativePresetId, 'narrative').apiModelConfigId;
+      const selected = modelId ? this.#dependencies.models.get(modelId) : null;
       const tipSeq = session.tipEntryId === null ? 0 : this.#repository.getEntry(sessionId, session.tipEntryId)?.seq ?? 0;
       const stale = latest.seq > tipSeq || !selected || selected.modelId !== request.modelId ||
         selected.providerId !== request.provider ||
-        (snapshot !== undefined && snapshot.apiModelConfigId !== session.runtimeConfig.apiModelConfigId);
+        (snapshot !== undefined && snapshot.apiModelConfigId !== modelId);
       latestContext = {
         inputTokens: request.usage?.inputTokens ?? null,
         contextWindowTokens: snapshot?.contextWindowTokens ?? null,

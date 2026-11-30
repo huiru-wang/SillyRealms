@@ -9,7 +9,7 @@ test('only an explicitly supplied public opening body is a missing-presentation 
   assert.deepEqual(resolvePresentation(undefined,'Public opening'),{type:'markdown',text:'Public opening'});
   const component={type:'component',component:'InnIntroduction'};
   assert.strictEqual(resolvePresentation(component,'Public opening'),component);
-  const markdown={type:'markdown',text:'Player introduction'};
+  const markdown={type:'markdown',text:'Traveler introduction'};
   assert.strictEqual(resolvePresentation(markdown,'Model-only character content'),markdown);
   assert.equal(presentationPreview(markdown,'character:owner','Owner'),null);
   assert.equal(presentationPreview(undefined,'character:owner','Owner'),null);

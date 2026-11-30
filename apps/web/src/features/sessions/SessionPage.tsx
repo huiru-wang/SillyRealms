@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api';
 import type { RunPage } from '../../../../../packages/sr-sdk/src/stage-contract';
@@ -70,7 +70,7 @@ function SessionScreen({ id }: { id: string }) {
       }
     });
     stream.subscribe((e) => {
-      if (e.event === 'world.updated') refresh((n) => n + 1);
+      if (e.event === 'world.updated' || e.event === 'session.configuration.updated') refresh((n) => n + 1);
       if (['run.created', 'run.completed', 'run.stopped', 'run.summarizing', 'run.summarized'].includes(e.event))
         calibration?.abort();
       if (e.event === 'run.created') {
@@ -121,15 +121,7 @@ function SessionScreen({ id }: { id: string }) {
     return () => ac.abort();
   }, [id, rescue, attempt, revision]);
   const cfg = session?.runtimeConfig;
-  const capabilities = useMemo(
-    () =>
-      cfg && {
-        characterSprites: cfg.characterSprites,
-        actionSuggestions: cfg.actionSuggestions,
-        replyAssist: cfg.replyAssist,
-      },
-    [cfg?.characterSprites, cfg?.actionSuggestions, cfg?.replyAssist]
-  );
+  const capabilities = session?.capabilities;
   function reload(useDefault: boolean) {
     setError('');
     setRootError('');

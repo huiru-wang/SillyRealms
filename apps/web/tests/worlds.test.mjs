@@ -57,7 +57,7 @@ test('opening state previews preserve complete defaults and reject undeclared ov
 
 test('world detail keeps the selected playable role and explicit empty defaults',async()=>{
  const {initialSessionSelection}=await import('../src/features/sessions/creation.ts');
- const world={openings:[{id:'start'}],characters:[{id:'first',player_selectable:true},{id:'chosen',player_selectable:true},{id:'npc'}],defaultPresetId:null,defaultReplyAssistPresetId:null,defaultApiModelConfigId:null};
+ const world={openings:[{id:'start'}],characters:[{id:'first',user_selectable:true},{id:'chosen',user_selectable:true},{id:'npc'}],defaultPresetId:null,defaultReplyAssistPresetId:null,defaultApiModelConfigId:null};
  assert.deepEqual(initialSessionSelection(world,'chosen'),{opening:'start',character:'chosen',preset:'',replyPreset:null,model:''});
  assert.equal(initialSessionSelection(world).character,'first');
  assert.equal(initialSessionSelection(world,'npc').character,'');
@@ -109,10 +109,10 @@ test('isolated build includes both renderer documents while management builds on
 
 test('creation requires an explicit choice for multiple openings and never substitutes a missing selection',async()=>{
  const {initialSessionSelection}=await import('../src/features/sessions/creation.ts');
- const world={openings:[{id:'one'},{id:'two'}],characters:[{id:'player',player_selectable:true}],defaultPresetId:'preset',defaultReplyAssistPresetId:'reply',defaultApiModelConfigId:'model'};
+ const world={openings:[{id:'one'},{id:'two'}],characters:[{id:'traveler',user_selectable:true}],defaultPresetId:'preset',defaultReplyAssistPresetId:'reply',defaultApiModelConfigId:'model'};
  assert.equal(initialSessionSelection(world).opening,'');
- assert.deepEqual(initialSessionSelection(world,'player','two'),{opening:'two',character:'player',preset:'preset',replyPreset:'reply',model:'model'});
- assert.equal(initialSessionSelection(world,'player','missing').opening,'');
+ assert.deepEqual(initialSessionSelection(world,'traveler','two'),{opening:'two',character:'traveler',preset:'preset',replyPreset:'reply',model:'model'});
+ assert.equal(initialSessionSelection(world,'traveler','missing').opening,'');
  assert.equal(initialSessionSelection({...world,openings:[]}).opening,'');
  assert.equal(initialSessionSelection({...world,defaultReplyAssistPresetId:null}).replyPreset,null);
  assert.equal(initialSessionSelection({...world,defaultReplyAssistPresetId:'different-reply'}).replyPreset,'different-reply');

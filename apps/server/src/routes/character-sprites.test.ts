@@ -32,10 +32,10 @@ beforeEach(() => {
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'ref' });
   // No current catalog: a historical result remains readable when an author removes a sprite.
   services.worlds.create({ id: 'world', specVersion: '0.2', publication: worldPublication(), name: 'World',
-    characters: [{ id: 'player', name: 'Player', player_selectable: true }],
+    characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
     openings: [{ id: 'opening', name: 'Opening', content: 'Begin' }] });
   for (const id of ['one', 'other']) services.sessions.create({
-    id, worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'player',
+    id, worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler',
   });
   shutdown = new AbortController();
   allowed = true;

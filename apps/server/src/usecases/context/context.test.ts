@@ -32,12 +32,12 @@ beforeEach(() => {
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
     id: 'world', specVersion: '0.2', publication: worldPublication(), name: 'World',
-    characters: [{ id: 'player', name: 'Player', player_selectable: true, content: 'Player prompt' }],
+    characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, content: 'Traveler prompt' }],
     openings: [{ id: 'start', name: 'Start', content: 'Opening stays unused' }], state: { day: 2 },
   });
   services.sessions.create({
     id: 'session', worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' },
-    userCharacterId: 'player', state: { reputation: 3 },
+    userCharacterId: 'traveler', state: { reputation: 3 },
   });
 });
 afterEach(() => { db.close(); rmSync(dataRoot, { recursive: true, force: true }); });
@@ -70,7 +70,7 @@ describe('compiled context composition', () => {
   it.each([['zh-CN', '简体中文'], ['en', 'English'], ['ja', '日本語']] as const)('keeps %s for every history candidate and expands it only in preset source text', (locale, language) => {
     services.settings.ensure({ locale, defaultPresetId: null, defaultApiModelConfigId: null });
     services.worlds.update('world', {
-      characters: [{ id: 'player', name: 'Player', player_selectable: true, content: 'Author {{system.language}}' }],
+      characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, content: 'Author {{system.language}}' }],
     });
     append('prior', 'assistant', 'Earlier reply');
     const snapshot = capture('Input {{system.language}}');
@@ -91,14 +91,14 @@ describe('compiled context composition', () => {
   it('rechecks visible roots for every candidate without rescanning material or rereading inherited state', () => {
     const token = '{{state.message.coins}}';
     services.worlds.update('world', {
-      characters: [{ id: 'player', name: 'Player', player_selectable: true, content: '角色=' + token }],
+      characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, content: '角色=' + token }],
       stateDefinition: { schema_version: 2, scopes: { message: {
         coins: { type: 'string', initial: '', description: 'Coins', rules: { coins: 'Coins' },
           load: { mode: 'on_mention', keywords: ['gate'] } },
       } } },
     });
     append('prior', 'assistant', 'gate');
-    const value = '{{user}}' + '金'.repeat(2048);
+    const value = '{{user.name}}' + '金'.repeat(2048);
     services.sessions.setEntryState('session', 'prior', [{ key: 'coins', value }]);
     const snapshot = capture(token);
     snapshot.preset.config.nodes[0]!.prompt = '{{persona.content}}；预设=' + token;
@@ -165,13 +165,13 @@ describe('synchronous session snapshot', () => {
     append('prior', 'assistant', 'Previous answer');
     services.sessions.setEntryState('session', 'prior', [{ key: 'coins', value: 5 }]);
     const snapshot = capture();
-    services.worlds.update('world', { name: 'Changed', characters: [{ id: 'player', name: 'Different', player_selectable: true }] });
+    services.worlds.update('world', { name: 'Changed', characters: [{ id: 'traveler', name: 'Different', user_selectable: true }] });
     services.sessions.setEntryState('session', 'prior', [{ key: 'coins', value: 99 }]);
     db.prepare('UPDATE entries SET payload=? WHERE id=?').run(JSON.stringify({ message: { role: 'assistant', content: 'Edited', timestamp: 100 } }), 'prior');
     expect(snapshot.world.name).toBe('World');
     expect(snapshot.history.map(item => item.text)).toEqual(['Previous answer']);
     expect(snapshot.views.message).toEqual({ coins: 5 });
-    expect(snapshot.materials.variables.user).toEqual({ type: 'text', value: 'Player' });
+    expect(snapshot.materials.variables['user.name']).toEqual({ type: 'text', value: 'Traveler' });
     expect(services.sessions.getEntryState('session', 'current-user')).toBeNull();
   });
 
@@ -359,7 +359,7 @@ describe('core narrative compilation', () => {
     expect(protocol.content).toContain('JSONL');
     expect(protocol.content).toContain('<action_suggestions>');
     expect(protocol.content).toContain('coins');
-    expect(compiled.messages.some(message => message.content.includes('Player prompt'))).toBe(true);
+    expect(compiled.messages.some(message => message.content.includes('Traveler prompt'))).toBe(true);
     expect(compiled.messages.map(message => message.content).join('\n')).not.toContain(preset.config.contextStrategy.summaryPrompt);
     expect(compiled.estimatedInputTokens).toBe(estimateInputTokens(compiled.messages));
     expect(compiled.estimatedInputTokens).toBeGreaterThan(estimateInputTokens(compiled.messages.slice(0, -1)));
@@ -381,11 +381,11 @@ describe('core narrative compilation', () => {
 
   it('leaves substituted input literal and handles escaped template delimiters', () => {
     const preset = services.presets.require('preset');
-    preset.config.nodes[0]!.prompt = 'Literal \\{{user}} and {{user}}';
+    preset.config.nodes[0]!.prompt = 'Literal \\{{user.name}} and {{user.name}}';
     services.presets.update('preset', { config: preset.config });
     const input = '{{history.messages}} <sr_extensions>literal</sr_extensions>';
     const compiled = compileNarrativeContext(capture(input), model);
-    expect(compiled.messages[0]!.content).toBe('Literal {{user}} and Player');
+    expect(compiled.messages[0]!.content).toBe('Literal {{user.name}} and Traveler');
     expect(compiled.messages.at(-2)!.content).toBe(input);
     expect(compiled.messages.at(-1)!.role).toBe('system');
     expect(() => parsePromptTemplate('{{unknown.path}}', systemVariableNames)).toThrow('INVALID_NARRATIVE_TEMPLATE');
@@ -410,7 +410,7 @@ describe('core narrative compilation', () => {
 
 describe('context selection policies', () => {
   function configure(strategy: 'rolling_summary' | 'sliding_window', budget: number) {
-    const preset = services.presets.require('preset');
+    const preset = services.presets.require('preset', 'narrative');
     preset.config.contextStrategy.strategy = strategy;
     preset.config.contextStrategy.maxContextTokens = budget;
     services.presets.update('preset', { config: preset.config });
@@ -541,7 +541,7 @@ describe('context selection policies', () => {
     expect(() => planContext(captured, model, services.state)).not.toThrow();
   });
 
-  it('excludes player instruction ranges from summary source but preserves visible story text', () => {
+  it('excludes user instruction ranges from summary source but preserves visible story text', () => {
     expect(summaryNarrative('Story\n<sr_instruction>\nhidden instruction\n</sr_instruction>\nContinued', 'user')).not.toContain('hidden instruction');
     expect(summaryNarrative('Story\n<sr_instruction>\nhidden instruction\n</sr_instruction>\nContinued', 'user')).toContain('Continued');
   });
@@ -663,7 +663,7 @@ describe('compaction stage without persistence', () => {
 describe('character sprite context', () => {
   function spritesWorld() {
     services.worlds.update('world', { characters: [
-      { id: 'player', name: 'Player', player_selectable: true, content: 'Player prompt' },
+      { id: 'traveler', name: 'Traveler', user_selectable: true, content: 'Traveler prompt' },
       { id: 'alice', name: 'Alice', content: 'Hidden character prompt', load: { mode: 'never' },
         sprites: [
           { id: 'default', description: 'calm sprite description', asset: 'https://example.com/default.png' },
@@ -679,7 +679,7 @@ describe('character sprite context', () => {
     expect(compiled.characterSpriteCatalog[0]).toMatchObject({ characterId: 'alice', asset: 'https://example.com/default.png' });
     const variable = snapshot.materials.variables['characterSprite.catalog'];
     expect(variable.type).toBe('text');
-    expect(variable.value).toContain('"playerCharacterId":"player"');
+    expect(variable.value).toContain('"userCharacterId":"traveler"');
     expect(variable.value).toContain('calm sprite description');
     expect(variable.value).not.toContain('https://');
     expect(variable.value).not.toContain('Hidden character prompt');

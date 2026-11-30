@@ -151,7 +151,7 @@ export function compileNarrativeContext(snapshot: ContextSnapshot, model: Pick<M
     allowedStateUpdateRoots: capabilities.stateUpdate ? [...snapshot.materials.activeRoots] : [],
     characterSpriteCatalog: snapshot.characterSpriteCatalog,
     context: {
-      apiModelConfigId: snapshot.session.runtimeConfig.apiModelConfigId, contextWindowTokens: model.contextWindow,
+      apiModelConfigId: snapshot.modelConfig.id, contextWindowTokens: model.contextWindow,
       contextComposition: composition,
     },
     diagnostics: {

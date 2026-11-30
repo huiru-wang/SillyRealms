@@ -4,6 +4,7 @@ import { createRunLogger } from '../../infrastructure/logging/run-logger.js';
 import type { RunWritePermit } from '../../infrastructure/cache/index.js';
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
+import { requireNarrativeModelId } from '../../lib/narrative-model.js';
 import { startNarrative } from './start.js';
 import { prepareRegeneration, regenerateSchema } from './regenerate.js';
 import type { AcceptedNarrative, ActiveNarrative, NarrativeDependencies, SubmitInput, RegenerateInput, ReadyNarrative } from './types.js';
@@ -42,11 +43,14 @@ export function createNarrativeUsecases(dependencies: NarrativeDependencies) {
       dependencies.cache.releaseRun(permit);
     };
     try {
+      const config = session.runtimeConfig;
+      const modelId = requireNarrativeModelId(config.apiModelConfigId
+        ?? dependencies.presets.require(config.narrativePresetId, 'narrative').apiModelConfigId);
       const ready = prepare(permit, assistantEntryId);
       startNarrative({ ...dependencies, onStorageFailure(error) {
         storageFailed = true;
         dependencies.onStorageFailure?.(error);
-      } }, session, run, ready, permit, release);
+      } }, sessionId, modelId, run, ready, permit, release);
       return { runId, assistantEntryId, userEntryId: ready.userMessage.id, userMessage: { ...ready.userMessage },
         tipEntryId: ready.tipEntryId, deletedMessageIds: [...ready.deletedMessageIds] };
     } catch (error) { release(); throw error; }

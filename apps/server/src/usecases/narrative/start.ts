@@ -3,19 +3,18 @@ import { prepareContext } from '../context/index.js';
 import type { PreparedContext, SummaryModelRequest } from '../context/index.js';
 import { collectModel } from '../../infrastructure/model/collect.js';
 import type { RunWritePermit } from '../../infrastructure/cache/index.js';
-import type { Session } from '../../modules/sessions/service.js';
 import { assertRunning, whileRunning } from './model-call.js';
 import { executeNarrative } from './execute.js';
 import type { ActiveNarrative, NarrativeDependencies, ReadyNarrative } from './types.js';
 
 /** Both send and regeneration enter here after their user and tip are durable. */
-export function startNarrative(dependencies: NarrativeDependencies, session: Session, run: ActiveNarrative,
+export function startNarrative(dependencies: NarrativeDependencies, sessionId: string, modelConfigId: string, run: ActiveNarrative,
   ready: ReadyNarrative, writePermit: RunWritePermit, release: () => void): void {
-  const sessionId = session.id, { runId, assistantEntryId, log } = run;
+  const { runId, assistantEntryId, log } = run;
   const { userMessage } = ready, userEntryId = userMessage.id;
   let provider: string | null = null, model: string | null = null;
   try {
-    const configured = dependencies.models.get(session.runtimeConfig.apiModelConfigId);
+    const configured = dependencies.models.get(modelConfigId);
     provider = configured?.providerId ?? null;
     model = configured?.modelId ?? null;
   } catch { /* The context entry reports the captured domain failure during settlement. */ }

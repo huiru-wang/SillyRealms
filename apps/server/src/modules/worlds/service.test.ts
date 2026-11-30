@@ -15,7 +15,7 @@ let services: ReturnType<typeof createServices>;
 let dataRoot: string;
 const content = () => ({
   specVersion: '0.2', publication: worldPublication(), name: '雾港',
-  characters: [{ id: 'player', name: '旅人', player_selectable: true }],
+  characters: [{ id: 'traveler', name: '旅人', user_selectable: true }],
   openings: [{ id: 'start', name: '抵达', content: '船靠岸了。' }],
 });
 
@@ -47,7 +47,7 @@ describe('world definitions and tags', () => {
     ];
     const original = worlds.create({ ...content(), id: 'sprite-world', characters: [
       { id: 'alice', name: 'Alice', content: 'private narrative prompt', load: { mode: 'never' }, sprites },
-      { id: 'player', name: 'Player', player_selectable: true },
+      { id: 'traveler', name: 'Traveler', user_selectable: true },
       { id: 'bob', name: 'Bob', sprites: [{ id: 'default', asset: 'https://images.example/bob.webp', description: '严肃' }] },
     ] });
     expect(worlds.require(original.id).characters).toEqual(original.characters);
@@ -63,7 +63,7 @@ describe('world definitions and tags', () => {
     expect(worlds.getCharacterSpriteCatalog(empty.id)).toEqual({ worldId: empty.id, items: [] });
     expect(() => worlds.getCharacterSpriteCatalog('missing')).toThrow('WORLD_NOT_FOUND');
     expect(() => worlds.update(original.id, { characters: [
-      { id: 'player', name: 'Player', player_selectable: true, sprites: [{ ...sprites[0] }] },
+      { id: 'traveler', name: 'Traveler', user_selectable: true, sprites: [{ ...sprites[0] }] },
     ] })).toThrow('INVALID_WORLD_CARD');
     expect(worlds.require(original.id).characters).toEqual(original.characters);
   });
@@ -91,7 +91,7 @@ describe('world definitions and tags', () => {
     const component = { type: 'component' as const, component: 'world-introduction' };
     const world = worlds.create({
       ...content(), id: 'presentation', presentation: component,
-      characters: [{ id: 'player', name: '旅人', player_selectable: true, content: 'Model-only character facts',
+      characters: [{ id: 'traveler', name: '旅人', user_selectable: true, content: 'Model-only character facts',
         presentation: { type: 'markdown', text: 'Public character introduction' } }],
       components: [{ id: 'world-introduction', component: 'export default function Intro(){ return null; }' }],
       openings: [{ id: 'start', name: '抵达', content: 'Begin', presentation: component }],
@@ -119,7 +119,7 @@ describe('world definitions and tags', () => {
       presentation: { type: 'component', component: 'intro' } });
     for (const patch of [
       { presentation: { type: 'component', component: 'missing' } },
-      { characters: [{ id: 'player', name: '旅人', player_selectable: true, presentation: { type: 'component', component: 'missing' } }] },
+      { characters: [{ id: 'traveler', name: '旅人', user_selectable: true, presentation: { type: 'component', component: 'missing' } }] },
       { openings: [{ id: 'start', name: 'Start', content: 'Begin', presentation: { type: 'component', component: 'missing' } }] },
       { openings: [{ id: 'start', name: 'Start', content: 'Begin', type: 'component', component: 'intro' }] },
       { components: [] },
@@ -185,7 +185,7 @@ describe('world definitions and tags', () => {
     model();
     const world = worlds.create({ ...content(), tags: ['bound'] });
     services.sessions.create({
-      id: 'session', worldId: world.id, runtimeConfig: { narrativePresetId: 'story', apiModelConfigId: 'model' }, userCharacterId: 'player',
+      id: 'session', worldId: world.id, runtimeConfig: { narrativePresetId: 'story', apiModelConfigId: 'model' }, userCharacterId: 'traveler',
     });
     await expect(worlds.delete(world.id)).rejects.toThrow();
     expect(worlds.get(world.id)?.tags).toEqual(['bound']);

@@ -13,7 +13,8 @@ import type { CreateSession, CreateSessionInput } from '../usecases/create-sessi
 
 export type SessionSummary = Pick<Session, 'id' | 'worldId' | 'runtimeConfig' | 'title' | 'updatedAt'>
   & { worldName: string; cover: string | null };
-export type SessionView = SessionSummary & Pick<Session, 'userCharacterId' | 'tipEntryId' | 'createdAt'>;
+export type SessionView = SessionSummary & Pick<Session, 'userCharacterId' | 'tipEntryId' | 'createdAt'>
+  & { capabilities: ReturnType<SessionService['capabilitiesFor']> };
 
 function projectSessions(items: readonly Session[], worlds: WorldService): SessionSummary[] {
   const cache = new Map<string, Pick<SessionSummary, 'worldName' | 'cover'>>();
@@ -31,9 +32,9 @@ function projectSessions(items: readonly Session[], worlds: WorldService): Sessi
   });
 }
 
-function projectSession(item: Session, worlds: WorldService): SessionView {
+function projectSession(item: Session, worlds: WorldService, sessions: SessionService): SessionView {
   return {
-    ...projectSessions([item], worlds)[0]!,
+    ...projectSessions([item], worlds)[0]!, capabilities: sessions.capabilitiesFor(item),
     userCharacterId: item.userCharacterId, tipEntryId: item.tipEntryId, createdAt: item.createdAt,
   };
 }
@@ -94,13 +95,13 @@ export function createSessionRoutes({ events, sessions, worlds, createSession, c
     const input = await readJson<CreateSessionInput>(c);
     assertAccepting(shutdownSignal);
     const result = createSession(input);
-    return success(c, { item: projectSession(result.item, worlds), opening: result.opening }, 201);
+    return success(c, { item: projectSession(result.item, worlds, sessions), opening: result.opening }, 201);
   });
 
   routes.get('/:id', async c => {
     const id = c.req.param('id');
     await access(id, c.req.raw);
-    return success(c, { item: projectSession(sessions.require(id), worlds) });
+    return success(c, { item: projectSession(sessions.require(id), worlds, sessions) });
   });
 
   routes.patch('/:id', async c => {
@@ -108,7 +109,11 @@ export function createSessionRoutes({ events, sessions, worlds, createSession, c
     await access(id, c.req.raw);
     const patch = await readJson<UpdateSessionInput>(c);
     assertAccepting(shutdownSignal);
-    return success(c, { item: projectSession(sessions.update(id, patch), worlds) });
+    const item = projectSession(sessions.update(id, patch), worlds, sessions);
+    if (patch.runtimeConfig?.narrativePresetId !== undefined) {
+      events.publish(id, { event: 'session.configuration.updated', data: { sessionId: id } });
+    }
+    return success(c, { item });
   });
 
   routes.delete('/:id', async c => {

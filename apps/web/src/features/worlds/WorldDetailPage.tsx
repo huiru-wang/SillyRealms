@@ -88,7 +88,7 @@ function RoleStrip({characters,compact,active,onChoose,onInspect,stripRef,conten
         <span className={styles.roleAvatar} aria-hidden="true">{safeImage(character.avatar,assetBaseUrl)?<img src={safeImage(character.avatar,assetBaseUrl)} alt=""/>:<span>{character.name.slice(0,1)}</span>}</span>
         <span className={styles.roleName}>{character.name}</span>
       </button>
-      {character.player_selectable&&<button type="button" className={styles.roleSelect} data-role-index={i} data-role-action="select" aria-label={t(active===i?'worlds:selectedCharacter':'worlds:playCharacter',{name:character.name})} aria-pressed={active===i} onClick={()=>onChoose(i)}>{active===i?t('selected'):t('playable')}</button>}
+      {character.user_selectable&&<button type="button" className={styles.roleSelect} data-role-index={i} data-role-action="select" aria-label={t(active===i?'worlds:selectedCharacter':'worlds:playCharacter',{name:character.name})} aria-pressed={active===i} onClick={()=>onChoose(i)}>{active===i?t('selected'):t('playable')}</button>}
     </div>)}
   </div>;
 }
@@ -164,7 +164,7 @@ function SectionContent({section,world,characterId,onSaved,openingIndex,setOpeni
 function StartSession({world,openingId,characterId}:{world:WorldDetail;openingId:string;characterId?:string}){
   const {t} = useTranslation('worlds');
   const [open,setOpen]=useState(false);
-  const character=world.characters.find(item=>item.id===characterId&&item.player_selectable);
+  const character=world.characters.find(item=>item.id===characterId&&item.user_selectable);
   const opening=world.openings.find(item=>item.id===openingId);
   return <><Button size="compact" variant="primary" disabled={!character||!opening} onClick={()=>setOpen(true)}>{t('startSession')}</Button>
     {open&&character&&opening&&<CreateSessionDialog worldId={world.id} lockedWorld worldContext={{characterId:character.id,openingId:opening.id,openingName:opening.name}} onClose={()=>setOpen(false)}/>}
@@ -206,10 +206,10 @@ function WorldDetailView({world,onSaved,onSummary}:{world:WorldDetail;onSaved:(w
   const names=world.characters.map(character=>character.name);
   const [roleDialog,setRoleDialog]=useState<number|null>(null);
   const closeRoleDialog=useCallback(()=>setRoleDialog(null),[]);
-  const [selectedCharacterId,setSelectedCharacterId]=useState(()=>world.characters.find(character=>character.player_selectable)?.id??null);
-  const selectedIndex=world.characters.findIndex(character=>character.id===selectedCharacterId&&character.player_selectable);
-  const selectedRole=selectedIndex>=0?selectedIndex:world.characters.findIndex(character=>character.player_selectable);
-  const setSelectedRole=(index:number)=>{if(world.characters[index]?.player_selectable)setSelectedCharacterId(world.characters[index].id);};
+  const [selectedCharacterId,setSelectedCharacterId]=useState(()=>world.characters.find(character=>character.user_selectable)?.id??null);
+  const selectedIndex=world.characters.findIndex(character=>character.id===selectedCharacterId&&character.user_selectable);
+  const selectedRole=selectedIndex>=0?selectedIndex:world.characters.findIndex(character=>character.user_selectable);
+  const setSelectedRole=(index:number)=>{if(world.characters[index]?.user_selectable)setSelectedCharacterId(world.characters[index].id);};
   const contentKey=worldReleaseIdentity(world);
   useEffect(()=>setRoleDialog(null),[contentKey]);
   const [query,setQuery]=useSearchParams();

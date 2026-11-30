@@ -43,8 +43,8 @@ export function AppShell(){
   const isWorldDetail=/^\/worlds\/[^/]+\/?$/.test(location.pathname);
   const isLibraryDetail=/^\/(?:worlds|sessions|presets|models)\/[^/]+\/?$/.test(location.pathname);
   const showMobileNav=!isSessionDetail&&(isLibraryDetail||['/worlds','/sessions','/presets','/models','/settings'].includes(location.pathname.replace(/\/+$/,'')||'/'));
-  const {presets,defaultPresetId}=usePresetStore();
-  const presetShortcuts=[...presets.filter(preset=>preset.id===defaultPresetId),...presets.filter(preset=>preset.id!==defaultPresetId)].slice(0,2);
+  const {sortedPresets,defaultPresetId,replyDefaultId}=usePresetStore();
+  const presetShortcuts=sortedPresets.slice(0,2);
   const toggleCollapsed=()=>{
     setCollapsed(v=>{const n=!v;try{localStorage.setItem('sr-studio-sidebar',n?'collapsed':'expanded');}catch{}return n;});
   };
@@ -55,7 +55,7 @@ export function AppShell(){
   const sessionSection=location.pathname==='/sessions'||location.pathname.startsWith('/sessions/');
   const presetSection=location.pathname==='/presets'||location.pathname.startsWith('/presets/');
   const sessionShortcutActive=!labelsHidden&&sessionPaths.includes(location.pathname);
-  const presetShortcutActive=!labelsHidden&&presetShortcuts.some(preset=>location.pathname==='/presets/'+preset.id);
+  const presetShortcutActive=!labelsHidden&&presetShortcuts.some(preset=>location.pathname==='/presets/'+encodeURIComponent(preset.id));
   const sessionHeadingActive=sessionSection&&!sessionShortcutActive;
   const presetHeadingActive=presetSection&&!presetShortcutActive;
   const modelSection=location.pathname==='/models'||location.pathname.startsWith('/models/');
@@ -87,8 +87,8 @@ export function AppShell(){
           <section className={styles.dataSection} aria-labelledby="presets-heading">
             <h2 id="presets-heading" className={styles.sectionTitle}><Link to="/presets" title={labelsHidden?i18n.t("common:presetList"):undefined} aria-label={i18n.t("common:presetList")} aria-current={presetHeadingActive?(location.pathname==='/presets'?'page':'location'):undefined} className={[styles.navItem,presetHeadingActive?styles.navSelected:''].join(' ')}><Layers3 size={20} strokeWidth={1.8} aria-hidden="true"/><span className={styles.navLabel} aria-hidden={labelsHidden}>{i18n.t("common:presetList")}</span></Link></h2>
             <div className={styles.shortcuts} inert={labelsHidden} aria-hidden={labelsHidden}>
-            {presetShortcuts.map(preset=><Link key={preset.id} to={'/presets/'+preset.id} data-preset-shortcut={preset.id} aria-current={presetShortcutActive&&location.pathname==='/presets/'+preset.id?'page':undefined} className={styles.presetRow}>
-              <span className={styles.presetName}>{preset.name || i18n.t("common:untitledPreset")}</span>{preset.id===defaultPresetId&&<span className={styles.defaultPill}>{i18n.t("common:default")}</span>}
+            {presetShortcuts.map(preset=><Link key={preset.id} to={'/presets/'+encodeURIComponent(preset.id)} data-preset-shortcut={preset.id} aria-current={presetShortcutActive&&location.pathname==='/presets/'+encodeURIComponent(preset.id)?'page':undefined} className={styles.presetRow}>
+              <span className={styles.presetName}>{preset.name || i18n.t("common:untitledPreset")}</span>{(preset.id===defaultPresetId||preset.id===replyDefaultId)&&<span className={styles.defaultPill}>{i18n.t("common:default")}</span>}
             </Link>)}
             </div>
           </section>

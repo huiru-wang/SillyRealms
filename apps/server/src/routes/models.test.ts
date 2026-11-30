@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { memoryCredentials } from '../testing/credentials.js';
+import type { ProviderInfo } from '../infrastructure/model/client.js';
 import { createApp } from '../app.js';
 import { openDatabase } from '../infrastructure/database/connection.js';
 import { bindTransaction } from '../infrastructure/database/transaction.js';
@@ -38,16 +39,39 @@ async function expectFailure(response: Response, status: number, errorCode?: str
 
 const base = '/api/v1/api-model-configs';
 const model = {
-  id: 'model', name: 'Local model', providerId: 'provider', modelId: 'model-v1', credentialRef: 'vault:local',
+  id: 'model', name: 'Local model', providerId: 'openrouter', modelId: 'recraft/recraft-v4.1-flash', credentialRef: 'vault:local',
 };
 
 describe('model configuration HTTP operations', () => {
+  it.each([
+    { providerId: 'mosi', modelId: 'moss-image-sft-1.0', input: ['text'], taskTags: ['text-to-image'] },
+    { providerId: 'minimax-cn', modelId: 'MiniMax-H3-Image', input: ['text', 'image'], taskTags: ['text-to-image', 'image-text-to-image'] },
+  ])('lists, saves and reads back $providerId/$modelId through the existing API', async expected => {
+    const response = await app.request('/api/v1/providers/models');
+    expect(response.status).toBe(200);
+    const providers: ProviderInfo[] = (await response.json()).data.items;
+    const groups = providers.filter(provider => provider.providerId === expected.providerId);
+    expect(groups).toHaveLength(1);
+    const entries = groups[0]!.models.filter(model => model.modelId === expected.modelId);
+    expect(entries).toHaveLength(1);
+    const { providerId, modelId, name, input } = entries[0]!;
+    expect(input).toEqual(expected.input);
+    const saved = await app.request(base, write('POST', { providerId, modelId, name, apiKey: 'test-only-key' }));
+    expect(saved.status).toBe(201);
+    const item = (await saved.json()).data.item;
+    expect(item).toMatchObject({ providerId, modelId, name, taskTags: expected.taskTags, credentialStatus: 'configured' });
+    expect(item).not.toHaveProperty('credentialRef');
+    expect(item).not.toHaveProperty('apiKey');
+    const read = await app.request(base + '/' + item.id);
+    expect((await read.json()).data.item).toEqual(item);
+  });
+
   it('stores credentials privately and returns configuration status', async () => {
     const input = { name: model.name, providerId: model.providerId, modelId: model.modelId, apiKey: 'test-key' };
     const created = await app.request(base, write('POST', input));
     expect(created.status).toBe(201);
     const item = (await created.json()).data.item;
-    const expected = { name: input.name, providerId: input.providerId, modelId: input.modelId, credentialStatus: 'configured' };
+    const expected = { name: input.name, providerId: input.providerId, modelId: input.modelId, credentialStatus: 'configured', taskTags: ['text-to-image'] };
     expect(item).toMatchObject(expected);
     expect(item).not.toHaveProperty('credentialRef');
     expect(item).not.toHaveProperty('apiKey');
@@ -56,9 +80,9 @@ describe('model configuration HTTP operations', () => {
     expect((await fetched.json()).data.item).toEqual(item);
     const listed = await app.request(base + '?limit=1&offset=0');
     expect((await listed.json()).data).toMatchObject({ items: [expected], hasMore: false, nextCursor: null });
-    const updated = await app.request(base + '/' + id, write('PATCH', { modelId: 'model-v2' }));
+    const updated = await app.request(base + '/' + id, write('PATCH', { modelId: 'google/gemini-3-pro-image' }));
     expect(updated.status).toBe(200);
-    expect((await updated.json()).data.item).toMatchObject({ ...expected, modelId: 'model-v2' });
+    expect((await updated.json()).data.item).toMatchObject({ ...expected, modelId: 'google/gemini-3-pro-image', taskTags: ['text-generation', 'image-text-to-text', 'image-text-to-image'] });
     const deleted = await app.request(base + '/' + id, { method: 'DELETE' });
     expect(await deleted.json()).toEqual({ success: true, errorCode: null, errorMessage: '', data: { id } });
     await expectFailure(await app.request(base + '/' + id), 404, 'MODEL_CONFIG_NOT_FOUND');
@@ -77,6 +101,16 @@ describe('model configuration HTTP operations', () => {
       await expectFailure(await app.request(base + query), 400);
     }
     expect(services.models.get('model')).toMatchObject(model);
+  });
+
+  it('keeps retired model tags on rename and rejects an unknown replacement or client-supplied tags', async () => {
+    services.models.create({ ...model, modelId: 'retired', taskTags: ['text-generation'] });
+    const path = base + '/model';
+    const renamed = await app.request(path, write('PATCH', { name: 'Renamed' }));
+    expect((await renamed.json()).data.item.taskTags).toEqual(['text-generation']);
+    await expectFailure(await app.request(path, write('PATCH', { modelId: 'unknown' })), 422, 'MODEL_NOT_FOUND');
+    await expectFailure(await app.request(path, write('PATCH', { taskTags: ['text-to-image'] })), 400);
+    expect(services.models.require('model').modelId).toBe('retired');
   });
 
   it('paginates model configuration responses using an opaque cursor', async () => {

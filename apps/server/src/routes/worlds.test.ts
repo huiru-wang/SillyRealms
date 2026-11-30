@@ -39,7 +39,7 @@ let root: string;
 let services: ReturnType<typeof createServices>;
 let app: Hono;
 const base = '/api/v1/worlds';
-const content = () => ({ id: 'world-one', name: '雾港', specVersion: '0.2', publication: worldPublication(), characters: [{ id: 'player', name: 'Player', player_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
+const content = () => ({ id: 'world-one', name: '雾港', specVersion: '0.2', publication: worldPublication(), characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
 
 beforeEach(async () => {
   db = openDatabase(':memory:');
@@ -64,7 +64,7 @@ function worldRoutes(canAccessSession?: SessionAccessCheck, importWorld = create
   });
 }
 function sessionWithEntry(worldId: string, id: string, config: ReturnType<typeof configuration>) {
-  const session = services.sessions.create({ runtimeConfig: { narrativePresetId: config.presetId, apiModelConfigId: config.apiModelConfigId }, id, worldId, userCharacterId: 'player' });
+  const session = services.sessions.create({ runtimeConfig: { narrativePresetId: config.presetId, apiModelConfigId: config.apiModelConfigId }, id, worldId, userCharacterId: 'traveler' });
   const entry = seedMessage(services, id, {
     id: id + '-entry', runId: id + '-run', type: 'message', role: 'assistant', payload: { message: { role: 'assistant', content: 'Opening', timestamp: 1 } },
   });
@@ -98,7 +98,7 @@ async function resources(worldId: string) {
 
 describe('world routes', () => {
   it('serves sprite declarations in world detail without a separate catalog endpoint', async () => {
-    const sprite = { id: 'default', asset: 'sr-asset://assets/player.webp', description: '平静' };
+    const sprite = { id: 'default', asset: 'sr-asset://assets/traveler.webp', description: '平静' };
     const world = services.worlds.create({ ...content(), characters: [{ ...content().characters[0], sprites: [sprite] }] });
     const url = base + '/' + world.id;
     expect(await data(await app.request(url))).toMatchObject({ item: { characters: [{ sprites: [sprite] }] } });
@@ -129,7 +129,7 @@ describe('world routes', () => {
     const second = services.worlds.create({ ...content(), id: 'world-a', tags: ['城市'] });
     services.worlds.create({ ...content(), id: 'world-b', tags: ['荒野'] });
     const config = configuration();
-    for (const id of ['session-one', 'session-two']) services.sessions.create({ runtimeConfig: { narrativePresetId: config.presetId, apiModelConfigId: config.apiModelConfigId }, id, worldId: first.id, userCharacterId: 'player' });
+    for (const id of ['session-one', 'session-two']) services.sessions.create({ runtimeConfig: { narrativePresetId: config.presetId, apiModelConfigId: config.apiModelConfigId }, id, worldId: first.id, userCharacterId: 'traveler' });
     const url = base + '?tag=' + encodeURIComponent('城市') + '&q=' + encodeURIComponent('雾') + '&limit=1';
     const firstPage = await data<Page<WorldListItem>>(await app.request(url));
     expect(firstPage.items).toEqual([{ id: first.id, name: first.name, publication: worldPublication(), currentVersion: '1.0.0', latestVersion: null, updateStatus: 'no_source', cover: first.cover, coverMosaicEnabled: true, tags: ['城市'], sessionCount: 2, createdAt: 1000, updatedAt: 1000 }]);
@@ -205,7 +205,7 @@ describe('world routes', () => {
     const { presetId, apiModelConfigId } = configuration();
     const reply = services.presets.create({ ...services.presets.getDefault('reply_assist'), name: 'World reply' });
     const world = services.worlds.create(content());
-    const session = services.sessions.create({ worldId: world.id, userCharacterId: 'player', runtimeConfig: {
+    const session = services.sessions.create({ worldId: world.id, userCharacterId: 'traveler', runtimeConfig: {
       narrativePresetId: presetId, apiModelConfigId, replyAssistPresetId: null,
     } });
     const fetched = await data<{ item: WorldDetail }>(await app.request(base + '/' + world.id));
@@ -379,7 +379,7 @@ describe('world routes', () => {
 
   it('imports multipart JSON and exports the current card as ZIP with a safe Unicode filename', async () => {
     const fixture = worldCardFixture();
-    const sprites = [{ id: 'default', asset: 'https://images.example/player.webp', description: '平静' }];
+    const sprites = [{ id: 'default', asset: 'https://images.example/traveler.webp', description: '平静' }];
     const original = JSON.stringify({ ...fixture, data: { ...fixture.data, characters: [{ ...fixture.data.characters[0], sprites }] } });
     const form = new FormData();
     form.set('file', new File([original], 'old-upload.json', { type: 'application/json' }));

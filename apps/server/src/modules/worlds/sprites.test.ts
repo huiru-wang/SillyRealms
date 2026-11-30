@@ -11,7 +11,7 @@ import { unzipBytes, worldCardFixture, zipBytes } from './test-fixtures.js';
 
 let root: string;
 let files: WorldFileStore;
-const assetPath = 'assets/characters/player/default.webp';
+const assetPath = 'assets/characters/traveler/default.webp';
 const cardWithSprite = (asset = 'sr-asset://' + assetPath) => {
   const raw = worldCardFixture();
   return parseCard({ ...raw, data: { ...raw.data, characters: [
@@ -34,11 +34,11 @@ describe('character sprite resources', () => {
     const staged = await files.stageImport('json-card', 'json', Buffer.from(JSON.stringify(card)));
     await expect(readImportPackage(staged)).rejects.toThrow('$.data.characters[0].sprites[0].asset');
     const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('No network expected'));
-    await expect(validateAssets(cardWithSprite('https://images.example/player.webp'), null)).resolves.toBeUndefined();
+    await expect(validateAssets(cardWithSprite('https://images.example/traveler.webp'), null)).resolves.toBeUndefined();
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it.each([assetPath, 'assets/characters/player/$1.webp'])('checks literal ZIP sprite existence: %s', async path => {
+  it.each([assetPath, 'assets/characters/traveler/$1.webp'])('checks literal ZIP sprite existence: %s', async path => {
     const card = cardWithSprite('sr-asset://' + path);
     const staged = await files.stageImport('missing-file', 'zip', await zipBytes([
       { name: 'world.json', data: JSON.stringify(card) },
@@ -68,7 +68,7 @@ describe('character sprite resources', () => {
   it('uses the same sprite validation for offline checks and source-directory packaging', async () => {
     const source = join(root, 'author-source');
     const card = cardWithSprite();
-    await mkdir(join(source, 'assets/characters/player'), { recursive: true });
+    await mkdir(join(source, 'assets/characters/traveler'), { recursive: true });
     await writeFile(join(source, 'world.json'), JSON.stringify(card));
     await expect(inspectWorldSource(source)).rejects.toThrow('$.data.characters[0].sprites[0].asset');
     await writeFile(join(source, assetPath), 'sprite bytes');

@@ -61,7 +61,7 @@ async function replacement(world: World, value = card('1.1.0'), guard?: () => vo
   const permit = services.cache.acquireWorldUpdate(world.id);
   try {
     return await services.worlds.applyPreparedReplacement(stage, {
-      expectedRevision: world.revision, packageId, updateUrl: world.publication.update_url, playerCharacterIds: ['player'], permit, guard,
+      expectedRevision: world.revision, packageId, updateUrl: world.publication.update_url, userCharacterIds: ['traveler'], permit, guard,
     });
   } finally {
     services.cache.releaseWorldUpdate(permit);
@@ -129,7 +129,7 @@ describe('in-place world replacement', () => {
     const world = await install();
     const original = await services.worlds.readOriginal(world.id);
     const characterPatch = {
-      characters: [{ id: 'player', name: '旅人', player_selectable: true, content: 'First line\n{% else %}' }],
+      characters: [{ id: 'traveler', name: '旅人', user_selectable: true, content: 'First line\n{% else %}' }],
     };
     const lorePatch = {
       lorebook: { entries: [{ id: 'broken', content: "First line\n{% if process.exit() %}x{% endif %}" }] },
@@ -145,9 +145,9 @@ describe('in-place world replacement', () => {
 
   it('preserves conditional template source through author edits and release replacement', async () => {
     const world = await install();
-    const source = "{% if getState('future_affinity', {scope: 'message'}) >= 60 %}Trust {{user}}{% else %}Wait {{custom.note}}{% endif %}";
+    const source = "{% if getState('future_affinity', {scope: 'message'}) >= 60 %}Trust {{user.name}}{% else %}Wait {{custom.note}}{% endif %}";
     const patch = {
-      characters: [{ id: 'player', name: '旅人', player_selectable: true, content: source }],
+      characters: [{ id: 'traveler', name: '旅人', user_selectable: true, content: source }],
       lorebook: { entries: [{ id: 'relationship', content: source }] },
     };
     const edited = services.worlds.update(world.id, patch)!;
@@ -295,7 +295,7 @@ describe('retained-state compatibility', () => {
       },
     },
   });
-  it('keeps global roots/types and bounds even without sessions, and checks every retained player', () => {
+  it('keeps global roots/types and bounds even without sessions, and checks every session’s selected character', () => {
     const current = definition();
     const removed = structuredClone(current); removed.stateDefinition.scopes.global = {} as typeof current.stateDefinition.scopes.global;
     expect(() => assertWorldReplacementCompatible(current, removed, [])).toThrow('global.coins');
@@ -306,18 +306,18 @@ describe('retained-state compatibility', () => {
     delete (changed.stateDefinition.scopes.global.coins as { min?: number }).min;
     delete (changed.stateDefinition.scopes.global.coins as { max?: number }).max;
     expect(() => assertWorldReplacementCompatible(current, changed, [])).toThrow('global.coins');
-    expect(() => assertWorldReplacementCompatible(current, current, ['missing-player'])).toThrow('missing-player');
+    expect(() => assertWorldReplacementCompatible(current, current, ['missing-traveler'])).toThrow('missing-traveler');
   });
   it('allows relaxed ranges and changed initial/rules but only permits session/message schema changes without sessions', () => {
     const current = definition(), next = structuredClone(current);
     next.stateDefinition.scopes.global.coins.min = -10;
     next.stateDefinition.scopes.global.coins.max = 1000;
     next.stateDefinition.scopes.global.coins.initial = 99;
-    expect(() => assertWorldReplacementCompatible(current, next, ['player'])).not.toThrow();
+    expect(() => assertWorldReplacementCompatible(current, next, ['traveler'])).not.toThrow();
     next.stateDefinition.scopes.session = {} as typeof next.stateDefinition.scopes.session;
     next.stateDefinition.scopes.message = {} as typeof next.stateDefinition.scopes.message;
     expect(() => assertWorldReplacementCompatible(current, next, [])).not.toThrow();
-    expect(() => assertWorldReplacementCompatible(current, next, ['player'])).toThrow('session.mood');
+    expect(() => assertWorldReplacementCompatible(current, next, ['traveler'])).toThrow('session.mood');
     const other = { ...current, publication: { ...publication(), package_id: 'd952f219-48ce-426d-997b-938d7558a214' } };
     expect(() => assertWorldReplacementCompatible(current, other, [])).toThrow('package_id');
   });

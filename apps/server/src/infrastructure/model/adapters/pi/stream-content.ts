@@ -1,5 +1,5 @@
 import type { AssistantMessage, AssistantMessageEvent, ToolCall } from '@earendil-works/pi-ai';
-import type { ModelDelta, ModelSnapshot, ModelToolCall, ModelToolCallDelta } from '../model/client.js';
+import type { ModelDelta, ModelSnapshot, ModelToolCall, ModelToolCallDelta } from '../../client.js';
 
 type TextBlock = { type: 'text' | 'thinking'; text: string };
 type ToolBlock = {

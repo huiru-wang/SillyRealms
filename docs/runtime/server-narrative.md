@@ -6,7 +6,7 @@ Server 在现有会话上提供按预设整理上下文、可选一次摘要调�
 
 现有 Web 运行页的实现见 [运行接入](web-runtime.md)。前端直接消费 Run 查询与原生会话事件。Server 处理正文尾部的状态 JSONL、行动建议数组和独立角色立绘 JSONL 快照；执行状态保存在 runs，独占启动时收尾遗留活动轮。SSE 传递实时输出。
 
-会话创建由独立 create-session 用例完成开局选择、{{user}} 替换、session/message 初始状态和首条 assistant 消息的一次事务保存，只发 session.created。首条消息是普通 run 分组的一部分，不分类；其正文参与后续历史，状态被后继继承。服务端按应用开局覆盖后的 message 快照逐根写入 Run.capabilities.stateUpdate.updates，每行保存成功状态、根路径及完整值。有更新时状态为 success，空快照为 no_updates。行动建议保存为 no_suggestions 和空数组，模型请求计数为零。开局不自动创建持久立绘结果。
+会话创建由独立 create-session 用例完成开局选择、{{user.name}} 替换、session/message 初始状态和首条 assistant 消息的一次事务保存，只发 session.created。首条消息是普通 run 分组的一部分，不分类；其正文参与后续历史，状态被后继继承。服务端按应用开局覆盖后的 message 快照逐根写入 Run.capabilities.stateUpdate.updates，每行保存成功状态、根路径及完整值。有更新时状态为 success，空快照为 no_updates。行动建议保存为 no_suggestions 和空数组，模型请求计数为零。开局不自动创建持久立绘结果。
 
 状态 HTTP 通过 POST /state/query 和 POST /state/update 按正文定位目标。叙事后处理只更新本轮激活且已存在的 message 路径，不向模型开放 global/session 写入；公共字段更新的缺失路径忽略语义保持不变。state.changed 保持 `{path,scope,value}` 契约，在成功提交实际变化后发布；message 事件表示当前 tip 的有效继承视图。叙事有变化时保存完整助手状态快照，无变化时继续 null 继承；内部 getViews/evaluateWhen 服务于叙事上下文。具体写入与读取语义见 [状态接口](server-http.md#状态接口)。调用方通过查询和已提交事件同步有效值。
 
@@ -28,7 +28,7 @@ Server 在现有会话上提供按预设整理上下文、可选一次摘要调�
 | `src/usecases/context/stages/assemble/`、`lib/` | 最终消息组装、输出协议、模板、输入估算与预算计算 |
 | `src/usecases/narrative/model-call.ts`、`postprocess/` | 正文公开输出适配、独立标签提取、流式隐藏、能力校验及异常隔离 |
 | `src/infrastructure/model/client.ts`、`collect.ts` | SDK 无关模型契约、collectModel/raceAbort、快照复制和调用指标；不依赖业务或事件传输 |
-| `src/infrastructure/pi/` | 固定版本 pi 的 ModelClient 实现，内部转换 SDK 消息与结果 |
+| `src/infrastructure/model/adapters/pi/` | 固定版本 pi 的 ModelClient 实现，内部转换 SDK 消息与结果 |
 | `src/infrastructure/database/`、`events/` | 数据库连接/同步事务及 EventHub/SSE 传输 |
 | `src/modules/sessions/` | entries、线性历史、指标和受控 output 的属主持久化 |
 | `src/modules/state/` | 状态读取、继承、字段候选及受限 when 求值 |
@@ -80,7 +80,7 @@ SQLite v16 使用 runs 和 entries。每次发送先预留 assistantEntryId。Ru
 
 ## 上下文与首版能力
 
-世界、玩家身份、预设和模型绑定来自当前会话的 worldId、userCharacterId、runtimeConfig.narrativePresetId 和 runtimeConfig.apiModelConfigId，不因应用默认项更新而切换；输出语言另取应用设置 locale。快照在凭据或模型异步等待前完成，本轮不受后续配置、语言或消息内容编辑影响。
+世界、玩家身份和预设来自会话的 worldId、userCharacterId 和 runtimeConfig.narrativePresetId。每次提交或重新生成优先取会话的 apiModelConfigId，空值取当前叙事预设绑定。本轮摘要、主请求与计量使用当轮捕获的模型配置；输出语言另取应用设置 locale。快照在凭据或模型异步等待前完成，本轮不受后续配置、语言或消息内容编辑影响。
 
 只接受合法的 user/assistant 历史消息，payload.message 的角色须与 entry.role 一致，content 为文本、timestamp 为有效非负数。兼容原来的纯正文 payload；reasoning/tool_calls 不进入正文投影、材料关键词扫描或模型提示词。compaction 独立于普通正文投影；rolling_summary 从新到旧查找覆盖边界与 sourceHash 有效的摘要，忽略无合法元数据、来源被修改或覆盖受保护末轮的摘要；无有效摘要时回到完整原文。实际 tip 为 null 或没有继承消息快照时，message 视图为空；叙事提交不重复初始化 opening，新会话已由创建用例保存首条消息及状态。
 
@@ -94,13 +94,13 @@ stateUpdate、actionSuggestions、characterSprite 按固定相对顺序声明。
 
 worldState 是 chatHistory 前的固定 system 节点。三域状态依本轮候选的加载条件选择一次，任一域有适用根就渲染事实；缺失快照值标为未设置。stateUpdate 开启且有适用事实时，最近两条可见助手消息沿用历史状态更新旁注。只有最终候选有激活的 message 根时才加入更新节点、固定状态协议，并将这些根授权给后处理。{{state.update.message}} 仅可在该节点中使用，列出根名及作者已有的规则。缺失或关闭更新节点时写授权为空，模型自行输出的更新仍逐行解析并记录校验结果。
 
-characterSprite 还要求世界目录非空。context 首次异步等待前捕获全卡已声明的合法素材，角色 load 只控制角色 content，不裁掉立绘目录；成功 request.characterSpriteCatalog 无论节点是否启用都保留，供实际输出校验。正式变量 `{{characterSprite.catalog}}` 只在立绘条件成立时提供角色 ID/姓名、素材 ID/说明、当前玩家角色 ID，不含 asset 地址、完整角色 content 或图片。该变量可用于其他预设节点，但关闭或缺失立绘节点时值为空。条件同时控制立绘节点、固定协议和历史来源；详情见 [预设创作](../creator/presets-and-models.md) 与 [世界卡协议](../reference/world-card.md)。
+characterSprite 还要求世界目录非空。context 首次异步等待前捕获全卡已声明的合法素材，角色 load 只控制角色 content，不裁掉立绘目录；成功 request.characterSpriteCatalog 无论节点是否启用都保留，供实际输出校验。正式变量 `{{characterSprite.catalog}}` 只在立绘条件成立时提供角色 ID/姓名、素材 ID/说明、所选角色 ID（`userCharacterId`），不含 asset 地址、完整角色 content 或图片。该变量可用于其他预设节点，但关闭或缺失立绘节点时值为空。条件同时控制立绘节点、固定协议和历史来源；详情见 [预设创作](../creator/presets-and-models.md) 与 [世界卡协议](../reference/world-card.md)。
 
 ### 叙事输出语言
 
 应用设置保存 `locale: "zh-CN" | "en" | "ja"`，默认简体中文。context 通过 SettingsReader 在首次异步等待前捕获 locale，与本轮领域快照一起固定；裁剪、摘要完成后的候选重建都使用该值。运行过程中切换语言只影响下一次上下文准备，发送和重新生成共用此行为。语言不写入会话、消息或世界状态，不翻译已有历史及摘要。
 
-预设节点可插入 `{{system.language}}`，分别替换为 `简体中文`、`English` 或 `日本語`。新的标准叙事 main 已包含叙事正文和面向用户自然语言的语言要求，已有预设保持原文与 revision，需要时在编辑器插入变量或恢复该节点默认内容。世界作者素材只保留原有 user/state 插值边界，历史和替换结果不再次解析此变量。摘要提示词仍按原方式直接使用，不新增变量展开。
+预设节点可插入 `{{system.language}}`，分别替换为 `简体中文`、`English` 或 `日本語`。新的标准叙事 main 已包含叙事正文和面向用户自然语言的语言要求，已有预设保持原文与 revision，需要时在编辑器插入变量或恢复该节点默认内容。世界作者素材按作者语法使用 `{{user.name}}` 和可见状态字段，历史和替换结果不再次解析此变量。摘要提示词仍按原方式直接使用，不新增变量展开。
 
 自然语言输出可以切换；协议标签、JSON 字段名、状态路径、约定状态取值保持原义。语言切换本身不产生状态更新，状态值仍依据事实与作者规则处理。
 
@@ -160,7 +160,9 @@ sourceHash 为覆盖前缀内全部 message 的 id/seq/runId/role/content 规范
 
 ### 预算和生成参数
 
-读取预设 maxContextTokens、maxOutputTokens 及 modelParameters。请求中的 maxOutputTokens 必须为正且不超过模型目录 maxTokens；本地输入预算为：
+帮答预设的 contextStrategy 只配置输出预算 maxOutputTokens；可用输入为绑定模型 contextWindow 减 maxOutputTokens。启动时移除已安装帮答预设的旧输入上限，保留原模型绑定和其他设置。
+
+主叙事读取预设 maxContextTokens、maxOutputTokens 及 modelParameters。请求中的 maxOutputTokens 必须为正且不超过模型目录 maxTokens；本地输入预算为：
 
 ```text
 B = min(preset.maxContextTokens, model.contextWindow - preset.maxOutputTokens - 1024)
@@ -251,7 +253,7 @@ SessionService.settleRun 在事务内保存干净正文、有效状态、能力�
 
 ## 模型与连通性
 
-PiClient 实现项目自有 ModelClient，固定使用 `@earendil-works/pi-ai@1.5.0`。SDK 导入限制在 infrastructure/pi 内，原始 Model 不离开适配器；resolve 对外返回自有安全 ModelInfo，调用时在适配器内按 providerId/modelId 精确解析。未知模型失败；显式传入凭据与 AbortSignal，maxRetries=0，不传 tools。
+PiClient 实现项目自有 ModelClient，固定使用 `@earendil-works/pi-ai@1.5.0`。SDK 导入限制在 infrastructure/model/adapters/pi 内，原始 Model 不离开适配器；resolve 对外返回自有安全 ModelInfo，调用时在适配器内按 providerId/modelId 精确解析。未知模型失败；显式传入凭据与 AbortSignal，maxRetries=0，不传 tools。
 
 适配器将 SDK text/thinking/toolcall 事件转换为自有 delta。contentIndex 映射为消息内工具序号；工具 ID/名称允许晚到，最终参数由 SDK 权威结果转换为字符串，不能把 partial 参数对象反复 stringify 后追加。done/error 返回独立公开快照；SDK partial 是可变对象，不直接跨边界暴露。公开 reasoning 不包含内部签名或 redacted 数据；工具执行循环与 SDK 私有回放数据的持久化不在本期。
 

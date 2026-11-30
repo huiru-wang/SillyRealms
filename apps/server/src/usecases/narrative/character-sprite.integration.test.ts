@@ -48,14 +48,14 @@ beforeEach(async () => {
   services.worlds.create({
     id: 'world', specVersion: '0.2', publication: worldPublication(), name: 'World',
     characters: [
-      { id: 'player', name: 'Player', player_selectable: true },
+      { id: 'traveler', name: 'Traveler', user_selectable: true },
       ...Object.entries(assets).map(([id, asset]) => ({ id, name: id,
         sprites: [{ id: 'default', description: '日常站姿', asset }] })),
     ],
     openings: [{ id: 'opening', name: 'Opening', content: 'Opening' }],
   });
   services.sessions.create({ id: 'session', worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' },
-    userCharacterId: 'player' });
+    userCharacterId: 'traveler' });
   seedMessage(services, 'session', { id: 'opening', runId: 'opening-run', type: 'message', role: 'assistant',
     payload: { message: { role: 'assistant', content: 'Opening', timestamp: 1 } } });
   hub = new EventHub();

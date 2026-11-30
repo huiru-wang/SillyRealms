@@ -1,4 +1,5 @@
 import { parseWhen } from '@sillyrealms/sdk/when-expression';
+import { invalidUserNameReference, userNameReferenceHint } from './prompt-template.js';
 
 type SourcePosition = { line: number; column: number };
 type TextNode = { type: 'text'; value: string };
@@ -50,7 +51,7 @@ function directiveEnd(source: string, start: number): number {
   throw new AuthorTemplateError('syntax', sourcePosition(source, start), '作者模板指令缺少结束标记 %}');
 }
 
-/** Parse only the original author source. State and player values are never template source. */
+/** Parse only the original author source. State and user values are never template source. */
 export function parseAuthorTemplate(source: string): AuthorTemplate {
   const nodes: AuthorNode[] = [];
   type Frame = { node: ConditionalNode; parent: AuthorNode[]; position: SourcePosition; hasElse: boolean };
@@ -58,7 +59,10 @@ export function parseAuthorTemplate(source: string): AuthorTemplate {
   let current = nodes;
   let literal = '';
   let conditionCount = 0;
-  const flush = () => {
+  let textStart = 0;
+  const flush = (end: number) => {
+    const invalid = source.slice(textStart, end).search(invalidUserNameReference);
+    if (invalid >= 0) fail(sourcePosition(source, textStart + invalid), userNameReferenceHint);
     if (literal) current.push({ type: 'text', value: literal });
     literal = '';
   };
@@ -83,7 +87,7 @@ export function parseAuthorTemplate(source: string): AuthorTemplate {
       literal += source[index++]!;
       continue;
     }
-    flush();
+    flush(index);
     const position = sourcePosition(source, index);
     const end = directiveEnd(source, index);
     const directive = source.slice(index + 2, end).trim();
@@ -92,6 +96,7 @@ export function parseAuthorTemplate(source: string): AuthorTemplate {
     const keyword = match[1]!;
     const expression = (match[2] ?? '').trim();
     index = end + 2;
+    textStart = index;
 
     if (keyword === 'if') {
       if (stack.length >= maxDepth) fail(position, '作者模板最多允许 32 层条件嵌套');
@@ -124,7 +129,7 @@ export function parseAuthorTemplate(source: string): AuthorTemplate {
     }
   }
 
-  flush();
+  flush(source.length);
   const unclosed = stack.at(-1);
   if (unclosed) fail(unclosed.position, '作者模板条件块缺少 endif');
   return { nodes };

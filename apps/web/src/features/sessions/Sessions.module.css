@@ -84,9 +84,7 @@
 .settingsActions{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}
 .notFound{padding:80px 34px}
 .notFound a{color:var(--accent)}
-.capabilities{border:0;padding:0;margin:0;min-width:0;display:grid;gap:var(--space-2)}
-.capabilities legend{font-weight:var(--weight-strong);margin-bottom:var(--space-2)}
-.capabilities>div{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3)}
+.actionSuggestionsField{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3)}
 @media(max-width:1080px){
   .listPage,:global([data-collapsed="true"]) .listPage{padding-top:var(--page-header-top)}
 }

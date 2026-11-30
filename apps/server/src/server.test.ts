@@ -26,9 +26,9 @@ function temporaryDirectory() {
 function seedSessions(services: Services, ids: string[]) {
   const preset = services.presets.create(narrativePreset());
   const model = services.models.create({ name: 'Test model', providerId: 'test', modelId: 'test-model', credentialRef: 'test-ref' });
-  const world = services.worlds.create({ name: 'Test world', specVersion: '0.2', publication: worldPublication(), characters: [{ id: 'player', name: 'Player', player_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
+  const world = services.worlds.create({ name: 'Test world', specVersion: '0.2', publication: worldPublication(), characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
   for (const id of ids) services.sessions.create({
-    id, worldId: world.id, runtimeConfig: { narrativePresetId: preset.id, apiModelConfigId: model.id }, userCharacterId: 'player',
+    id, worldId: world.id, runtimeConfig: { narrativePresetId: preset.id, apiModelConfigId: model.id }, userCharacterId: 'traveler',
   });
 }
 
@@ -97,11 +97,11 @@ describe('Server over HTTP', () => {
     const preset = running.services.presets.create(narrativePreset());
     running.services.settings.update({ defaultPresetId: preset.id, defaultApiModelConfigId: model.id });
     const world = running.services.worlds.create({
-      name: 'Persistent world', specVersion: '0.2', publication: worldPublication(), characters: [{ id: 'player', name: 'Player', player_selectable: true }],
+      name: 'Persistent world', specVersion: '0.2', publication: worldPublication(), characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
       openings: [{ id: 'start', name: 'Start', content: 'Begin' }], tags: ['test'], defaultPresetId: preset.id, defaultApiModelConfigId: model.id,
     });
     const session = running.services.sessions.create({
-      worldId: world.id, runtimeConfig: { narrativePresetId: preset.id, apiModelConfigId: model.id }, userCharacterId: 'player',
+      worldId: world.id, runtimeConfig: { narrativePresetId: preset.id, apiModelConfigId: model.id }, userCharacterId: 'traveler',
     });
     const entry = seedMessage(running.services, session.id, {
       runId: 'run-1', type: 'message', role: 'assistant', payload: { message: { role: 'assistant', content: 'Saved story', timestamp: 1 } }, state: [],

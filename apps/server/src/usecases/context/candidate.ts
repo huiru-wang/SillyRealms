@@ -16,7 +16,7 @@ export function createCandidateEvaluator(
   return (entries, summary) => {
     const projection = projectContextMessages(entries);
     const materials = selectNarrativeMaterials({
-      locale: snapshot.locale, world: snapshot.world, views: snapshot.views, playerId: snapshot.session.userCharacterId,
+      locale: snapshot.locale, world: snapshot.world, views: snapshot.views, userCharacterId: snapshot.session.userCharacterId,
       inputText: projection.inputText, history: projection.history, summary,
       characterSpriteCatalog: promptSpriteCatalog(snapshot.preset.config, snapshot.characterSpriteCatalog),
     }, state);

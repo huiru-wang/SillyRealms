@@ -1,15 +1,17 @@
 import { resolveSampling } from './sampling.js';
 import { builtinModels } from '@earendil-works/pi-ai/providers/all';
-import { getSupportedThinkingLevels } from '@earendil-works/pi-ai/models';
+import { isModelType, getSupportedThinkingLevels } from '@earendil-works/pi-ai/models';
 import type {
-  Api, AssistantMessageEvent, Context, Message, Model, SimpleStreamOptions, ToolCall,
+  AnyModel, Api, AssistantMessageEvent, Context, Message, Model, SimpleStreamOptions, ToolCall,
 } from '@earendil-works/pi-ai';
-import { AppError, type ErrorCode } from '../../errors.js';
+import { AppError, type ErrorCode } from '../../../../errors.js';
 import type {
   ModelClient, ModelEvent, ModelFinishReason, ModelInfo, ModelMessage, ModelOptions,
   ModelStopReason, ModelThinkingLevel, ModelThinkingLevelMap, ProviderInfo,
-} from '../model/client.js';
-import { emitModelDiagnostic } from '../model/diagnostics.js';
+} from '../../client.js';
+import { emitModelDiagnostic } from '../../diagnostics.js';
+import { modelTaskTags, type ModelTaskTag } from '../../../../lib/model-task-tags.js';
+import type { ModelCatalog } from '../../catalog.js';
 import { PiContent } from './stream-content.js';
 import { hasInputUsageReport, normalizeUsage } from './usage.js';
 
@@ -19,7 +21,7 @@ const thinkingLevelNames: readonly ModelThinkingLevel[] = ['off', 'minimal', 'lo
 /** Adapter-local SDK seam for finite iterator tests. Application callers use ModelClient. */
 export type PiSdk = {
   getProviders(): readonly { id: string; name: string }[];
-  getModels(provider?: string): readonly SdkModel[];
+  getAllModels(provider?: string): readonly AnyModel[];
   getModel(provider: string, id: string): SdkModel | undefined;
   streamSimple(model: SdkModel, context: Context, options: SimpleStreamOptions): AsyncIterable<AssistantMessageEvent>;
 };
@@ -135,7 +137,7 @@ function sdkContext(model: SdkModel, messages: readonly ModelMessage[]): Context
   };
 }
 
-export class PiClient implements ModelClient {
+export class PiClient implements ModelClient, ModelCatalog {
   constructor(private readonly sdk: PiSdk = builtinModels()) {}
 
   private sdkModel(providerId: string, modelId: string): SdkModel {
@@ -145,10 +147,37 @@ export class PiClient implements ModelClient {
   }
 
   listProviders(): ProviderInfo[] {
-    return this.sdk.getProviders().map(provider => ({
-      providerId: provider.id, name: provider.name,
-      models: this.sdk.getModels(provider.id).map(model => modelInfo(adaptModel(model))),
-    })).filter(provider => provider.models.length > 0);
+    return this.sdk.getProviders().map(provider => {
+      const models = new Map<string, ProviderInfo['models'][number]>();
+      for (const entry of this.sdk.getAllModels(provider.id)) {
+        if (isModelType(entry, 'chat')) models.set(entry.id, modelInfo(adaptModel(entry)));
+        else if (!models.has(entry.id)) models.set(entry.id, {
+          providerId: provider.id, modelId: entry.id, name: entry.name, api: entry.api, input: [...entry.input],
+        });
+      }
+      return { providerId: provider.id, name: provider.name, models: [...models.values()] };
+    }).filter(provider => provider.models.length > 0);
+  }
+
+  resolveTaskTags(providerId: string, modelId: string): ModelTaskTag[] | null {
+    const entries = this.sdk.getAllModels(providerId).filter(entry => entry.id === modelId);
+    if (!entries.length) return null;
+    const tags = new Set<ModelTaskTag>();
+    for (const entry of entries) {
+      if (!entry.input.includes('text')) continue;
+      const acceptsImages = entry.input.includes('image');
+      if (isModelType(entry, 'chat')) {
+        tags.add('text-generation');
+        if (acceptsImages) tags.add('image-text-to-text');
+      } else if (isModelType(entry, 'image') && entry.output.includes('image')) {
+        if (acceptsImages) tags.add('image-text-to-image');
+        // pi-ai 1.5.0 README, "Basic Image Generation", documents a text-only request on this route.
+        const documentedTextOnly = entry.provider === 'openrouter' && entry.api === 'openrouter-images'
+          && entry.id === 'google/gemini-2.5-flash-image';
+        if (!acceptsImages || documentedTextOnly) tags.add('text-to-image');
+      }
+    }
+    return modelTaskTags.filter(tag => tags.has(tag));
   }
 
   resolve(providerId: string, modelId: string): ModelInfo {

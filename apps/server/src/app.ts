@@ -64,7 +64,11 @@ export function createApp({ events, services, usecases, canAccessSession, webOri
   });
   app.get('/api/v1/components/sillyrealms/stage-components', async c =>
     success(c, { items: await services.components.readStagePackage() }));
-  app.route('/api/v1/presets', createPresetRoutes(services.presets, usecases.deletePreset));
+  app.route('/api/v1/presets', createPresetRoutes(services.presets, usecases.deletePreset, presetId => {
+    for (const { id } of services.sessions.listUsingPreset(presetId)) {
+      events.publish(id, { event: 'session.configuration.updated', data: { sessionId: id } });
+    }
+  }));
   app.route('/api/v1/api-model-configs', createModelRoutes(
     services.models, services.credentials, usecases.modelConfigs, usecases.testModel, shutdown.signal,
   ));

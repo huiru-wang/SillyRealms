@@ -3,10 +3,13 @@ import type { ModelInfo } from '../../../infrastructure/model/client.js';
 import type { Preset } from '../../../modules/presets/service.js';
 
 export function contextBudget(config: Pick<Preset['config'], 'contextStrategy'>, model: Pick<ModelInfo, 'contextWindow' | 'maxTokens'>) {
-  const { maxOutputTokens: maxTokens, maxContextTokens } = config.contextStrategy;
-  if (![maxTokens, maxContextTokens, model.maxTokens, model.contextWindow].every(value => Number.isSafeInteger(value) && value > 0)
+  const strategy = config.contextStrategy;
+  const maxTokens = strategy.maxOutputTokens;
+  if (![maxTokens, model.maxTokens, model.contextWindow].every(value => Number.isSafeInteger(value) && value > 0)
+    || ('maxContextTokens' in strategy && (!Number.isSafeInteger(strategy.maxContextTokens) || strategy.maxContextTokens <= 0))
     || maxTokens > model.maxTokens) throw new AppError('INVALID_MODEL_BUDGET');
-  const inputBudget = Math.min(maxContextTokens, model.contextWindow - maxTokens - 1024);
+  const available = model.contextWindow - maxTokens;
+  const inputBudget = 'maxContextTokens' in strategy ? Math.min(strategy.maxContextTokens, available - 1024) : available;
   if (inputBudget <= 0) throw new AppError('INVALID_MODEL_BUDGET');
   return { maxTokens, inputBudget, target: Math.floor(inputBudget * 0.6) };
 }

@@ -94,7 +94,7 @@ const styles = `.sr-loading-text { position: relative; display: inline-block; ma
 .sr-story .sr-reasoning summary {
   box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: fit-content;
   min-height: var(--touch-target, 40px); padding: 8px 0; color: var(--_story-muted);
-  font-size: 13px; line-height: 24px; cursor: pointer; list-style: none;
+  font-size: 13px; font-weight: 500; line-height: 24px; cursor: pointer; list-style: none;
 }
 .sr-story .sr-reasoning summary::-webkit-details-marker { display: none; }
 .sr-story .sr-reasoning summary::after {
@@ -102,7 +102,16 @@ const styles = `.sr-loading-text { position: relative; display: inline-block; ma
   transform: rotate(45deg);
 }
 .sr-story .sr-reasoning[open] > summary::after { transform: rotate(135deg); }
-.sr-story .sr-reasoning-content { box-sizing: border-box; height: 192px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; padding: 12px 16px; border: 1px solid var(--_story-line); border-radius: 12px; background: var(--_story-surface); color: var(--_story-muted); font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sr-story .sr-reasoning summary:hover { color: var(--_story-text); }
+.sr-story .sr-reasoning :is(summary, .sr-reasoning-content):focus-visible {
+  outline: 2px solid var(--_story-focus); outline-offset: 2px;
+}
+.sr-story .sr-reasoning-content {
+  box-sizing: border-box; max-block-size: 6lh; overflow-y: auto; overscroll-behavior-y: contain;
+  scrollbar-width: thin; scrollbar-color: var(--_story-line) transparent;
+  padding-inline: 12px; border-inline-start: 2px solid var(--_story-line);
+  color: var(--_story-muted); font-size: 13px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere;
+}
 @media(max-width:600px){.sr-story .sr-chat-messages{padding-inline:14px;gap:20px}}
 `;
 
@@ -141,6 +150,32 @@ function waitingText(text: string) {
         <span className="sr-loading-shine">{glyphs(false)}</span>
       </span>
     </span>
+  );
+}
+
+function Reasoning({ text, live }: { text: string; live: boolean }) {
+  const details = React.useRef<HTMLDetailsElement>(null);
+  const viewport = React.useRef<HTMLDivElement>(null);
+  const following = React.useRef(true);
+
+  React.useLayoutEffect(() => {
+    const el = viewport.current;
+    if (live && following.current && details.current?.open && el) el.scrollTop = el.scrollHeight;
+  }, [live, text]);
+
+  return (
+    <details className="sr-reasoning" ref={details} onToggle={event => {
+      const el = viewport.current;
+      if (!event.currentTarget.open || !el) return;
+      following.current = true;
+      el.scrollTop = live ? el.scrollHeight : 0;
+    }}>
+      <summary>{live ? '思考中' : '思考完成'}</summary>
+      <div ref={viewport} tabIndex={0} className="sr-reasoning-content" onScroll={event => {
+        const el = event.currentTarget;
+        following.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 2;
+      }}>{text}</div>
+    </details>
   );
 }
 
@@ -288,14 +323,7 @@ export default function WorldStory() {
         className={'sr-message ' + m.role}
         aria-label={m.role === 'user' ? '玩家' : '故事'}
       >
-        {thought && (
-          <details className="sr-reasoning">
-            <summary>{m.id === live?.id ? '思考中' : '思考完成'}</summary>
-            <div tabIndex={0} className="sr-reasoning-content">
-              {thought}
-            </div>
-          </details>
-        )}
+        {thought && <Reasoning text={thought} live={m.id === live?.id} />}
         <SR.MessageBody message={m} runId={runId} />
       </article>
     );

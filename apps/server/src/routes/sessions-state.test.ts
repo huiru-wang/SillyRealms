@@ -26,7 +26,7 @@ let events: EventHub;
 let access: SessionAccessCheck | undefined;
 let usecases: ReturnType<typeof createUsecases>;
 const sessionInput = (id: string) => ({
-  id, worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'player',
+  id, worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler',
 });
 const entryInput = (id: string) => ({ id, runId: id + '-run', type: 'message', role: 'assistant', payload: { message: { role: 'assistant', content: id, timestamp: 1 } } } as const);
 
@@ -39,7 +39,7 @@ beforeEach(() => {
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'ref' });
   services.worlds.create({
-    id: 'world', specVersion: '0.2', publication: worldPublication(), name: 'World', characters: [{ id: 'player', name: 'Player', player_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
+    id: 'world', specVersion: '0.2', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
     stateDefinition: { schema_version: 2, scopes: {} }, state: { day: 1, weather: 'rain' },
   });
   services.sessions.create({ ...sessionInput('one'), state: { coins: 1, reputation: 0 } });
@@ -99,7 +99,7 @@ describe('session HTTP operations', () => {
     };
     await check();
     services.worlds.update('world', { characters: [
-      { id: 'player', name: 'Player', player_selectable: true },
+      { id: 'traveler', name: 'Traveler', user_selectable: true },
       { id: 'keeper', name: 'Keeper', sprites: [{ id: 'default', description: 'At rest', asset: 'https://example.test/keeper.png' }] },
     ] });
     await check();
@@ -112,6 +112,36 @@ describe('session HTTP operations', () => {
     for (const id of ['blocked', 'missing', '']) {
       await failure(await request('GET', path + '?sessionId=' + id), 'SESSION_NOT_FOUND', 404);
     }
+  });
+
+  it('reads sprite enablement from the bound preset and notifies affected sessions after edits', async () => {
+    app = createApp({ events, services, usecases });
+    const preset = services.presets.require('preset', 'narrative');
+    const other = services.presets.create({ ...narrativePreset('Other'), id: 'other' });
+    services.sessions.update('blocked', { runtimeConfig: { narrativePresetId: other.id } });
+    const notified = vi.fn(), unrelated = vi.fn();
+    events.subscribe('one', notified);
+    events.subscribe('blocked', unrelated);
+    const path = '/sessions/one';
+    const read = async () => data<{item: SessionView}>(await request('GET', path));
+    // Legacy JSON can remain on disk, but must not override the preset even in a world without sprites.
+    db.prepare("UPDATE sessions SET runtime_config=json_set(runtime_config,'$.character_sprites',json('false')) WHERE id='one'").run();
+    expect((await read()).item.capabilities.characterSprites).toBe(true);
+    for (const nodes of [
+      preset.config.nodes.map(node => node.id === 'characterSprite' ? { ...node, enabled: false } : node),
+      preset.config.nodes.filter(node => node.id !== 'characterSprite'),
+    ]) {
+      await data(await request('PATCH', '/presets/preset', {
+        expectedRevision: services.presets.require('preset').revision, config: { ...preset.config, nodes },
+      }));
+      expect((await read()).item.capabilities.characterSprites).toBe(false);
+    }
+    expect(notified).toHaveBeenCalledTimes(2);
+    expect(unrelated).not.toHaveBeenCalled();
+    const updated = await data<{item:SessionView}>(await request('PATCH', path, { runtimeConfig: { narrativePresetId: other.id } }));
+    expect(updated.item.capabilities.characterSprites).toBe(true);
+    expect(notified).toHaveBeenLastCalledWith({ event: 'session.configuration.updated', data: { sessionId: 'one' } });
+    expect(notified).toHaveBeenCalledTimes(3);
   });
 
   it('serves authorized SSE HEAD requests without allocating a stream or subscription', async () => {
@@ -148,7 +178,7 @@ describe('session HTTP operations', () => {
     expect(Object.keys(created.opening.message).sort()).toEqual(['content','id','role','status','timestamp']);
     expect(created.item).toMatchObject({ id: 'new', worldId: 'world', title: 'Start', tipEntryId: created.opening.message.id, worldName: 'World', cover: null });
     const { item: detail } = await data<{ item: SessionView }>(await request('GET', '/sessions/new'));
-    expect(detail).toMatchObject({ id: 'new', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'player' });
+    expect(detail).toMatchObject({ id: 'new', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler' });
     expect(detail).not.toHaveProperty('item');
     expect(Object.keys(detail).some(key => key.includes('_'))).toBe(false);
     services.presets.create({ ...narrativePreset('Other'), id: 'other-preset' });
@@ -165,21 +195,28 @@ describe('session HTTP operations', () => {
   it('creates with a reply preset and merges later configuration edits without losing other fields', async () => {
     const reply = services.presets.create(services.presets.getDefault('reply_assist'));
     const input = sessionInput('configured');
-    const runtimeConfig = { ...input.runtimeConfig, replyAssistPresetId: reply.id, replyAssistGoal: 'Explore', characterSprites: false };
+    const runtimeConfig = { ...input.runtimeConfig, replyAssistPresetId: reply.id, replyAssistGoal: 'Explore' };
     const { item } = await data<{ item: SessionView }>(await request('POST', '/sessions', {
       ...input, openingId: 'start', runtimeConfig,
     }), 201);
-    expect(item.runtimeConfig).toEqual({ ...runtimeConfig, actionSuggestions: true, replyAssist: true, fontSize: 16 });
+    expect(item.capabilities.characterSprites).toBe(true);
+    await failure(await request('PATCH', '/sessions/configured', { runtimeConfig: { characterSprites: false } }), 'INVALID_REQUEST', 400);
+    expect(item.runtimeConfig).toEqual({ ...runtimeConfig, actionSuggestions: true, fontSize: 16 });
     await failure(await request('PATCH', '/sessions/configured', { runtimeConfig: { fontSize: 22, replyAssistGoal: 'invalid' } }), 'INVALID_REQUEST', 400);
     await failure(await request('PATCH', '/sessions/configured', { presetId: 'preset' }), 'INVALID_REQUEST', 400);
+    await failure(await request('PATCH', '/sessions/configured', { runtimeConfig: { replyAssist: false } }), 'INVALID_REQUEST', 400);
+    db.prepare("UPDATE sessions SET runtime_config=json_set(runtime_config,'$.reply_assist',json('false')) WHERE id=?").run(item.id);
+    const existing = await data<{ item: SessionView }>(await request('GET', '/sessions/configured'));
+    expect(existing.item.capabilities).not.toHaveProperty('replyAssist');
+    expect(existing.item.runtimeConfig).not.toHaveProperty('replyAssist');
     const changed = await data<{ item: SessionView }>(await request('PATCH', '/sessions/configured', { runtimeConfig: { actionSuggestions: false, fontSize: 19 } }));
-    expect(changed.item.runtimeConfig).toEqual({ ...runtimeConfig, actionSuggestions: false, replyAssist: true, fontSize: 19 });
+    expect(changed.item.runtimeConfig).toEqual({ ...runtimeConfig, actionSuggestions: false, fontSize: 19 });
     const saved = await data<{ item: SessionView }>(await request('GET', '/sessions/configured'));
     expect(saved.item.runtimeConfig).toEqual(changed.item.runtimeConfig);
     const row = db.prepare('SELECT runtime_config FROM sessions WHERE id=?').get(item.id);
     expect(JSON.parse(String(row?.runtime_config))).toEqual({
       narrative_preset_id: 'preset', api_model_config_id: 'model', reply_assist_preset_id: reply.id,
-      reply_assist_goal: 'Explore', character_sprites: false, action_suggestions: false, reply_assist: true, font_size: 19,
+      reply_assist_goal: 'Explore', action_suggestions: false, font_size: 19,
     });
     await failure(await request('POST', '/sessions', { ...input, id: 'bad-config', openingId: 'start',
       runtimeConfig: { ...runtimeConfig, replyAssistPresetId: 'preset' } }), 'PRESET_TYPE_MISMATCH', 400);
@@ -188,7 +225,7 @@ describe('session HTTP operations', () => {
 
   it('filters by worldId and advances a scoped cursor across tied timestamps', async () => {
     services.sessions.delete('one'); services.sessions.delete('blocked');
-    services.worlds.create({ id: 'other', specVersion: '0.2', publication: worldPublication(), name: 'Other', characters: [{ id: 'player', name: 'Player', player_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
+    services.worlds.create({ id: 'other', specVersion: '0.2', publication: worldPublication(), name: 'Other', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
     vi.spyOn(Date, 'now').mockReturnValue(100);
     for (const id of ['a', 'b', 'c']) services.sessions.create(sessionInput(id));
     services.sessions.create({ ...sessionInput('foreign'), worldId: 'other' });

@@ -1,3 +1,4 @@
+import { renderUserName } from '../../../../lib/prompt-template.js';
 import type { StateDefinition } from '@sillyrealms/sdk/state-validation';
 import type { StateViews } from '../../../../modules/state/service.js';
 
@@ -15,19 +16,19 @@ function compareRulePaths(left: string, right: string): number {
 }
 
 export function renderStateFacts(scope: keyof StateViews, definitions: Record<string, StateDefinition>,
-  roots: readonly string[], snapshot: StateViews[keyof StateViews], playerName: string): string {
+  roots: readonly string[], snapshot: StateViews[keyof StateViews], userCharacterName: string): string {
   return roots.map(name => {
     const field = definitions[name]!;
     return [
       '- ' + materialText(name, '  ') + ':',
       '    - value: ' + (Object.hasOwn(snapshot, name) ? encodeMaterialJson(snapshot[name]) : '未设置（当前快照无此状态）'),
       ...(scope === 'message' && field.type === 'json' ? ['    - type: json'] : []),
-      '    - description: ' + materialText(field.description.replaceAll('{{user}}', () => playerName), '        '),
+      '    - description: ' + materialText(renderUserName(field.description, userCharacterName), '        '),
     ].join('\n');
   }).join('\n');
 }
 
-export function renderMessageRules(definitions: Record<string, StateDefinition>, roots: readonly string[], playerName: string): string {
+export function renderMessageRules(definitions: Record<string, StateDefinition>, roots: readonly string[], userCharacterName: string): string {
   return roots.map(name => {
     const lines = ['- ' + materialText(name, '  ') + ':'];
     const rules = Object.entries(definitions[name]!.rules ?? {}).sort(([a], [b]) => compareRulePaths(a, b));
@@ -35,7 +36,7 @@ export function renderMessageRules(definitions: Record<string, StateDefinition>,
     for (const [path, rule] of rules) {
       lines.push('        - ' + materialText(path, '            ') +
         (path.includes('[]') ? '（元素规则，非直接更新路径）' : '') + ': ' +
-        materialText(rule.replaceAll('{{user}}', () => playerName), '            '));
+        materialText(renderUserName(rule, userCharacterName), '            '));
     }
     return lines.join('\n');
   }).join('\n');

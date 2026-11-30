@@ -1,9 +1,9 @@
 import { Hono } from 'hono';
 import { success } from '../http/response.js';
-import type { ModelClient } from '../infrastructure/model/client.js';
+import type { ModelCatalog } from '../infrastructure/model/catalog.js';
 
-export function createProviderRoutes(modelClient: Pick<ModelClient, 'listProviders'>) {
+export function createProviderRoutes(catalog: Pick<ModelCatalog, 'listProviders'>) {
   const routes = new Hono();
-  routes.get('/models', c => success(c, { items: modelClient.listProviders() }));
+  routes.get('/models', c => success(c, { items: catalog.listProviders() }));
   return routes;
 }

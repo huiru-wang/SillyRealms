@@ -19,7 +19,7 @@ test('management labels follow live language changes while author names, values 
     assert.equal(cacheDuration(120),'2 minutes');
     assert.equal(temperature.label,'Temperature');
     assert.equal(samplingError(temperature,3),'Temperature must be between 0 and 2.');
-    assert.equal(modelDraftError(modelDraft(),null),'Enter a connection name.');
+    assert.equal(modelDraftError(modelDraft(),null),'Select a provider and model.');
     assert.equal(modelFacts(model).find(fact=>fact.field==='contextWindow').value,'131,072 tokens');
     assert.equal(modelFacts(model).find(fact=>fact.field==='reasoning').value,'Supported');
     assert.equal(initialValueText(null),'Not determined');
@@ -68,7 +68,7 @@ test('Japanese management labels and errors update live without translating auth
     assert.equal(frequency.label,'頻度ペナルティ');
     assert.equal(frequency.help,'正の値は単語の繰り返しを抑えます。同じ単語を使う回数が多いほど、強く抑制します。');
     assert.equal(samplingError(frequency,3),'頻度ペナルティは-2から2の範囲で指定してください。');
-    assert.equal(modelDraftError(modelDraft(),null),'接続名を入力してください。');
+    assert.equal(modelDraftError(modelDraft(),null),'プロバイダーとモデルを選んでください。');
     assert.equal(modelFacts(model).find(fact=>fact.field==='contextWindow').value,'131,072 tokens');
     assert.equal(modelFacts(model).find(fact=>fact.field==='reasoning').value,'対応');
     assert.equal(i18n.t('worlds:itemCount',{count:1234}),'1,234項目');

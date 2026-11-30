@@ -51,10 +51,10 @@ export function applyWorldVersion(ctx: WorldUpdatesContext, worldId: string, inp
       const permit = ctx.cache.acquireWorldUpdate(worldId);
       try {
         assertWorld(ctx, source, value);
-        const playerCharacterIds = ctx.sessions.listIdsByWorld(worldId).map(id => ctx.sessions.require(id).userCharacterId);
+        const userCharacterIds = ctx.sessions.listIdsByWorld(worldId).map(id => ctx.sessions.require(id).userCharacterId);
         installed = await ctx.worlds.applyPreparedReplacement(stage, {
           expectedRevision: value.expectedRevision, packageId: source.packageId, updateUrl: source.updateUrl,
-          playerCharacterIds, permit,
+          userCharacterIds, permit,
           guard(snapshot) {
             assertActive(ctx, controller.signal);
             assertWorld(ctx, source, value);

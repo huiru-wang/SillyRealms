@@ -51,7 +51,7 @@ export function PresetLibraryPage() {
   const store = usePresetStore();
   const { draftById, isDirty, editPreset, savePreset, revertPreset, createPreset, duplicatePreset, deletePreset, setDefaultPreset, getDefaultPrompt } = store;
   const { presetId } = useParams<{ presetId?: string }>();
-  const presets = [...store.presets, ...store.replyPresets].sort((a,b)=>b.updatedAt-a.updatedAt || a.id.localeCompare(b.id));
+  const presets = store.sortedPresets;
   const loading = store.loading || store.replyCatalog.loading;
   const {modelsRevision}=useManagement();
   const models=usePagedResource<ModelConfig>('v1/api-model-configs?limit=100',modelsRevision,true);
@@ -399,10 +399,10 @@ export function PresetLibraryPage() {
           </section>
           <section className={styles.formSection} aria-labelledby={formId + '-model'} data-preset-section="model">
             <div className={styles.sectionHeading}><h3 id={formId + '-model'}>{t('modelParameters')}</h3></div>
-            {reply ? <label className={styles.field}>{t('sessions:apiModel')}
-              <Select aria-label={t('sessions:apiModel')} value={preset.apiModelConfigId??''} onChange={event=>update({apiModelConfigId:event.target.value||null})}>
+            <label className={styles.field}>{t('sessions:apiModel')}
+              <Select className={styles.modelSelect} aria-label={t('sessions:apiModel')} value={preset.apiModelConfigId??''} onChange={event=>update({apiModelConfigId:event.target.value||null})}>
                 <option value="">{t('settings:unset')}</option>{preset.apiModelConfigId&&!models.page?.items.some(item=>item.id===preset.apiModelConfigId)&&<option value={preset.apiModelConfigId}>{t('sessions:currentModel')}</option>}{models.page?.items.map(model=><option key={model.id} value={model.id}>{model.name} · {model.modelId}</option>)}
-              </Select></label> : <p className={styles.samplingHint}>{t('presetsCanBeUsedAcrossModelsOnly')}</p>}
+              </Select></label>
             <div className={styles.settingsGroup}>
               {samplingFields.map(field => <SamplingRow key={field.key} field={field} value={preset[field.key]}
                 onChange={value => update({ [field.key]: value })} />)}
@@ -437,7 +437,7 @@ export function PresetLibraryPage() {
               </label>)}</div>
             </fieldset>}
             <div className={styles.budgetRow}>
-              <label className={styles.field}>{t('maximumInputContext')}<div className={styles.numberField}><Input aria-label={t('maximumInputContext')} type="number" required min={2} step={1} value={preset.maxContextTokens || ''} onChange={event => update({ maxContextTokens: Number(event.target.value) })} /><span>tokens</span></div></label>
+              {!reply && <label className={styles.field}>{t('maximumInputContext')}<div className={styles.numberField}><Input aria-label={t('maximumInputContext')} type="number" required min={2} step={1} value={preset.maxContextTokens || ''} onChange={event => update({ maxContextTokens: Number(event.target.value) })} /><span>tokens</span></div></label>}
               <label className={styles.field}>{t('maximumOutputLength')}<div className={styles.numberField}><Input aria-label={t('maximumOutputLength')} type="number" required min={1} step={1} value={preset.maxOutputTokens || ''} onChange={event => update({ maxOutputTokens: Number(event.target.value) })} /><span>tokens</span></div></label>
             </div>
             {!reply && <button type="button" className={styles.summaryButton} onClick={() => setDialog({ kind: 'summary' })}>

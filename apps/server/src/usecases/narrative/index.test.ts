@@ -64,7 +64,7 @@ beforeEach(async () => {
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
     id: 'world', name: 'World', specVersion: '0.2', publication: worldPublication(), state: { day: 1 },
-    characters: [{ id: 'player', name: 'Player', player_selectable: true }],
+    characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
     openings: [{ id: 'start', name: 'Start', content: 'An unused opening' }],
   });
   createSession('session');
@@ -85,7 +85,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await narrative.shutdown();
-  for (const runId of new Set(seen.map(event => event.data.runId))) assertLifecycle(runId);
+  for (const execution of new Set(seen.filter(event => event.event.startsWith('run.')).map(event => event.data.assistantEntryId))) assertLifecycle(execution);
   vi.restoreAllMocks();
   db.close();
   rmSync(dataRoot, { recursive: true, force: true });
@@ -93,7 +93,7 @@ afterEach(async () => {
 
 function createSession(id: string) {
   return services.sessions.create({
-    id, worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'player',
+    id, worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler',
     state: { coins: 2 },
   });
 }
@@ -135,8 +135,9 @@ function allKeys(value: unknown): string[] {
   if (!value || typeof value !== 'object') return [];
   return Object.entries(value).flatMap(([key, item]) => [key, ...allKeys(item)]);
 }
-function assertLifecycle(runId: string) {
-  const own = seen.filter(event => event.data.runId === runId);
+function assertLifecycle(assistantEntryId: string) {
+  const own = seen.filter(event => event.data.assistantEntryId === assistantEntryId && event.event.startsWith('run.'));
+  const runId = own[0]?.data.runId;
   expect(own[0]?.event).toBe('run.created');
   expect(own.filter(event => event.event === 'run.usage')).toHaveLength(1);
   expect(own.filter(event => event.event === 'run.completed' || event.event === 'run.stopped')).toHaveLength(1);
@@ -684,6 +685,35 @@ describe('cancellation, shutdown and observer isolation', () => {
 });
 
 describe('queryable narrative results', () => {
+  it('uses the live preset binding on send and regeneration, preserving the in-flight model and explicit overrides', async () => {
+    const original = services.models.require('model');
+    services.models.create({id:'second', name:'Second', providerId:original.providerId, modelId:original.modelId, credentialRef:original.credentialRef});
+    services.presets.update('preset', {apiModelConfigId:'model'});
+    services.sessions.update('session', {runtimeConfig:{apiModelConfigId:null}});
+    const first = submit();
+    services.presets.update('preset', {apiModelConfigId:'second'});
+    await first.finished;
+    const stored = () => storedMetrics(db, first.accepted.runId).main?.context?.apiModelConfigId;
+    expect(stored()).toBe('model');
+    expect(narrative.usage('session').latestContext?.stale).toBe(true);
+    const regenerate = () => narrative.regenerate({sessionId:'session', runId:first.accepted.runId,
+      expectedAssistantEntryId:first.accepted.assistantEntryId, expectedTipEntryId:first.accepted.assistantEntryId});
+    services.presets.update('preset', {apiModelConfigId:null});
+    expect(regenerate).toThrow('NARRATIVE_MODEL_NOT_CONFIGURED');
+    expect(services.sessions.require('session').tipEntryId).toBe(first.accepted.assistantEntryId);
+    services.presets.update('preset', {apiModelConfigId:'second'});
+    const finished = terminal();
+    regenerate();
+    await finished;
+    expect(stored()).toBe('second');
+    expect(narrative.usage('session').latestContext?.stale).toBe(false);
+    expect(services.sessions.require('session').runtimeConfig.apiModelConfigId).toBeNull();
+    services.sessions.update('session', {runtimeConfig:{apiModelConfigId:'model'}});
+    const explicit = submit();
+    await explicit.finished;
+    expect(storedMetrics(db, explicit.accepted.runId).main?.context?.apiModelConfigId).toBe('model');
+  });
+
   it('exposes active state then a durable outcome without in-memory text snapshots', async () => {
     const { accepted, finished } = submit();
     expect(narrative.list('session').activeRunId).toBe(accepted.runId);

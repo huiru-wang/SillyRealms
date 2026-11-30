@@ -30,7 +30,7 @@ export type WorldReplacementOptions = {
   expectedRevision: number;
   packageId: string;
   updateUrl?: string;
-  playerCharacterIds: readonly string[];
+  userCharacterIds: readonly string[];
   permit: WorldUpdatePermit;
   guard?: (snapshot: ReleaseIndexSnapshot | null) => void;
 };
@@ -430,7 +430,7 @@ export class WorldService {
       if (world.revision !== options.expectedRevision) throw new AppError('WORLD_REVISION_CONFLICT');
       if (world.publication.package_id !== options.packageId ||
         world.publication.update_url !== options.updateUrl) throw new AppError('WORLD_UPDATE_SOURCE_CHANGED');
-      assertWorldReplacementCompatible(world, incoming, options.playerCharacterIds);
+      assertWorldReplacementCompatible(world, incoming, options.userCharacterIds);
       if (world.publication.release.version === incoming.publication.release.version) {
         throw new AppError('WORLD_UPDATE_INCOMPATIBLE', '不能覆盖为当前发行版本');
       }

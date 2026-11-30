@@ -8,6 +8,7 @@ import {
   type StateSchema,
 } from '@sillyrealms/sdk/state-validation';
 import { AppError } from '../../errors.js';
+import { invalidUserNameReference, userNameReferenceHint } from '../../lib/prompt-template.js';
 import { AuthorTemplateError, parseAuthorTemplate } from '../../lib/author-template.js';
 import type { JsonObject, JsonValue } from '../../infrastructure/database/connection.js';
 
@@ -62,15 +63,15 @@ const presentationSchema=z.discriminatedUnion('type', [
   z.object({type:z.literal('markdown'),text:nonblank.refine(value=>Buffer.byteLength(value,'utf8')<=100000,'Exceeds 100000 bytes')}).strict(),
   componentView,
 ]);
-const character=z.object({id,name:nonblank,presentation:presentationSchema.optional(),content:authorContent.optional(),avatar:z.string().optional(),order:z.number().int().optional(),player_selectable:z.boolean().optional(),load:load.optional(),sprites:sprites.optional()}).strict();
-export const openingSchema=z.object({id,name:nonblank,content:nonblank,initial_state:dict.optional(),presentation:presentationSchema.optional()}).strict();
+const character=z.object({id,name:nonblank,presentation:presentationSchema.optional(),content:authorContent.optional(),avatar:z.string().optional(),order:z.number().int().optional(),user_selectable:z.boolean().optional(),load:load.optional(),sprites:sprites.optional()}).strict();
+export const openingSchema=z.object({id,name:nonblank,content:nonblank.refine(value => !invalidUserNameReference.test(value), userNameReferenceHint),initial_state:dict.optional(),presentation:presentationSchema.optional()}).strict();
 const lore=z.object({id,title:z.string().optional(),content:authorLoreContent,enabled:z.boolean().optional(),load:loreLoad.optional()}).strict();
 function unique(items:{id:string}[],ctx:z.RefinementCtx) {
   const seen=new Set<string>();
   items.forEach((item,i)=>{if(seen.has(item.id)) ctx.addIssue({code:'custom',path:[i,'id'],message:'Duplicate ID'}); seen.add(item.id);});
 }
 const characters = z.array(character).superRefine(unique)
-  .refine(items => items.some(item => item.player_selectable === true), 'Expected a selectable player character');
+  .refine(items => items.some(item => item.user_selectable === true), 'Expected a selectable user character');
 const boundedBytes=(limit:number)=>z.string().refine(value=>Buffer.byteLength(value,'utf8')<=limit,`Exceeds ${limit} bytes`);
 const renderRule=z.object({
   id,
@@ -159,11 +160,17 @@ export function validateWorldStateDefinition(value: unknown): asserts value is S
   try {
     validateStateSchema(value);
     for (const scope of ['global', 'session', 'message'] as const) {
-      for (const definition of Object.values(value.scopes[scope] ?? {})) {
+      for (const [root, definition] of Object.entries(value.scopes[scope] ?? {})) {
+        const path = '$.data.state.scopes.' + scope + '.' + root;
+        if (invalidUserNameReference.test(definition.description)) throw new CardError(path + '.description', userNameReferenceHint);
+        for (const [key, rule] of Object.entries(definition.rules ?? {})) {
+          if (invalidUserNameReference.test(rule)) throw new CardError(path + '.rules[' + JSON.stringify(key) + ']', userNameReferenceHint);
+        }
         if (definition.load?.when !== undefined) parseWhen(definition.load.when);
       }
     }
   } catch (error) {
+    if (error instanceof CardError) throw error;
     throw new CardError('$.data.state', error instanceof Error ? error.message : 'Invalid state definition');
   }
 }

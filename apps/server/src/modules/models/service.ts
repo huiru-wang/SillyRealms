@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
+import { taskTagsSchema } from '../../lib/model-task-tags.js';
 import { ModelRepository, type StoredModelConfig } from './repository.js';
 import type { CreateModelInput, ModelConfig, ModelListOptions, ModelPage, UpdateModelInput } from './types.js';
 
-export type ModelReader = Pick<ModelService, 'get' | 'require'>;
+export type ModelReader = Pick<ModelService, 'get' | 'require' | 'namesById'>;
 
 export type { CreateModelInput, ModelConfig, ModelListOptions, ModelPage, UpdateModelInput } from './types.js';
 
@@ -13,9 +14,10 @@ const valueSchema = z.object({
   name: z.string().trim().min(1),
   providerId: z.string().trim().min(1),
   modelId: z.string().trim().min(1),
+  taskTags: taskTagsSchema,
   credentialRef: z.string().trim().min(1),
 }).strict();
-const createSchema = valueSchema.extend({ id: z.string().trim().min(1).optional() }).strict();
+const createSchema = valueSchema.extend({ taskTags: taskTagsSchema.default([]), id: z.string().trim().min(1).optional() }).strict();
 const patchSchema = valueSchema.partial().strict()
   .refine(value => Object.values(value).some(item => item !== undefined), '模型配置更新不能为空');
 const listSchema = z.object({
@@ -29,6 +31,7 @@ function toModelConfig(record: StoredModelConfig): ModelConfig {
     name: record.name,
     providerId: record.provider_id,
     modelId: record.model_id,
+    taskTags: record.task_tags,
     credentialRef: record.credential_ref,
     createdAt: record.created_at,
     updatedAt: record.updated_at,
@@ -52,6 +55,10 @@ export class ModelService {
     const value = this.get(id);
     if (!value) throw new AppError('MODEL_CONFIG_NOT_FOUND');
     return value;
+  }
+
+  namesById(ids: readonly string[]): Map<string, string> {
+    return this.#repository.namesById(ids);
   }
 
   list(options: ModelListOptions = {}): ModelConfig[] {
@@ -78,6 +85,7 @@ export class ModelService {
       name: patch.name ?? current.name,
       providerId: patch.providerId ?? current.providerId,
       modelId: patch.modelId ?? current.modelId,
+      taskTags: patch.taskTags ?? current.taskTags,
       credentialRef: patch.credentialRef ?? current.credentialRef,
     });
     this.#repository.update(id, value);

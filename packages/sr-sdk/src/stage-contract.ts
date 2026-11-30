@@ -133,9 +133,9 @@ export type WorldView = {
 
 export type SessionStatus = 'unknown' | 'idle' | 'generating';
 export type SessionCapabilities = {
+  /** Whether the bound narrative preset enables its characterSprite node. */
   readonly characterSprites: boolean;
   readonly actionSuggestions: boolean;
-  readonly replyAssist: boolean;
 };
 export type SetDraftResult =
   | { ok: true }
@@ -187,6 +187,7 @@ export type SessionEventData = {
     timestamp: number;
     opening: { runId: string; message: Message };
   };
+  'session.configuration.updated': { sessionId: string };
   'world.updated': { sessionId: string; worldId: string; version: string; revision: number; timestamp: number };
   'run.created': Execution & {
     messages: readonly [Extract<Message, { role: 'user' }>];

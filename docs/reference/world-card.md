@@ -36,7 +36,7 @@
       }
     },
     "characters": [
-      {"id": "traveler", "name": "旅人", "player_selectable": true}
+      {"id": "traveler", "name": "旅人", "user_selectable": true}
     ],
     "openings": [
       {"id": "arrival", "name": "抵达", "content": "你来到了雾港。"}
@@ -146,21 +146,21 @@ publication、authors 各项及 release 均拒绝未知键；其他作者扩展�
 
 ## 角色
 
-每项至少有非空 `id/name`。至少一项 `player_selectable` 必须显式为 true。
+每项至少有非空 `id/name`。至少一项 `user_selectable` 必须显式为 true。该字段缺省或为 false 的角色不可选。
 
 | 字段 | 类型 / 含义 |
 | --- | --- |
 | `id` | 稳定标识，角色数组内唯一 |
-| `name` | 显示名称；选中身份名称用于 `{{user}}` |
+| `name` | 显示名称；选中身份名称用于 `{{user.name}}` |
 | `presentation` | 可选展示对象，玩家可读角色介绍；省略时不展示 content |
 | `content` | 可选字符串，进入人物/玩家身份材料 |
 | `avatar` | 可选图片地址 |
 | `sprites` | 可选立绘素材数组；非空时必须含 ID 为 default 的素材 |
-| `player_selectable` | 可选布尔，是否可被玩家选择 |
+| `user_selectable` | 可选布尔，是否可被玩家选择 |
 | `order` | 可选整数，角色材料排序；默认 0 |
 | `load` | 可选加载条件 |
 
-角色 content 支持精确 `{{user}}`、本轮可见的 state 字段插值，以及[作者正文条件模板](#作者正文模板)。选中角色通过其 load 后，在预设实际引用 `persona.content` 时渲染为玩家身份材料；其他激活角色在实际引用 `characters.content` 时渲染为人物材料。存储的 content 始终保留原始模板。详见[组织世界内容](../creator/world-content.md)。
+角色 content 支持精确 `{{user.name}}`、本轮可见的 state 字段插值，以及[作者正文条件模板](#作者正文模板)。选中角色通过其 load 后，在预设实际引用 `persona.content` 时渲染为玩家身份材料；其他激活角色在实际引用 `characters.content` 时渲染为人物材料。存储的 content 始终保留原始模板。详见[组织世界内容](../creator/world-content.md)。
 
 ### 角色立绘
 
@@ -209,7 +209,7 @@ publication、authors 各项及 release 均拒绝未知键；其他作者扩展�
 | `initial_state` | 否 | message 根名到完整初值的对象 |
 | `presentation` | 否 | 开局预览展示对象；省略时展示公开的 content |
 
-content 在创建会话时作为第一条助手消息保存，精确 `{{user}}` 替换一次；创建会话不生成模型开场。initial_state 只能覆盖已声明的 message 根，按整根替换并校验值；没覆盖的根使用定义初值。
+content 在创建会话时作为第一条助手消息保存，精确 `{{user.name}}` 替换一次；创建会话不生成模型开场。initial_state 只能覆盖已声明的 message 根，按整根替换并校验值；没覆盖的根使用定义初值。
 
 presentation 只影响世界详情中的开局预览，不能替代首条助手消息，也不会作为独立节点在每轮重复注入。预览组件不能执行会话初始化、读取 session/message 或代替平台创建会话。
 
@@ -247,7 +247,7 @@ getState('coins', {scope: 'message'}) >= 5
 getState('route', {scope: 'session'}) === 'lighthouse'
 ~~~
 
-when 仅允许安全子集：字符串、数字、布尔、null、`! + -` 一元运算、比较、算术、严格相等、`&& || ??` 和三元表达式。函数调用只允许 getState；路径可用字符串或字符串字面量数组。不提供赋值、循环、网络或其他 JavaScript 函数。详见[表达式参考](../sdk/tooling.md#sillyrealmssdkwhen-expression)及[实现](../../packages/sr-sdk/src/when-expression.ts)。
+when 仅允许安全子集：字符串、数字、布尔、null、`! + -` 一元运算、比较、算术、严格相等、`&& || ??` 和三元表达式。函数调用只允许 getState；路径可用字符串或字符串字面量数组。不提供赋值、循环、网络或其他 JavaScript 函数。详见[表达式实现](../../packages/sr-sdk/src/when-expression.ts)。
 
 ## 作者正文模板
 
@@ -257,11 +257,11 @@ when 仅允许安全子集：字符串、数字、布尔、null、`! + -` 一元
 
 ~~~text
 {% if getState('affinity', {scope: 'message'}) >= 80 %}
-非常亲近{{user}}。
+非常亲近{{user.name}}。
 {% elif getState('affinity', {scope: 'message'}) >= 60 %}
-已经信任{{user}}。
+已经信任{{user.name}}。
 {% else %}
-对{{user}}保持戒心。
+对{{user.name}}保持戒心。
 {% endif %}
 ~~~
 
@@ -269,7 +269,7 @@ when 仅允许安全子集：字符串、数字、布尔、null、`! + -` 一元
 
 条件复用[加载条件](#加载条件)的受限表达式，结果必须是 boolean；不允许赋值、循环、网络或任意函数调用。状态来源为本轮捕获的完整 global/session/message 视图，与 load.when 一致。建议总是显式指定 scope；省略时按 global、session、message 查找首个存在路径。
 
-正文中的精确 `{{user}}` 和 `{{state.global.…}}` / `{{state.session.…}}` / `{{state.message.…}}` 沿用作者变量规则：状态根必须属于本轮可见根；不存在、无效或未加载的路径输出空字符串。字符串直接插入，其他 JSON 值序列化；未知普通 `{{…}}` 占位符保留原文。状态根的 load 不限制条件读取，但限制状态插值与原有 message 更新授权。
+正文中的精确 `{{user.name}}` 和 `{{state.global.…}}` / `{{state.session.…}}` / `{{state.message.…}}` 沿用作者变量规则：状态根必须属于本轮可见根；不存在、无效或未加载的路径输出空字符串。字符串直接插入，其他 JSON 值序列化；未知普通 `{{…}}` 占位符保留原文。裸 `{{user}}`（含括号内带空白的写法）是无效的姓名引用。角色和世界书正文、开局正文、状态说明和规则值在校验时都会拒绝该引用并指出字段路径。姓名使用 `{{user.name}}`。状态根的 load 不限制条件读取，但限制状态插值与原有 message 更新授权。
 
 ### 解析、执行与错误
 
@@ -280,7 +280,7 @@ when 仅允许安全子集：字符串、数字、布尔、null、`! + -` 一元
 - 未知 `{% … %}` 指令或未配对块是语法错误。需要字面起始标记时写 `\{%`，仅消耗紧邻标记的一个反斜杠，其他反斜杠保持原样；JSON 字符串写为 `"\\{% ... %}"`。条件内引号包围的 `%}` 属于字符串，不结束指令。
 - 错误位置使用指令开头的 1-based 行/列。导入通过卡片错误的字段路径报告；运行期在服务端 `context.failed` 诊断保留来源字段与位置，主叙事沿用 `invalid_context` 停止原因。
 
-开局 content、presentation、预设节点、历史与模型回复不执行此条件模板。开局仍只在创建时替换精确 `{{user}}`；预设继续使用自身严格变量语法。正文模板不执行 EJS，完整状态定义与用法见[创作教程](../creator/world-content.md)。
+开局 content、presentation、预设节点、历史与模型回复不执行此条件模板。开局仍只在创建时替换精确 `{{user.name}}`；预设继续使用自身严格变量语法。正文模板不执行 EJS，完整状态定义与用法见[创作教程](../creator/world-content.md)。
 
 ## 状态定义
 
@@ -355,7 +355,7 @@ scopes 可包含 global、session、message。每个根定义：
 
 replacement 为 `{type:"markdown",text:"..."}`、`{type:"html",text:"..."}` 或 `{type:"component",component:"..."}`。文本替换内容最多 100000 UTF-8 字节。组件接收 match、groups、namedGroups、message、runId；第一个捕获组是 groups[0]。
 
-规则用于官方正文渲染链路。自定义舞台如果不使用相关正文组件，平台不会自动把规则插入作者布局。显示替换不改写持久正文或状态。[完整使用方法](../sdk/components.md)
+规则用于官方正文渲染链路。自定义舞台如果不使用相关正文组件，平台不会自动把规则插入作者布局。显示替换不改写持久正文或状态。[完整使用方法](../sdk/06-rendering.md#消息替换组件)
 
 ## 资源和大小限制
 

@@ -1,5 +1,4 @@
-import {CapabilityFields} from './CapabilityFields';
-import type {SessionCapabilities} from '../../../../../packages/sr-sdk/src/stage-contract';
+import {ActionSuggestionsField} from './ActionSuggestionsField';
 import {useTranslation} from 'react-i18next';
 import {i18n} from '../../i18n/instance.ts';
 import {Button,IconButton} from '../../components/ui/Button';
@@ -11,9 +10,10 @@ import {X} from 'lucide-react';
 
 type Option={id:string;name:string;modelId?:string};
 type Props={
-  capabilities:SessionCapabilities;onCapabilities(value:SessionCapabilities):void;
+  actionSuggestions:boolean;onActionSuggestions(value:boolean):void;
   replyPreset:string|null;replyPresets:Option[];onReplyPresetChange:(value:string|null)=>void;
   goal:string;onGoalChange:(value:string)=>void;
+  narrativeLabel:string;replyLabel:string;
   title:string;preset:string;model:string;
   presets:Option[];models:Option[];
   fontSize:number;saving:boolean;error:string;disabled:boolean;canSave:boolean;
@@ -37,12 +37,12 @@ export function SessionSettingsDialog(props:Props){
       <IconButton aria-label={i18n.t("sessions:closeSettings")} onClick={props.onCancel}><X size={17}/></IconButton>
     </header>
     <div className="host-settings-fields">
-      <CapabilityFields value={props.capabilities} onChange={props.onCapabilities} disabled={props.disabled}/>
+      <ActionSuggestionsField checked={props.actionSuggestions} onChange={props.onActionSuggestions} disabled={props.disabled}/>
       <label>{i18n.t("sessions:title")}<Input value={props.title} onChange={event=>props.onTitleChange(event.target.value)} maxLength={120} disabled={props.disabled}/></label>
-      <label>{i18n.t("sessions:apiModel")}<Select aria-label={i18n.t("sessions:apiModel")} value={props.model} onChange={event=>props.onModelChange(event.target.value)} disabled={props.disabled}><option value="">{i18n.t("sessions:selectModel")}</option>{props.models.map(item=><option value={item.id} key={item.id}>{item.name}{item.modelId?' · '+item.modelId:''}</option>)}</Select></label>
-      <label>{i18n.t("sessions:narrativePreset")}<Select aria-label={i18n.t("sessions:narrativePreset")} value={props.preset} onChange={event=>props.onPresetChange(event.target.value)} disabled={props.disabled}><option value="">{i18n.t("sessions:selectPreset")}</option>{props.presets.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}</Select></label>
-      <label>{i18n.t("sessions:assistPreset")}
-        <Select aria-label={i18n.t("sessions:assistPreset")} value={props.replyPreset??''} disabled={props.disabled} onChange={event=>props.onReplyPresetChange(event.target.value||null)}>
+      <label>{i18n.t("sessions:apiModel")}<Select clearLabel={i18n.t("sessions:clearSessionModel")} aria-label={i18n.t("sessions:apiModel")} value={props.model} onChange={event=>props.onModelChange(event.target.value)} disabled={props.disabled}><option value="">{i18n.t("sessions:followNarrativePreset")}</option>{props.models.map(item=><option value={item.id} key={item.id}>{item.name}{item.modelId?' · '+item.modelId:''}</option>)}</Select></label>
+      <label>{props.narrativeLabel}<Select aria-label={props.narrativeLabel} value={props.preset} onChange={event=>props.onPresetChange(event.target.value)} disabled={props.disabled}><option value="">{i18n.t("sessions:selectPreset")}</option>{props.presets.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}</Select></label>
+      <label>{props.replyLabel}
+        <Select aria-label={props.replyLabel} value={props.replyPreset??''} disabled={props.disabled} onChange={event=>props.onReplyPresetChange(event.target.value||null)}>
           <option value="">{i18n.t("sessions:followAppDefault")}</option>
           {props.replyPresets.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}
         </Select>

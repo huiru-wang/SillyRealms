@@ -100,7 +100,7 @@ export default function Purse() {
 
 `useSRState` 默认 message，参数里的 0 只是界面缺省值，不会创建字段。把它放进舞台组件并登记的步骤见[呈现与交互](presentation.md)。
 
-如果制作玩家可修改的建角表单，使用 `useSRStateAPI` 或 Hook 返回的设置函数，捕获请求失败并逐项检查回执。生成过程中状态可能被锁定；收到成功回执后仍以回读或宿主快照为准。不要只修改 React state 就提示“已保存”。[SDK 写入示例](../sdk/state.md)
+如果制作玩家可修改的建角表单，使用 `useSRStateAPI` 或 Hook 返回的设置函数，捕获请求失败并逐项检查回执。生成过程中状态可能被锁定；收到成功回执后以 Hook 刷新或显式回读的值展示。不要只修改 React state 就提示“已保存”。[SDK 写入示例](../sdk/04-state.md)
 
 ## 更新路径与数组
 

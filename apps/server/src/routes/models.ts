@@ -13,7 +13,7 @@ export function createModelRoutes(
 ) {
   const routes = new Hono();
   const view = async (model: ModelConfig) => ({
-    id: model.id, name: model.name, providerId: model.providerId, modelId: model.modelId,
+    id: model.id, name: model.name, providerId: model.providerId, modelId: model.modelId, taskTags: model.taskTags,
     createdAt: model.createdAt, updatedAt: model.updatedAt,
     credentialStatus: await credentials.status(model.credentialRef),
   });

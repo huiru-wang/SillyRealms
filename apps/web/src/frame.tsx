@@ -2,6 +2,7 @@ import { localOrigin } from './local-origin';
 import { applyAppearance, applyTheme, builtinTheme, STORY_COLOR_MAP } from './styles/theme';
 import './styles/tokens.css';
 import './styles/themes.css';
+import './styles/buttons.css';
 applyTheme(builtinTheme('dark'));
 import React from 'react';
 import { I18nextProvider, useTranslation } from 'react-i18next';

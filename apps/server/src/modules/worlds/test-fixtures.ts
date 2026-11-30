@@ -8,7 +8,7 @@ export const worldCardFixture = () => ({
     publication: worldPublication(),
     name: '雾港',
     tags: ['冒险'],
-    characters: [{ id: 'player', name: '旅人', player_selectable: true }],
+    characters: [{ id: 'traveler', name: '旅人', user_selectable: true }],
     openings: [{ id: 'start', name: '抵达', content: '船靠岸了。' }],
     state: {
       schema_version: 2,

@@ -113,7 +113,7 @@ describe('export world use case', () => {
     expect(JSON.parse(entries['world.json']!.toString())).toEqual(source);
     const fields = {
       presentation,
-      characters: [{ ...source.data.characters[0]!, content: 'Model facts {{user}}', presentation }],
+      characters: [{ ...source.data.characters[0]!, content: 'Model facts {{user.name}}', presentation }],
       openings: [{ ...source.data.openings[0]!, presentation }],
       components: [{ id: 'Intro', component: 'export default () => null;' }],
       messageRender: { rules: [{ id: 'render', roles: ['assistant'], pattern: 'START',

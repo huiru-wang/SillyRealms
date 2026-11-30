@@ -17,13 +17,13 @@ beforeEach(() => {
   services = createServices(db, dataRoot);
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'actual-model', credentialRef: 'credential-ref' });
   services.presets.create({ ...narrativePreset(), id: 'preset' });
-  services.worlds.create({ id: 'world', specVersion: '0.2', publication: worldPublication(), name: 'World', characters: [{ id: 'player', name: 'Player', player_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
+  services.worlds.create({ id: 'world', specVersion: '0.2', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
   sessions = services.sessions;
 });
 afterEach(() => { vi.restoreAllMocks(); db.close(); rmSync(dataRoot, { recursive: true, force: true }); });
 
 function create(id = 'session') {
-  return sessions.create({ id, worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'player' });
+  return sessions.create({ id, worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler' });
 }
 describe('session records and references', () => {
   it('starts with no tip and changes only the session-owned fields', () => {
@@ -42,16 +42,16 @@ describe('session records and references', () => {
     expect(sessions.get('missing')).toBeNull();
   });
 
-  it('validates the selected player and keeps identity fixed after creation', () => {
+  it('validates the selected character and keeps identity fixed after creation', () => {
     expect(() => sessions.create({ worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'npc' })).toThrow('INVALID_SESSION_CHARACTER');
     expect(sessions.list()).toEqual([]);
     const created = create();
     expect(() => sessions.update(created.id, { userCharacterId: 'npc' } as never)).toThrow();
-    expect(sessions.require(created.id).userCharacterId).toBe('player');
+    expect(sessions.require(created.id).userCharacterId).toBe('traveler');
   });
 
   it('rejects missing world/model/preset references atomically', () => {
-    const input = { id: 'bad', worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'player' };
+    const input = { id: 'bad', worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler' };
     expect(() => sessions.create({ ...input, worldId: 'missing' })).toThrow('WORLD_NOT_FOUND');
     expect(() => sessions.create({ ...input, runtimeConfig: { ...input.runtimeConfig, apiModelConfigId: 'missing' } })).toThrow('MODEL_CONFIG_NOT_FOUND');
     expect(() => sessions.create({ ...input, runtimeConfig: { ...input.runtimeConfig, narrativePresetId: 'missing' } })).toThrow('PRESET_NOT_FOUND');
@@ -62,9 +62,9 @@ describe('session records and references', () => {
   });
 
   it('counts requested worlds in one service operation, including zero counts', () => {
-    services.worlds.create({ id: 'other', specVersion: '0.2', publication: worldPublication(), name: 'Other', characters: [{ id: 'player', name: 'Player', player_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
+    services.worlds.create({ id: 'other', specVersion: '0.2', publication: worldPublication(), name: 'Other', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
     create('one'); create('two');
-    sessions.create({ id: 'three', worldId: 'other', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'player' });
+    sessions.create({ id: 'three', worldId: 'other', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler' });
     expect(sessions.countByWorldIds(['world', 'other', 'missing', 'world'])).toEqual({ world: 2, other: 1, missing: 0 });
     expect(sessions.countByWorldIds(['other'])).toEqual({ other: 1 });
     expect(sessions.countByWorldIds([])).toEqual({});

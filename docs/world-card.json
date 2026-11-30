@@ -23,7 +23,7 @@
       {
         "id": "traveler",
         "name": "旅人",
-        "player_selectable": true,
+        "user_selectable": true,
         "content": "你是一位初次抵达雾港的旅人。",
         "presentation": {
           "type": "markdown",
@@ -35,7 +35,7 @@
       {
         "id": "arrival",
         "name": "抵达",
-        "content": "海风吹过码头，{{user}}来到了雾港。"
+        "content": "海风吹过码头，{{user.name}}来到了雾港。"
       }
     ],
     "presentation": {

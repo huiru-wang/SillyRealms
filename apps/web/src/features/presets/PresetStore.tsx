@@ -1,18 +1,18 @@
 import {i18n} from '../../i18n/instance.ts';
-import {createContext,useCallback,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
+import {createContext,useCallback,useContext,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {api,ApiError,json} from '../../api';
 import {usePagedResource} from '../../data';
 import {useManagement} from '../../app/ManagementData';
 import type {PresetType,PresetDetail,PresetInput,PresetSummary,WebPreset} from './types';
-import {fromServer,getPresetValidationError,presetInput} from './adapter';
+import {fromServer,getPresetValidationError,presetInput,presetsByLastUpdate} from './adapter';
 export {getPresetValidationError} from './adapter';
 const clone=<T,>(value:T):T=>structuredClone(value);
 type State={savedById:Record<string,WebPreset>;draftById:Record<string,WebPreset>;conflicts:Record<string,boolean>};
 const initial:State={savedById:{},draftById:{},conflicts:{}};
 function useStore(){
- const {settings,saveSettings}=useManagement();
- const catalog=usePagedResource<PresetSummary>('v1/presets?type=narrative&limit=100',0,true);
- const replies=usePagedResource<PresetSummary>('v1/presets?type=reply_assist&limit=100',0,true);
+ const {settings,saveSettings,modelsRevision}=useManagement();
+ const catalog=usePagedResource<PresetSummary>('v1/presets?type=narrative&limit=100',modelsRevision,true);
+ const replies=usePagedResource<PresetSummary>('v1/presets?type=reply_assist&limit=100',modelsRevision,true);
  const catalogFor=(type:PresetType)=>type==='reply_assist'?replies:catalog;
  const [state,setState]=useState<State>(initial),[busy,setBusy]=useState(false);
  const [detailErrors,setDetailErrors]=useState<Record<string,Error|string>>({}),[detailsLoading,setDetailsLoading]=useState<Record<string,boolean>>({});
@@ -71,8 +71,11 @@ function useStore(){
  const isDirty=(id:string)=>JSON.stringify(state.draftById[id])!==JSON.stringify(state.savedById[id]);
  const dirty=Object.keys(state.draftById).some(isDirty);
  useEffect(()=>{if(!dirty)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[dirty]);
- const summaries=catalog.page?.items??[];
- return {...state,presets:summaries,replyPresets:replies.page?.items??[],replyDefaultId:settings.value?.item.defaultReplyAssistPresetId??null,replyCatalog:replies,defaultPresetId:settings.value?.item.defaultPresetId??null,
+ const sortedPresets=useMemo(
+  ()=>presetsByLastUpdate(catalog.page?.items??[],replies.page?.items??[]),
+  [catalog.page,replies.page],
+ );
+ return {...state,sortedPresets,presets:catalog.page?.items??[],replyPresets:replies.page?.items??[],replyDefaultId:settings.value?.item.defaultReplyAssistPresetId??null,replyCatalog:replies,defaultPresetId:settings.value?.item.defaultPresetId??null,
   loading:catalog.loading,error:catalog.error,busy,reload:catalog.reload,loadDetail,detailErrors,detailsLoading,
   getDefaultPrompt,importPreset,createPreset,savePreset,duplicatePreset,deletePreset,setDefaultPreset,editPreset,revertPreset,isDirty};
 }

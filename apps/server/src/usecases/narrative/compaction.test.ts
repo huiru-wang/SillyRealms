@@ -37,9 +37,9 @@ beforeEach(async () => {
   const preset = narrativePreset(); preset.config.contextStrategy.maxContextTokens = 1500;
   services.presets.create({ ...preset, id: 'preset' });
   services.worlds.create({ id: 'world', name: 'World', specVersion: '0.2', publication: worldPublication(),
-    characters: [{ id: 'player', name: 'Player', player_selectable: true }], openings: [{ id: 'opening', name: 'Opening', content: 'Start' }],
+    characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'opening', name: 'Opening', content: 'Start' }],
   });
-  services.sessions.create({ id: 'session', worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'player' });
+  services.sessions.create({ id: 'session', worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler' });
   hub = new EventHub(); seen = [];
   hub.subscribe('session', event => seen.push(structuredClone(event) as NarrativeEvent));
   stream = vi.fn<ModelClient['stream']>(async function* () { yield { type: 'request_started' }; yield done(); });
@@ -148,7 +148,7 @@ describe('summary execution and accounting', () => {
     expect(services.sessions.require('session').tipEntryId).toBe(summary.id);
     expect(services.sessions.getRun('session', accepted.runId)).toMatchObject({ stopReason: 'summary_capacity_exceeded' });
     expect(total()).toMatchObject({ knownUsage: { totalTokens: 25 } });
-    const preset = services.presets.require('preset'); preset.config.contextStrategy.maxContextTokens = 20000;
+    const preset = services.presets.require('preset', 'narrative'); preset.config.contextStrategy.maxContextTokens = 20000;
     services.presets.update('preset', { config: preset.config });
     expect(await submit().finished).toMatchObject({ event: 'run.completed' });
     expect(summaries()).toHaveLength(1);
@@ -244,7 +244,7 @@ describe('summary execution and accounting', () => {
 
   it('discards an unfinished summary on shutdown and does not lock another session', async () => {
     seed();
-    services.sessions.create({ id: 'other', worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'player' });
+    services.sessions.create({ id: 'other', worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler' });
     let started!: () => void;
     const waiting = new Promise<void>(resolve => { started = resolve; });
     stream.mockImplementationOnce(async function* () {

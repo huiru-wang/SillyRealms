@@ -1,0 +1,64 @@
+# 04 状态读写
+
+展示单个字段时使用 `useSRState`，一次读取多个路径或提交多项更新时使用 `useSRStateAPI`。路径相对于作用域，例如作用域为 `message` 时用 `coins`，不要再拼上 `message.`。
+
+## 选择目标
+
+| Target | 数据归属 |
+| --- | --- |
+| `{ scope: 'global' }` | 当前世界，同一世界下的会话共享 |
+| `{ scope: 'session' }` | 当前会话 |
+| `{ scope: 'message' }` | 按当前条目末端读取或写入有效消息状态，末端变化时 Hook 跟随 |
+| `{ scope: 'message', entryId }` | 显式绑定本会话的指定条目 |
+
+`Scope` 是上述三个作用域名称。省略消息 entryId 且运行时尚无末端时会得到 `NO_MESSAGE_TARGET`。详情预览仅允许显式 global 读取。
+
+## useSRState
+
+`useSRState(path: string, target?: Target)` 默认 target 为 `{ scope: 'message' }`。返回值如下。
+
+| 字段 | 类型与行为 |
+| --- | --- |
+| `value` | `Value \| undefined`，缺值与合法 JSON 值 null 可区分 |
+| `loading`、`error` | `ReadStatus`，分别为 boolean 与 Error 或 null |
+| `refresh()` | `Promise<void>`，重新读取，失败体现在 error 字段 |
+| `set?(value)` | 会话中提供，返回单项写回执的 Promise。预览中没有此成员 |
+
+`Value` 接受 null、布尔值、数值、字符串及由这些值组成的数组和对象。会话中收到匹配路径、其父子路径或整个作用域的变化时，Hook 会重新读取。绑定当前末端的 Hook 也会跟随新末端刷新。
+
+## useSRStateAPI
+
+在会话中调用 `const state = useSRStateAPI()`。两个方法都是针对绑定目标的一次性操作。
+
+| 方法 | 行为 |
+| --- | --- |
+| `state.query(target, paths?, options?): Promise<Field[]>` | 省略 paths 读取全部根；提供数组则按请求顺序返回。每行是 `{ path: string, value?: Value }`。`ReadOptions.signal` 可取消读取 |
+| `state.update(target, updates): Promise<WriteResult[]>` | 依次处理每个 `{ path, value }`；同一请求可包含成功和失败的行 |
+
+`WriteResult` 包含 `scope`、`path`、`success`、`errorCode: string | null`，诊断可带 `stateScope`、`statePath`、`rulePath`。检查请求级异常和逐项回执。生成中的 session/message 写入、同世界活跃生成期间的 global 写入可能被 `STATE_WRITE_LOCKED` 拒绝。
+
+示例假定世界卡声明了 session 字符串根 `route`。读值随 Hook 更新，点击后按实际回执提示写入结果。
+
+```tsx
+import React from 'react';
+import { useSRState, useSRStateAPI } from '@sillyrealms/sdk';
+
+export default function RoutePicker() {
+  const route = useSRState('route', { scope: 'session' });
+  const state = useSRStateAPI();
+  const [notice, setNotice] = React.useState('');
+  async function choose() {
+    try {
+      const [row] = await state.update({ scope: 'session' }, [{ path: 'route', value: '码头' }]);
+      setNotice(row.success ? '已保存' : (row.errorCode ?? '写入失败'));
+    } catch (error) {
+      setNotice(String(error));
+    }
+  }
+  if (route.error) return <p>{route.error.message}</p>;
+  return <section><p>{route.loading ? '读取中' : String(route.value ?? '尚未选择')}</p>
+    <button onClick={choose}>选择码头</button><output>{notice}</output></section>;
+}
+```
+
+[状态定义与路径](../runtime/state-v2.md) · 下一章：[05 世界与资源](05-world.md)

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Api, AssistantMessage, AssistantMessageEvent, Context, Model, SimpleStreamOptions, ToolCall } from '@earendil-works/pi-ai';
-import type { ModelDiagnostic, ModelEvent, ModelInfo, ModelMessage, ModelSnapshot } from '../model/client.js';
+import type { ModelDiagnostic, ModelEvent, ModelInfo, ModelMessage, ModelSnapshot } from '../../client.js';
 import { PiClient, providerErrorCode, type PiSdk } from './client.js';
 
 type SdkModel = Model<Api>;
@@ -24,7 +24,7 @@ function message(text: string, overrides: Partial<AssistantMessage> = {}): Assis
 function sdk(stream: PiSdk['streamSimple'], definitions = [model()]): PiSdk {
   return {
     getProviders: () => [...new Set(definitions.map(value => value.provider))].map(id => ({ id, name: id + ' Models' })),
-    getModels: provider => definitions.filter(value => !provider || value.provider === provider),
+    getAllModels: provider => definitions.filter(value => !provider || value.provider === provider),
     getModel: (provider, id) => definitions.find(value => value.provider === provider && value.id === id),
     streamSimple: stream,
   };
@@ -473,6 +473,18 @@ describe('provider catalog metadata', () => {
     expect(stream).not.toHaveBeenCalled();
   });
 
+  it('combines operations for a single catalog choice and resolves tags only on request', () => {
+    const client = new PiClient();
+    const models = client.listProviders().find(provider => provider.providerId === 'openrouter')!.models;
+    const dual = models.filter(model => model.modelId === 'google/gemini-3-pro-image');
+    expect(dual).toHaveLength(1);
+    expect(dual[0]).not.toHaveProperty('taskTags');
+    expect(dual[0]?.contextWindow).toBeGreaterThan(0);
+    expect(models.find(model => model.modelId === 'recraft/recraft-v4.1-flash')).not.toHaveProperty('contextWindow');
+    expect(client.resolveTaskTags('openrouter', 'google/gemini-2.5-flash-image')).toEqual(['text-to-image', 'image-text-to-image']);
+    expect(client.resolveTaskTags('missing', 'google/gemini-2.5-flash-image')).toBeNull();
+  });
+
   it('preserves raw thinking mappings and uses the SDK effective supported-level calculation', () => {
     const mapped = model({ thinkingLevelMap: {
       off: null, minimal: null, low: 'light', medium: null, high: 'deep', max: 'maximum',
@@ -504,7 +516,7 @@ describe('provider catalog metadata', () => {
     info.input.push('text');
     info.thinkingLevelMap!.low = null;
     info.promptCache!.short = 1;
-    info.thinkingLevels.length = 0;
+    info.thinkingLevels!.length = 0;
     expect(definition.input).toEqual(['text', 'image']);
     expect(definition.thinkingLevelMap).toEqual({ low: 'low' });
     expect(definition.promptCache).toEqual({ short: 300 });

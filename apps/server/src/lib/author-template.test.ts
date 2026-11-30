@@ -19,7 +19,7 @@ function templateError(action: () => unknown): AuthorTemplateError {
 
 describe('author conditional templates', () => {
   it('keeps plain text, whitespace and all interpolation syntax for the text renderer', () => {
-    const source = '\n你好 {{user}} {{ state.message.affinity }} {{custom.name}} {{unclosed\n<% arbitrary text %>';
+    const source = '\n你好 {{user.name}} {{ state.message.affinity }} {{custom.name}} {{unclosed\n<% arbitrary text %>';
     expect(render(source)).toBe(source);
     const renderText = vi.fn((text: string) => text);
     expect(renderAuthorTemplate(parseAuthorTemplate(''), { evaluateCondition: () => false, renderText })).toBe('');
@@ -74,7 +74,7 @@ describe('author conditional templates', () => {
   });
 
   it('does not reparse interpolated data or text assembled across branch boundaries', () => {
-    const inserted = '{% if false %}data{% endif %} {{user}}';
+    const inserted = '{% if false %}data{% endif %} {{user.name}}';
     const evaluateCondition = vi.fn(() => true);
     const renderText = vi.fn((text: string) => text.replace('{{state.message.note}}', inserted));
     const source = '{% if true %}{{state.message.note}}{% endif %}';

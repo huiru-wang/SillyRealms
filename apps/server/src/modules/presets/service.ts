@@ -4,6 +4,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import { builtinPresets } from './default.js';
+import { resolvePostprocessPrompts } from './postprocess.js';
 import { loadInitialData, resourceError } from '../../infrastructure/initial-data/catalog.js';
 import { PresetRepository, type StoredPreset } from './repository.js';
 import { presetDocumentSchema, type PresetDocument, presetValueSchema } from './schema.js';
@@ -15,7 +16,7 @@ export type { NarrativePresetConfig, PresetNode } from './schema.js';
 export type { PresetDocument } from './schema.js';
 export { characterSpriteAvailable, resolvePostprocessPrompts } from './postprocess.js';
 export type { PostprocessNodeId, PostprocessPrompts } from './postprocess.js';
-export type PresetReader = Pick<PresetService, 'get' | 'require' | 'list' | 'listPage' | 'getDefault'>;
+export type PresetReader = Pick<PresetService, 'get' | 'require' | 'list' | 'listPage' | 'getDefault' | 'characterSpritesEnabled'>;
 
 const presetType = z.enum(['narrative', 'reply_assist']);
 const patchSchema = z.object({
@@ -34,7 +35,7 @@ function toPreset(record: StoredPreset): Preset {
     revision: record.revision,
     ...presetValueSchema.parse({
       type: record.type,
-      ...(record.type === 'reply_assist' ? { apiModelConfigId: record.api_model_config_id } : {}),
+      apiModelConfigId: record.api_model_config_id,
       name: record.name,
       description: record.description,
       config: record.config_json,
@@ -66,10 +67,11 @@ export class PresetService {
     if (!template) throw new AppError('PRESET_NOT_FOUND');
     if (template.value.type !== type) throw new AppError('PRESET_TYPE_MISMATCH');
     const value = structuredClone(template.value);
-    return value.type === 'reply_assist' ? { ...value, apiModelConfigId: null } : value;
+    return { ...value, apiModelConfigId: null };
   }
 
   ensureBuiltins(): string {
+    this.#repository.removeReplyAssistInputLimits();
     for (const [id, { file, value }] of this.#templates) {
       try {
         this.installDocument(value, id);
@@ -107,6 +109,13 @@ export class PresetService {
     return value ? toPreset(value) : null;
   }
 
+  characterSpritesEnabled(id: string): boolean {
+    const { config } = this.require(id, 'narrative');
+    return resolvePostprocessPrompts(config).characterSprite !== undefined;
+  }
+
+  require<T extends Preset['type']>(id: string, expectedType: T): Extract<Preset, { type: T }>;
+  require(id: string): Preset;
   require(id: string, expectedType?: Preset['type']): Preset {
     const value = this.get(id);
     if (!value) throw new AppError('PRESET_NOT_FOUND');
@@ -121,7 +130,10 @@ export class PresetService {
   listPage(options: PresetListOptions = {}): PresetPage {
     const page = listSchema.parse(options);
     const records = this.#repository.listSummaries({ ...page, limit: page.limit + 1 });
-    const items: PresetSummary[] = records.slice(0, page.limit).map(record => ({
+    const visible = records.slice(0, page.limit);
+    const modelNames = this.models.namesById(visible.flatMap(record => record.api_model_config_id ? [record.api_model_config_id] : []));
+    const items: PresetSummary[] = visible.map(record => ({
+      apiModelConfigId: record.api_model_config_id, apiModelConfigName: record.api_model_config_id ? modelNames.get(record.api_model_config_id) ?? null : null,
       id: record.id, type: presetType.parse(record.type), name: record.name, description: record.description,
       revision: record.revision, createdAt: record.created_at, updatedAt: record.updated_at,
     }));
@@ -132,7 +144,7 @@ export class PresetService {
     const { id: provided, ...fields } = input;
     const id = provided === undefined ? randomUUID() : z.string().trim().min(1).parse(provided);
     const value = presetValueSchema.parse(fields);
-    if (value.type === 'reply_assist' && value.apiModelConfigId) this.models.require(value.apiModelConfigId);
+    if (value.apiModelConfigId) this.models.require(value.apiModelConfigId);
     this.#repository.create(id, value);
     return this.require(id);
   }
@@ -144,13 +156,12 @@ export class PresetService {
     if (patch.type && patch.type !== current.type) throw new AppError('PRESET_TYPE_MISMATCH');
     const value = presetValueSchema.parse({
       type: current.type,
-      ...(current.type === 'reply_assist' ? { apiModelConfigId: current.apiModelConfigId } : {}),
-      ...(patch.apiModelConfigId === undefined ? {} : { apiModelConfigId: patch.apiModelConfigId }),
+      apiModelConfigId: patch.apiModelConfigId === undefined ? current.apiModelConfigId : patch.apiModelConfigId,
       name: patch.name ?? current.name,
       description: patch.description === undefined ? current.description : patch.description,
       config: patch.config === undefined ? current.config : patch.config,
     });
-    if (value.type === 'reply_assist' && value.apiModelConfigId) this.models.require(value.apiModelConfigId);
+    if (value.apiModelConfigId) this.models.require(value.apiModelConfigId);
     if (expectedRevision !== undefined && (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)) throw new AppError('INVALID_REQUEST');
     if (!this.#repository.update(id, value, expectedRevision ?? current.revision)) throw new AppError('PRESET_REVISION_CONFLICT');
     return this.require(id);

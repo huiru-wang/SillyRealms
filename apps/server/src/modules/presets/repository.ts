@@ -15,7 +15,7 @@ export type StoredPreset = {
   updated_at: number;
 };
 
-export type StoredPresetSummary = Omit<StoredPreset, 'config_json' | 'api_model_config_id'>;
+export type StoredPresetSummary = Omit<StoredPreset, 'config_json'>;
 
 function decode(row: Record<string, unknown>): StoredPreset {
   return {
@@ -31,6 +31,12 @@ function decode(row: Record<string, unknown>): StoredPreset {
 export class PresetRepository {
   constructor(private readonly db: DatabaseSync) {}
 
+  removeReplyAssistInputLimits(): void {
+    this.db.prepare(`UPDATE presets SET config_json=json_remove(config_json, '$.contextStrategy.maxContextTokens'),
+      revision=revision+1, updated_at=?
+      WHERE type='reply_assist' AND json_type(config_json, '$.contextStrategy.maxContextTokens') IS NOT NULL`).run(Date.now());
+  }
+
   get(id: string): StoredPreset | null {
     const row = this.db.prepare('SELECT * FROM presets WHERE id=?').get(id);
     return row ? decode(row) : null;
@@ -42,8 +48,10 @@ export class PresetRepository {
   }
 
   listSummaries({ type, limit, offset }: { type: string; limit: number; offset: number }): StoredPresetSummary[] {
-    return this.db.prepare('SELECT id,type,name,description,revision,created_at,updated_at FROM presets WHERE type=? ORDER BY created_at DESC,id LIMIT ? OFFSET ?')
+    return this.db.prepare(`SELECT id,type,name,description,revision,created_at,updated_at,api_model_config_id
+      FROM presets WHERE type=? ORDER BY created_at DESC,id LIMIT ? OFFSET ?`)
       .all(type, limit, offset).map(row => ({
+        api_model_config_id: row.api_model_config_id === null ? null : String(row.api_model_config_id),
         id: String(row.id), type: String(row.type), name: String(row.name), description: row.description === null ? null : String(row.description),
         revision: Number(row.revision), created_at: Number(row.created_at), updated_at: Number(row.updated_at),
       }));
@@ -52,7 +60,7 @@ export class PresetRepository {
   create(id: string, value: PresetValue): void {
     const now = Date.now();
     this.db.prepare('INSERT INTO presets(id,api_model_config_id,type,name,description,config_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)')
-      .run(id, value.type === 'reply_assist' ? value.apiModelConfigId : null, value.type, value.name, value.description, encodeJson(value.config, 'object'), now, now);
+      .run(id, value.apiModelConfigId, value.type, value.name, value.description, encodeJson(value.config, 'object'), now, now);
   }
 
   createIfAvailable(id: string, value: PresetDocument): boolean {
@@ -63,7 +71,7 @@ export class PresetRepository {
 
   update(id: string, value: PresetValue, expectedRevision: number): boolean {
     return this.db.prepare('UPDATE presets SET api_model_config_id=?,type=?,name=?,description=?,config_json=?,updated_at=?,revision=revision+1 WHERE id=? AND revision=?')
-      .run(value.type === 'reply_assist' ? value.apiModelConfigId : null, value.type, value.name, value.description, encodeJson(value.config, 'object'), Date.now(), id, expectedRevision).changes > 0;
+      .run(value.apiModelConfigId, value.type, value.name, value.description, encodeJson(value.config, 'object'), Date.now(), id, expectedRevision).changes > 0;
   }
 
   delete(id: string): boolean {

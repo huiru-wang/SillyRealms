@@ -23,7 +23,7 @@ const makeFixture = async () => {
     yield { type:'done', finishReason:'stop', usage:null, snapshot:{role:'assistant',content:'new draft',reasoning_content:'private',tool_calls:[]} };
   });
   const usecases=createUsecases({services,events,transaction:bindTransaction(db),modelClient:{
-    resolve:()=>model,assertMessageOrder:()=>{},listProviders:()=>[],stream,
+    resolve:()=>model,assertMessageOrder:()=>{},stream,
   }});
   services.presets.ensureBuiltins();
   const presetId=services.presets.defaultReplyAssistId!;
@@ -31,7 +31,7 @@ const makeFixture = async () => {
   await services.credentials.set(credentialRef,'test-only');
   services.models.create({id:'model',name:'Model',providerId:'test',modelId:'writer',credentialRef});
   services.settings.ensure({ defaultPresetId:'sr-default-preset', defaultApiModelConfigId:null, defaultReplyAssistPresetId:presetId });
-  services.worlds.create({id:'world',name:'World',specVersion: '0.2', publication: worldPublication(),characters:[{id:'p',name:'Player',player_selectable:true}],
+  services.worlds.create({id:'world',name:'World',specVersion: '0.2', publication: worldPublication(),characters:[{id:'p',name:'Traveler',user_selectable:true}],
     openings:[{id:'open',name:'Open',content:'Opening'}]});
   for (const id of ['a','b']) services.sessions.create({id,worldId:'world',userCharacterId:'p',runtimeConfig: { narrativePresetId: 'sr-default-preset', apiModelConfigId: 'model' }});
   const seen:SessionEvent[]=[];
@@ -85,8 +85,8 @@ describe('AI reply assist',()=>{
     f.bind();
     const {sessions}=f.services;
     const entry=seedMessage(f.services, 'a',{type:'message',role:'user',runId:'n',payload:{message:{role:'user',content:'saved input',timestamp:1}}});
-    sessions.update('a',{runtimeConfig:{replyAssistGoal:'find {{user}}'}});sessions.update('b',{runtimeConfig:{replyAssistGoal:'different goal'}});
-    f.submit('a','draft {{user}}');
+    sessions.update('a',{runtimeConfig:{replyAssistGoal:'find {{user.name}}'}});sessions.update('b',{runtimeConfig:{replyAssistGoal:'different goal'}});
+    f.submit('a','draft {{user.name}}');
     expect(()=>f.submit()).toThrow('REPLY_ASSIST_ALREADY_ACTIVE');
     expect(()=>f.usecases.narrative.submit({sessionId:'a',input:{text:'no'},expectedTipEntryId:entry.id})).toThrow('REPLY_ASSIST_ALREADY_ACTIVE');
     expect(()=>f.usecases.narrative.regenerate({sessionId:'a',runId:entry.runId,expectedAssistantEntryId:sessions.getRun('a',entry.runId).assistantEntryId,expectedTipEntryId:entry.id})).toThrow('REPLY_ASSIST_ALREADY_ACTIVE');
@@ -96,9 +96,9 @@ describe('AI reply assist',()=>{
     f.submit('b');
     await vi.waitFor(()=>expect(f.seen.at(-1)?.event).toBe('reply_assist.completed'));
     const messages=f.stream.mock.calls[0]![1];
-    expect(messages.map(m=>m.content)).toContain('find {{user}}');
+    expect(messages.map(m=>m.content)).toContain('find {{user.name}}');
     expect(messages.at(-2)).toMatchObject({role:'user',content:'saved input'});
-    expect(messages.at(-1)?.content).toContain('draft {{user}}');
+    expect(messages.at(-1)?.content).toContain('draft {{user.name}}');
     expect(f.stream.mock.calls[1]![1].map(m=>m.content)).toContain('different goal');
     expect(f.seen.map(e=>e.event)).toEqual(['reply_assist.delta','reply_assist.completed']);
     expect(f.seen[1]!.data.snapshot).toEqual({content:'new draft'});
@@ -107,10 +107,10 @@ describe('AI reply assist',()=>{
   });
   it('uses the same state-driven author templates for persona, characters and lore without persisting rendered text',async()=>{
     f.bind();
-    const content="{% if getState('affinity', {scope: 'message'}) >= 60 %}Trusted {{user}}/{{state.message.affinity}}{% else %}Guarded{% endif %}";
+    const content="{% if getState('affinity', {scope: 'message'}) >= 60 %}Trusted {{user.name}}/{{state.message.affinity}}{% else %}Guarded{% endif %}";
     f.services.worlds.update('world',{
       characters:[
-        {id:'p',name:'Player',player_selectable:true,content:"{% if true %}Ready {{user}}{% endif %}"},
+        {id:'p',name:'Traveler',user_selectable:true,content:"{% if true %}Ready {{user.name}}{% endif %}"},
         {id:'alice',name:'Alice',content},
       ],
       lorebook:{entries:[{id:'clue',content:"{% if getState('affinity', {scope: 'message'}) >= 60 %}Available clue{% endif %}"}]},
@@ -127,8 +127,8 @@ describe('AI reply assist',()=>{
     await vi.waitFor(()=>expect(f.seen.at(-1)?.event).toBe('reply_assist.completed'));
     const messages=f.stream.mock.calls[0]![1];
     const rendered=messages.map(message=>message.content).join('\n');
-    expect(rendered).toContain('Ready Player');
-    expect(rendered).toContain('Trusted Player/70');
+    expect(rendered).toContain('Ready Traveler');
+    expect(rendered).toContain('Trusted Traveler/70');
     expect(rendered).toContain('Available clue');
     expect(rendered).not.toContain('Guarded');
     expect(messages.at(-1)?.content).toContain(draft);
@@ -139,7 +139,7 @@ describe('AI reply assist',()=>{
   it('rejects an author condition error before calling the model and releases the reply-assist lock',()=>{
     f.bind();
     f.services.worlds.update('world',{
-      characters:[{id:'p',name:'Player',player_selectable:true,
+      characters:[{id:'p',name:'Traveler',user_selectable:true,
         content:"Persona\n{% if getState('missing', {scope: 'message'}) > 0 %}yes{% else %}wrong fallback{% endif %}"}],
     });
     expect(()=>f.submit()).toThrow('INVALID_NARRATIVE_TEMPLATE: characters[0].content (id: "p")');
@@ -158,7 +158,7 @@ describe('AI reply assist',()=>{
     const source="Role\n{% if getState('missing', {scope: 'message'}) > 0 %}unreachable facts{% endif %}";
     f.services.worlds.update('world',{
       characters:[
-        {id:'p',name:'Player',player_selectable:true,content:variable==='persona.content'?source:'Player facts'},
+        {id:'p',name:'Traveler',user_selectable:true,content:variable==='persona.content'?source:'Traveler facts'},
         {id:'alice',name:'Alice',content:variable==='characters.content'?source:'Alice facts'},
       ],
       lorebook:{entries:[{id:'facts',content:variable==='world.lore'?source:'World facts'}]},
@@ -249,18 +249,23 @@ describe('AI reply assist',()=>{
     expect((await f.app.request(stop,{method:'POST'})).status).toBe(200);
     await vi.waitFor(()=>expect(f.seen.at(-1)?.data.stop_reason).toBe('cancelled'));
   });
+  it('uses the remaining model window for assist input after reserving output tokens', async()=>{
+    const bound=f.bind()!;
+    // A 7k-token draft fits this model's 8192-token window after reserving 512 output tokens.
+    f.submit('a','x'.repeat(21000));
+    await vi.waitFor(()=>expect(f.seen.at(-1)?.event).toBe('reply_assist.completed'));
+    expect(f.stream.mock.calls[0]![2].maxTokens).toBe(bound.config.contextStrategy.maxOutputTokens);
+  });
   it('includes draft length in budget, preserves the last run and can disable history',async()=>{
     const preset=f.bind()!;
     const {presets}=f.services;
-    for(const [id,text] of [['older','x'.repeat(6000)],['latest','latest visible']])seedMessage(f.services, 'a',{
+    for(const [id,text] of [['older','x'.repeat(30000)],['latest','latest visible']])seedMessage(f.services, 'a',{
       type:'message',role:'assistant',runId:id!,payload:{message:{role:'assistant',content:text!,timestamp:1}},
     });
-    preset.config.contextStrategy.maxContextTokens=600;
-    presets.update(preset.id,{config:preset.config});
-    expect(()=>f.submit('a','x'.repeat(6000))).toThrow('CONTEXT_BUDGET_EXCEEDED');
+    expect(()=>f.submit('a','x'.repeat(30000))).toThrow('CONTEXT_BUDGET_EXCEEDED');
     f.submit();await vi.waitFor(()=>expect(f.seen.at(-1)?.event).toBe('reply_assist.completed'));
     expect(f.stream.mock.calls[0]![1].some(m=>m.content==='latest visible')).toBe(true);
-    expect(f.stream.mock.calls[0]![1].some(m=>m.content.includes('x'.repeat(6000)))).toBe(false);
+    expect(f.stream.mock.calls[0]![1].some(m=>m.content.includes('x'.repeat(30000)))).toBe(false);
     preset.config.nodes.find(n=>n.id==='chatHistory')!.enabled=false;
     presets.update(preset.id,{config:preset.config});f.submit();
     await vi.waitFor(()=>expect(f.stream).toHaveBeenCalledTimes(2));

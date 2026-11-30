@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronUp, Send, Square } from 'lucide-react';
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useTranslation } from 'react-i18next';
 import { RoleplayComposer } from '../features/sessions/composer/RoleplayComposer';
 import { ComposerMoreMenu } from '../features/sessions/ComposerMoreMenu';
 import { trimTrailingEmptyRoleplayLines } from '@sillyrealms/roleplay';
@@ -8,6 +9,7 @@ import type { SessionRuntime } from '../../../../packages/sr-sdk/src/stage/runti
 import styles from '../features/sessions/Sessions.module.css';
 
 export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
+  const { t, i18n } = useTranslation();
   useSyncExternalStore(r.watch, r.version);
   const [expanded, expand] = useState(true),
     [pending, setPending] = useState(false),
@@ -15,6 +17,15 @@ export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
   const lock = useRef(false),
     editor = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
+  const assistRequest = useRef<string | null>(null);
+  useEffect(() => r.events.subscribe(['reply_assist.stopped', 'reply_assist.completed'], event => {
+    if (event.data.requestId !== assistRequest.current) return;
+    assistRequest.current = null;
+    if (event.event === 'reply_assist.stopped' && event.data.stop_reason !== 'cancelled') {
+      const reason = event.data.stop_reason;
+      setError(i18n.exists('stage:notices.' + reason) ? 'stage:notices.' + reason : reason);
+    }
+  }), [r, i18n]);
   useLayoutEffect(() => {
     const element = overlay.current;
     const shell = element?.parentElement;
@@ -59,7 +70,19 @@ export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
     });
   }
   function assist() {
-    return r.startAssist(randomId());
+    if (r.assistId) return setError('errors:codes.REPLY_ASSIST_ALREADY_ACTIVE');
+    if (lock.current) return setError('sessions:composerRequestPending');
+    if (!r.connected) return setError('stage:bridge.notConnected');
+    const requestId = randomId();
+    assistRequest.current = requestId;
+    void act(async () => {
+      try {
+        await r.startAssist(requestId);
+      } catch (reason) {
+        assistRequest.current = null;
+        throw reason;
+      }
+    });
   }
   function stop() {
     if (r.assistId) return r.command('assist.stop', { requestId: r.assistId });
@@ -70,7 +93,7 @@ export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
     <div ref={overlay} className="frame-composer">
       {error && (
         <div role="alert">
-          {error} <button onClick={() => setError('')}>×</button>
+          {t(i18n.exists('errors:codes.' + error) ? 'errors:codes.' + error : error, { defaultValue: error })} <button onClick={() => setError('')}>×</button>
         </div>
       )}
       {expanded && buttons.length > 0 && (
@@ -108,8 +131,7 @@ export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
         {expanded && (
           <>
             <ComposerMoreMenu
-              canAssist={!pending && r.status === 'idle' && r.capabilities.replyAssist && !r.assistId}
-              onAssist={() => void act(assist)}
+              onAssist={assist}
               canRegenerate={!pending && r.status === 'idle' && !r.assistId && r.canRegenerate}
               onRegenerate={() => void act(r.regenerate)}
             />

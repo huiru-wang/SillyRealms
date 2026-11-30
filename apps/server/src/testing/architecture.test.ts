@@ -30,16 +30,16 @@ describe('Server architecture boundaries', () => {
   });
 
   it('does not allow the pi adapter to acquire business, transport or persistence dependencies', async () => {
-    for (const target of ['../../modules/models/service.js', '../../usecases/narrative/index.js', '../../routes/models.js', '../../http/response.js', '../../services.js']) {
-      expect(await boundaryMessages('infrastructure/pi/client.ts', `import type { Dependency } from '${target}';`)).toContain('infrastructure');
+    for (const target of ['../../../../modules/models/service.js', '../../../../usecases/narrative/index.js', '../../../../routes/models.js', '../../../../http/response.js', '../../../../services.js']) {
+      expect(await boundaryMessages('infrastructure/model/adapters/pi/client.ts', `import type { Dependency } from '${target}';`)).toContain('infrastructure');
     }
-    for (const target of ['../database/connection.js', '../events/event-hub.js']) {
-      expect(await boundaryMessages('infrastructure/pi/client.ts', `import type { Dependency } from '${target}';`)).toContain('pi');
+    for (const target of ['../../../database/connection.js', '../../../events/event-hub.js']) {
+      expect(await boundaryMessages('infrastructure/model/adapters/pi/client.ts', `import type { Dependency } from '${target}';`)).toContain('pi');
     }
-    expect(await boundaryMessages('infrastructure/pi/client.ts', "import type { Context } from 'hono';")).toContain('reverse');
-    expect(await boundaryMessages('infrastructure/pi/client.ts', "import type { DatabaseSync } from 'node:sqlite';")).toContain('lifecycle');
-    expect(await boundaryMessages('infrastructure/pi/client.ts', "import { streamSimple } from '@earendil-works/pi-ai'; import { AppError } from '../../errors.js'; import type { ModelUsage } from './usage.js';")).toEqual([]);
-    expect(await boundaryMessages('modules/models/service.ts', "import type { PiClient } from '../../infrastructure/pi/client.js';")).toContain('adapter');
+    expect(await boundaryMessages('infrastructure/model/adapters/pi/client.ts', "import type { Context } from 'hono';")).toContain('reverse');
+    expect(await boundaryMessages('infrastructure/model/adapters/pi/client.ts', "import type { DatabaseSync } from 'node:sqlite';")).toContain('lifecycle');
+    expect(await boundaryMessages('infrastructure/model/adapters/pi/client.ts', "import { streamSimple } from '@earendil-works/pi-ai'; import { AppError } from '../../../../errors.js'; import type { ModelUsage } from '../../client.js';")).toEqual([]);
+    expect(await boundaryMessages('modules/models/service.ts', "import type { PiClient } from '../../infrastructure/model/adapters/pi/client.js';")).toContain('adapter');
   });
 
   it('keeps EventHub and database infrastructure independent of business usecases', async () => {
@@ -57,10 +57,10 @@ describe('Server architecture boundaries', () => {
         "type Message = import('@earendil-works/pi-ai').AssistantMessage;",
       ]) expect(await boundaryMessages(file, source)).toContain('sdk');
     }
-    expect(await boundaryMessages('usecases/narrative/execute.ts', "import type { PiClient } from '../../infrastructure/pi/client.js';")).toContain('adapter');
-    expect(await boundaryMessages('infrastructure/model/client.ts', "import type { PiClient } from '../pi/client.js';")).toContain('adapter');
-    expect(await boundaryMessages('usecases.ts', "import { PiClient } from './infrastructure/pi/client.js'; import type { ModelClient } from './infrastructure/model/client.js';")).toEqual([]);
-    expect(await boundaryMessages('infrastructure/pi/client.ts', "import type { ModelClient } from '../model/client.js'; import type { Model } from '@earendil-works/pi-ai';")).toEqual([]);
+    expect(await boundaryMessages('usecases/narrative/execute.ts', "import type { PiClient } from '../../infrastructure/model/adapters/pi/client.js';")).toContain('adapter');
+    expect(await boundaryMessages('infrastructure/model/client.ts', "import type { PiClient } from './adapters/pi/client.js';")).toContain('adapter');
+    expect(await boundaryMessages('usecases.ts', "import { PiClient } from './infrastructure/model/adapters/pi/client.js'; import type { ModelClient } from './infrastructure/model/client.js';")).toEqual([]);
+    expect(await boundaryMessages('infrastructure/model/adapters/pi/client.ts', "import type { ModelClient } from '../../client.js'; import type { Model } from '@earendil-works/pi-ai';")).toEqual([]);
     expect(await boundaryMessages('infrastructure/model/client.ts', "import type { EventHub } from '../events/event-hub.js';")).toContain('pi');
   });
 

@@ -1,5 +1,5 @@
 .summary{display:flex;align-items:center;gap:var(--control-gap);min-width:0;max-width:100%;color:var(--text-muted);font-size:var(--font-12)}
-.authors{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto}
+.authors{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .authors a{color:var(--text-secondary);text-decoration:none}
 .authors a:hover{text-decoration:underline}
 .summary>button{flex:none}

@@ -1,15 +1,15 @@
-# 世界组件 SDK
+# 世界卡组件 SDK
 
-世界卡 TSX 从 `@sillyrealms/sdk` 导入 React hooks 和渲染原语。缺省舞台随官方世界卡发行。显式根和消息组件经过相同编译器。
+这份手册面向编写世界卡 TSX 组件的作者。第一次编写组件，从第 01 章开始。已有组件需要查接口，可以直接按下表定位。
 
-| 入口 | 用途 | 环境 |
-|---|---|---|
-| useSRWorld | 世界、角色、声明的状态根、包内资源地址和显式 global 查询 | 舞台与预览 |
-| useSRSession | 会话状态与三个开关，发送行动、本地填稿、轮次分页及详情、会话事件订阅 | 舞台 |
-| useSRState | 响应式读取一个路径，会话内提供写回执及刷新 | 舞台；预览限显式 global |
-| useSRStateAPI | 按作用域批量查询和写入 | 舞台 |
-| useSRComposerButtons | 在平台输入区登记 label 与回调，卸载自动撤销 | 舞台 |
-| useSRActionSuggestions、useSRCharacterSprites | 最新普通消息的建议、立绘和读取状态 | 舞台 |
-| SR.MessageBody、SR.Document | 消息匹配与安全正文，作品文档 | 正文限舞台，文档也可预览 |
+| 顺序 | 章节 | 接口与类型 |
+| --- | --- | --- |
+| 01 | [组件入口与运行环境](01-environments.md) | 包根导入、模块 ID、会话舞台与详情预览的权限 |
+| 02 | [会话与轮次](02-session.md) | `useSRSession`、`useSRComposerButtons`、`SessionView`、`SessionStatus`、`SessionCapabilities`、`RunQuery`、`RunPage`、`Run`、`Message`、`ToolCall`、`StopReason`、`RunCapabilities`、`RunUsage`、`SetDraftResult`、`ComposerButton` |
+| 03 | [事件与流式输出](03-events.md) | `events.subscribe`、`StageEvent`、`SessionEventData`、正文与思考文本 |
+| 04 | [状态读写](04-state.md) | `useSRState`、`useSRStateAPI`、`Scope`、`Target`、`Field`、`Value`、`Write`、`WriteResult`、`ReadStatus`、`ReadOptions` |
+| 05 | [世界与资源](05-world.md) | `useSRWorld`、`WorldView`、`AssetSource`、`queryGlobal`、`assetUrl` |
+| 06 | [文档、正文与消息组件](06-rendering.md) | `SR.Document`、`SR.MessageBody`、`MessageComponentProps` |
+| 07 | [能力输出与舞台组件](07-components.md) | `useSRActionSuggestions`、`useSRCharacterSprites`、`Sprite`、`Position`、五个官方舞台组件 |
 
-[会话和轮次](session.md) · [状态](state.md) · [组件与素材](components.md) · [打包工具](tooling.md) · [公开类型](../../packages/sr-sdk/src/stage-contract.ts)
+制作、登记和打包作品见[创作指南](../creator/README.md)。服务端原始 HTTP 与事件见[HTTP 参考](../runtime/server-http.md)和[事件协议](../runtime/server-events.md)。

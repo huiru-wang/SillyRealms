@@ -18,7 +18,7 @@ export type WebPreset = SamplingDraft & {
   name: string;
   description: string;
   contextStrategy: ContextStrategy;
-  maxContextTokens: number;
+  maxContextTokens?: number;
   maxOutputTokens: number;
   thinkingEnabled: boolean;
   thinkingLevel?: PresetThinkingLevel;
@@ -27,10 +27,11 @@ export type WebPreset = SamplingDraft & {
   revision: number;
 };
 
-export type PresetSummary={id:string;type:PresetType;name:string;description:string|null;revision:number;createdAt:number;updatedAt:number};
+type PresetMetadata={id:string;type:PresetType;name:string;description:string|null;revision:number;createdAt:number;updatedAt:number};
+export type PresetSummary=PresetMetadata & {apiModelConfigId:string|null;apiModelConfigName:string|null};
 export type PresetInput={
   apiModelConfigId?:string|null;
   type:PresetType;name:string;description:string|null;
-  config:{schemaVersion:1;nodes:PresetNode[];contextStrategy:{strategy:ContextStrategy;maxContextTokens:number;maxOutputTokens:number;summaryPrompt:string};modelParameters:Partial<Record<SamplingKey, number>> & {thinkingEnabled:boolean;thinkingLevel?:PresetThinkingLevel}};
+  config:{schemaVersion:1;nodes:PresetNode[];contextStrategy:{strategy:ContextStrategy;maxContextTokens?:number;maxOutputTokens:number;summaryPrompt:string};modelParameters:Partial<Record<SamplingKey, number>> & {thinkingEnabled:boolean;thinkingLevel?:PresetThinkingLevel}};
 };
-export type PresetDetail=PresetSummary & PresetInput;
+export type PresetDetail=PresetMetadata & PresetInput;

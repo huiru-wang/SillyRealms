@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {sessionOperations} from '../src/stage-host/commands.ts';
 import {SessionRuntime} from '../../../packages/sr-sdk/src/stage/runtime.ts';
-const flags={replyAssist:true,characterSprites:true,actionSuggestions:true};
+const flags={characterSprites:true,actionSuggestions:true};
 const signal=new AbortController().signal;
 test('bound proxy sends v15 identities, scopes, pagination and rejects unbound targets',async()=>{
   const calls=[];
@@ -33,6 +33,20 @@ test('session calibrates without components, preserves raw events and ignores st
   assert.deepEqual(received.at(-1),event);assert.equal(received[0].data.stop_reason,'summary_failed');
   runtime.connection(false);assert.equal(runtime.status,'unknown');runtime.connection(true);pending.shift()(page);await new Promise(setImmediate);
   assert.deepEqual(calls.map(pair=>pair[0]),['runs.query','session.send','runs.query']);
+  runtime.close();
+});
+test('reply assist reaches the server without a capability flag and preserves the draft on rejection', async()=>{
+  const calls=[];
+  const ops=sessionOperations('s','w',()=>{throw Error('unexpected capability read');},async(path,options)=>{
+    calls.push([path,JSON.parse(options.body)]);
+    throw Error('REPLY_ASSIST_NOT_CONFIGURED');
+  });
+  const runtime=new SessionRuntime((method,input)=>ops.dispatch(method,input,signal),flags);
+  await runtime.setDraft('原稿');
+  await assert.rejects(runtime.startAssist('request-1'),/REPLY_ASSIST_NOT_CONFIGURED/);
+  assert.deepEqual(calls,[['v1/sessions/s/reply-assist',{requestId:'request-1',draftText:'原稿'}]]);
+  assert.equal(runtime.draft,'原稿');
+  assert.equal(runtime.assistId,null);
   runtime.close();
 });
 test('wrong assist request cannot write draft and readonly history retains exact stopped reasons',async()=>{

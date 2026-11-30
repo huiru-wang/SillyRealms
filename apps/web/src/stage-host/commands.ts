@@ -90,7 +90,6 @@ export function sessionOperations(
         case 'assist.start': {
           fields(data, ['requestId', 'draftText']);
           if (
-            !getCapabilities().replyAssist ||
             typeof data.draftText !== 'string' ||
             data.draftText.length > 100000
           )

@@ -1,6 +1,13 @@
 import { statePathParts, type StateScope } from '@sillyrealms/sdk/state-validation';
 import { AppError } from '../errors.js';
 
+export const invalidUserNameReference = /\{\{\s*user\s*\}\}/u;
+export const userNameReferenceHint = '请使用 {{user.name}} 引用所选角色的姓名';
+
+export function renderUserName(source: string, name: string): string {
+  return source.replaceAll('{{user.name}}', () => name);
+}
+
 export type StateReference = { type: 'state'; scope: StateScope; parts: string[] };
 type Segment<Name extends string> = { type: 'text'; value: string } | { type: 'variable'; name: Name } | StateReference;
 
@@ -30,6 +37,7 @@ export function parsePromptTemplate<Name extends string>(
     const rawName = prompt.slice(start + 2, index);
     const name = rawName.trim();
     index += 2;
+    if (name === 'user') throw new AppError('INVALID_NARRATIVE_TEMPLATE', userNameReferenceHint);
     const builtin = names.find(candidate => candidate === (mode === 'preset' ? name : rawName));
     if (builtin !== undefined) {
       flush();

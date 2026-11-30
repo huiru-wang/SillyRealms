@@ -199,7 +199,7 @@ describe('world update orchestration', () => {
     const model = services.models.create({ name: 'Model', providerId: 'test', modelId: 'test', credentialRef: 'never-used' });
     world = services.worlds.updateManagement(world.id, { expectedRevision: world.revision, name: '本地名称', tags: ['本地标签'], coverMosaicEnabled: true, defaultPresetId: preset.id, defaultApiModelConfigId: model.id });
     services.worlds.setState(world.id, { coins: 99, extra: true });
-    const session = services.sessions.create({ worldId: world.id, userCharacterId: 'player', runtimeConfig: { narrativePresetId: preset.id, apiModelConfigId: model.id }, state: { personal: 'keep' } });
+    const session = services.sessions.create({ worldId: world.id, userCharacterId: 'traveler', runtimeConfig: { narrativePresetId: preset.id, apiModelConfigId: model.id }, state: { personal: 'keep' } });
     const entry = seedMessage(services, session.id, { type: 'message', role: 'user', runId: 'run', payload: { message: { role: 'user', content: 'keep history', timestamp: 1 } } });
     const messages: SessionEvent[] = [];
     events.subscribe(session.id, event => { services.cache.assertWorldRead(world.id); messages.push(event); });
@@ -265,7 +265,7 @@ describe('world update orchestration', () => {
   it('blocks all same-world writes while replacing, then releases the admission before publishing', async () => {
     await updates.refresh(world.id);
     const preset = services.presets.create(narrativePreset()), model = services.models.create({ name: 'm', providerId: 'p', modelId: 'm', credentialRef: 'unused' });
-    const session = services.sessions.create({ worldId: world.id, userCharacterId: 'player', runtimeConfig: { narrativePresetId: preset.id, apiModelConfigId: model.id } });
+    const session = services.sessions.create({ worldId: world.id, userCharacterId: 'traveler', runtimeConfig: { narrativePresetId: preset.id, apiModelConfigId: model.id } });
     const entered = deferred<void>(), resume = deferred<void>();
     const replace = services.worlds.applyPreparedReplacement.bind(services.worlds);
     vi.spyOn(services.worlds, 'applyPreparedReplacement').mockImplementationOnce(async (stage, options) => { entered.resolve(); await resume.promise; return replace(stage, options); });
@@ -275,7 +275,7 @@ describe('world update orchestration', () => {
     expect(() => services.worlds.setState(world.id, {})).toThrow('STATE_WRITE_LOCKED');
     expect(() => services.sessions.update(session.id, { title: 'race' })).toThrow('SESSION_WRITE_LOCKED');
     expect(() => services.sessions.setState(session.id, {})).toThrow('STATE_WRITE_LOCKED');
-    expect(() => services.sessions.create({ worldId: world.id, userCharacterId: 'player', runtimeConfig: session.runtimeConfig })).toThrow('WORLD_UPDATE_IN_PROGRESS');
+    expect(() => services.sessions.create({ worldId: world.id, userCharacterId: 'traveler', runtimeConfig: session.runtimeConfig })).toThrow('WORLD_UPDATE_IN_PROGRESS');
     expect(() => services.cache.acquireRun({ worldId: world.id, sessionId: session.id, runId: 'race' })).toThrow('WORLD_UPDATE_IN_PROGRESS');
     expect(() => services.cache.acquireReplyAssist(session.id, 'race', world.id)).toThrow('WORLD_UPDATE_IN_PROGRESS');
     await expect(services.worlds.openOriginal(world.id)).rejects.toThrow('WORLD_UPDATE_IN_PROGRESS');

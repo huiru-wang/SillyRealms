@@ -5,7 +5,7 @@ import {Ellipsis, RotateCcw, PencilLine} from 'lucide-react';
 import {Button} from '../../components/ui/Button';
 import styles from './Sessions.module.css';
 
-export function ComposerMoreMenu({canAssist,onAssist,canRegenerate, onRegenerate}: {canAssist:boolean;onAssist():void;canRegenerate: boolean; onRegenerate(): void}) {
+export function ComposerMoreMenu({onAssist,canRegenerate, onRegenerate}: {onAssist():void;canRegenerate: boolean; onRegenerate(): void}) {
   useTranslation();
   const [open, setOpen] = useState(false);
   const id = useId(), root = useRef<HTMLDivElement>(null);
@@ -36,8 +36,8 @@ export function ComposerMoreMenu({canAssist,onAssist,canRegenerate, onRegenerate
       <Ellipsis size={19} aria-hidden="true"/>
     </button>
     {open && <div id={id} role="menu" aria-label={i18n.t("sessions:moreActions")} className={styles.moreMenu}>
-      <Button ref={item} role="menuitem" variant="ghost" icon={<PencilLine size={16}/>} aria-disabled={!canAssist}
-        onClick={()=>{if(canAssist){close();onAssist();}}}>{i18n.t("sessions:assist")}</Button>
+      <Button ref={item} role="menuitem" variant="ghost" icon={<PencilLine size={16}/>}
+        onClick={()=>{close();onAssist();}}>{i18n.t("sessions:assist")}</Button>
       <Button role="menuitem" variant="ghost" icon={<RotateCcw size={16}/>} aria-disabled={!canRegenerate}
         onClick={() => { if (canRegenerate) { close(); onRegenerate(); } }}>{i18n.t("sessions:regenerate")}</Button>
     </div>}

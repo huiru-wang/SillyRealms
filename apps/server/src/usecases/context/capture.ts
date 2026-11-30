@@ -1,3 +1,4 @@
+import { requireNarrativeModelId } from '../../lib/narrative-model.js';
 import { DEFAULT_LOCALE, type AppLocale } from '@sillyrealms/sdk/locale';
 import type { SettingsReader } from '../../modules/settings/service.js';
 import { recentAssistants } from './stages/model-notes/index.js';
@@ -25,7 +26,7 @@ export type ContextSnapshot = {
   session: Session;
   world: World;
   characterSpriteCatalog: readonly CharacterSpriteCatalogItem[];
-  preset: Preset;
+  preset: Extract<Preset, { type: 'narrative' }>;
   modelConfig: ModelConfig;
   history: NarrativeHistoryMessage[];
   historyEntries: NoteEntry[];
@@ -48,14 +49,15 @@ export function captureContext(services: ContextSources, sessionId: string): Con
   const world = services.worlds.require(session.worldId);
   const preset = services.presets.require(session.runtimeConfig.narrativePresetId, 'narrative');
   const characterSpriteCatalog = services.worlds.getCharacterSpriteCatalog(session.worldId).items;
-  const modelConfig = services.models.require(session.runtimeConfig.apiModelConfigId);
+  const modelId = requireNarrativeModelId(session.runtimeConfig.apiModelConfigId ?? preset.apiModelConfigId);
+  const modelConfig = services.models.require(modelId);
   const views = services.state.getViews({
     worldId: session.worldId, sessionId: session.id, entryId: session.tipEntryId,
   });
   const captured = structuredClone({ locale, session, world, preset, modelConfig, historyEntries, views, characterSpriteCatalog, ...projection });
   const materials = selectNarrativeMaterials({
     locale: captured.locale, world: captured.world, views: captured.views, history: captured.history,
-    playerId: captured.session.userCharacterId, inputText: captured.inputText,
+    userCharacterId: captured.session.userCharacterId, inputText: captured.inputText,
     characterSpriteCatalog: promptSpriteCatalog(captured.preset.config, captured.characterSpriteCatalog),
   }, services.state);
   return { ...captured, materials };

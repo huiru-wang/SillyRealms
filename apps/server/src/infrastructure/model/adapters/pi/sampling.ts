@@ -1,6 +1,6 @@
 import { clampThinkingLevel } from '@earendil-works/pi-ai/models';
 import type { Api, Model, SimpleStreamOptions } from '@earendil-works/pi-ai';
-import type { ModelReasoningLevel, SamplingParameters } from '../model/client.js';
+import type { ModelReasoningLevel, SamplingParameters } from '../../client.js';
 
 type Key = keyof SamplingParameters;
 type Range = { min: number; max: number; exclusiveMin?: true };

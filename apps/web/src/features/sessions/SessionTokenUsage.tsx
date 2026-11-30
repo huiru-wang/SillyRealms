@@ -54,25 +54,26 @@ export function SessionTokenUsage({ sessionId, refreshKey }: {
               {usage.latestContext?.stale && <em>{i18n.t("sessions:staleSnapshot")}</em>}
             </span>
           </div>
-          {contextParts.length > 0 ? <>
+          {contextParts.length > 0 ?
             <div className="host-usage-bar" role="img" aria-label={i18n.t("sessions:contextBreakdown") + contextParts.map(item => item.label + ' ' + percent(item.ratio)).join(' · ')}>
               {contextParts.map(item => <span key={item.key} className={'host-usage-segment ' + item.key} style={{ width: (item.ratio * 100) + '%', background: item.color }} title={item.label + ' · ' + percent(item.ratio)}>{item.ratio >= .14 && <span>{item.label}</span>}</span>)}
             </div>
-            <p className="host-usage-caption">{i18n.t("sessions:contextBytesHint")}</p>
-          </> : <div className="host-usage-no-breakdown">{usage.latestContext === undefined
+          : <div className="host-usage-no-breakdown">{usage.latestContext === undefined
             ? i18n.t("sessions:contextNotProvided") : usage.latestContext ? i18n.t("sessions:contextNotRecorded") : i18n.t("sessions:noContext")}</div>}
           <div className="host-usage-legend">
             <span><i className="system" />{i18n.t("sessions:system")}</span><span><i className="summary" />{i18n.t("sessions:summary")}</span><span><i className="history" />{i18n.t("sessions:history")}</span>
           </div>
         </section>
         <section className="host-usage-cumulative" aria-label={i18n.t("sessions:totalTokenUsage")}>
-          <div className="host-usage-heading"><strong>{i18n.t("sessions:sessionTotal")}</strong><span className="host-usage-context-total"><b>{full(cumulative!.totalTokens)}</b> Tokens</span></div>
+          <div className="host-usage-heading">
+            <span><strong>{i18n.t("sessions:sessionTotal")}</strong>{hitRate !== null && <span className="host-usage-cache-hit">{i18n.t("sessions:cacheHit",{rate:percent(hitRate)})}</span>}</span>
+            <span className="host-usage-context-total"><b>{full(cumulative!.totalTokens)}</b> Tokens</span>
+          </div>
           <div className="host-usage-bar cumulative" role="img" aria-label={i18n.t("sessions:cumulativeDescription",{input:full(cumulative!.inputTokens),output:full(cumulative!.outputTokens),read:full(cumulative!.cacheReadTokens),write:full(cumulative!.cacheWriteTokens)})}>
             {cumulativeParts.map(item => <span key={item.key} className={'host-usage-segment ' + item.key} style={{ width: (item.ratio * 100) + '%', background: item.color }} title={item.label + ' ' + full(item.value)} />)}
           </div>
           <div className="host-usage-legend cumulative">
             {cumulativeParts.map(item => <span key={item.key}><i className={item.key} />{item.label} {compact(item.value)}</span>)}
-            {hitRate !== null && <span className="host-usage-cache-hit">{i18n.t("sessions:cacheHit")}{percent(hitRate)}</span>}
           </div>
           {usage.unknownUsageRequestCount > 0 && <div className="host-usage-caption incomplete">{i18n.t("sessions:unknownRequests",{count:usage.unknownUsageRequestCount})}</div>}
         </section>

@@ -37,6 +37,22 @@ describe('typed preset persistence', () => {
     expect(presets.list()).toHaveLength(1);
   });
 
+  it('removes obsolete input limits from installed assist presets and keeps their bindings', () => {
+    presets.ensureBuiltins();
+    const id = presets.defaultReplyAssistId!;
+    const previous = presets.require(id, 'reply_assist');
+    db.prepare("UPDATE presets SET config_json=json_set(config_json, '$.contextStrategy.maxContextTokens', 12000) WHERE id=?").run(id);
+    presets.ensureBuiltins();
+    const current = presets.require(id, 'reply_assist');
+    expect(current).toEqual({ ...previous, revision: previous.revision + 1, updatedAt: current.updatedAt });
+    expect(current.config.contextStrategy).not.toHaveProperty('maxContextTokens');
+    presets.ensureBuiltins();
+    expect(presets.require(id)).toEqual(current);
+    expect(presets.toDocument(current).config.contextStrategy).toEqual(current.config.contextStrategy);
+    const invalid = { ...current.config, contextStrategy: { ...current.config.contextStrategy, maxContextTokens: 12000 } };
+    expect(() => presets.update(id, { config: invalid })).toThrow();
+  });
+
   it('uses the manifest-selected portable document for both its template and its installed record', () => {
     const catalog = loadInitialData();
     const document = presets.toDocument(preset('Another default'));
@@ -64,7 +80,7 @@ describe('typed preset persistence', () => {
   it('round-trips the one versioned config and preserves omitted fields on a partial update', () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
     const created = presets.create({ ...preset(), id: 'preset-story' });
-    expect(created).toEqual({ ...preset(), id: 'preset-story', revision: 1, createdAt: 1000, updatedAt: 1000 });
+    expect(created).toEqual({ ...preset(), apiModelConfigId: null, id: 'preset-story', revision: 1, createdAt: 1000, updatedAt: 1000 });
     const stored = db.prepare('SELECT config_json FROM presets WHERE id=?').get(created.id)!;
     expect(JSON.parse(String(stored.config_json))).toEqual(created.config);
     expect(created).not.toHaveProperty('config_json');
@@ -76,6 +92,19 @@ describe('typed preset persistence', () => {
     expect(presets.update(created.id, { description: null })!.description).toBeNull();
     expect(presets.list({ limit: 1 })).toHaveLength(1);
     expect(presets.update('missing', { name: 'Missing' })).toBeNull();
+  });
+
+  it('lists the current binding name and keeps narrative model bindings local', () => {
+    models.create({id:'m', name:'Writing', providerId:'provider', modelId:'remote', credentialRef:'ref'});
+    const local = presets.create({...preset(), apiModelConfigId:'m'});
+    const summary = () => presets.listPage().items.find(item => item.id === local.id);
+    expect(summary()).toMatchObject({apiModelConfigId:'m', apiModelConfigName:'Writing'});
+    models.update('m', {name:'Renamed'});
+    expect(summary()?.apiModelConfigName).toBe('Renamed');
+    expect(presets.importDocument(presets.toDocument(local)).apiModelConfigId).toBeNull();
+    expect(() => presets.update(local.id, {apiModelConfigId:'missing'})).toThrow('MODEL_CONFIG_NOT_FOUND');
+    presets.update(local.id, {apiModelConfigId:null});
+    expect(summary()).toMatchObject({apiModelConfigId:null, apiModelConfigName:null});
   });
 
   it('rejects stale saves even when both updates share the same millisecond', () => {
@@ -96,7 +125,7 @@ describe('typed preset persistence', () => {
     const saved = presets.create(input);
     expect(saved.config.modelParameters).not.toHaveProperty('temperature');
     expect(saved.config.contextStrategy.summaryPrompt).toBe('');
-    expect(() => presets.update(saved.id, { config: { ...saved.config, contextStrategy: { ...saved.config.contextStrategy, strategy: 'rolling_summary' } } })).toThrow();
+    expect(() => presets.update(saved.id, { config: { ...saved.config, contextStrategy: { ...input.config.contextStrategy, strategy: 'rolling_summary' } } })).toThrow();
   });
 
   it('preserves numeric overrides in storage and portable files, and can clear them', () => {
@@ -206,7 +235,7 @@ describe('typed preset persistence', () => {
 
   it('validates narrative parameters and context budgets before any write', () => {
     for (const configure of [
-      (input: CreatePresetInput) => { input.config.contextStrategy.maxContextTokens = 1; },
+      (input: ReturnType<typeof preset>) => { input.config.contextStrategy.maxContextTokens = 1; },
       (input: CreatePresetInput) => { input.config.contextStrategy.maxOutputTokens = Number.MAX_SAFE_INTEGER + 1; },
       (input: CreatePresetInput) => { input.config.modelParameters.temperature = 3; },
       (input: CreatePresetInput) => { input.config.contextStrategy.summaryPrompt = ' '; },

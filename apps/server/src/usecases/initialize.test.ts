@@ -13,6 +13,7 @@ import { startServer } from '../server.js';
 import { createServices, type Services } from '../services.js';
 import { memoryCredentials } from '../testing/credentials.js';
 import { narrativePreset } from '../testing/fixtures.js';
+import { unzipBytes } from '../modules/worlds/test-fixtures.js';
 import { createImportWorld } from './import-world.js';
 import { createInitialize } from './initialize.js';
 
@@ -55,6 +56,17 @@ describe('application initialization', () => {
     expect(await initialize()).toEqual(first);
     expect(services.presets.list()).toEqual([preset]);
     expect(services.models.list()).toEqual([]);
+  });
+
+  it('rejects a stored built-in with an obsolete template without rewriting it', async () => {
+    const settings = await initialize();
+    const id = settings.defaultReplyAssistPresetId!;
+    const config = services.presets.require(id).config;
+    config.nodes[0]!.prompt = '{{user}}';
+    const source = JSON.stringify(config);
+    database.prepare('UPDATE presets SET config_json=? WHERE id=?').run(source, id);
+    await expect(initialize()).rejects.toThrow('{{user.name}}');
+    expect(database.prepare('SELECT config_json FROM presets WHERE id=?').get(id)?.config_json).toBe(source);
   });
 
   it('restores a missing built-in preset without replacing custom default selections', async () => {
@@ -209,6 +221,21 @@ describe('application initialization', () => {
     expect(readOnRestart).toHaveBeenCalledOnce();
     expect(services.worlds.require(world.id)).toMatchObject({ name: world.name, state: world.state });
     expect(readFileSync(cover).subarray(1, 4).toString()).toBe('PNG');
+  });
+
+  it('opens a session with the selectable role from the exported release ZIP', async () => {
+    const usecases = createUsecases({ services, events: new EventHub(), transaction: bindTransaction(database) });
+    const { defaultPresetId } = await usecases.initialize();
+    const exported = await usecases.exportWorld('sr-world-xiaofanguan');
+    const bytes = new Uint8Array(await new Response(exported.body).arrayBuffer());
+    const files = await unzipBytes(bytes);
+    const { characters } = JSON.parse(files['world.json']!.toString()).data;
+    expect(characters.map((item: { user_selectable: boolean }) => item.user_selectable)).toEqual([true, false, false]);
+    const world = await createImportWorld(services)({ format: 'zip', bytes });
+    const model = services.models.create({ name: 'Test', providerId: 'test', modelId: 'test', credentialRef: 'test' });
+    const session = usecases.createSession({ worldId: world.id, openingId: 'morning-service', userCharacterId: 'keeper',
+      runtimeConfig: { narrativePresetId: defaultPresetId!, apiModelConfigId: model.id } });
+    expect(session.opening.message.content).toBe(services.worlds.requireOpening(world.id, 'morning-service').content);
   });
 
   it('preserves a same-name manual world and session when adding the release world to an old database', async () => {

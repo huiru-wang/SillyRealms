@@ -50,7 +50,7 @@ beforeEach(async () => {
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
     id: 'world', name: 'World', specVersion: '0.2', publication: worldPublication(), state: { day: 1 },
-    characters: [{ id: 'player', name: 'Player', player_selectable: true }],
+    characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
     openings: [{ id: 'start', name: 'Start', content: 'An unused opening' }],
   });
   createSession('session');
@@ -74,7 +74,7 @@ afterEach(async () => {
 });
 function createSession(id: string) {
   return services.sessions.create({
-    id, worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'player',
+    id, worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler',
     state: { coins: 2 },
   });
 }

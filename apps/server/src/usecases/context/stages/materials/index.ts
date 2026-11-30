@@ -16,7 +16,7 @@ export type MaterialSources = {
   locale: AppLocale;
   world: World;
   views: StateViews;
-  playerId: string;
+  userCharacterId: string;
   inputText: string;
   history: readonly NarrativeHistoryMessage[];
   summary?: string;
@@ -82,7 +82,7 @@ export function evaluateLoad(rule: LoadRule, scan: readonly string[], views: Sta
 
 /** Select material from captured author data; this function never reads or writes storage. */
 export function selectNarrativeMaterials(input: MaterialSources, conditions: Conditions): NarrativeMaterials {
-  const { world, views, playerId, history, inputText } = input;
+  const { world, views, userCharacterId, history, inputText } = input;
   const scan = [input.summary ?? '', ...history.map(item => narrativeForActivation(item.text, item.role)), narrativeForActivation(inputText, 'user')];
   const diagnostics: NarrativeMaterials['diagnostics'] = [];
   const selection: NarrativeMaterials['selection'] = { characters: [], lore: [] };
@@ -104,12 +104,12 @@ export function selectNarrativeMaterials(input: MaterialSources, conditions: Con
   };
   // These values retain the validated author protocol inside the World domain object.
   const characters = world.characters as unknown as Character[];
-  const player = characters.find(character => character.id === playerId && character.player_selectable);
-  if (!player) throw new AppError('INVALID_SESSION_CHARACTER');
-  const playerName = player.name.trim() || 'Default';
-  const playerActive = active(player, 'characters.' + player.id, { target: selection.characters, name: player.name, role: 'persona' });
+  const userCharacter = characters.find(character => character.id === userCharacterId && character.user_selectable);
+  if (!userCharacter) throw new AppError('INVALID_SESSION_CHARACTER');
+  const userCharacterName = userCharacter.name;
+  const userCharacterActive = active(userCharacter, 'characters.' + userCharacter.id, { target: selection.characters, name: userCharacter.name, role: 'persona' });
   const selected = characters.map((character, index) => ({ character, index }))
-    .filter(({ character }) => character.id !== playerId && active(character, 'characters.' + character.id, { target: selection.characters, name: character.name, role: 'character' }))
+    .filter(({ character }) => character.id !== userCharacterId && active(character, 'characters.' + character.id, { target: selection.characters, name: character.name, role: 'character' }))
     .sort((a, b) => (a.character.order ?? 0) - (b.character.order ?? 0) || a.index - b.index);
   const lorebook = world.lorebook as unknown as { entries: LoreEntry[] } | null;
   const lore = (lorebook?.entries ?? []).map((entry, index) => ({ entry, index }))
@@ -125,15 +125,15 @@ export function selectNarrativeMaterials(input: MaterialSources, conditions: Con
     const definitions = scopes?.[scope] ?? {};
     const roots = Object.keys(definitions).filter(name =>
       active({ id: name, load: definitions[name]!.load }, 'state.' + scope + '.' + name));
-    return { roots, variable: text(renderStateFacts(scope, definitions, roots, views[scope], playerName)) };
+    return { roots, variable: text(renderStateFacts(scope, definitions, roots, views[scope], userCharacterName)) };
   }
   const message = stateMaterial('message');
   const session = stateMaterial('session');
   const global = stateMaterial('global');
   const visibleRoots = { message: new Set(message.roots), session: new Set(session.roots), global: new Set(global.roots) };
-  const renderAuthorText = (source: string) => parsePromptTemplate(source, ['user'], 'author').map(segment => {
+  const renderAuthorText = (source: string) => parsePromptTemplate(source, ['user.name'], 'author').map(segment => {
     if (segment.type === 'text') return segment.value;
-    if (segment.type === 'variable') return playerName;
+    if (segment.type === 'variable') return userCharacterName;
     return readStateVariable(segment, views, visibleRoots);
   }).join('');
   const authorPrompt = (source: string, path: string) => {
@@ -152,9 +152,9 @@ export function selectNarrativeMaterials(input: MaterialSources, conditions: Con
   return {
     variables: {
       'system.language': text(languageNames[input.locale]),
-      user: text(playerName),
-      'persona.content': lazyText(() => playerActive
-        ? authorPrompt(player.content ?? '', 'characters[' + characters.indexOf(player) + '].content (id: ' + JSON.stringify(player.id) + ')')
+      'user.name': text(userCharacterName),
+      'persona.content': lazyText(() => userCharacterActive
+        ? authorPrompt(userCharacter.content ?? '', 'characters[' + characters.indexOf(userCharacter) + '].content (id: ' + JSON.stringify(userCharacter.id) + ')')
         : ''),
       'characters.content': lazyText(() => selected.map(({ character, index }) =>
         authorPrompt(character.content ?? '', 'characters[' + index + '].content (id: ' + JSON.stringify(character.id) + ')'))
@@ -165,11 +165,11 @@ export function selectNarrativeMaterials(input: MaterialSources, conditions: Con
       'history.messages': { type: 'messages', value: history },
       'input.text': text(inputText),
       'state.message': message.variable,
-      'state.update.message': text(renderMessageRules(scopes?.message ?? {}, message.roots, playerName)),
+      'state.update.message': text(renderMessageRules(scopes?.message ?? {}, message.roots, userCharacterName)),
       'state.session': session.variable,
       'state.global': global.variable,
       'characterSprite.catalog': text(input.characterSpriteCatalog?.length
-        ? encodeMaterialJson({ playerCharacterId: playerId, items: input.characterSpriteCatalog.map(({ characterId, characterName, spriteId, description }) =>
+        ? encodeMaterialJson({ userCharacterId, items: input.characterSpriteCatalog.map(({ characterId, characterName, spriteId, description }) =>
           ({ characterId, characterName, spriteId, description })) }) : ''),
     },
     activeRoots: message.roots, visibleRoots, diagnostics, selection,

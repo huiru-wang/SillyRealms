@@ -5,7 +5,7 @@ import type { NarrativeHistoryMessage } from '../history/index.js';
 import { estimateInputTokens } from '../../lib/estimate.js';
 import { summaryBudget } from '../../lib/budget.js';
 
-/** Instructions are player controls, not story facts. Preserve their line boundaries only. */
+/** Instructions are user controls, not story facts. Preserve their line boundaries only. */
 export function summaryNarrative(text: string, role: 'user' | 'assistant'): string {
   const ranges = parseRoleplay(text, role).ranges.filter(range => range.kind === 'instruction');
   return ranges.reduceRight((value, range) => value.slice(0, range.start) +

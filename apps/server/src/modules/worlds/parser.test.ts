@@ -3,6 +3,37 @@ import { cardToWorld, parseCard, worldToCard } from './parser.js';
 import { worldCardFixture } from './test-fixtures.js';
 
 describe('world card protocol', () => {
+  it('requires a selectable character under the current field name', () => {
+    const { data, spec_version } = worldCardFixture();
+    const character = { id: 'traveler', name: '旅人' };
+    for (const flags of [{}, { user_selectable: false }, { user_selectable: 1 },
+      { player_selectable: true }, { user_selectable: true, player_selectable: true }]) {
+      expect(() => parseCard({ spec_version, data: { ...data, characters: [{ ...character, ...flags }] } }))
+        .toThrow('$.data.characters');
+    }
+  });
+
+  it.each(['{{user}}', '{{ user }}'])('rejects %s in world template sources with the field path', token => {
+    const { data, spec_version } = worldCardFixture();
+    const content = '{% if false %}' + token + '{% endif %}';
+    const field = data.state.scopes.global.coins;
+    const withField = (changes: Partial<typeof field>) => ({ ...data.state, scopes: {
+      global: { coins: { ...field, ...changes } },
+    } });
+    const cases = [
+      ['characters[0].content', { characters: [{ ...data.characters[0], content }] }],
+      ['lorebook.entries[0].content', { lorebook: { entries: [{ id: 'dock', content }] } }],
+      ['openings[0].content', { openings: [{ ...data.openings[0], content: token }] }],
+      ['state.scopes.global.coins.description', { state: withField({ description: token }) }],
+      ['state.scopes.global.coins.rules["coins"]', { state: withField({ rules: { coins: token } }) }],
+    ] as const;
+    for (const [path, patch] of cases) {
+      expect(() => parseCard({ spec_version, data: { ...data, ...patch } }))
+        .toThrow('$.data.' + path);
+      expect(() => parseCard({ spec_version, data: { ...data, ...patch } })).toThrow('{{user.name}}');
+    }
+  });
+
   it.each([true, false])('preserves an explicit cover mosaic flag (%s) and all author extensions', enabled => {
     const raw = worldCardFixture();
     const extensions = { cover_mosaic_enabled: enabled, author: { version: '1.0', notes: ['keep', 2, false] } };
@@ -126,7 +157,7 @@ describe('author conditional template import', () => {
   it('preserves nested templates and custom placeholders through import and export without reading state', () => {
     const raw = worldCardFixture();
     const source = [
-      '{{user}} / {{custom.note}}',
+      '{{user.name}} / {{custom.note}}',
       "{% if getState('not_declared', {scope: 'message'}) >= 60 %}",
       'Trusted {{state.message.not_declared}}',
       "{% elif getState('not_declared', {scope: 'message'}) >= 30 %}",
@@ -181,14 +212,14 @@ describe('world content and presentation contract', () => {
     const presentation = { type: 'component' as const, component: 'Intro' };
     const card = parseCard({ ...raw, data: { ...raw.data,
       presentation: { type: 'markdown', text: '# World introduction' },
-      characters: [{ ...raw.data.characters[0], content: 'Model facts {{user}}', presentation }],
+      characters: [{ ...raw.data.characters[0], content: 'Model facts {{user.name}}', presentation }],
       openings: [{ ...raw.data.openings[0], presentation }],
       components: [{ id: 'Intro', component: 'export default ()=>null' }],
       message_render: { rules: [{ id: 'display', roles: ['assistant'], pattern: 'BEGIN', replacement: { type: 'markdown', text: '**Start**' } }] },
     } });
     const world = cardToWorld(card);
     expect(worldToCard({ ...world, tags: world.tags ?? [] } as Parameters<typeof worldToCard>[0])).toEqual(card);
-    expect(card.data.characters[0]).toMatchObject({ content: 'Model facts {{user}}', presentation });
+    expect(card.data.characters[0]).toMatchObject({ content: 'Model facts {{user.name}}', presentation });
     expect(card.data.characters[0]).not.toHaveProperty('prompt');
     expect(card.data).not.toHaveProperty('description');
   });

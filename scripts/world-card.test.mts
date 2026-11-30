@@ -30,7 +30,7 @@ async function fixture(t: TestContext) {
         authors: [{ name: '测试作者' }],
         release: { version: '1.0.0', published_at: '2026-11-26T00:00:00Z', notes: '测试用发行。' },
       },
-      characters: [{ id: 'traveler', name: '旅人', player_selectable: true }],
+      characters: [{ id: 'traveler', name: '旅人', user_selectable: true }],
       openings: [{ id: 'arrival', name: '抵达', content: '你推开旅店的门。' }],
       state: { schema_version: 2, scopes: { message: {
         coins: { type: 'number', initial: 10, min: 0, description: '银钱' },
@@ -94,7 +94,7 @@ test('packs current presentation fields, character content and display replaceme
   await writeFile(join(f.directory, 'assets', 'inn.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
   const card = { ...f.card, data: { ...f.card.data,
     presentation: { type: 'markdown', text: '![旅店](sr-asset://assets/inn.svg)' },
-    characters: [{ ...f.card.data.characters[0], content: '{{user}}正在寻找失落的信件。',
+    characters: [{ ...f.card.data.characters[0], content: '{{user.name}}正在寻找失落的信件。',
       presentation: { type: 'component', component: 'CharacterIntro' } }],
     openings: [{ ...f.card.data.openings[0],
       presentation: { type: 'markdown', text: '一个适合初次探索的起点。' } }],

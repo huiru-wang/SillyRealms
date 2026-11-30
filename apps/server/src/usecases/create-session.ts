@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
+import { renderUserName } from '../lib/prompt-template.js';
 import { AppError } from '../errors.js';
 import type { TransactionRunner } from '../infrastructure/database/transaction.js';
 import type { EventHub } from '../infrastructure/events/event-hub.js';
@@ -28,7 +29,7 @@ export function createSessionUsecase({ worlds, sessions, state, transaction, eve
       const world = worlds.require(value.worldId);
       const opening = worlds.requireOpening(world.id, value.openingId);
       const character = world.characters.find(item => item !== null && typeof item === 'object' && !Array.isArray(item)
-        && item.id === value.userCharacterId && item.player_selectable === true);
+        && item.id === value.userCharacterId && item.user_selectable === true);
       if (!character || typeof character !== 'object' || Array.isArray(character) || typeof character.name !== 'string') {
         throw new AppError('INVALID_SESSION_CHARACTER');
       }
@@ -43,9 +44,8 @@ export function createSessionUsecase({ worlds, sessions, state, transaction, eve
         runtimeConfig: value.runtimeConfig,
         title: value.title === undefined ? opening.name : value.title, state: snapshots.session,
       });
-      const timestamp = Date.now(), playerName = character.name;
-      // Function replacement keeps $ sequences in names literal; substitutions are not re-evaluated.
-      const content = opening.content.replaceAll('{{user}}', () => playerName);
+      const timestamp = Date.now();
+      const content = renderUserName(opening.content, character.name);
       const updates = snapshots.message.map(({ key, value }) => ({ status: 'success' as const, path: key, value }));
       const runId = randomUUID();
       const message = sessions.createOpening(session.id, runId, {

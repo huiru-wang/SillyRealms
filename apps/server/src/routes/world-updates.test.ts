@@ -132,7 +132,7 @@ describe('world update HTTP projection', () => {
     const result = await data<{ item: Record<string, unknown> }>(await post('/apply-version', applyBody()));
     expect(result.item).toMatchObject({ id: world.id, revision: world.revision + 1, specVersion: '0.2',
       publication: publication('2.0.0'), currentVersion: '2.0.0', latestVersion: '2.0.0', updateStatus: 'ready',
-      characters: [{ id: 'player', content: 'Prompt 2.0.0' }], openings: card('2.0.0').data.openings });
+      characters: [{ id: 'traveler', content: 'Prompt 2.0.0' }], openings: card('2.0.0').data.openings });
     expect(result.item).not.toHaveProperty('state');
     expect(result.item).not.toHaveProperty('versions');
     expect(downloads.getArtifact).toHaveBeenCalledExactlyOnceWith(record('2.0.0'), expect.any(AbortSignal));

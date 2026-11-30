@@ -1,18 +1,22 @@
 import {i18n} from '../../i18n/instance.ts';
 import { samplingError, samplingFields, samplingValues } from './sampling.ts';
-import type { WebPreset, PresetDetail, PresetInput } from './types.js';
+import type { WebPreset, PresetDetail, PresetInput, PresetSummary } from './types.js';
 
 const narrativeIds = ['main', 'personaInfo', 'characterInfo', 'worldInfo', 'worldState', 'chatHistory', 'userInput'];
 const postprocessIds = ['stateUpdate', 'actionSuggestions', 'characterSprite'];
 
+export function presetsByLastUpdate(narrative: readonly PresetSummary[], replyAssist: readonly PresetSummary[]) {
+  return [...narrative, ...replyAssist].sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+}
+
 export function fromServer(raw: PresetDetail): WebPreset {
   return {
     id: raw.id, type: raw.type,
-    ...(raw.type==='reply_assist'?{apiModelConfigId:raw.apiModelConfigId??null}:{}),
+    apiModelConfigId: raw.apiModelConfigId ?? null,
     name: raw.name,
     description: raw.description ?? '',
     contextStrategy: raw.config.contextStrategy.strategy,
-    maxContextTokens: raw.config.contextStrategy.maxContextTokens,
+    ...(raw.type === 'narrative' ? { maxContextTokens: raw.config.contextStrategy.maxContextTokens } : {}),
     maxOutputTokens: raw.config.contextStrategy.maxOutputTokens,
     ...raw.config.modelParameters,
     summaryPrompt: raw.config.contextStrategy.summaryPrompt,
@@ -25,7 +29,8 @@ export function getPresetValidationError(preset: WebPreset): string | null {
   if (preset.contextStrategy === 'rolling_summary' && !preset.summaryPrompt.trim()) return i18n.t('presets:theSummaryPromptCannotBeEmpty');
   if (!preset.name.trim()) return i18n.t('presets:enterAPresetName');
   if (!['rolling_summary', 'sliding_window'].includes(preset.contextStrategy)) return i18n.t('presets:selectAContextStrategy');
-  if (!Number.isSafeInteger(preset.maxContextTokens) || preset.maxContextTokens < 2 || !Number.isSafeInteger(preset.maxOutputTokens) || preset.maxOutputTokens < 1) return i18n.t('presets:enterValidInputAndOutputTokenBudgets');
+  if (preset.type === 'narrative' && (!Number.isSafeInteger(preset.maxContextTokens) || (preset.maxContextTokens ?? 0) < 2)) return i18n.t('presets:enterValidInputAndOutputTokenBudgets');
+  if (!Number.isSafeInteger(preset.maxOutputTokens) || preset.maxOutputTokens < 1) return i18n.t('presets:enterValidOutputTokenBudget');
   for (const field of samplingFields) {
     const error = samplingError(field, preset[field.key]);
     if (error) return error;
@@ -54,10 +59,10 @@ export function getPresetValidationError(preset: WebPreset): string | null {
 
 export function presetInput(preset: WebPreset):PresetInput {
   return {
-    type:preset.type,...(preset.type==='reply_assist'?{apiModelConfigId:preset.apiModelConfigId??null}:{}),name:preset.name.trim(),description:preset.description,
+    type:preset.type,apiModelConfigId:preset.apiModelConfigId??null,name:preset.name.trim(),description:preset.description,
     config:{
       schemaVersion:1,nodes:preset.nodes.map(({id,name,kind,role,enabled,prompt})=>({id,name,kind,role,enabled,prompt})),
-      contextStrategy:{strategy:preset.contextStrategy,maxContextTokens:preset.maxContextTokens,maxOutputTokens:preset.maxOutputTokens,summaryPrompt:preset.summaryPrompt},
+      contextStrategy:{strategy:preset.contextStrategy,...(preset.type==='narrative'?{maxContextTokens:preset.maxContextTokens}:{}),maxOutputTokens:preset.maxOutputTokens,summaryPrompt:preset.summaryPrompt},
       modelParameters:{...samplingValues(preset),thinkingEnabled:preset.thinkingEnabled,...(preset.thinkingLevel===undefined?{}:{thinkingLevel:preset.thinkingLevel})},
     },
   };

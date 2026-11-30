@@ -9,19 +9,21 @@
 .itemHeading{display:flex;align-items:center;gap:8px;min-width:0;line-height:20px}
 .itemHeading strong{font-size:var(--font-14);font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .defaultLabel{flex:none;margin-left:auto;font-size:var(--font-11);color:var(--text-secondary)}
+.tags{display:flex;flex-wrap:wrap;gap:var(--space-1);min-width:0}
 .itemMeta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--font-12);line-height:17px;color:var(--text-muted)}
-.item:hover{background:var(--surface-hover)}
-.item[aria-current],.item[aria-current]:hover{background:var(--selection-bg);border-color:var(--stroke)}
-.item[aria-current] .itemMeta{color:var(--text-secondary)}
+@media(hover:hover) and (pointer:fine){.item:hover{background:var(--surface-hover)}}
+@container library-workspace (width > 744px){
+ .item[aria-current],.item[aria-current]:hover{background:var(--selection-bg);border-color:var(--stroke)}
+ .item[aria-current] .itemMeta{color:var(--text-secondary)}
+}
 .detail{container-name:model-detail;container-type:inline-size;display:flex;flex-direction:column;min-width:0;min-height:0}
 .detailHeader{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);border-bottom:1px solid var(--stroke);padding-bottom:var(--space-3);flex:none}
-.detailHeader>div{min-width:0}
+.detailTitle{display:flex;flex-direction:column;gap:var(--space-2);min-width:0}
 .detailActions{display:flex;align-items:center;flex-wrap:nowrap;gap:var(--space-1);flex:none;min-width:0;max-width:100%}
 .detailActions :global(.sr-button){flex:none}
 .detailActions :global(.sr-button:not(.sr-icon-button)){flex:0 1 auto;min-width:0}
 .detailActions :global(.sr-button-label){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .detailHeader h2{font-size:var(--font-20);font-weight:600;line-height:1.4;margin:0;overflow-wrap:anywhere}
-.detailHeader p{margin:var(--space-1) 0 0;font-size:var(--font-12);color:var(--text-muted);overflow-wrap:anywhere}
 .detailBody{min-width:0;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:var(--space-4) var(--space-1) var(--space-6) 0}
 .facts{display:grid;gap:var(--space-3);margin:0 0 var(--space-4)}
 .facts>div{display:grid;grid-template-columns:96px minmax(0,1fr);gap:var(--space-3);font-size:var(--font-13);line-height:1.7}

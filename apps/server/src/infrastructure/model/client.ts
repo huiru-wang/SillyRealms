@@ -12,7 +12,9 @@ export type ModelInfo = {
   promptCache: { short: number | null; long: number | null } | null;
   supportsMidConversationSystemMessages: boolean;
 };
-export type ProviderInfo = { providerId: string; name: string; models: ModelInfo[] };
+type CatalogIdentity = Pick<ModelInfo, 'providerId' | 'modelId' | 'name' | 'api' | 'input'>;
+type CatalogModelInfo = CatalogIdentity & Partial<Omit<ModelInfo, keyof CatalogIdentity>>;
+export type ProviderInfo = { providerId: string; name: string; models: CatalogModelInfo[] };
 
 export type ModelToolCall = {
   /** Position among this message's tools, independent of provider content indices. */
@@ -85,7 +87,6 @@ export type ModelOptions = Partial<ModelParameters> & {
   onDiagnostic?: (event: ModelDiagnostic) => void;
 };
 export interface ModelClient {
-  listProviders(): ProviderInfo[];
   resolve(providerId: string, modelId: string): ModelInfo;
   assertMessageOrder(model: ModelInfo, messages: readonly ModelMessage[]): void;
   stream(model: ModelInfo, messages: readonly ModelMessage[], options: ModelOptions): AsyncIterable<ModelEvent>;

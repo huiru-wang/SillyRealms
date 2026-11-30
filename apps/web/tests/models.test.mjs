@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cacheDuration,changeProvider,findCatalogModel,keepsSavedSelection,modelDraft,modelDraftError,modelFacts} from '../src/features/models/catalog.ts';
+import {cacheDuration,changeProvider,connectionName,findCatalogModel,keepsSavedSelection,modelDraft,modelDraftError,modelFacts} from '../src/features/models/catalog.ts';
 
 const model=(providerId,overrides={})=>({
  providerId,modelId:'shared-id',name:'SDK model',contextWindow:131072,maxTokens:8192,
@@ -33,6 +33,23 @@ test('new connections begin without inferred defaults and require a real catalog
  assert.equal(modelDraftError(draft,null),'模型目录尚未读取，请重试后选择模型。');
  assert.equal(modelDraftError(draft,catalog()),'请填写 API Key。');
  draft.apiKey='new key';assert.equal(modelDraftError(draft,catalog()),null);
+});
+
+test('a new connection saves the selected display name by default and prefers a typed alias',()=>{
+ const groups=catalog();
+ groups[1].models[0].name='Second model';
+ const draft={...modelDraft(),providerId:'one',modelId:'shared-id',apiKey:'key'};
+ for(const name of ['', '   ']){
+  draft.name=name;
+  assert.equal(modelDraftError(draft,groups),null);
+  assert.equal(connectionName(draft,groups[0].models[0]),'SDK model');
+ }
+ const switched={...changeProvider(draft,'two'),modelId:'shared-id',apiKey:'second key'};
+ assert.equal(connectionName(switched,groups[1].models[0]),'Second model');
+ switched.name='  My connection  ';
+ assert.equal(connectionName(switched,groups[1].models[0]),'My connection');
+ const editing={...modelDraft(saved()),name:''};
+ assert.equal(modelDraftError(editing,groups),'请填写连接名称。');
 });
 
 test('switching providers clears the old model and typed key while preserving other edits',()=>{
@@ -133,4 +150,23 @@ test('leaving a model detail cancels before execution or discards a late test re
   assert.equal(requests,0);
   const during=new AbortController();
   await assert.rejects(testModelConnection('saved',during.signal,async()=>{during.abort();return connectionResult();}),{name:'AbortError'});
+});
+
+test('catalog search matches partial names and IDs while retaining original option indices',async()=>{
+ const {matchingOptionIndices}=await import('../src/components/ui/select-options.ts');
+ const options=[
+  {value:'',label:'Select a model'},
+  {value:'vendor/reasoner-v2',label:'深度思考'},
+  {value:'vendor/flash',label:'Flash V2'},
+ ];
+ assert.deepEqual(matchingOptionIndices(options,'  V2 '),[1,2]);
+ assert.deepEqual(matchingOptionIndices(options,'思考'),[1]);
+ assert.deepEqual(matchingOptionIndices(options,'MODEL'),[]);
+ assert.deepEqual(matchingOptionIndices(options,'missing'),[]);
+ assert.deepEqual(matchingOptionIndices(options,'  '),[0,1,2]);
+});
+
+test('image-only catalog entries display their input and API without chat token limits',()=>{
+ const facts=modelFacts({providerId:'test',modelId:'image',name:'Image',input:['text','image'],api:'openrouter-images'});
+ assert.deepEqual(facts.map(fact=>fact.field),['input','api']);
 });

@@ -17,7 +17,7 @@ import type { ModelInfo } from '../infrastructure/model/client.js';
 import { createSessionUsecase, type CreateSessionInput } from './create-session.js';
 
 let db: DatabaseSync, dataRoot: string, services: Services, usecases: Usecases, events: EventHub;
-const input: CreateSessionInput = { id: 'session', worldId: 'world', openingId: 'start', userCharacterId: 'player', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' } };
+const input: CreateSessionInput = { id: 'session', worldId: 'world', openingId: 'start', userCharacterId: 'traveler', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' } };
 const model: ModelInfo = {
   providerId: 'provider', modelId: 'model', name: 'Model', contextWindow: 64000, maxTokens: 8192,
   api: 'test', input: ['text'], reasoning: false, thinkingLevels: ['off'], thinkingLevelMap: null,
@@ -34,8 +34,8 @@ beforeEach(() => {
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'not-read-on-create' });
   services.worlds.create({
     id: 'world', name: 'World', specVersion: '0.2', publication: worldPublication(),
-    characters: [{ id: 'player', name: '掌柜', player_selectable: true }, { id: 'npc', name: 'NPC' }],
-    openings: [{ id: 'start', name: '夜归', content: '{{user}}，欢迎回来。{{user}}！', initial_state: { coins: 20, bag: { gold: 5 } } }],
+    characters: [{ id: 'traveler', name: '掌柜', user_selectable: true }, { id: 'npc', name: 'NPC' }],
+    openings: [{ id: 'start', name: '夜归', content: '{{user.name}}，欢迎回来。{{user.name}}！', initial_state: { coins: 20, bag: { gold: 5 } } }],
     stateDefinition: { schema_version: 2, scopes: {
       global: { day: number('day', 1) },
       session: { visits: number('visits', 0) },
@@ -47,6 +47,14 @@ beforeEach(() => {
 afterEach(async () => { await usecases.narrative.shutdown(); vi.restoreAllMocks(); db.close(); rmSync(dataRoot, { recursive: true, force: true }); });
 
 describe('create a ready session', () => {
+  it.each([{}, {apiModelConfigId: null}])('creates a following session only when the preset has a model (%j)', override => {
+    const request = { ...input, runtimeConfig: { narrativePresetId: 'preset', ...override } };
+    expect(() => usecases.createSession(request)).toThrow('NARRATIVE_MODEL_NOT_CONFIGURED');
+    expect(services.sessions.get('session')).toBeNull();
+    services.presets.update('preset', { apiModelConfigId: 'model' });
+    expect(usecases.createSession(request).item.runtimeConfig.apiModelConfigId).toBeNull();
+  });
+
   it('saves final content and complete local state, leaves global untouched, and emits once after commit', () => {
     const received: SessionEvent[] = [], order: string[] = [];
     const transaction = bindTransaction(db);
@@ -82,7 +90,7 @@ describe('create a ready session', () => {
   it.each(['markdown', 'component'] as const)('keeps %s opening presentation out of the initial assistant message', type => {
     const opening = services.worlds.requireOpening('world', 'start');
     const presentation: Presentation = type === 'markdown'
-      ? { type: 'markdown' as const, text: 'PREVIEW_ONLY {{user}}' }
+      ? { type: 'markdown' as const, text: 'PREVIEW_ONLY {{user.name}}' }
       : { type: 'component' as const, component: 'PreviewOnly' };
     services.worlds.update('world', {
       openings: [{ id: opening.id, name: opening.name, content: opening.content, presentation }],
@@ -97,10 +105,10 @@ describe('create a ready session', () => {
   });
 
   it('substitutes every exact user placeholder once, keeping replacement syntax literal', () => {
-    services.worlds.update('world', { characters: [{ id: 'player', name: '$&{{user}}', player_selectable: true }] });
+    services.worlds.update('world', { characters: [{ id: 'traveler', name: '$&{{user.name}}', user_selectable: true }] });
     const result = usecases.createSession(input);
-    expect(result.opening.message).toMatchObject({ content: '$&{{user}}，欢迎回来。$&{{user}}！' });
-    expect(services.worlds.requireOpening('world', 'start').content).toBe('{{user}}，欢迎回来。{{user}}！');
+    expect(result.opening.message).toMatchObject({ content: '$&{{user.name}}，欢迎回来。$&{{user.name}}！' });
+    expect(services.worlds.requireOpening('world', 'start').content).toBe('{{user.name}}，欢迎回来。{{user.name}}！');
   });
 
   it('supports absent definitions and preserves an explicit null title', () => {
@@ -181,7 +189,7 @@ describe('create a ready session', () => {
     expect(last.hasMore).toBe(false);
   });
 
-  it('uses the saved first message and inherited state in the first player turn', async () => {
+  it('uses the saved first message and inherited state in the first user turn', async () => {
     const result = usecases.createSession(input);
     const user = seedMessage(services, 'session', { runId: 'next', type: 'message', role: 'user', payload: { message: { role: 'user', content: '进门', timestamp: 1 } } });
     const summarize = vi.fn<ContextDependencies['summarize']>(async () => ({ ok: false }));

@@ -6,7 +6,7 @@ export const systemNodeIds = ['main', 'personaInfo', 'characterInfo', 'worldInfo
 export const postprocessNodeIds = ['stateUpdate', 'actionSuggestions', 'characterSprite'] as const;
 const builtinIds: readonly string[] = [...systemNodeIds, ...postprocessNodeIds];
 export const systemVariableNames = [
-  'system.language', 'user', 'persona.content', 'characters.content', 'world.lore',
+  'system.language', 'user.name', 'persona.content', 'characters.content', 'world.lore',
   'history.summary', 'history.messages', 'input.text', 'state.message', 'state.session', 'state.global',
   'characterSprite.catalog', 'state.update.message',
 ] as const;
@@ -99,11 +99,11 @@ export const narrativeConfigSchema = configShape.superRefine(({ nodes, contextSt
 });
 
 const replyNodeIds = ['main', 'sessionGoal', 'personaInfo', 'characterInfo', 'worldInfo', 'currentState', 'chatHistory'];
-export const replyVariableNames = ['system.language', 'user', 'persona.content', 'characters.content', 'world.lore',
+export const replyVariableNames = ['system.language', 'user.name', 'persona.content', 'characters.content', 'world.lore',
   'history.summary', 'history.messages', 'state.message', 'state.session', 'state.global', 'session.reply.assist.goal'] as const;
 
 const replyConfigSchema = configShape.extend({
-  contextStrategy: configShape.shape.contextStrategy.extend({ strategy: z.literal('sliding_window'), summaryPrompt: z.literal('').default('') }),
+  contextStrategy: configShape.shape.contextStrategy.omit({ maxContextTokens: true }).extend({ strategy: z.literal('sliding_window'), summaryPrompt: z.literal('').default('') }),
 }).superRefine(({ nodes }, context) => {
   const invalid = (message: string) => context.addIssue({ code: 'custom', message, path: ['nodes'] });
   if (new Set(nodes.map(node => node.id)).size !== nodes.length) invalid('节点 ID 不能重复');
@@ -129,9 +129,9 @@ const replyAssist = sharedValue.extend({ type: z.literal('reply_assist'), config
 
 export const presetDocumentSchema = z.discriminatedUnion('type', [narrative, replyAssist]);
 export type PresetDocument = z.output<typeof presetDocumentSchema>;
+const localBinding = { apiModelConfigId: z.string().trim().min(1).nullable().default(null) };
 export const presetValueSchema = z.discriminatedUnion('type', [
-  narrative,
-  replyAssist.extend({ apiModelConfigId: z.string().trim().min(1).nullable().default(null) }),
+  narrative.extend(localBinding), replyAssist.extend(localBinding),
 ]);
 
 export type NarrativePresetConfig = z.infer<typeof narrativeConfigSchema>;

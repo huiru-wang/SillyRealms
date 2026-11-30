@@ -34,10 +34,10 @@ beforeEach(() => {
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'original-reference' });
   services.worlds.create({
     id: 'world', name: 'World', specVersion: '0.2', publication: worldPublication(),
-    characters: [{ id: 'player', name: 'Player', player_selectable: true, content: 'Original persona' }],
+    characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, content: 'Original persona' }],
     openings: [{ id: 'start', name: 'Start', content: 'Opening' }],
   });
-  services.sessions.create({ id: 'session', worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'player' });
+  services.sessions.create({ id: 'session', worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler' });
   summarize = vi.fn<ContextDependencies['summarize']>(async request => {
     request.onStarted();
     return { ok: true, text: 'Short summary', metrics };
@@ -63,7 +63,7 @@ function input(onProgress?: (progress: ContextProgress) => void): PrepareContext
   };
 }
 function seedCompaction() {
-  const preset = services.presets.require('preset');
+  const preset = services.presets.require('preset', 'narrative');
   preset.config.contextStrategy.maxContextTokens = 1500;
   services.presets.update('preset', { config: preset.config });
   for (let index = 0; index < 8; index++) {
@@ -97,9 +97,9 @@ describe('public context preparation', () => {
   });
 
   it('renders author conditions from one captured state and switches on the next preparation only', async () => {
-    const content = "{% if getState('affinity', {scope: 'message'}) >= 60 %}Trusted {{user}}/{{state.message.affinity}}{% else %}Guarded {{user}}/{{state.message.affinity}}{% endif %}";
+    const content = "{% if getState('affinity', {scope: 'message'}) >= 60 %}Trusted {{user.name}}/{{state.message.affinity}}{% else %}Guarded {{user.name}}/{{state.message.affinity}}{% endif %}";
     services.worlds.update('world', {
-      characters: [{ id: 'player', name: 'Player', player_selectable: true, content }],
+      characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, content }],
       stateDefinition: { schema_version: 2, scopes: { message: {
         affinity: { type: 'number', initial: 0, description: 'Affinity', min: 0, max: 100 },
       } } },
@@ -115,14 +115,14 @@ describe('public context preparation', () => {
     expect(first.ok).toBe(true);
     if (!first.ok) throw new Error(first.failure.code);
     const contents = first.request.messages.map(message => message.content);
-    expect(contents).toContain('Trusted Player/70');
+    expect(contents).toContain('Trusted Traveler/70');
     expect(contents.join('\n')).toContain(history);
-    expect(contents.join('\n')).not.toContain('Guarded Player/40');
+    expect(contents.join('\n')).not.toContain('Guarded Traveler/40');
 
     const second = await prepareContext(dependencies, request);
     expect(second.ok).toBe(true);
     if (!second.ok) throw new Error(second.failure.code);
-    expect(second.request.messages.map(message => message.content)).toContain('Guarded Player/40');
+    expect(second.request.messages.map(message => message.content)).toContain('Guarded Traveler/40');
     expect(services.worlds.require('world').characters[0]).toMatchObject({ content });
     expect(summarize).not.toHaveBeenCalled();
   });
@@ -130,12 +130,12 @@ describe('public context preparation', () => {
   it('retains author condition source diagnostics and does not prepare a model request after a failure', async () => {
     const content = "Role\n{% if getState('missing', {scope: 'message'}) > 0 %}yes{% else %}wrong fallback{% endif %}";
     services.worlds.update('world', {
-      characters: [{ id: 'player', name: 'Player', player_selectable: true, content }],
+      characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, content }],
     });
     const prepared = await prepareContext(dependencies, input());
     expect(prepared).toMatchObject({ ok: false, parentEntryId: 'current', failure: { code: 'INVALID_NARRATIVE_TEMPLATE' } });
     if (prepared.ok) throw new Error('Expected author template failure');
-    expect(prepared.failure.detail).toContain('characters[0].content (id: "player")');
+    expect(prepared.failure.detail).toContain('characters[0].content (id: "traveler")');
     expect(prepared.failure.detail).toMatch(/line 2|第 2 行/);
     expect(prepared.failure.detail).not.toContain('wrong fallback');
     expect(dependencies.modelClient.resolve).toHaveBeenCalledExactlyOnceWith('provider', 'model');
@@ -152,7 +152,7 @@ describe('public context preparation', () => {
     const source = "Role\n{% if getState('missing', {scope: 'message'}) > 0 %}unreachable facts{% endif %}";
     services.worlds.update('world', {
       characters: [
-        { id: 'player', name: 'Player', player_selectable: true, content: variable === 'persona.content' ? source : 'Player facts' },
+        { id: 'traveler', name: 'Traveler', user_selectable: true, content: variable === 'persona.content' ? source : 'Traveler facts' },
         { id: 'alice', name: 'Alice', content: variable === 'characters.content' ? source : 'Alice facts' },
       ],
       lorebook: { entries: [{ id: 'facts', content: variable === 'world.lore' ? source : 'World facts' }] },
@@ -242,7 +242,7 @@ describe('public context preparation', () => {
     const pending = prepareContext(dependencies, request);
     expect(readWorld).toHaveBeenCalledWith('world');
     expect(dependencies.modelClient.resolve).not.toHaveBeenCalled();
-    world.characters = [{ id: 'player', name: 'Player', player_selectable: true, content: 'Changed persona' }];
+    world.characters = [{ id: 'traveler', name: 'Traveler', user_selectable: true, content: 'Changed persona' }];
     preset.config.modelParameters.temperature = 0.2;
     configuredModel.providerId = 'changed-provider';
     configuredModel.credentialRef = 'changed-reference';
@@ -395,7 +395,7 @@ describe('public context preparation', () => {
 describe('captured character sprite catalog', () => {
   it.each([true, false])('retains the synchronous catalog across async preparation when enabled=%s', enabled => {
     services.worlds.update('world', { characters: [
-      { id: 'player', name: 'Player', player_selectable: true, content: 'Original persona',
+      { id: 'traveler', name: 'Traveler', user_selectable: true, content: 'Original persona',
         sprites: [{ id: 'default', description: 'captured-description', asset: 'https://example.com/original.png' }] },
     ] });
     const config = services.presets.require('preset').config;
@@ -403,14 +403,14 @@ describe('captured character sprite catalog', () => {
     services.presets.update('preset', { config });
     const pending = prepareContext(dependencies, input());
     services.worlds.update('world', { characters: [
-      { id: 'player', name: 'Player', player_selectable: true, content: 'Original persona',
+      { id: 'traveler', name: 'Traveler', user_selectable: true, content: 'Original persona',
         sprites: [{ id: 'default', description: 'later-description', asset: 'https://example.com/later.png' }] },
     ] });
     return pending.then(prepared => {
       expect(prepared.ok).toBe(true);
       if (!prepared.ok) throw new Error(prepared.failure.code);
       expect(prepared.request.characterSpriteCatalog).toEqual([{
-        characterId: 'player', characterName: 'Player', spriteId: 'default',
+        characterId: 'traveler', characterName: 'Traveler', spriteId: 'default',
         description: 'captured-description', asset: 'https://example.com/original.png',
       }]);
       const messages = prepared.request.messages.map(message => message.content).join('\n');

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { builtinModels, getBuiltinModel } from '@earendil-works/pi-ai/providers/all';
 import type { Api, Model } from '@earendil-works/pi-ai';
-import type { ModelDiagnostic, SamplingParameters } from '../model/client.js';
+import type { ModelDiagnostic, SamplingParameters } from '../../client.js';
 import { PiClient, type PiSdk } from './client.js';
 import { resolveSampling } from './sampling.js';
 
@@ -17,7 +17,7 @@ async function payloadFor(model: Model<Api>, thinkingEnabled: boolean, overrides
   const diagnostics: ModelDiagnostic[] = [];
   const transport = vi.fn(async () => { throw new Error('Unexpected network attempt'); });
   const sdk: PiSdk = {
-    getModel: () => model, getModels: () => [model], getProviders: () => [],
+    getModel: () => model, getAllModels: () => [model], getProviders: () => [],
     streamSimple(selected, context, options) {
       return registry.streamSimple(selected, context, {
         ...options, fetch: transport,

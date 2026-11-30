@@ -76,13 +76,13 @@ afterEach(async () => {
 function createWorld(id: string) {
   return services.worlds.create({
     id, name: id, specVersion: '0.2', publication: worldPublication(), state: { day: 1 },
-    characters: [{ id: 'player', name: 'Player', player_selectable: true }],
+    characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
     openings: [{ id: 'start', name: 'Start', content: 'Opening' }],
   });
 }
 function createSession(id: string, worldId = 'world') {
   return services.sessions.create({
-    id, worldId, runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'player', state: { coins: 2 },
+    id, worldId, runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler', state: { coins: 2 },
   });
 }
 function append(id: string, role: 'user' | 'assistant', sessionId = 'session') {

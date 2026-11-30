@@ -23,14 +23,21 @@ export function keepsSavedSelection(draft: ModelDraft): boolean {
   return !!draft.id && draft.original?.providerId === draft.providerId && draft.original.modelId === draft.modelId;
 }
 
+export function connectionName(draft: ModelDraft, model?: CatalogModel): string {
+  const name = draft.name.trim();
+  if (name || draft.id) return name;
+  return model?.name.trim() ?? '';
+}
+
 export function modelDraftError(draft: ModelDraft, groups: readonly ProviderModelGroup[] | null): string | null {
-  if (!draft.name.trim()) return i18n.t('models:enterAConnectionName');
   if (!draft.providerId || !draft.modelId) return i18n.t('models:selectAProviderAndModel');
+  const model = groups ? findCatalogModel(groups, draft.providerId, draft.modelId) : undefined;
   // Existing connections can still have their name or key repaired when the catalog is unavailable or has retired the model.
   if (!keepsSavedSelection(draft)) {
     if (!groups) return i18n.t('models:loadTheModelCatalogBeforeSelectingA');
-    if (!findCatalogModel(groups, draft.providerId, draft.modelId)) return i18n.t('models:selectAModelFromTheCurrentProvider');
+    if (!model) return i18n.t('models:selectAModelFromTheCurrentProvider');
   }
+  if (!connectionName(draft, model)) return i18n.t('models:enterAConnectionName');
   if (!draft.id && !draft.apiKey.trim()) return i18n.t('models:enterAnApiKey');
   if (draft.original && draft.providerId !== draft.original.providerId && !draft.apiKey.trim()) {
     return i18n.t('models:enterANewApiKeyForThe');
@@ -52,12 +59,16 @@ export type ModelFact = { field: string; label: string; value: string; detail?: 
 export function modelFacts(model: CatalogModel): ModelFact[] {
   const levels = model.reasoning === false ? i18n.t('models:notSupported') : model.thinkingLevels?.length ? model.thinkingLevels.join(' / ') : i18n.t('models:notProvided');
   const modalities = model.input?.map(value => value === 'text' ? i18n.t('models:text') : value === 'image' ? i18n.t('models:images') : value).join(' · ') || i18n.t('models:notProvided');
+  const commonFacts = [
+    { field: 'input', label: i18n.t('models:inputModalities'), value: modalities },
+    { field: 'api', label: i18n.t('models:apiProtocol'), value: model.api || i18n.t('models:notProvided') },
+  ];
+  if (model.contextWindow === undefined || model.maxTokens === undefined) return commonFacts;
   return [
     { field: 'contextWindow', label: i18n.t('models:contextWindow'), value: tokenCount(model.contextWindow) },
     { field: 'maxTokens', label: i18n.t('models:outputLimit'), value: tokenCount(model.maxTokens) },
     { field: 'reasoning', label: i18n.t('models:reasoning'), value: model.reasoning === true ? i18n.t('models:supported') : model.reasoning === false ? i18n.t('models:notSupported') : i18n.t('models:notProvided') },
-    { field: 'input', label: i18n.t('models:inputModalities'), value: modalities },
-    { field: 'api', label: i18n.t('models:apiProtocol'), value: model.api || i18n.t('models:notProvided') },
+    ...commonFacts,
     { field: 'promptCache', label: i18n.t('models:promptCache'), value: model.promptCache
       ? i18n.t('models:cacheRetention',{short:cacheDuration(model.promptCache.short),long:cacheDuration(model.promptCache.long)}) : i18n.t('models:notProvided'),
       detail: model.promptCache && Object.values(model.promptCache).some(value => typeof value === 'number' && Number.isFinite(value) && value >= 0)

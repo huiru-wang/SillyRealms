@@ -31,7 +31,7 @@ async function fixture(t: TestContext) {
         update_url: 'https://cdn.example.org/inn/releases.json',
         release: { version: '1.0.0', published_at: '2026-01-01T00:00:00Z', notes: '源卡版本' },
       },
-      characters: [{ id: 'traveler', name: '旅人', player_selectable: true }],
+      characters: [{ id: 'traveler', name: '旅人', user_selectable: true }],
       openings: [{ id: 'arrival', name: '抵达', content: '你推开旅店的门。' }],
     },
   };

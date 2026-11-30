@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { AppError } from '../errors.js';
 import type { CredentialService } from '../modules/credentials/service.js';
+import type { ModelCatalog } from '../infrastructure/model/catalog.js';
 import type { ModelService } from '../modules/models/service.js';
 
 const inputSchema = z.object({
@@ -13,8 +14,8 @@ export type CreateModelConfig = z.input<typeof inputSchema>;
 export type UpdateModelConfig = z.input<typeof patchSchema>;
 
 /** Serialize each model's external credential workflow; no secret operation is inside a DB transaction. */
-export function createModelConfigUsecases({ models, credentials }: {
-  models: ModelService; credentials: CredentialService;
+export function createModelConfigUsecases({ models, credentials, catalog }: {
+  models: ModelService; credentials: CredentialService; catalog: Pick<ModelCatalog, 'resolveTaskTags'>;
 }) {
   const pending = new Map<string, Promise<unknown>>();
   function serialize<T>(id: string, work: () => Promise<T>): Promise<T> {
@@ -39,8 +40,10 @@ export function createModelConfigUsecases({ models, credentials }: {
   return {
     async create(input: CreateModelConfig) {
       const { apiKey, ...value } = inputSchema.parse(input);
+      const taskTags = catalog.resolveTaskTags(value.providerId, value.modelId);
+      if (taskTags === null) throw new AppError('MODEL_NOT_FOUND');
       const id = randomUUID(), credentialRef = credentials.referenceFor(id);
-      return serialize(id, () => withCredential(credentialRef, apiKey, () => models.create({ id, ...value, credentialRef })));
+      return serialize(id, () => withCredential(credentialRef, apiKey, () => models.create({ id, ...value, taskTags, credentialRef })));
     },
     update(id: string, input: UpdateModelConfig) {
       const { apiKey, ...patch } = patchSchema.parse(input);
@@ -49,8 +52,11 @@ export function createModelConfigUsecases({ models, credentials }: {
         if (patch.providerId !== undefined && patch.providerId !== current.providerId && apiKey === undefined) {
           throw new AppError('INVALID_REQUEST', '更换服务商时请提供对应的 API Key');
         }
+        const providerId = patch.providerId ?? current.providerId, modelId = patch.modelId ?? current.modelId;
+        const taskTags = catalog.resolveTaskTags(providerId, modelId);
+        if (taskTags === null && (providerId !== current.providerId || modelId !== current.modelId)) throw new AppError('MODEL_NOT_FOUND');
         const persist = (credentialRef = current.credentialRef) => {
-          const updated = models.update(id, { ...patch, credentialRef });
+          const updated = models.update(id, { ...patch, taskTags: taskTags ?? current.taskTags, credentialRef });
           if (!updated) throw new AppError('MODEL_CONFIG_NOT_FOUND');
           return updated;
         };

@@ -9,17 +9,17 @@ function sources(): MaterialSources {
     locale: 'zh-CN',
     world: {
       id: 'world', revision: 1, specVersion: '0.2', publication: worldPublication(), name: 'World', presentation: null, cover: null,
-      characters: [{ id: 'player', name: 'Robin', player_selectable: true, content: 'You are {{user}}.' }],
+      characters: [{ id: 'traveler', name: 'Robin', user_selectable: true, content: 'You are {{user.name}}.' }],
       openings: [], lorebook: null, stateDefinition: null, messageRender: null, components: null,
       stageComponent: null, extensions: null, coverMosaicEnabled: false, defaultPresetId: null, defaultReplyAssistPresetId: null, defaultApiModelConfigId: null,
       state: {}, tags: [], createdAt: 0, updatedAt: 0,
     },
-    playerId: 'player', inputText: 'Enter the harbor',
+    userCharacterId: 'traveler', inputText: 'Enter the harbor',
     history: [{ id: 'a', role: 'assistant', text: 'The manor is nearby.', timestamp: 1 }],
     views: { global: { day: 2 }, session: { unlocked: true }, message: { coins: 5 } },
   };
 }
-function variable(input: MaterialSources, name: 'persona.content' | 'characters.content' | 'world.lore' | 'state.message' | 'state.update.message') {
+function variable(input: MaterialSources, name: 'user.name' | 'persona.content' | 'characters.content' | 'world.lore' | 'state.message' | 'state.update.message') {
   const value = selectNarrativeMaterials(input, conditions).variables[name];
   if (value.type !== 'text') throw new Error('Expected text variable');
   return value.value;
@@ -67,9 +67,9 @@ describe('narrative material selection', () => {
 
   it('interpolates only original author prompts and keeps state descriptions literal', () => {
     const input = sources();
-    const prompt = '名={{user}}/代号={{state.session.人设.代号}}/城市={{state.global.day}}/钱={{state.message.coins}}';
+    const prompt = '名={{user.name}}/代号={{state.session.人设.代号}}/城市={{state.global.day}}/钱={{state.message.coins}}';
     input.world.characters = [
-      { id: 'player', name: '{{state.message.coins}}', player_selectable: true, content: prompt },
+      { id: 'traveler', name: '{{state.message.coins}}', user_selectable: true, content: prompt },
       { id: 'npc', name: 'NPC', content: prompt },
     ];
     input.world.lorebook = { entries: [{ id: 'lore', content: prompt + '{{ weather.today }}' }] };
@@ -78,10 +78,10 @@ describe('narrative material selection', () => {
       global: { day: { type: 'number', initial: 1, description: 'Day', rules: { day: 'day' } } },
       message: { coins: { type: 'number', initial: 0, description: '{{state.global.day}}', rules: { coins: 'coins' } } },
     } };
-    input.views.session.人设 = { 代号: '<{{user}}>' };
+    input.views.session.人设 = { 代号: '<{{user.name}}>' };
     input.views.message.coins = 0;
     const result = selectNarrativeMaterials(input, conditions);
-    const expected = '名={{state.message.coins}}/代号=&lt;{{user}}&gt;/城市=2/钱=0';
+    const expected = '名={{state.message.coins}}/代号=&lt;{{user.name}}&gt;/城市=2/钱=0';
     expect(result.variables['persona.content'].value).toBe(expected);
     expect(result.variables['characters.content'].value).toBe(expected);
     expect(result.variables['world.lore'].value).toBe(expected + '{{ weather.today }}');
@@ -92,8 +92,8 @@ describe('narrative material selection', () => {
   it('keeps enabled/load rules, role exclusion and stable author order while replacing user macros once', () => {
     const input = sources();
     input.world.characters.push(
-      { id: 'later', name: 'Later', order: 2, content: 'Second {{user}}', load: { mode: 'on_mention', keywords: ['manor', 'harbor'], keyword_logic: 'all' } },
-      { id: 'early', name: 'Early', order: 1, content: 'First <{{user}}>', load: { when: 'getState("unlocked") && getState("coins") >= 5' } },
+      { id: 'later', name: 'Later', order: 2, content: 'Second {{user.name}}', load: { mode: 'on_mention', keywords: ['manor', 'harbor'], keyword_logic: 'all' } },
+      { id: 'early', name: 'Early', order: 1, content: 'First <{{user.name}}>', load: { when: 'getState("unlocked") && getState("coins") >= 5' } },
       { id: 'tie', name: 'Tie', order: 2, content: 'Third', load: { mode: 'always' } },
       { id: 'disabled', name: 'Disabled', enabled: false, content: 'Disabled must not appear' },
       { id: 'never', name: 'Never', content: 'Never must not appear', load: { mode: 'never' } },
@@ -101,7 +101,8 @@ describe('narrative material selection', () => {
     );
     expect(variable(input, 'persona.content')).toBe('You are Robin.');
     expect(variable(input, 'characters.content')).toBe('First &lt;Robin&gt;\n\nSecond Robin\n\nThird');
-    input.world.characters[0] = { id: 'player', name: 'Robin', player_selectable: true, content: 'Hidden player', load: { mode: 'never' } };
+    input.world.characters[0] = { id: 'traveler', name: 'Robin', user_selectable: true, content: 'Hidden traveler', load: { mode: 'never' } };
+    expect(variable(input, 'user.name')).toBe('Robin');
     expect(variable(input, 'persona.content')).toBe('');
   });
 
@@ -109,7 +110,7 @@ describe('narrative material selection', () => {
     const input = sources();
     input.world.lorebook = { entries: [
       { id: 'second', content: 'Later', load: { order: 2, mode: 'on_mention', keywords: ['absent', 'harbor'], keyword_logic: 'any' } },
-      { id: 'first', content: 'Hello {{user}}', load: { order: 1, when: 'getState("day", {scope:"global"}) === 2' } },
+      { id: 'first', content: 'Hello {{user.name}}', load: { order: 1, when: 'getState("day", {scope:"global"}) === 2' } },
       { id: 'disabled', content: 'Disabled', enabled: false },
       { id: 'false', content: 'False', load: { when: 'getState("coins") < 0' } },
       { id: 'bad', content: 'Bad', load: { when: 'getState("missing") > 0' } },
@@ -134,7 +135,7 @@ describe('narrative material selection', () => {
   it('exposes active state declarations and existing values without initializing absent roots or emitting updates', () => {
     const input = sources();
     input.world.stateDefinition = { schema_version: 2, scopes: { message: {
-      coins: { type: 'number', initial: 0, min: 0, description: 'Coins for {{user}}', rules: { coins: 'Only actual changes.' } },
+      coins: { type: 'number', initial: 0, min: 0, description: 'Coins for {{user.name}}', rules: { coins: 'Record changes for {{user.name}}.' } },
       absent: { type: 'string', initial: 'Do not initialize this', description: 'Missing snapshot', rules: { absent: 'A rule' } },
       hidden: { type: 'boolean', initial: false, description: 'Hidden', rules: { hidden: 'A rule' }, load: { mode: 'never' } },
     } } };
@@ -143,6 +144,7 @@ describe('narrative material selection', () => {
     const text = variable(input, 'state.message');
     expect(text).toContain('value: 5');
     expect(text).toContain('Coins for Robin');
+    expect(variable(input, 'state.update.message')).toContain('Record changes for Robin.');
     expect(text).toContain('未设置（当前快照无此状态）');
     expect(text).not.toContain('Do not initialize this');
     expect(text).not.toContain('<state_update>');
@@ -158,11 +160,11 @@ describe('narrative material selection', () => {
       message: { name: field },
     } };
     input.views.global.name = 'World name';
-    input.views.session.name = 'Player name';
+    input.views.session.name = 'Traveler name';
     input.views.message.name = 'Local name';
     const { variables, activeRoots } = selectNarrativeMaterials(input, conditions);
     expect(variables['state.global'].value).toContain('World name');
-    expect(variables['state.session'].value).toContain('Player name');
+    expect(variables['state.session'].value).toContain('Traveler name');
     expect(variables['state.session'].value).not.toContain('Write rule');
     expect(variables['state.message'].value).toContain('Local name');
     expect(variables['state.message'].value).not.toContain('Write rule');
@@ -187,11 +189,11 @@ describe('narrative material selection', () => {
         "{% if getState('alice.injured', {scope: 'message'}) === true %}/injured{% endif %}",
         '/{{state.message.alice.affinity}}',
       ].join('');
-      input.world.characters[0] = { id: 'player', name: 'Robin', player_selectable: true,
-        content: "{% if getState('unlocked', {scope: 'session'}) %}Ready {{user}}{% endif %}" };
+      input.world.characters[0] = { id: 'traveler', name: 'Robin', user_selectable: true,
+        content: "{% if getState('unlocked', {scope: 'session'}) %}Ready {{user.name}}{% endif %}" };
       input.world.characters.push({ id: 'alice', name: 'Alice', content: source });
       input.world.lorebook = { entries: [{ id: 'attitude', content:
-        "{% if getState('alice.affinity', {scope: 'message'}) >= 60 %}Known to {{user}}{% else %}Hidden{% endif %}",
+        "{% if getState('alice.affinity', {scope: 'message'}) >= 60 %}Known to {{user.name}}{% else %}Hidden{% endif %}",
       }] };
       input.world.stateDefinition = { schema_version: 2, scopes: { message: {
         alice: { type: 'json', initial: { affinity: 0, injured: false }, description: 'Alice state' },
@@ -209,7 +211,7 @@ describe('narrative material selection', () => {
 
   it('keeps condition reads separate from visible interpolation and never executes inserted state text', () => {
     const input = sources();
-    const inserted = '{% if true %}literal{% endif %} {{user}} {{state.message.hidden}}';
+    const inserted = '{% if true %}literal{% endif %} {{user.name}} {{state.message.hidden}}';
     input.world.stateDefinition = { schema_version: 2, scopes: { message: {
       mood: { type: 'string', initial: '', description: 'Mood' },
       hidden: { type: 'boolean', initial: false, description: 'Control flag', load: { mode: 'never' } },
@@ -261,7 +263,7 @@ describe('narrative material selection', () => {
     const result = selectNarrativeMaterials(input, { evaluateWhen });
     expect(evaluateWhen).toHaveBeenCalledTimes(3);
     expect(result.selection.characters).toMatchObject([
-      { id: 'player', name: 'Robin', role: 'persona', matched: true, reason: 'matched' },
+      { id: 'traveler', name: 'Robin', role: 'persona', matched: true, reason: 'matched' },
       { id: 'visitor', name: 'Visitor', role: 'character', matched: true, reason: 'matched',
         condition: { enabled: true, load: { mode: 'on_mention', when: 'getState("coins") >= 5' } },
         keywordMatch: { logic: 'all', matchedKeywords: ['harbor', 'manor'], excludedKeywords: [], result: true },
@@ -287,8 +289,8 @@ describe('presentation isolation from model material', () => {
     const input = sources();
     input.world.presentation = { type: 'markdown', text: 'WORLD_DISPLAY_ONLY' };
     input.world.characters = [
-      { id: 'player', name: 'Robin', player_selectable: true, content: 'PERSONA_FACTS',
-        presentation: { type: 'markdown', text: 'PLAYER_DISPLAY_ONLY' } },
+      { id: 'traveler', name: 'Robin', user_selectable: true, content: 'PERSONA_FACTS',
+        presentation: { type: 'markdown', text: 'USER_DISPLAY_ONLY' } },
       { id: 'npc', name: 'NPC', content: 'NPC_FACTS',
         presentation: { type: 'component', component: 'DISPLAY_COMPONENT_ONLY' } },
     ];
@@ -306,7 +308,7 @@ describe('presentation isolation from model material', () => {
     const material = JSON.stringify(result.variables);
     expect(material).toContain('STATE_MEANING');
     expect(material).toContain('SPRITE_MEANING');
-    for (const hidden of ['WORLD_DISPLAY_ONLY', 'PLAYER_DISPLAY_ONLY', 'DISPLAY_COMPONENT_ONLY',
+    for (const hidden of ['WORLD_DISPLAY_ONLY', 'USER_DISPLAY_ONLY', 'DISPLAY_COMPONENT_ONLY',
       'OPENING_DISPLAY_ONLY', 'OPENING_NOT_A_SEPARATE_NODE', 'hidden-asset.png']) expect(material).not.toContain(hidden);
   });
 });

@@ -14,7 +14,7 @@ const input = { name: 'Test model', providerId: 'test', modelId: 'model', apiKey
 function setup() {
   const store = memoryCredentials(), models = new ModelService(db);
   const credentials = new CredentialService('/test/v2-model-config', store);
-  return { store, models, credentials, operations: createModelConfigUsecases({ models, credentials }) };
+  return { store, models, credentials, operations: createModelConfigUsecases({ models, credentials, catalog: { resolveTaskTags: () => ['text-generation'] } }) };
 }
 
 describe('model configuration and credential functions', () => {

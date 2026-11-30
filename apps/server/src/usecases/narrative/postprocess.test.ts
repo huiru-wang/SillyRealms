@@ -48,7 +48,7 @@ beforeEach(async () => {
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
     id: 'world', name: 'World', specVersion: '0.2', publication: worldPublication(),
-    characters: [{ id: 'player', name: 'Player', player_selectable: true }],
+    characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
     openings: [{ id: 'start', name: 'Start', content: 'Opening' }],
     stateDefinition: { schema_version: 2, scopes: { message: {
       coins: { type: 'number', initial: 10, description: 'Coins', rules: { coins: 'Track spending' }, min: 0 },
@@ -56,7 +56,7 @@ beforeEach(async () => {
       secret: { type: 'number', initial: 99, description: 'Unrelated', rules: { secret: 'Retain' }, load: { mode: 'never' } },
     } } },
   });
-  services.sessions.create({ id: 'session', worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'player' });
+  services.sessions.create({ id: 'session', worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler' });
   seedMessage(services, 'session', {
     id: 'opening', runId: 'opening-run', type: 'message', role: 'assistant',
     payload: { message: { role: 'assistant', content: 'Opening', timestamp: 1 } },

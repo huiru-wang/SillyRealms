@@ -37,7 +37,7 @@
 | 世界卡字段、必填项、引用关系 | [世界卡格式](reference/world-card.md) |
 | 公开版本目录、发行文件与本地覆盖 | [开放 OTA 协议](reference/world-updates.md) |
 | 会话、历史、状态、组件和资源 API | [SDK 开发手册](sdk/README.md) |
-| 校验 API 与工具使用边界 | [工具参考](sdk/tooling.md) |
+| 世界卡校验命令与覆盖范围 | [打包与检查](creator/packaging.md#检查覆盖什么) |
 | 作者组件的挂载和权限 | [组件契约](design/world-components.md) |
 | 平台界面规范 | [UI 规范](design/UI-SPEC.md) |
 

@@ -1,173 +1,35 @@
+import { V16_SCHEMA_SQL } from './schema-v16.js';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { AppError } from '../../errors.js';
 
-export const DATABASE_VERSION = 16;
+export const DATABASE_VERSION = 18;
 export const DATABASE_APPLICATION_ID = 0x53525632; // SRV2; distinct from the old Server database.
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 export type JsonObject = { [key: string]: JsonValue };
 
-const SCHEMA_SQL = `
-CREATE TABLE api_model_configs (
-    id             TEXT PRIMARY KEY NOT NULL,
-    name           TEXT NOT NULL,
-    provider_id    TEXT NOT NULL,
-    model_id       TEXT NOT NULL,
-    credential_ref TEXT NOT NULL,
-    created_at     INTEGER NOT NULL,
-    updated_at     INTEGER NOT NULL
-);
-
-CREATE TABLE presets (
-    id          TEXT PRIMARY KEY NOT NULL,
-    type        TEXT NOT NULL CHECK(length(trim(type)) > 0),
-    name        TEXT NOT NULL CHECK(length(trim(name)) > 0),
-    description TEXT,
-    revision    INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
-    api_model_config_id TEXT REFERENCES api_model_configs(id) ON DELETE RESTRICT,
-    config_json TEXT NOT NULL
-                CHECK(json_valid(config_json) AND json_type(config_json) = 'object'),
-    created_at  INTEGER NOT NULL,
-    updated_at  INTEGER NOT NULL,
-    UNIQUE(type, name)
-);
-
-CREATE TABLE worlds (
-    id                          TEXT PRIMARY KEY NOT NULL,
-    spec_version                TEXT NOT NULL CHECK(spec_version = '0.2'),
-    publication_json            TEXT NOT NULL CHECK(json_valid(publication_json) AND json_type(publication_json) = 'object'),
-    revision                    INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
-    name                        TEXT NOT NULL,
-    presentation_json           TEXT CHECK(presentation_json IS NULL OR (json_valid(presentation_json) AND json_type(presentation_json) = 'object')),
-    cover                       TEXT,
-    characters_json             TEXT NOT NULL
-                                CHECK(json_valid(characters_json) AND json_type(characters_json) = 'array'),
-    openings_json               TEXT NOT NULL
-                                CHECK(json_valid(openings_json) AND json_type(openings_json) = 'array'),
-    lorebook_json                TEXT CHECK(lorebook_json IS NULL OR json_valid(lorebook_json)),
-    state_definition_json       TEXT CHECK(state_definition_json IS NULL OR json_valid(state_definition_json)),
-    message_render_json         TEXT CHECK(message_render_json IS NULL OR json_valid(message_render_json)),
-    components                  TEXT CHECK(components IS NULL OR (json_valid(components) AND json_type(components) = 'array')),
-    stage_component             TEXT,
-    extensions_json             TEXT CHECK(extensions_json IS NULL OR json_valid(extensions_json)),
-    default_preset_id           TEXT REFERENCES presets(id) ON DELETE RESTRICT,
-    default_reply_assist_preset_id TEXT REFERENCES presets(id) ON DELETE RESTRICT,
-    default_api_model_config_id TEXT REFERENCES api_model_configs(id) ON DELETE RESTRICT,
-    state                       TEXT NOT NULL CHECK(json_valid(state) AND json_type(state) = 'object'),
-    created_at                  INTEGER NOT NULL,
-    updated_at                  INTEGER NOT NULL
-);
-
-CREATE TABLE world_tags (
-    world_id   TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
-    name       TEXT NOT NULL CHECK(length(trim(name)) > 0),
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY(world_id, name)
-);
-
-CREATE TABLE sessions (
-    id                  TEXT PRIMARY KEY NOT NULL,
-    world_id            TEXT NOT NULL REFERENCES worlds(id) ON DELETE RESTRICT,
-    runtime_config      TEXT NOT NULL CHECK(json_valid(runtime_config) AND json_type(runtime_config) = 'object'),
-    narrative_preset_ref TEXT GENERATED ALWAYS AS (json_extract(runtime_config,'$.narrative_preset_id')) VIRTUAL NOT NULL REFERENCES presets(id) ON DELETE RESTRICT,
-    reply_preset_ref     TEXT GENERATED ALWAYS AS (json_extract(runtime_config,'$.reply_assist_preset_id')) VIRTUAL REFERENCES presets(id) ON DELETE RESTRICT,
-    model_ref            TEXT GENERATED ALWAYS AS (json_extract(runtime_config,'$.api_model_config_id')) VIRTUAL NOT NULL REFERENCES api_model_configs(id) ON DELETE RESTRICT,
-    user_character_id   TEXT NOT NULL,
-    tip_entry_id        TEXT,
-    title               TEXT,
-    state               TEXT NOT NULL CHECK(json_valid(state) AND json_type(state) = 'object'),
-    created_at          INTEGER NOT NULL,
-    updated_at          INTEGER NOT NULL
-);
-
-CREATE TABLE runs (
-  page_key INTEGER PRIMARY KEY AUTOINCREMENT,
-  id TEXT NOT NULL UNIQUE,
-  session_id TEXT NOT NULL,
-  assistant_entry_id TEXT NOT NULL UNIQUE,
-  status TEXT NOT NULL CHECK (status IN ('running','stopping','completed','stopped')),
-  stop_reason TEXT,
-  capabilities_json TEXT NOT NULL DEFAULT '{}'
-    CHECK (json_valid(capabilities_json) AND json_type(capabilities_json) = 'object'),
-  metrics_json TEXT NOT NULL DEFAULT '{"main":null,"summaries":{}}'
-    CHECK (json_valid(metrics_json) AND json_type(metrics_json) = 'object'),
-  created_at INTEGER NOT NULL,
-  finished_at INTEGER,
-  CHECK ((status IN ('running','stopping') AND finished_at IS NULL AND stop_reason IS NULL)
-      OR (status = 'completed' AND finished_at IS NOT NULL AND stop_reason IS NULL)
-      OR (status = 'stopped' AND finished_at IS NOT NULL AND stop_reason IS NOT NULL))
-);
-CREATE INDEX idx_runs_session_page ON runs(session_id, page_key DESC);
-CREATE UNIQUE INDEX idx_runs_session_active ON runs(session_id)
-  WHERE status IN ('running','stopping');
-
-CREATE TABLE entries (
-    id           TEXT PRIMARY KEY NOT NULL,
-    session_id   TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-    parent_id    TEXT,
-    run_id       TEXT NOT NULL,
-    seq          INTEGER NOT NULL,
-    type         TEXT NOT NULL CHECK(type IN ('message', 'compaction')),
-    role         TEXT,
-    timestamp    INTEGER NOT NULL,
-    payload      TEXT NOT NULL CHECK(json_valid(payload) AND json_type(payload) = 'object'),
-    state        TEXT CHECK(state IS NULL OR (json_valid(state) AND json_type(state) = 'array')),
-    ext_data     TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(ext_data) AND json_type(ext_data) = 'object'),
-    status       TEXT,
-    created_at   INTEGER NOT NULL,
-    updated_at   INTEGER NOT NULL,
-    UNIQUE(session_id, seq),
-    CHECK (
-      (type = 'compaction' AND role IS NULL AND status IS NULL) OR
-      (type = 'message' AND role IS NOT NULL AND status IS NOT NULL AND (
-        (role = 'user' AND status = 'complete') OR
-        (role = 'assistant' AND status IN ('complete','partial'))
-      ))
-    )
-);
-
-CREATE TABLE app_settings (
-    locale                      TEXT NOT NULL DEFAULT 'zh-CN' CHECK(locale IN ('zh-CN','en','ja')),
-    cover_mosaic_density        INTEGER NOT NULL DEFAULT 24 CHECK(typeof(cover_mosaic_density) = 'integer' AND cover_mosaic_density BETWEEN 8 AND 64),
-    id                          INTEGER PRIMARY KEY CHECK(id = 1),
-    default_preset_id           TEXT REFERENCES presets(id) ON DELETE RESTRICT,
-    default_reply_assist_preset_id TEXT REFERENCES presets(id) ON DELETE RESTRICT,
-    default_api_model_config_id TEXT REFERENCES api_model_configs(id) ON DELETE RESTRICT,
-    created_at                  INTEGER NOT NULL,
-    updated_at                  INTEGER NOT NULL
-);
-
-CREATE INDEX idx_worlds_updated ON worlds(updated_at, id);
-CREATE INDEX idx_world_preset ON worlds(default_preset_id);
-CREATE INDEX idx_world_model ON worlds(default_api_model_config_id);
-CREATE INDEX idx_world_tags_name ON world_tags(name, world_id);
-CREATE INDEX idx_presets_type_created ON presets(type, created_at, id);
-CREATE INDEX idx_sessions_world_updated ON sessions(world_id, updated_at, id);
-CREATE INDEX idx_sessions_updated ON sessions(updated_at, id);
-CREATE INDEX idx_session_preset ON sessions(narrative_preset_ref);
-CREATE INDEX idx_session_model ON sessions(model_ref);
-CREATE INDEX idx_session_reply_preset ON sessions(reply_preset_ref);
-CREATE INDEX idx_entries_parent ON entries(session_id, parent_id);
-CREATE INDEX idx_entries_run ON entries(session_id, run_id, seq);
-CREATE INDEX idx_entries_role ON entries(session_id, role, seq);
-
-CREATE INDEX idx_worlds_created ON worlds(created_at, id);
-CREATE INDEX idx_entries_state_seq ON entries(session_id, seq) WHERE state IS NOT NULL;
-CREATE INDEX idx_presets_model ON presets(api_model_config_id);
-CREATE INDEX idx_world_reply_preset ON worlds(default_reply_assist_preset_id);
+const V17_ADD_TAGS = `ALTER TABLE api_model_configs ADD COLUMN task_tags_json TEXT NOT NULL DEFAULT '[]'
+  CHECK (json_valid(task_tags_json) AND json_type(task_tags_json) = 'array')`;
+const V17_SCHEMA_SQL = V16_SCHEMA_SQL + V17_ADD_TAGS;
+const V18_SESSION_MODEL = `
+  DROP INDEX idx_session_model;
+  ALTER TABLE sessions DROP COLUMN model_ref;
+  ALTER TABLE sessions ADD COLUMN model_ref TEXT GENERATED ALWAYS AS
+    (json_extract(runtime_config,'$.api_model_config_id')) VIRTUAL REFERENCES api_model_configs(id) ON DELETE RESTRICT;
+  CREATE INDEX idx_session_model ON sessions(model_ref);
 `;
+const SCHEMA_SQL = V17_SCHEMA_SQL + ';' + V18_SESSION_MODEL;
 
-// One unreleased schema: older databases are rejected without migration or reset.
-function expectedObjects() {
+function expectedObjects(schema: string) {
   const reference = new DatabaseSync(':memory:');
   try {
-    reference.exec(SCHEMA_SQL);
+    reference.exec(schema);
     return new Map(reference.prepare("SELECT name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'")
       .all().map(row => [String(row.name), String(row.sql)]));
   } finally { reference.close(); }
 }
-const expectedSchema = expectedObjects();
+const expectedSchema = expectedObjects(SCHEMA_SQL);
 const normalizeSql = (sql: string) => sql.replace(/\s+/g, ' ').trim().toLowerCase();
 
 function inspectDatabase(db: DatabaseSync) {
@@ -182,16 +44,61 @@ function isEmpty(info: ReturnType<typeof inspectDatabase>) {
   return info.version === 0 && info.applicationId === 0 && info.objects.length === 0;
 }
 
-function assertCompatible(info: ReturnType<typeof inspectDatabase>) {
-  if (info.version !== DATABASE_VERSION || info.applicationId !== DATABASE_APPLICATION_ID) {
+function assertCompatible(info: ReturnType<typeof inspectDatabase>, version = DATABASE_VERSION, schema = expectedSchema) {
+  if (info.version !== version || info.applicationId !== DATABASE_APPLICATION_ID) {
     throw new Error('SERVER_DATABASE_INCOMPATIBLE: expected an independent V2 database at version '
-      + DATABASE_VERSION + ', found version ' + info.version + ' (application_id=' + info.applicationId
+      + version + ', found version ' + info.version + ' (application_id=' + info.applicationId
       + '). Choose a V2 data directory; the existing database was not migrated or reset.');
   }
-  if (info.objects.length !== expectedSchema.size || info.objects.some(row =>
-    !expectedSchema.has(String(row.name))
-    || normalizeSql(String(row.sql)) !== normalizeSql(expectedSchema.get(String(row.name))!))) {
+  if (info.objects.length !== schema.size || info.objects.some(row =>
+    !schema.has(String(row.name))
+    || normalizeSql(String(row.sql)) !== normalizeSql(schema.get(String(row.name))!))) {
     throw new Error('SERVER_DATABASE_SCHEMA_MISMATCH: the V2 schema is incomplete or different; no automatic repair was performed');
+  }
+}
+
+/** Explicit offline upgrade. Snapshot source data, tags and schema version commit together. */
+export function upgradeModelConfigTags(db: DatabaseSync, resolveTags: (providerId: string, modelId: string) => readonly string[] | null): number {
+  db.exec('PRAGMA foreign_keys=ON; BEGIN IMMEDIATE');
+  try {
+    const info = inspectDatabase(db);
+    let updated = 0;
+    if (info.version === 16) {
+      assertCompatible(info, 16, expectedObjects(V16_SCHEMA_SQL));
+      db.exec(V17_ADD_TAGS);
+      const update = db.prepare('UPDATE api_model_configs SET task_tags_json=? WHERE id=?');
+      for (const row of db.prepare('SELECT id,provider_id,model_id FROM api_model_configs').all()) {
+        const tags = resolveTags(String(row.provider_id), String(row.model_id)) ?? [];
+        update.run(JSON.stringify(tags), String(row.id));
+        updated++;
+      }
+      if (db.prepare('PRAGMA foreign_key_check').get()) throw new Error('SERVER_DATABASE_FOREIGN_KEY_MISMATCH');
+      db.exec('PRAGMA user_version=17');
+    }
+    assertCompatible(inspectDatabase(db), 17, expectedObjects(V17_SCHEMA_SQL));
+    db.exec('COMMIT');
+    return updated;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+export function upgradeSessionModelBinding(db: DatabaseSync): void {
+  db.exec('PRAGMA foreign_keys=ON; BEGIN IMMEDIATE');
+  try {
+    const info = inspectDatabase(db);
+    if (info.version === 17) {
+      assertCompatible(info, 17, expectedObjects(V17_SCHEMA_SQL));
+      db.exec(V18_SESSION_MODEL);
+      if (db.prepare('PRAGMA foreign_key_check').get()) throw new Error('SERVER_DATABASE_FOREIGN_KEY_MISMATCH');
+      db.exec('PRAGMA user_version=18');
+    }
+    assertCompatible(inspectDatabase(db));
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
   }
 }
 

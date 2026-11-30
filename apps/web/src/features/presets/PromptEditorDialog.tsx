@@ -27,8 +27,8 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
   const {t} = useTranslation('presets');
   const textVariables = [
   ['system.language', t('presets:applicationLanguage')],
-  ['user', t('currentPlayerName')],
-  ['persona.content', t('playerPersona')],
+  ['user.name', t('currentUserCharacterName')],
+  ['persona.content', t('userPersona')],
   ['characters.content', t('loadedCharacters')],
   ['world.lore', t('activeLorebook')],
   ['history.summary', t('existingSummary')],

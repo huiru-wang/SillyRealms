@@ -32,15 +32,15 @@ export function createDeletePreset(
   return (id: string) => transaction(() => {
     const locations: string[] = [];
     if (settings.getOptional()?.defaultPresetId === id) locations.push('应用设置中的默认预设');
-    if (settings.getOptional()?.defaultReplyAssistPresetId === id) locations.push('应用设置中的 AI 帮答预设');
+    if (settings.getOptional()?.defaultReplyAssistPresetId === id) locations.push('应用设置中的帮答预设');
     const worldRefs = worlds.listUsingDefaultPreset(id);
     if (worldRefs.length) locations.push('世界卡' + referenceNames(worldRefs) + '的默认预设');
     const worldReplyRefs = worlds.listUsingDefaultPreset(id, 'reply_assist');
-    if (worldReplyRefs.length) locations.push('世界卡' + referenceNames(worldReplyRefs) + '的 AI 帮答预设');
+    if (worldReplyRefs.length) locations.push('世界卡' + referenceNames(worldReplyRefs) + '的帮答预设');
     const sessionRefs = sessions.listUsingPreset(id);
     if (sessionRefs.length) locations.push('会话' + referenceNames(sessionRefs) + '的叙事预设');
     const replyRefs = sessions.listUsingPreset(id, 'reply_assist');
-    if (replyRefs.length) locations.push('会话' + referenceNames(replyRefs) + '的 AI 帮答预设');
+    if (replyRefs.length) locations.push('会话' + referenceNames(replyRefs) + '的帮答预设');
     if (locations.length) throw new AppError('REFERENCE_CONFLICT', locations.join('；'));
     if (!presets.delete(id)) throw new AppError('PRESET_NOT_FOUND');
   });

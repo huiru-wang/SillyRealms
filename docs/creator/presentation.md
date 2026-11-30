@@ -61,7 +61,7 @@ export default function MyStage() {
 
 片段合并到 `data`，保留原有组件。打包、导入并进入新会话，应该同时看到银币和官方正文。平台仍负责输入框、会话设置和事件同步，无需作者另建一套发送栏。
 
-缺省舞台由官方组件包提供。自定义舞台可从同一包导入阅读器和独立的行动建议组件。见 [作者部件](../sdk/components.md)。
+缺省舞台由官方组件包提供。自定义舞台可从同一包导入阅读器和独立的行动建议组件。见 [作者部件](../sdk/07-components.md)。
 
 指定的舞台组件必须已登记；新卡引用不存在的组件会在导入时拒绝。已登记组件编译或运行失败会显示错误，不能依赖静默回退。
 
@@ -97,7 +97,7 @@ export default function Introduction() {
 
 `groups[0]` 是第一个捕获组，整段命中内容在 `match`。消息展示替换不会改写已保存正文，也不会更新银币或任务。想存剧情事实，应使用状态更新。
 
-JSON 中的反斜线需要转义；可先复制示例规则再改场景键。完整参数和 Markdown/HTML 替换方式见[消息组件参考](../sdk/components.md#消息组件与-messagecomponentprops)。
+JSON 中的反斜线需要转义；可先复制示例规则再改场景键。完整参数和 Markdown/HTML 替换方式见[消息组件参考](../sdk/06-rendering.md#消息替换组件)。
 
 ## 4. 按钮填入行动草稿
 
@@ -119,7 +119,7 @@ export default function MyStage() {
 
 点击后草稿被替换，玩家可以修改再发送。所有按钮等宽单行，溢出时横滑；组件只在会话中声明。按钮直接发送消息会发起一次真实模型调用，只有作品明确需要这种交互时才使用 send。
 
-这里是作者声明的输入区快捷按钮，与模型生成的行动建议分别管理。行动建议视图用 `useSRActionSuggestions()` 读取只含 items 的数据，由作者选择普通 `session.setDraft(text)` 或 `session.send(text)`；不需要正文正则、专用注册字段或建议事件订阅。直接 send 不先写草稿，也不会清除现有草稿。宿主负责进入、刷新、重连时从已有历史恢复，组件不自行查历史。
+这里是作者声明的输入区快捷按钮，与模型生成的行动建议分别管理。行动建议视图用 `useSRActionSuggestions()` 读取 items、loading 和 error，由作者选择普通 `session.setDraft(text)` 或 `session.send(text)`；不需要正文正则、专用注册字段或建议事件订阅。直接 send 不先写草稿，也不会清除现有草稿。行动建议 Hook 会在连接建立后查询最新一轮；自定义阅读器通过 runs.query 读取要展示的轮次。
 
 ## 组件编写约束
 

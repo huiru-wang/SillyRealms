@@ -1,12 +1,23 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import assistPreset from '../../../data/initial/presets/标准帮答.json' with {type:'json'};
 import standardPreset from '../../../data/initial/presets/标准叙事.json' with {type:'json'};
-import {fromServer,presetInput,getPresetValidationError} from '../src/features/presets/adapter.ts';
+import {fromServer,presetInput,getPresetValidationError,presetsByLastUpdate} from '../src/features/presets/adapter.ts';
 
 const detail=()=>({
  id:'preset',revision:4,type:'narrative',name:'Story',description:'',createdAt:1,updatedAt:1,
  config:{schemaVersion:1,contextStrategy:{strategy:'sliding_window',maxContextTokens:100,maxOutputTokens:20,summaryPrompt:''},modelParameters:{thinkingEnabled:false},
  nodes:['main','personaInfo','characterInfo','worldInfo','worldState','chatHistory','userInput'].map(id=>({id,name:id,kind:'system',role:id==='chatHistory'?'auto':id==='userInput'?'user':'system',enabled:true,prompt:''}))},
+});
+
+test('preset shortcuts follow saved updates across both catalogs, including two of the same type',()=>{
+ const story={id:'story',type:'narrative',updatedAt:2};
+ const assists=[{id:'b',type:'reply_assist',updatedAt:4},{id:'a',type:'reply_assist',updatedAt:4}];
+ const shortcuts=()=>presetsByLastUpdate([story],assists).slice(0,2).map(item=>item.id);
+ assert.deepEqual(shortcuts(),['a','b']);
+ story.updatedAt=5;
+ assert.deepEqual(shortcuts(),['story','a']);
+ assert.deepEqual(assists.map(item=>item.id),['b','a']);
 });
 
 test('editing does not fill an unspecified temperature or leak revision into editable content',()=>{
@@ -15,6 +26,15 @@ test('editing does not fill an unspecified temperature or leak revision into edi
  assert.equal(draft.revision,4);assert.equal(input.name,'Changed');
  assert.equal(Object.hasOwn(input.config.modelParameters,'temperature'),false);
  assert.equal(Object.hasOwn(input,'revision'),false);assert.equal(Object.hasOwn(input,'id'),false);
+});
+test('reply assist edits and exports only the output budget',()=>{
+ const draft=fromServer({...detail(),...assistPreset});
+ assert.equal(Object.hasOwn(draft,'maxContextTokens'),false);
+ assert.equal(getPresetValidationError(draft),null);
+ draft.maxOutputTokens=768;
+ assert.deepEqual(presetInput(draft).config.contextStrategy,{...assistPreset.config.contextStrategy,maxOutputTokens:768});
+ draft.maxOutputTokens=0;
+ assert.ok(getPresetValidationError(draft));
 });
 test('thinking depth round-trips all standard choices and stays optional for existing presets',()=>{
  const legacy=fromServer(detail());

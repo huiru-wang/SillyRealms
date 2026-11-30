@@ -62,7 +62,9 @@ const boundaries = {
     const isContext = localPath.startsWith('usecases/context/');
     const isDatabase = localPath.startsWith('infrastructure/database/');
     const isInfrastructure = localPath.startsWith('infrastructure/');
-    const isPi = localPath.startsWith('infrastructure/pi/');
+    const adapters = 'infrastructure/model/adapters/';
+    const isAdapter = localPath.startsWith(adapters);
+    const isPi = localPath.startsWith(adapters + 'pi/');
     const isModel = localPath.startsWith('infrastructure/model/');
     const isServer = localPath === 'server.ts';
     const privateImports = new Set();
@@ -106,7 +108,7 @@ const boundaries = {
       if (repository && node.specifiers) {
         for (const specifier of node.specifiers) privateImports.add(specifier.local.name);
       }
-      if (target.startsWith('infrastructure/pi/') && !isPi && !composition.has(localPath)) {
+      if (target.startsWith(adapters) && !isAdapter && !composition.has(localPath)) {
         context.report({ node, messageId: 'adapter' });
         return;
       }
@@ -119,7 +121,7 @@ const boundaries = {
         context.report({ node, messageId: 'infrastructure' });
         return;
       }
-      if (((isPi || isModel) && /^infrastructure\/(?:database|events)\//.test(target))
+      if ((isModel && /^infrastructure\/(?:database|events)\//.test(target))
         || (isModule && target.startsWith('infrastructure/model/') && (!typesOnly || names.includes('ModelClient')))) {
         context.report({ node, messageId: 'pi' });
         return;

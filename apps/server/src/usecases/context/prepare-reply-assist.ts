@@ -45,7 +45,7 @@ export function prepareReplyAssistContext(deps: ReplyAssistSources, input: Reply
 
   const compile = (start: number, summary: string) => {
     const history = projectHistory(messages.slice(start));
-    const materials = selectNarrativeMaterials({ locale, world, views, playerId: session.userCharacterId,
+    const materials = selectNarrativeMaterials({ locale, world, views, userCharacterId: session.userCharacterId,
       history, summary, inputText: input.draftText }, deps.state);
     const result: ModelMessage[] = [];
     for (const node of preset.config.nodes) {

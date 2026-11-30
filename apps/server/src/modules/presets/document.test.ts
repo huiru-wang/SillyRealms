@@ -9,6 +9,17 @@ beforeEach(() => { db = openDatabase(':memory:'); presets = new PresetService(db
 afterEach(() => db.close());
 
 describe('portable preset documents', () => {
+  it.each(['narrative', 'reply_assist'] as const)('rejects the bare name variable on %s import and update', type => {
+    const document = presets.getDefault(type);
+    const saved = presets.create(document);
+    for (const prompt of ['{{user}}', '{{ user }}']) {
+      document.config.nodes[0]!.prompt = prompt;
+      expect(() => presets.importDocument(document)).toThrow('{{user.name}}');
+      expect(() => presets.update(saved.id, { config: document.config })).toThrow('{{user.name}}');
+    }
+    expect(presets.require(saved.id).revision).toBe(saved.revision);
+  });
+
   it('imports a validated document and chooses the first available name suffix', () => {
     const document = presets.toDocument({ ...presets.getDefault(), name: 'Imported' });
     const first = presets.importDocument(document), second = presets.importDocument(document), third = presets.importDocument(document);

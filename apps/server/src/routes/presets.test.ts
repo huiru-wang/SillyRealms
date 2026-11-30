@@ -49,10 +49,10 @@ describe('preset HTTP operations', () => {
     services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'm', credentialRef: 'ref' });
     const world = services.worlds.create({
       id: 'world', name: '小饭馆', specVersion: '0.2', publication: worldPublication(), defaultPresetId: preset.id,
-      characters: [{ id: 'player', name: '掌柜', player_selectable: true }],
+      characters: [{ id: 'traveler', name: '掌柜', user_selectable: true }],
       openings: [{ id: 'opening', name: '开局', content: '开门' }],
     });
-    const session = { worldId: world.id, userCharacterId: 'player', runtimeConfig: { narrativePresetId: preset.id, apiModelConfigId: 'model' } };
+    const session = { worldId: world.id, userCharacterId: 'traveler', runtimeConfig: { narrativePresetId: preset.id, apiModelConfigId: 'model' } };
     services.sessions.create({ ...session, id: 'unnamed' });
     services.sessions.create({ ...session, id: 'morning', title: '早市' });
     services.sessions.create({ ...session, id: 'market', title: '早市' });
@@ -79,14 +79,14 @@ describe('preset HTTP operations', () => {
     const reply = services.presets.create({ ...services.presets.getDefault('reply_assist'), name: 'World reply' });
     const world = services.worlds.create({
       name: '小饭馆', specVersion: '0.2', publication: worldPublication(), defaultReplyAssistPresetId: reply.id,
-      characters: [{ id: 'player', name: '掌柜', player_selectable: true }],
+      characters: [{ id: 'traveler', name: '掌柜', user_selectable: true }],
       openings: [{ id: 'opening', name: '开局', content: '开门' }],
     });
     const remove = () => app.request(base + '/' + reply.id, { method: 'DELETE' });
     const blocked = await remove();
     expect(blocked.status).toBe(409);
     expect(await blocked.json()).toMatchObject({
-      errorCode: 'REFERENCE_CONFLICT', errorMessage: expect.stringContaining('世界卡“小饭馆”的 AI 帮答预设'),
+      errorCode: 'REFERENCE_CONFLICT', errorMessage: expect.stringContaining('世界卡“小饭馆”的帮答预设'),
     });
     expect(services.presets.require(reply.id).id).toBe(reply.id);
     services.worlds.updateManagement(world.id, { defaultReplyAssistPresetId: null, expectedRevision: world.revision });
@@ -100,7 +100,7 @@ describe('preset HTTP operations', () => {
     expect(created.status).toBe(201);
     expect(await created.json()).toEqual({
       success: true, errorCode: null, errorMessage: '',
-      data: { item: { ...input, revision: 1, createdAt: expect.any(Number), updatedAt: expect.any(Number) } },
+      data: { item: { ...input, apiModelConfigId: null, revision: 1, createdAt: expect.any(Number), updatedAt: expect.any(Number) } },
     });
     expect(services.presets.require('story').config).toMatchObject({
       schemaVersion: 1, nodes: input.config.nodes,
@@ -114,6 +114,7 @@ describe('preset HTTP operations', () => {
     expect(page).toEqual({
       items: [{
         id: 'story', revision: 1, type: 'narrative', name: 'Story', description: input.description,
+        apiModelConfigId: null, apiModelConfigName: null,
         createdAt: expect.any(Number), updatedAt: expect.any(Number),
       }],
       hasMore: false, nextCursor: null,

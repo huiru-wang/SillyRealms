@@ -46,7 +46,6 @@ test(
       events,
       modelClient: {
         resolve: () => model,
-        listProviders: () => [],
         assertMessageOrder: () => {},
         async *stream() {
           attempt++;
@@ -106,12 +105,11 @@ test(
       const { item: configured } = await request('v1/sessions/' + item.id, {
         method: 'PATCH',
         body: JSON.stringify({
-          runtimeConfig: { characterSprites: false, actionSuggestions: true, replyAssist: false },
+          runtimeConfig: { actionSuggestions: true },
         }),
       });
-      const { characterSprites, actionSuggestions, replyAssist } = configured.runtimeConfig;
-      const flags = { characterSprites, actionSuggestions, replyAssist };
-      assert.deepEqual(flags, { characterSprites: false, actionSuggestions: true, replyAssist: false });
+      const flags = configured.capabilities;
+      assert.deepEqual(flags, { characterSprites: true, actionSuggestions: true });
       const stored = await request('v1/sessions/' + item.id);
       assert.deepEqual(stored.item.runtimeConfig, configured.runtimeConfig);
       const ops = sessionOperations(item.id, worldId, () => flags, request);

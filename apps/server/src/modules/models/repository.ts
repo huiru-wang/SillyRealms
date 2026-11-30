@@ -1,9 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { taskTagsSchema, type ModelTaskTag } from '../../lib/model-task-tags.js';
 import type { ModelValue } from './types.js';
 
 export type StoredModelConfig = {
   id: string;
   name: string;
+  task_tags: ModelTaskTag[];
   provider_id: string;
   model_id: string;
   credential_ref: string;
@@ -15,6 +17,7 @@ function decode(row: Record<string, unknown>): StoredModelConfig {
   return {
     id: String(row.id), name: String(row.name), provider_id: String(row.provider_id),
     model_id: String(row.model_id), credential_ref: String(row.credential_ref),
+    task_tags: taskTagsSchema.parse(JSON.parse(String(row.task_tags_json))),
     created_at: Number(row.created_at), updated_at: Number(row.updated_at),
   };
 }
@@ -28,6 +31,13 @@ export class ModelRepository {
     return row ? decode(row) : null;
   }
 
+  namesById(ids: readonly string[]): Map<string, string> {
+    if (!ids.length) return new Map();
+    const rows = this.db.prepare('SELECT id,name FROM api_model_configs WHERE id IN (SELECT value FROM json_each(?))')
+      .all(JSON.stringify(ids));
+    return new Map(rows.map(row => [String(row.id), String(row.name)]));
+  }
+
   list({ limit, offset }: { limit: number; offset: number }): StoredModelConfig[] {
     return this.db.prepare('SELECT * FROM api_model_configs ORDER BY name,id LIMIT ? OFFSET ?')
       .all(limit, offset).map(decode);
@@ -35,13 +45,13 @@ export class ModelRepository {
 
   create(id: string, value: ModelValue): void {
     const now = Date.now();
-    this.db.prepare('INSERT INTO api_model_configs(id,name,provider_id,model_id,credential_ref,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')
-      .run(id, value.name, value.providerId, value.modelId, value.credentialRef, now, now);
+    this.db.prepare('INSERT INTO api_model_configs(id,name,provider_id,model_id,credential_ref,task_tags_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)')
+      .run(id, value.name, value.providerId, value.modelId, value.credentialRef, JSON.stringify(value.taskTags), now, now);
   }
 
   update(id: string, value: ModelValue): void {
-    this.db.prepare('UPDATE api_model_configs SET name=?,provider_id=?,model_id=?,credential_ref=?,updated_at=? WHERE id=?')
-      .run(value.name, value.providerId, value.modelId, value.credentialRef, Date.now(), id);
+    this.db.prepare('UPDATE api_model_configs SET name=?,provider_id=?,model_id=?,credential_ref=?,task_tags_json=?,updated_at=? WHERE id=?')
+      .run(value.name, value.providerId, value.modelId, value.credentialRef, JSON.stringify(value.taskTags), Date.now(), id);
   }
 
   delete(id: string): boolean {

@@ -1,5 +1,6 @@
 # Server
 
+- 可扮演角色使用 `user_selectable`，姓名模板使用 `{{user.name}}`。角色和世界书正文（含未选择分支）、开局正文、状态说明及规则值静态校验裸姓名引用；主叙事和帮答预设使用同一姓名变量。立绘目录的 `userCharacterId` 为所选角色 ID。
 - 预设严格变量模式与世界卡宽容变量模式共用 Server 纯语法模块。作者正文条件由 lib/author-template.ts 统一解析与渲染，仅用于原始角色 content（含玩家身份）和世界书 content，主叙事与帮答共用。支持 {% if %}/{% elif %}/{% else %}/{% endif %}、32 层嵌套、256 个 if/elif 条件及 \{% 字面起始标记；条件复用 when 的语法校验与只读求值。导入和世界内容更新校验所有保留条件块，但不求值、不初始化状态、不拒绝未知普通 {{...}} 变量，并保留原始字符串。运行保留原有 load 与状态根选择；仅本候选实际编译的预设节点消费 persona.content、characters.content 或 world.lore 时惰性渲染对应作者材料，关闭/跳过节点和未引用变量不触发正文条件，启用的自定义节点同样可以消费，不能按固定节点 ID 判断。同一候选多次引用同一材料复用渲染结果。条件读取捕获 tip 的完整三域视图，状态插值沿用当前候选可见根；只求值必要条件、只渲染命中分支。条件失败必须中止准备并在 context.failed 诊断保留源字段和 1-based 行列，不能当 false 进入 else；主叙事沿用 invalid_context，不新增 SSE 诊断协议。预设节点继续严格变量语法，开局/presentation/历史/模型输出不执行作者条件。不改变 message 写授权、不回写世界卡、不再次解析填入值或已组装消息。
 
 - 本期在 modules/usecases 管理能力上实施叙事首版：SDK 无关模型流、可选一次滚动摘要或滑动窗口裁剪（pi 适配实现）、核心提示词编译、统一 SSE、提交/停止、消息独立持久化、目录和连通性检测。通过 narrative/postprocess 实施模型输出的 message 状态更新、行动建议与独立角色立绘；不设计 runtime、engine、通用任务、Agent/tool loop 或执行恢复。Web 与 Stage SDK 的 Run v16 适配在后续前端阶段完成。
@@ -11,7 +12,7 @@
 - Repository 仅由本模块 Service 使用，不依赖任何 Service、其他模块 Repository 或 usecase。SQL 包括查询/JOIN/存在性检查只碰本模块属主表或列：presets→presets，models→api_model_configs，settings→app_settings，worlds→worlds/world_tags，sessions→sessions/entries/runs。
 - State 无表、无 Repository，StateService 负责 scope 读取、消息前驱继承、目标根校验及字段更新候选快照，不执行持久化或事务。公开查询和更新由 state 用例编排跨域读取并通过 World/Session Service 持久化；更新的每项读取、计算及写入分别处于独立同步事务。worlds.state、sessions.state、entries.state 的 SQL 始终归表属主。普通内容更新不能覆盖运行 state。内部 getViews/evaluateWhen 继续用于叙事，不提供聚合 views HTTP。
 - 连接由启动方创建和关闭，所有 Repository 借用同一连接；Service 仅在构造时把连接传给私有 Repository，不保留连接、不写 SQL、不执行事务。usecase 只接收装配方绑定好的 TransactionRunner，不接收原始连接。
-- database、cache、events、model 契约与 pi 适配统一位于 infrastructure。业务和路由仅依赖 infrastructure/model 自有 ModelClient/消息/目录/用量/原因类型；SDK 导入限于 infrastructure/pi，具体 PiClient 仅在装配选择。pi/model 不反向依赖 modules/usecases/HTTP/数据库/EventHub。ESLint 同时约束 SDK 类型泄漏和具体适配器依赖。
+- database、cache、events、model 契约与 pi 适配统一位于 infrastructure。业务和路由仅依赖 infrastructure/model 自有 ModelClient/消息/目录/用量/原因类型；SDK 导入限于 infrastructure/model/adapters/pi，具体 PiClient 仅在装配选择。pi/model 不反向依赖 modules/usecases/HTTP/数据库/EventHub。ESLint 同时约束 SDK 类型泄漏和具体适配器依赖。
 - 叙事校验后立即保存 user，模型准备或生成失败不回滚。assistant 的 content/reasoning_content/tool_calls 完整或部分公开快照独立保存，只有推理或工具请求也保留；完全没有公开内容不造空助手。历史仅投影可见正文，不把推理/工具参数用于提示词或材料激活。用户与 running Run 原子受理，助手、能力、计量与终态原子结算，seq/tip 随所属事务推进，迟到输出丢弃，正常关机先结算再关库。
 - 跨模块写入及跨模块事务边界归 usecases；本域必要的多条 SQL 原子操作留在 Repository，例如世界内容+标签、entry追加+tip推进。database 负责 DDL/结构事务，显式维护 updated_at，不新增触发器。
 - infrastructure/database/transaction.ts 的回调必须同步，不接受 Promise。事务中不做文件/网络/模型调用；文件与 DB 用暂存、发布、清理/补偿协调，不宣称强原子性。代表提交成功的事件在成功提交后发布。
@@ -28,7 +29,7 @@
 - 会话路由先经 SessionService 检查真实会话，再执行可选 canAccessSession；等待后先检查关闭信号，再确认会话仍存在。访问适配器不能代替会话存在性检查。
 - 普通 HTTP 统一 `{ success, errorCode, errorMessage, data }`，错误集中 errors.ts 映射并保留正确状态码；未知异常不泄漏 SQL、路径或堆栈。SSE/文件下载保留原始正文，传输开始前错误仍用 JSON 失败包络。
 - routes 使用 http/response.ts，HTTP 正文/query/游标处理留在传输层，业务校验留在 Service。跨模块列表/详情展示投影由 route 调公开 Service 组合。接口契约见 `../../docs/runtime/server-http.md`。
-- 当前数据库 user_version=16，直接建立完整当前结构：世界 presentation_json 保存展示对象或 NULL，publication_json 为必填对象。只重开结构完全匹配的当前版本，所有旧版本明确拒绝且不迁移、不重置、不删除已有数据；新目录由启动 initialize 幂等安装当前格式内置内容。
+- 当前数据库 user_version=18，直接建立完整当前结构：世界 presentation_json 保存展示对象或 NULL，publication_json 为必填对象。只重开结构完全匹配的当前版本，启动拒绝旧版本。停服备份后可运行 pnpm db:upgrade-v17，将精确 v16 升至 v17 并回填模型任务标签，再以 pnpm db:upgrade-v18 升级 v17，保留会话显式模型并允许保存 null；新目录由启动 initialize 幂等安装当前格式内置内容。
 - 本轮仅做函数级测试、typecheck、lint，不启动真实服务或执行 HTTP/浏览器链路验证。函数测试使用内存或临时库、临时文件以及最小凭据替身，不访问真实 Keychain；架构测试检查入口/层级/SQL属主，类型测试检查 Reader 不具有写方法。关闭 HTTP/SSE 后再关库。
 
 ## 世界卡发行与 OTA
@@ -49,11 +50,11 @@
 ## Web 管理接口
 
 - 当前接入世界内容库、预设、模型配置、设置及基础会话。预设 CRUD 使用驼峰领域 config；文件导入导出协议由 presets codec 独立转换。列表返回摘要，详情按需加载；PATCH 必须带 expectedRevision，通过 Repository CAS 更新并递增 revision。
-- 模型目录由 infrastructure/pi 读取固定版本 SDK，按 provider 分组；公开 contextWindow/maxTokens/reasoning/thinkingLevelMap/thinkingLevels/api/input/promptCache 等安全元数据。有效思考档位使用 SDK helper；缓存保留时长为 SDK 最佳估计秒数，缺失用 null，不推断实际支持或保留承诺。不返回 SDK headers/baseUrl 或密钥。
+- 模型目录由 infrastructure/model/catalog 合并 Pi 的固定版本 SDK 投影及 adapters 下的服务商声明。列表与配置写入共用目录，按精确 providerId/modelId 匹配，重复登记报错。目录按 provider 分组；公开 contextWindow/maxTokens/reasoning/thinkingLevelMap/thinkingLevels/api/input/promptCache 等安全元数据。有效思考档位使用 SDK helper；缓存保留时长为 SDK 最佳估计秒数，缺失用 null，不推断实际支持或保留承诺。不返回 SDK headers/baseUrl 或密钥。
 - 预设采样字段在文件和存储间共用显式映射。主叙事与摘要使用同一轮快照中的 modelParameters，Pi 根据真实路由和有效模式逐项过滤。缺省不覆盖，显式零保留；能力未知或越出模型范围只忽略该项，不通过 onPayload 改写请求。
 - credentials 独立管理外部密钥存储，models 表只保存 credentialRef。model-config 用例协调写入、补偿和删除清理，按模型串行，不在 SQLite 事务内等待外部存储；HTTP 不接收引用或返回密钥，状态不冒充模型连通性验证。
 - 默认凭据适配器是 macOS Keychain，引用按 V2 dataRoot 隔离；不复用旧 Server 凭据命名空间，不增加明文降级存储。跨资源补偿不等于崩溃原子性。
-- 会话创建经 create-session 用例：要求 openingId，验证世界中的开局与可扮演角色，明确预设/模型引用；同一同步事务初始化 session/message 状态并保存首条 assistant entry、完成结果与 tip。开场 Run 的 capabilities 按最终 message 快照逐根记录成功更新，行动建议为空。global 保持当前值，opening.initial_state 只整项替换 message 根；正文将全部 {{user}} 一次性替换为角色名。开场不调用模型。成功仅发布 session.created，data 为 {sessionId,tipEntryId,timestamp,opening}，不发 run.* 或 state.changed。POST 返回 data:{item,opening:{runId,message}}，GET 仍为 data.item。更新不允许改变 worldId/userCharacterId，已有会话不自动补写。初始化直接调用属主服务，不嵌套会发布事件的写用例。
+- 会话创建经 create-session 用例：要求 openingId，验证世界中的开局与可扮演角色，明确预设/模型引用；同一同步事务初始化 session/message 状态并保存首条 assistant entry、完成结果与 tip。开场 Run 的 capabilities 按最终 message 快照逐根记录成功更新，行动建议为空。global 保持当前值，opening.initial_state 只整项替换 message 根；正文将全部 {{user.name}} 一次性替换为角色名。开场不调用模型。成功仅发布 session.created，data 为 {sessionId,tipEntryId,timestamp,opening}，不发 run.* 或 state.changed。POST 返回 data:{item,opening:{runId,message}}，GET 仍为 data.item。更新不允许改变 worldId/userCharacterId，已有会话不自动补写。初始化直接调用属主服务，不嵌套会发布事件的写用例。
 
 - 世界列表直接读取摘要并批量取标签，以 createdAt/id 游标分页；管理 PATCH 只接受名称、标签、默认配置、coverMosaicEnabled 及 expectedRevision，CAS 原子更新。coverMosaicEnabled 仅合并到 extensions_json.cover_mosaic_enabled 并保留其他扩展；该布尔键缺省 false，列表/详情投影且随世界卡导出，不新增世界物理列。不重写其他作者内容或运行状态。HTTP 不开放 POST /worlds 或作者内容编辑。
 - 组件读取复用 worlds/assets，path 优先且失败不回退 inline；按组件返回错误。API Origin 校验只信任服务同源和配置的 Web 来源，跨来源仅允许资源 GET/HEAD；这不是用户认证。
@@ -73,7 +74,8 @@
 - 上下文独立于 narrative，外部只经 usecases/context/index.ts 使用公开入口与类型。叙事 prepareContext 的业务输入只有 sessionId，signal/permit/progress 仅用于执行控制；不接收调用类型、runId、userEntryId、previousTipEntryId 或输入文本，也不保存用户消息。首次异步等待前同步捕获 session 的世界、完整立绘目录、预设、模型配置、完整历史、实际 tip 状态及应用设置 locale；prepareContext 完成准备并返回最终请求、激活状态根、后续 parentEntryId、已保存摘要回执及准备失败信息。成功 request.characterSpriteCatalog 始终携带捕获的完整目录，节点关闭也不丢失输出引用校验材料。外层 narrative 保留用户保存、会话运行锁、主模型、后处理和最终结算。
 - context/prepare.ts 组合阶段并经公开 SessionService 保存成功摘要；stages/compact 完成纯计划、旧摘要复用、必要摘要调用和最终候选复核，不写库、不认识 EventHub/SSE 或 run 终态。摘要通过窄端口调用；上下文进度 summary_started/summary_saved 由外层映射到 run.summarizing/run.summarized。PreparedContext 使用 ok/request 或 ok/failure.code，均携带 parentEntryId（捕获的实际 tip 或新摘要 ID；空会话/捕获前失败为 null）及可选摘要回执；凭据字节只在本轮 narrative 闭包内复用，不进入返回值。模型流收集、取消和原始调用指标归 infrastructure/model/collect.ts，不能依赖业务模块或叙事输出分离。
 - 每个压缩候选重新投影干净历史、激活材料、选择保留条目的旁注、组装实际模型消息并估算。不得假定估算随裁剪单调下降，不沿用初始候选的 activeRoots，不在估算后偷偷追加旁注。candidate.ts 组合场景候选评估，assemble 产出可直接调用模型的消息；lib 仅放模板、估算、预算计算。
-- 输入硬预算 min(preset.maxContextTokens, model.contextWindow-maxOutputTokens-1024)，软目标 60%。sliding_window 只裁剪完整 run；rolling_summary 保护最近 5 个历史 run，末尾普通消息为 user 时额外保护该完整 run，每次构建最多一次摘要。候选包含完整 entries，按自身消息顺序映射变量：仅尾部普通 user 移至 input.text；assistant 尾部（含空正文）或空会话保持原历史顺序，input.text 为空且 userInput 节点不输出包装文字。末尾 compaction 不作为普通消息判定。history.summary 恰好注入一次，history.messages 保持原角色。能力提示词只读取实际声明且 enabled=true 的节点，不补节点或默认正文、不转换旧预设变量；启用节点的空提示词在保存/导入时拒绝。worldState 是历史前的固定只读系统节点。stateUpdate 开启且有适用状态时才补历史更新旁注，且须有激活的消息根才构建更新指令、协议和写授权。{{state.update.message}} 只允许状态更新节点引用。characterSprite 的提示与历史来源均需要非空目录。正式变量 {{characterSprite.catalog}} 可在预设引用，但立绘条件不满足时值为空；模型目录只有角色/素材元数据和玩家角色 ID，不含资源地址。能力提示词禁止引用 input.text、history.messages 或 history.summary，编译失败明确报错。
+- 帮答预设仅配置最大输出 token。输入预算使用绑定模型 contextWindow 减 maxOutputTokens，按完整轮次裁剪。
+- 主叙事输入硬预算 min(preset.maxContextTokens, model.contextWindow-maxOutputTokens-1024)，软目标 60%。sliding_window 只裁剪完整 run；rolling_summary 保护最近 5 个历史 run，末尾普通消息为 user 时额外保护该完整 run，每次构建最多一次摘要。候选包含完整 entries，按自身消息顺序映射变量：仅尾部普通 user 移至 input.text；assistant 尾部（含空正文）或空会话保持原历史顺序，input.text 为空且 userInput 节点不输出包装文字。末尾 compaction 不作为普通消息判定。history.summary 恰好注入一次，history.messages 保持原角色。能力提示词只读取实际声明且 enabled=true 的节点，不补节点或默认正文、不转换旧预设变量；启用节点的空提示词在保存/导入时拒绝。worldState 是历史前的固定只读系统节点。stateUpdate 开启且有适用状态时才补历史更新旁注，且须有激活的消息根才构建更新指令、协议和写授权。{{state.update.message}} 只允许状态更新节点引用。characterSprite 的提示与历史来源均需要非空目录。正式变量 {{characterSprite.catalog}} 可在预设引用，但立绘条件不满足时值为空；模型目录只有角色/素材元数据和玩家角色 ID，不含资源地址。能力提示词禁止引用 input.text、history.messages 或 history.summary，编译失败明确报错。
 - model-notes 为按 entryId 关联的本次内存旁注，不修改正文或数据库。先选捕获历史中最近两条有可见正文的 assistant，再按预留助手 ID 批量读取对应 Run 能力；没有结果不向更早条目补足。每个裁剪候选按同一节点/材料条件选择来源。状态仅回填成功 updates 的 path/value/reason，建议仅回填有效 items，立绘仅回填 success/partial_success 的完整有效 items，不带状态或诊断。正文后空一行，按 state_update/action_suggestions/character_sprite 顺序追加本轮启用来源，各块间一个换行。启用来源无有效数据时状态用零行 JSONL、建议用 []、立绘用 <character_sprite></character_sprite>。立绘无结果、失败、损坏或读取/序列化异常也返回空标签，source 自身捕获错误，避免通用 catch 丢掉该块；关闭或无素材时连空块也不附。JSON 中的标签继续转义，历史空块不改写持久结果或触发通知。
 - 材料关键词和摘要只使用干净正文及适用摘要，旁注不参与激活和摘要；最终 assemble 才渲染到保留消息并计入输入预算。裁剪/摘要覆盖的条目旁注随之移除，不重复拼接，不重执行状态更新，不新增 notes 表、持久化 schema 或 contextEligible。正文编辑保留原 output，旁注表示当时的处理记录，不宣称已按新正文重算。
 - 仅摘要正常 stop、非空且无工具请求时产生摘要草稿；context 编排器在捕获的实际 tip 后追加 compaction，state=null，runId 从该 tip 派生；保存前同步复核 tip 和完整捕获原文指纹，变化返回 TIP_CONFLICT，不提交过期摘要。普通发送时仍与 user/assistant 同 run，保存完整文本、覆盖边界、sourceHash，并在同一事务写入 Run 内该摘要的 metrics。最终候选超限或编译失败不能丢失成功摘要草稿；保存成功后回传父 entry 和计量回执，即使准备最终失败也保留摘要。失败/取消摘要不保存、不计量；成功摘要未知 usage 为 null。

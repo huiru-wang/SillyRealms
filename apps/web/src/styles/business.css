@@ -49,7 +49,7 @@ a{color:inherit}.page a,.business-form a,.world-actions a{color:var(--accent)}bu
 /* Keep the cache rate in the same legend row; narrow panels scroll that row. */
 .host-usage-legend.cumulative{flex-wrap:nowrap;align-items:center;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;padding-bottom:2px}
 .host-usage-legend.cumulative>span{flex:none;white-space:nowrap}
-.host-usage-cache-hit{margin-left:auto;color:var(--text-secondary)}
+.host-usage-cache-hit{display:inline-block;font-size:var(--font-12);color:var(--text-secondary)}
 
 
 

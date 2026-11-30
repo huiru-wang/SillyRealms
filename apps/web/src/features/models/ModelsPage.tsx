@@ -3,7 +3,7 @@ import {useRef,useState} from 'react';
 import {Link,useNavigate,useParams} from 'react-router-dom';
 import {ArrowLeft,Check,KeyRound,LoaderCircle,Plus,Settings2,ShieldCheck,Star,Trash2} from 'lucide-react';
 import {PageHeader} from '../../components/ui/PageHeader';
-import {Input,Field} from '../../components/ui/Field';
+import {Badge,Input,Field} from '../../components/ui/Field';
 import {Select} from '../../components/ui/Select';
 import {Modal} from '../../components/ui/Modal';
 import {Button,IconButton} from '../../components/ui/Button';
@@ -11,11 +11,15 @@ import {api,ApiError,json} from '../../api';
 import {ErrorNotice,Loading} from '../../app/ui';
 import {useManagement} from '../../app/ManagementData';
 import {usePagedResource,useResource} from '../../data';
-import {changeProvider,findCatalogModel,keepsSavedSelection,modelDraft,modelDraftError} from './catalog';
+import {changeProvider,connectionName,findCatalogModel,keepsSavedSelection,modelDraft,modelDraftError} from './catalog';
 import {ModelMetadata} from './ModelMetadata';
 import {ModelConnectionTest} from './ModelConnectionTest';
 import type {ModelCatalog,ModelConfig,ModelDraft} from './types';
 import styles from './ModelsPage.module.css';
+
+function ModelTags({tags}:{tags:readonly string[]}) {
+ return tags.length ? <span className={styles.tags}>{tags.map(tag=><Badge key={tag}>{tag}</Badge>)}</span> : null;
+}
 
 export function ModelsPage(){
   const {t} = useTranslation('models');
@@ -46,7 +50,7 @@ export function ModelsPage(){
   if(validation){setError(validation);return;}
   pending.current=true;setBusy(true);
   try{
-   const body={name:draft.name.trim(),providerId:draft.providerId,modelId:draft.modelId,...(draft.apiKey.trim()?{apiKey:draft.apiKey.trim()}:{})};
+   const body={name:connectionName(draft,draftModel),providerId:draft.providerId,modelId:draft.modelId,...(draft.apiKey.trim()?{apiKey:draft.apiKey.trim()}:{})};
    const result=await api<{item:ModelConfig}>('v1/api-model-configs'+(draft.id?'/'+encodeURIComponent(draft.id):''),{method:draft.id?'PATCH':'POST',body:json(body)});
    setDraft(null);refreshModels();navigate('/models/'+encodeURIComponent(result.item.id));setFeedback('modelConfigurationSaved');
   }catch(reason){setError(reason instanceof Error?reason:t('couldNotSave'));}
@@ -77,6 +81,7 @@ export function ModelsPage(){
      {items.map(item=><Link key={item.id} to={'/models/'+encodeURIComponent(item.id)} className={styles.item} data-model-item={item.id} aria-current={selectedId===item.id?'page':undefined} onClick={()=>{setError('');setFeedback('');}}>
       <span className={styles.itemHeading}><strong title={item.name}>{item.name}</strong>{defaultId===item.id&&<span className={styles.defaultLabel}>{t('default')}</span>}</span>
       <span className={styles.itemMeta}>{item.providerId} / {item.modelId}</span>
+      <ModelTags tags={item.taskTags}/>
      </Link>)}
      {configs.page&&!items.length&&<div className={styles.empty}><KeyRound size={25}/><strong>{t('noModelConfigurationsYet')}</strong><Button onClick={openCreate}>{t('addYourFirstModel')}</Button></div>}
      {configs.page?.hasMore&&<Button disabled={configs.loading} onClick={()=>void configs.more()}>{t('loadMore')}</Button>}
@@ -88,7 +93,10 @@ export function ModelsPage(){
     {detail.error&&<ErrorNotice message={detail.error} onRetry={detail.reload}/>}
     {selected?<>
      <header className={styles.detailHeader}>
-      <div><h2>{selected.name}</h2><p>{selected.providerId}</p></div>
+      <div className={styles.detailTitle}>
+       <h2>{selected.name}</h2>
+       <ModelTags tags={selected.taskTags}/>
+      </div>
       <div className={styles.detailActions} role="group" aria-label={t('modelConfigurationActions')}>
        <ModelConnectionTest key={selected.id+":"+selected.updatedAt+":"+selected.credentialStatus} model={selected} disabled={busy||!!draft}/>
        <Button size="compact" icon={defaultId===selected.id?<Check size={16}/>:<Star size={16}/>} disabled={busy||!settings.value||defaultId===selected.id} aria-label={defaultId===selected.id?t('currentDefaultModel'):t('setAsDefaultModel')} title={defaultId===selected.id?t('currentApplicationDefaultModel'):t('useAsTheApplicationDefaultForWorlds')} onClick={()=>void selectDefault(selected.id)}>{defaultId===selected.id?t('currentDefault'):t('default')}</Button>
@@ -117,12 +125,12 @@ export function ModelsPage(){
    <div className="editor-form">
     <div className={styles.catalogFields}>
      {catalogStatus}
-     <Field label={t('provider')}><Select aria-label={t('provider')} disabled={busy||catalog.loading||!providers.length} value={draft.providerId} onChange={event=>{const providerId=event.target.value;setError('');setDraft(current=>current?changeProvider(current,providerId):null);}}>
+     <Field label={t('provider')}><Select searchable aria-label={t('provider')} disabled={busy||catalog.loading||!providers.length} value={draft.providerId} onChange={event=>{const providerId=event.target.value;setError('');setDraft(current=>current?changeProvider(current,providerId):null);}}>
       <option value="">{t('selectAProvider')}</option>
       {draft.providerId&&!draftProvider&&<option value={draft.providerId} disabled>{draft.providerId} ({catalog.value?t('notInCatalog'):t('saved')})</option>}
       {providers.map(provider=><option key={provider.providerId} value={provider.providerId}>{provider.name===provider.providerId?provider.name:provider.name+' · '+provider.providerId}</option>)}
      </Select></Field>
-     <Field label={t('model')}><Select aria-label={t('model')} disabled={busy||catalog.loading||!draftProvider?.models.length} value={draft.modelId} onChange={event=>{const selectedModelId=event.target.value;setError('');setDraft(current=>current?{...current,modelId:selectedModelId}:null);}}>
+     <Field label={t('model')}><Select searchable aria-label={t('model')} disabled={busy||catalog.loading||!draftProvider?.models.length} value={draft.modelId} onChange={event=>{const selectedModelId=event.target.value;setError('');setDraft(current=>current?{...current,modelId:selectedModelId}:null);}}>
       <option value="">{draft.providerId?t('selectAModel'):t('selectAProviderFirst')}</option>
       {draft.modelId&&!draftModel&&<option value={draft.modelId} disabled>{draft.modelId} ({catalog.value?t('notInCatalog'):t('saved')})</option>}
       {draftProvider?.models.map(model=><option key={model.modelId} value={model.modelId}>{model.name===model.modelId?model.name:model.name+' · '+model.modelId}</option>)}

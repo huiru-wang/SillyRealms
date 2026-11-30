@@ -1,7 +1,10 @@
 import type { TransactionRunner } from './infrastructure/database/transaction.js';
 import type { Services } from './services.js';
 import type { EventHub } from './infrastructure/events/event-hub.js';
-import { PiClient } from './infrastructure/pi/client.js';
+import { PiClient } from './infrastructure/model/adapters/pi/client.js';
+import { mosiModels } from './infrastructure/model/adapters/mosi.js';
+import { minimaxCnModels } from './infrastructure/model/adapters/minimax-cn.js';
+import { createModelCatalog } from './infrastructure/model/catalog.js';
 import type { ModelClient } from './infrastructure/model/client.js';
 import { createReplyAssist } from './usecases/reply-assist/index.js';
 import { createNarrativeUsecases } from './usecases/narrative/index.js';
@@ -17,9 +20,12 @@ import { createWorldUpdates } from './usecases/world-updates/index.js';
 import { createSessionUsecase } from './usecases/create-session.js';
 
 /** Application flows are composed here; no usecase opens or retains a database connection. */
-export function createUsecases({ services, transaction, events, modelClient = new PiClient() }: {
+export function createUsecases({ services, transaction, events, modelClient: suppliedClient }: {
   services: Services; transaction: TransactionRunner; events: EventHub; modelClient?: ModelClient;
 }) {
+  const pi = new PiClient();
+  const modelClient = suppliedClient ?? pi;
+  const catalog = createModelCatalog(pi, [mosiModels, minimaxCnModels]);
   const { worlds, sessions, presets, settings } = services;
   const importWorld = createImportWorld({ worlds, settings });
   const storageFailure = new AbortController();
@@ -30,8 +36,8 @@ export function createUsecases({ services, transaction, events, modelClient = ne
     replyAssist: createReplyAssist({ ...services, modelClient, events }),
     narrative: createNarrativeUsecases({ ...services, events, modelClient, transaction, onStorageFailure: error => storageFailure.abort(error) }),
     testModel: createTestModel({ models: services.models, credentials: services.credentials, modelClient }),
-    listProviders: () => modelClient.listProviders(),
-    modelConfigs: createModelConfigUsecases(services),
+    listProviders: catalog.listProviders,
+    modelConfigs: createModelConfigUsecases({ ...services, catalog }),
     initialize: createInitialize({ presets, settings, worlds, initializeComponents: services.components.initialize, initialWorlds: services.initialWorlds, importWorld, transaction }),
     state: createStateUsecase({ worlds, sessions, state: services.state, transaction, events, cache: services.cache }),
     deleteWorld: createDeleteWorld({ worlds, sessions, transaction, onWorldDeleted: worldUpdates.cancelForWorld }),

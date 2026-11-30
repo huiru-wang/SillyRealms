@@ -102,7 +102,7 @@ function PublicationContent({world,controller}:{world:WorldDetail;controller:Ret
       footer={selected?<>
         <Button disabled={applying} onClick={()=>{setSelected(null);controller.clearError();}}>{t('cancel')}</Button>
         <Button variant="primary" loading={applying} onClick={()=>void apply()}>{applying?t('publication.applying'):actionLabel}</Button>
-      </>:<Button onClick={close}>{t('common:closeDialog')}</Button>}>
+      </>:null}>
       <div className={styles.dialog}>
         {selected?<>
           <p>{t('publication.confirmCopy',{from:selected.from,to:selected.release.version})}</p>
