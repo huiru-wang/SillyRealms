@@ -177,14 +177,14 @@ export function PresetLibraryPage() {
     if (!preset) return;
     const from = preset.nodes.findIndex(node => node.id === id);
     const to = from + offset;
-    if (from < 0 || to < 0 || to >= preset.nodes.length || preset.nodes[from].kind !== 'text') return;
+    if (from < 0 || to < 0 || to >= preset.nodes.length || preset.nodes[from].kind === 'system') return;
     const next = [...preset.nodes];
     const [node] = next.splice(from, 1); next.splice(to, 0, node);
     update({ nodes: next });
     setStatus({key:'nodeMoved',values:{name:node.name,position:to+1}});
     setMenu(null);
     requestAnimationFrame(() => {
-      const moved = groupRef.current?.querySelector<HTMLElement>('[data-custom-node="' + CSS.escape(id) + '"]');
+      const moved = groupRef.current?.querySelector<HTMLElement>('[data-preset-node="' + CSS.escape(id) + '"]');
       moved?.querySelector<HTMLButtonElement>('button[data-node-drag-handle]')?.focus({ preventScroll: true });
       moved?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     });
@@ -264,7 +264,7 @@ export function PresetLibraryPage() {
       const nodes = preset.nodes.filter(node => node.id !== current.id);
       const item = preset.nodes.find(node => node.id === current.id);
       const targetIndex = nodes.findIndex(node => node.id === target.id);
-      if (item?.kind === 'text' && targetIndex >= 0) {
+      if (item && item.kind !== 'system' && targetIndex >= 0) {
         nodes.splice(targetIndex + (target.after ? 1 : 0), 0, item);
         update({ nodes }); setStatus({key:'nodeOrderUpdated'});
       }
@@ -282,7 +282,7 @@ export function PresetLibraryPage() {
     return <div className={styles.nodeRow} key={node.id} data-preset-node={node.id}
       data-custom-node={custom ? node.id : undefined} data-disabled={!node.enabled}
       data-dragging={dragId === node.id} data-drop={drop?.id === node.id ? (drop.after ? 'after' : 'before') : undefined}>
-      {custom ? <button type="button" className={styles.dragHandle} data-node-drag-handle aria-label={t('presets:dragNode',{name:node.name})} title={t('dragToReorderOrUseTheArrow')}
+      {custom || optional ? <button type="button" className={styles.dragHandle} data-node-drag-handle aria-label={t('presets:dragNode',{name:node.name})} title={t('dragToReorderOrUseTheArrow')}
         onPointerDown={event => beginDrag(event, node.id)}
         onKeyDown={event => {
           if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {event.preventDefault(); cancelCurrentDrag(); moveNode(node.id, event.key === 'ArrowUp' ? -1 : 1);}
@@ -301,12 +301,12 @@ export function PresetLibraryPage() {
       <div className={styles.menuAnchor} data-preset-menu>
         <IconButton size="compact" icon={<MoreHorizontal size={16}/>} aria-label={t('presets:moreNodeActions',{name:node.name})} aria-expanded={menu === menuKey} data-menu-trigger={menuKey} onClick={() => setMenu(menu === menuKey ? null : menuKey)}/>
         {menu === menuKey && <div ref={menuPanelRef} className={styles.menuPanel} role="group" aria-label={t('nodeActions')}>
-          {custom && <>
+          {(custom || optional) && <>
             <button type="button" autoFocus disabled={index === 0} onClick={() => moveNode(node.id, -1)}><ArrowUp size={14} />{t('moveUp')}</button>
             <button type="button" disabled={index === preset!.nodes.length - 1} onClick={() => moveNode(node.id, 1)}><ArrowDown size={14} />{t('moveDown')}</button>
             <div className={styles.menuDivider} />
           </>}
-          <button type="button" autoFocus={!custom} onClick={() => {focusMenuTrigger(menuKey); setMenu(null); openCustom(index);}}><Plus size={14} />{t('insertAbove')}</button>
+          <button type="button" autoFocus={!custom && !optional} onClick={() => {focusMenuTrigger(menuKey); setMenu(null); openCustom(index);}}><Plus size={14} />{t('insertAbove')}</button>
           <button type="button" onClick={() => {focusMenuTrigger(menuKey); setMenu(null); openCustom(index + 1);}}><Plus size={14} />{t('insertBelow')}</button>
           {custom && <>
             <div className={styles.menuDivider} />

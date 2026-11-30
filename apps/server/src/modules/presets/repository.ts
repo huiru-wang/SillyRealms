@@ -31,6 +31,11 @@ function decode(row: Record<string, unknown>): StoredPreset {
 export class PresetRepository {
   constructor(private readonly db: DatabaseSync) {}
 
+  firstLegacyPresetId(): string | undefined {
+    const row = this.db.prepare("SELECT id FROM presets WHERE json_extract(config_json, '$.schemaVersion')=1 LIMIT 1").get();
+    return row ? String(row.id) : undefined;
+  }
+
   removeReplyAssistInputLimits(): void {
     this.db.prepare(`UPDATE presets SET config_json=json_remove(config_json, '$.contextStrategy.maxContextTokens'),
       revision=revision+1, updated_at=?

@@ -206,7 +206,7 @@ describe('unified narrative events and independent persistence', () => {
     expect(finalMessage()).toEqual({ role: 'assistant', delta: {}, snapshot: snapshot('完整正文'), finish_reason: 'stop' });
     expect(runUsage(accepted.runId)).toEqual(wireUsage(usage));
     expect(stream).toHaveBeenCalledOnce();
-    expect(stream.mock.calls[0]![1].slice(0, -1).map(message => message.content)).toEqual(['玩家输入']);
+    expect(stream.mock.calls[0]![1].filter(message => message.role !== 'system').map(message => message.content)).toEqual(['玩家输入']);
     expect(services.state.getGlobal('world')).toEqual({ day: 1 });
     expect(services.state.getSession('session')).toEqual({ coins: 2 });
   });
@@ -264,7 +264,7 @@ describe('unified narrative events and independent persistence', () => {
     expect(history()[1]!.payload.message).toMatchObject(snapshot('', { reasoning_content: '已公开的思考' }));
     script([done('下一轮正文')]);
     expect((await submit('下一轮').finished).event).toBe('run.completed');
-    expect(stream.mock.calls[1]![1].slice(0, -1).map(message => [message.role, message.content])).toEqual([['user', '第一轮'], ['user', '下一轮']]);
+    expect(stream.mock.calls[1]![1].filter(message => message.role !== 'system').map(message => [message.role, message.content])).toEqual([['user', '第一轮'], ['user', '下一轮']]);
   });
 
   it('streams and saves tool requests, but ends without running a tool or issuing another model request', async () => {
@@ -323,7 +323,7 @@ describe('unified narrative events and independent persistence', () => {
     script([done('继续后的完整故事')]);
     const { accepted, finished } = submit('继续');
     expect(await finished).toMatchObject({ event: 'run.completed', data: { tipEntryId: accepted.assistantEntryId } });
-    expect(stream.mock.calls[1]![1].slice(0, -1).map(message => [message.role, message.content])).toEqual([
+    expect(stream.mock.calls[1]![1].filter(message => message.role !== 'system').map(message => [message.role, message.content])).toEqual([
       ['user', '上一轮输入'], ['assistant', withEmptyModelNotes('之前的半截故事')], ['user', '继续'],
     ]);
   });

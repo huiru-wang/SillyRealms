@@ -29,7 +29,7 @@ beforeEach(() => {
   db = openDatabase(':memory:'); dataRoot = mkdtempSync(join(tmpdir(), 'sr-context-api-'));
   services = createServices(db, dataRoot, memoryCredentials());
   const preset = narrativePreset();
-  preset.config.nodes.find(node => node.id === 'personaInfo')!.prompt = '{{persona.content}}';
+  preset.config.nodes.find(node => node.id === 'characterInfo')!.prompt = '{{characters["traveler"].content}}';
   services.presets.create({ ...preset, id: 'preset' });
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'original-reference' });
   services.worlds.create({
@@ -143,15 +143,15 @@ describe('public context preparation', () => {
   });
 
   it.each([
-    ['persona.content', 'personaInfo', 'characters[0].content'],
-    ['characters.content', 'characterInfo', 'characters[1].content'],
+    ['characters["traveler"].content', 'characterInfo', 'characters[0].content'],
+    ['characters["alice"].content', 'characterInfo', 'characters[1].content'],
     ['world.lore', 'worldInfo', 'lorebook.entries[0].content'],
   ] as const)('evaluates %s only when an enabled preset node actually references it', async (variable, builtinId, path) => {
     const source = "Role\n{% if state.message['missing'].value > 0 %}unreachable facts{% endif %}";
     services.worlds.update('world', {
       characters: [
-        { id: 'traveler', name: 'Traveler', user_selectable: true, content: variable === 'persona.content' ? source : 'Traveler facts' },
-        { id: 'alice', name: 'Alice', content: variable === 'characters.content' ? source : 'Alice facts' },
+        { id: 'traveler', name: 'Traveler', user_selectable: true, content: variable === 'characters["traveler"].content' ? source : 'Traveler facts' },
+        { id: 'alice', name: 'Alice', content: variable === 'characters["alice"].content' ? source : 'Alice facts' },
       ],
       lorebook: { entries: [{ id: 'facts', content: variable === 'world.lore' ? source : 'World facts' }] },
     });
@@ -398,6 +398,7 @@ describe('captured character sprite catalog', () => {
     ] });
     const config = services.presets.require('preset').config;
     config.nodes.find(node => node.id === 'characterSprite')!.enabled = enabled;
+    config.nodes.find(node => node.id === 'characterInfo')!.prompt = "{{characters['traveler'].sprites['default'].description}}";
     services.presets.update('preset', { config });
     const pending = prepareContext(dependencies, input());
     services.worlds.update('world', { characters: [
@@ -412,7 +413,7 @@ describe('captured character sprite catalog', () => {
         description: 'captured-description', asset: 'https://example.com/original.png',
       }]);
       const messages = prepared.request.messages.map(message => message.content).join('\n');
-      expect(messages.includes('captured-description')).toBe(enabled);
+      expect(messages).toContain('captured-description');
       expect(messages).not.toContain('later-description');
       expect(messages).not.toContain('https://example.com/original.png');
     });

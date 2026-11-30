@@ -117,7 +117,7 @@ describe('summary execution and accounting', () => {
     const summaryInput = JSON.parse(stream.mock.calls[0]![1][1]!.content);
     expect(summaryInput.messages).toHaveLength(5);
     expect(JSON.stringify(summaryInput)).not.toContain('Current input');
-    const generation = stream.mock.calls[1]![1].slice(0, -1).map(message => message.content);
+    const generation = stream.mock.calls[1]![1].slice(0, -3).map(message => message.content);
     expect(generation).toEqual(['summary', '继续', 'Recent 3', '继续', 'Recent 4', '继续', 'Recent 5', '继续', withEmptyModelNotes('Recent 6'), '继续', withEmptyModelNotes('Recent 7'), 'Current input']);
     expect(total()).toMatchObject({ knownUsage: { totalTokens: 50 } });
     expect(services.sessions.recordedUsage('session')).toMatchObject({ recordedRequestCount: 2, knownUsage: { totalTokens: 50 } });

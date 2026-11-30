@@ -1,3 +1,4 @@
+import { readCharacterVariable } from './lib/character-variable.js';
 import { DEFAULT_LOCALE } from '@sillyrealms/sdk/locale';
 import { AppError } from '../../errors.js';
 import { parsePromptTemplate } from '../../lib/prompt-template.js';
@@ -31,7 +32,11 @@ export function prepareReplyAssistContext(deps: ReplyAssistSources, input: Reply
   const world = deps.worlds.require(session.worldId);
   const locale = deps.settings.getOptional()?.locale ?? DEFAULT_LOCALE;
   const views = deps.state.getViews({ worldId: world.id, sessionId: session.id, entryId: session.tipEntryId });
-  const includeHistory = preset.config.nodes.some(node => node.id === 'chatHistory' && node.enabled);
+  const nodes = preset.config.nodes
+    .filter(node => node.enabled && (node.id !== 'sessionGoal' || session.runtimeConfig.replyAssistGoal.trim()))
+    .map(node => ({ role: node.role, segments: parsePromptTemplate(node.prompt, replyVariableNames) }));
+  const includeHistory = nodes.some(node => node.segments.some(part =>
+    part.type === 'variable' && (part.name === 'history.messages' || part.name === 'history.summary')));
   const entries = includeHistory ? deps.sessions.getHistory(session.id) : [];
   const messages = entries.filter(entry => entry.type === 'message');
   const boundaries = historyBoundaries(messages);
@@ -48,15 +53,15 @@ export function prepareReplyAssistContext(deps: ReplyAssistSources, input: Reply
     const materials = selectNarrativeMaterials({ locale, world, views, userCharacterId: session.userCharacterId,
       history, summary, inputText: input.draftText }, deps.state);
     const result: ModelMessage[] = [];
-    for (const node of preset.config.nodes) {
-      if (!node.enabled || (node.id === 'sessionGoal' && !session.runtimeConfig.replyAssistGoal.trim())) continue;
+    for (const node of nodes) {
       let text = '';
       const flush = () => {
         if (text.trim()) result.push({ role: node.role === 'auto' ? 'system' : node.role, content: text });
         text = '';
       };
-      for (const part of parsePromptTemplate(node.prompt, replyVariableNames)) {
+      for (const part of node.segments) {
         if (part.type === 'text') text += part.value;
+        else if (part.type === 'characters') text += readCharacterVariable(part, materials.characters);
         else if (part.type === 'state') text += readStateVariable(part, materials.records);
         else if (part.name === 'session.reply.assist.goal') text += session.runtimeConfig.replyAssistGoal;
         else {

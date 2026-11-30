@@ -334,9 +334,12 @@ describe('narrative postprocessing integration', () => {
     const sceneRecords = (prompt: string) => JSON.parse(prompt.split('【消息状态】')[1]!);
     expect(sceneRecords(facts)).toEqual([{ id: '世界', type: 'json', value: { ...scene, 当前地点: 'Robin主卧' },
       description: '场景时间与地点', rules: { '世界.当前时刻': '按经过的时长推进。' } }]);
-    const instructions = messages.at(-1)!.content;
-    expect(instructions).not.toContain('按经过的时长推进。');
-    expect(instructions.includes('state_update 使用 JSONL')).toBe(enabled);
+    const instructions = messages.find(message => message.content.startsWith('根据本轮实际发生的事件'));
+    expect(Boolean(instructions)).toBe(enabled);
+    if (enabled) {
+      expect(instructions?.content).toContain('<state_update>');
+      expect(instructions?.content).not.toContain('按经过的时长推进。');
+    }
     const arrivalHistory = messages.find(message => message.content.startsWith('阿柳走进主卧。'))!;
     expect(arrivalHistory.content.includes(stateBlock(JSON.stringify(arrival)))).toBe(enabled);
     const finalScene = { ...scene, 当前地点: 'Robin主卧', 当前时刻: enabled ? '23:15' : '23:00' };

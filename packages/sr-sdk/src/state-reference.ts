@@ -1,3 +1,4 @@
+import { SelectorCursor } from '#id-selector';
 import { isSafeStateKey, type StateScope } from '@sillyrealms/sdk/state-validation';
 
 export type StateReference = {
@@ -10,51 +11,29 @@ export type StateReference = {
 
 const fieldNames = new Set(['id', 'type', 'value', 'description', 'rules']);
 const identifier = /^[\p{ID_Start}_$][\p{ID_Continue}_$]*/u;
-const quoted = /^(?:"((?:[^"\\]|\\["'\\])*)"|'((?:[^'\\]|\\["'\\])*)')/u;
 
 /** Parse a bounded literal selector; quoted root IDs and nested property keys have separate semantics. */
 export function parseStateReference(source: string): StateReference {
   const invalid = (): never => { throw new Error('无效状态路径：' + source); };
-  const prefix = /^state\.(global|session|message)\[/u.exec(source);
+  const prefix = /^state\.(global|session|message)(?=\[)/u.exec(source);
   if (!prefix || source.length > 4096) return invalid();
-  let rest = source.slice(prefix[0].length).trimStart();
-  const consume = (token: string) => {
-    if (!rest.startsWith(token)) return false;
-    rest = rest.slice(token.length).trimStart();
-    return true;
-  };
-  const stringKey = () => {
-    const match = quoted.exec(rest);
-    if (!match) return invalid();
-    consume(match[0]);
-    return (match[1] ?? match[2]!).replace(/\\(["'\\])/gu, '$1');
-  };
-  const ids: string[] | '*' = consume('*') ? '*' : [];
-  let multiple = ids === '*';
-  if (ids !== '*') {
-    do {
-      const id = stringKey();
-      if (!isSafeStateKey(id)) return invalid();
-      if (ids.length) multiple = true;
-      if (!ids.includes(id)) ids.push(id);
-    } while (consume(','));
-  }
-  if (!consume(']')) return invalid();
+  const cursor = new SelectorCursor(source.slice(prefix[0].length), invalid);
+  const { ids, multiple } = cursor.selection(isSafeStateKey);
   const parts: (string | number)[] = [];
-  while (rest.length) {
-    if (consume('.')) {
-      const key = identifier.exec(rest)?.[0];
+  while (cursor.rest.length) {
+    if (cursor.consume('.')) {
+      const key = identifier.exec(cursor.rest)?.[0];
       if (!key) return invalid();
-      consume(key);
+      cursor.consume(key);
       parts.push(key);
-    } else if (consume('[')) {
-      const index = /^(?:0|[1-9]\d*)/u.exec(rest)?.[0];
+    } else if (cursor.consume('[')) {
+      const index = /^(?:0|[1-9]\d*)/u.exec(cursor.rest)?.[0];
       if (index !== undefined) {
-        consume(index);
+        cursor.consume(index);
         if (!Number.isSafeInteger(Number(index))) return invalid();
         parts.push(Number(index));
-      } else parts.push(stringKey());
-      if (!consume(']')) return invalid();
+      } else parts.push(cursor.stringKey());
+      if (!cursor.consume(']')) return invalid();
     } else return invalid();
     if (parts.length > 33) return invalid();
   }

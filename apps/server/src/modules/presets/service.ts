@@ -4,18 +4,17 @@ import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import { builtinPresets } from './default.js';
-import { resolvePostprocessPrompts } from './postprocess.js';
+import { capabilityEnabled } from './postprocess.js';
 import { loadInitialData, resourceError } from '../../infrastructure/initial-data/catalog.js';
 import { PresetRepository, type StoredPreset } from './repository.js';
 import { presetDocumentSchema, type PresetDocument, presetValueSchema } from './schema.js';
 import type { CreatePresetInput, Preset, PresetListOptions, PresetPage, PresetSummary, UpdatePresetInput } from './types.js';
 
 export type { CreatePresetInput, Preset, PresetListOptions, PresetPage, PresetSummary, UpdatePresetInput } from './types.js';
-export { replyVariableNames, parsePresetNodePrompt, postprocessNodeIds, systemVariableNames } from './schema.js';
+export { replyVariableNames, postprocessNodeIds, systemVariableNames } from './schema.js';
 export type { NarrativePresetConfig, PresetNode } from './schema.js';
 export type { PresetDocument } from './schema.js';
-export { characterSpriteAvailable, resolvePostprocessPrompts } from './postprocess.js';
-export type { PostprocessNodeId, PostprocessPrompts } from './postprocess.js';
+export { capabilityEnabled } from './postprocess.js';
 export type PresetReader = Pick<PresetService, 'get' | 'require' | 'list' | 'listPage' | 'getDefault' | 'characterSpritesEnabled'>;
 
 const presetType = z.enum(['narrative', 'reply_assist']);
@@ -71,6 +70,8 @@ export class PresetService {
   }
 
   ensureBuiltins(): string {
+    const legacy = this.#repository.firstLegacyPresetId();
+    if (legacy) throw new Error('预设 ' + legacy + ' 使用 v1。停服后运行 pnpm preset:upgrade-characters --db <数据库路径> 预检。');
     this.#repository.removeReplyAssistInputLimits();
     for (const [id, { file, value }] of this.#templates) {
       try {
@@ -111,7 +112,7 @@ export class PresetService {
 
   characterSpritesEnabled(id: string): boolean {
     const { config } = this.require(id, 'narrative');
-    return resolvePostprocessPrompts(config).characterSprite !== undefined;
+    return capabilityEnabled(config, 'characterSprite');
   }
 
   require<T extends Preset['type']>(id: string, expectedType: T): Extract<Preset, { type: T }>;

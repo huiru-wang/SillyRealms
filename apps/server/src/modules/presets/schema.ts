@@ -1,27 +1,16 @@
-import { AppError } from '../../errors.js';
 import { z } from 'zod';
 import { parsePromptTemplate } from '../../lib/prompt-template.js';
 
-export const systemNodeIds = ['main', 'personaInfo', 'characterInfo', 'worldInfo', 'worldState', 'chatHistory', 'userInput'] as const;
+export const systemNodeIds = ['main', 'characterInfo', 'worldInfo', 'worldState', 'chatHistory', 'userInput'] as const;
 export const postprocessNodeIds = ['stateUpdate', 'actionSuggestions', 'characterSprite'] as const;
 const builtinIds: readonly string[] = [...systemNodeIds, ...postprocessNodeIds];
 export const systemVariableNames = [
-  'system.language', 'user.name', 'persona.content', 'characters.content', 'world.lore',
+  'system.language', 'user.name', 'user.id', 'world.lore',
   'history.summary', 'history.messages', 'input.text', 'state.message', 'state.session', 'state.global',
-  'characterSprite.catalog',
 ] as const;
 
-/** State updates consume static protocol text; facts and rules belong to worldState. */
-export function parsePresetNodePrompt(nodeId: string, prompt: string) {
-  const segments = parsePromptTemplate(prompt, systemVariableNames);
-  if (nodeId === 'stateUpdate' && segments.some(part => part.type !== 'text')) {
-    throw new AppError('INVALID_NARRATIVE_TEMPLATE', '状态更新节点仅支持静态协议文本');
-  }
-  return segments;
-}
-
 export const presetNodeSchema = z.object({
-  id: z.string().trim().min(1),
+  id: z.string().trim().min(1).refine(id => id !== 'personaInfo', '用户信息已合并至角色信息'),
   name: z.string().trim().min(1),
   kind: z.enum(['system', 'postprocess', 'text']),
   role: z.enum(['system', 'user', 'assistant', 'auto']),
@@ -30,7 +19,7 @@ export const presetNodeSchema = z.object({
 }).strict();
 
 const configShape = z.object({
-  schemaVersion: z.literal(1),
+  schemaVersion: z.literal(2),
   nodes: z.array(presetNodeSchema),
   contextStrategy: z.object({
     strategy: z.enum(['rolling_summary', 'sliding_window']),
@@ -70,56 +59,33 @@ export const narrativeConfigSchema = configShape.superRefine(({ nodes, contextSt
     if (!reserved && (node.kind !== 'text' || node.role === 'auto'))
       invalid('自定义节点必须使用 text 类型及 system/user/assistant 消息角色', ['nodes', index]);
 
-    if (node.kind === 'postprocess' && node.enabled && !node.prompt.trim())
-      invalid('启用的能力节点提示词不能为空', ['nodes', index, 'prompt']);
-
-    let variables: string[];
-    try {
-      variables = parsePresetNodePrompt(node.id, node.prompt)
-        .flatMap(segment => segment.type === 'variable' ? [segment.name] : []);
-    }
+    try { parsePromptTemplate(node.prompt, systemVariableNames); }
     catch (error) {
       invalid(error instanceof Error ? error.message : '提示词模板无效', ['nodes', index, 'prompt']);
-      continue;
-    }
-    if (node.kind === 'postprocess' && variables.some(name =>
-      name === 'input.text' || name === 'history.messages' || name === 'history.summary'))
-      invalid('能力节点不能引用当前输入或历史消息/摘要', ['nodes', index, 'prompt']);
-    for (const [name, owner] of [['history.messages', 'chatHistory'], ['input.text', 'userInput']] as const) {
-      const count = variables.filter(value => value === name).length;
-      if (node.id === owner ? count !== 1 : count !== 0)
-        invalid(name + ' 必须且只能在 ' + owner + ' 节点中出现一次', ['nodes', index, 'prompt']);
     }
   }
 
-  const actual = nodes.filter(node => builtinIds.includes(node.id)).map(node => node.id);
-  const expected = [...systemNodeIds, ...postprocessNodeIds.filter(id => ids.includes(id))];
-  if (JSON.stringify(actual) !== JSON.stringify(expected))
-    invalid('系统节点必须保持既定相对顺序；自定义节点可以插入任意位置');
+  const actual = nodes.filter(node => node.kind === 'system').map(node => node.id);
+  if (JSON.stringify(actual) !== JSON.stringify(systemNodeIds))
+    invalid('系统节点必须保持既定相对顺序；能力节点和自定义节点可以插入任意位置');
 });
 
-const replyNodeIds = ['main', 'sessionGoal', 'personaInfo', 'characterInfo', 'worldInfo', 'currentState', 'chatHistory'];
-export const replyVariableNames = ['system.language', 'user.name', 'persona.content', 'characters.content', 'world.lore',
+const replyNodeIds = ['main', 'sessionGoal', 'characterInfo', 'worldInfo', 'currentState', 'chatHistory'];
+export const replyVariableNames = ['system.language', 'user.name', 'user.id', 'world.lore',
   'history.summary', 'history.messages', 'state.message', 'state.session', 'state.global', 'session.reply.assist.goal'] as const;
 
 const replyConfigSchema = configShape.extend({
   contextStrategy: configShape.shape.contextStrategy.omit({ maxContextTokens: true }).extend({ strategy: z.literal('sliding_window'), summaryPrompt: z.literal('').default('') }),
 }).superRefine(({ nodes }, context) => {
-  const invalid = (message: string) => context.addIssue({ code: 'custom', message, path: ['nodes'] });
+  const invalid = (message: string, path: (string | number)[] = ['nodes']) => context.addIssue({ code: 'custom', message, path });
   if (new Set(nodes.map(node => node.id)).size !== nodes.length) invalid('节点 ID 不能重复');
   if (nodes.filter(node => node.kind === 'system').map(node => node.id).join(',') !== replyNodeIds.join(',')) invalid('帮答系统节点顺序无效');
-  for (const node of nodes) {
+  for (const [index, node] of nodes.entries()) {
     if (replyNodeIds.includes(node.id)) {
       if (node.kind !== 'system' || node.role !== (node.id === 'chatHistory' ? 'auto' : 'system')) invalid('帮答系统节点角色无效');
     } else if (builtinIds.includes(node.id) || node.kind !== 'text' || node.role === 'auto') invalid('帮答自定义节点无效');
-    if (node.id === 'main' && (!node.enabled || !node.prompt.trim())) invalid('帮答主提示词必须启用且非空');
-    try {
-      const segments = parsePromptTemplate(node.prompt, replyVariableNames);
-      for (const name of ['history.summary', 'history.messages']) {
-        if (segments.filter(part => part.type === 'variable' && part.name === name).length !== (node.id === 'chatHistory' ? 1 : 0))
-          invalid(name + ' 必须且只能在聊天历史节点中出现一次');
-      }
-    } catch (error) { invalid(error instanceof Error ? error.message : '提示词模板无效'); }
+    if (node.id === 'main' && !node.enabled) invalid('帮答主提示词必须启用');
+    try { parsePromptTemplate(node.prompt, replyVariableNames); } catch (error) { invalid(error instanceof Error ? error.message : '提示词模板无效', ['nodes', index, 'prompt']); }
   }
 });
 

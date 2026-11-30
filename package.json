@@ -17,9 +17,10 @@
     "test:browser": "pnpm --filter @sillyrealms/web test:theme && pnpm --filter @sillyrealms/web test:visual",
     "typecheck": "pnpm --filter @sillyrealms/server typecheck && pnpm --filter @sillyrealms/web typecheck",
     "lint": "pnpm --filter @sillyrealms/server lint",
+    "preset:upgrade-characters": "pnpm --filter @sillyrealms/server exec tsx ../../scripts/upgrade-preset-characters.mts",
     "world:check": "pnpm --filter @sillyrealms/server exec tsx ../../scripts/world-card.mts check",
     "world:pack": "pnpm --filter @sillyrealms/server exec tsx ../../scripts/world-card.mts pack",
     "world:release": "pnpm --filter @sillyrealms/server exec tsx ../../scripts/release-world.ts",
-    "test:world-cards": "pnpm --filter @sillyrealms/server exec tsx --test ../../scripts/world-card.test.mts ../../scripts/release-world.test.mts ../../scripts/session-stage.test.mts"
+    "test:world-cards": "pnpm --filter @sillyrealms/server exec tsx --test ../../scripts/upgrade-preset-characters.test.mts ../../scripts/world-card.test.mts ../../scripts/release-world.test.mts ../../scripts/session-stage.test.mts"
   }
 }

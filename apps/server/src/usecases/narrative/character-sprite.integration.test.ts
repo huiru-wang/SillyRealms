@@ -43,7 +43,7 @@ beforeEach(async () => {
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef });
   const preset = narrativePreset();
   const nodes = preset.config.nodes.map(node => node.id === 'characterSprite'
-    ? { ...node, prompt: '根据当前场景选择完整立绘快照。\n{{characterSprite.catalog}}' } : node);
+    ? { ...node, prompt: '根据当前场景选择完整立绘快照。\n{{characters[*]}}' } : node);
   services.presets.create({ ...preset, id: 'preset', config: { ...preset.config, nodes } });
   services.worlds.create({
     id: 'world', specVersion: '0.3', publication: worldPublication(), name: 'World',

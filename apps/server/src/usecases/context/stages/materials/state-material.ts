@@ -3,9 +3,6 @@ import type { StateDefinition } from '@sillyrealms/sdk/state-validation';
 import type { StateViews } from '../../../../modules/state/service.js';
 
 export const escapeMaterialText = (value: string) => value.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-export const encodeMaterialJson = (value: unknown) => JSON.stringify(value).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')
-  .replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029');
-
 export function stateRecord(field: StateDefinition, snapshot: StateViews[keyof StateViews], userName: string) {
   return {
     id: field.id,

@@ -32,6 +32,6 @@ export type PresetSummary=PresetMetadata & {apiModelConfigId:string|null;apiMode
 export type PresetInput={
   apiModelConfigId?:string|null;
   type:PresetType;name:string;description:string|null;
-  config:{schemaVersion:1;nodes:PresetNode[];contextStrategy:{strategy:ContextStrategy;maxContextTokens?:number;maxOutputTokens:number;summaryPrompt:string};modelParameters:Partial<Record<SamplingKey, number>> & {thinkingEnabled:boolean;thinkingLevel?:PresetThinkingLevel}};
+  config:{schemaVersion:2;nodes:PresetNode[];contextStrategy:{strategy:ContextStrategy;maxContextTokens?:number;maxOutputTokens:number;summaryPrompt:string};modelParameters:Partial<Record<SamplingKey, number>> & {thinkingEnabled:boolean;thinkingLevel?:PresetThinkingLevel}};
 };
 export type PresetDetail=PresetMetadata & PresetInput;

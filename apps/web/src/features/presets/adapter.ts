@@ -2,7 +2,7 @@ import {i18n} from '../../i18n/instance.ts';
 import { samplingError, samplingFields, samplingValues } from './sampling.ts';
 import type { WebPreset, PresetDetail, PresetInput, PresetSummary } from './types.js';
 
-const narrativeIds = ['main', 'personaInfo', 'characterInfo', 'worldInfo', 'worldState', 'chatHistory', 'userInput'];
+const narrativeIds = ['main', 'characterInfo', 'worldInfo', 'worldState', 'chatHistory', 'userInput'];
 const postprocessIds = ['stateUpdate', 'actionSuggestions', 'characterSprite'];
 
 export function presetsByLastUpdate(narrative: readonly PresetSummary[], replyAssist: readonly PresetSummary[]) {
@@ -38,10 +38,10 @@ export function getPresetValidationError(preset: WebPreset): string | null {
   if (typeof preset.thinkingEnabled !== 'boolean') return i18n.t('presets:chooseWhetherToEnableReasoning');
   if (preset.thinkingLevel !== undefined && !['minimal', 'low', 'medium', 'high', 'xhigh', 'max'].includes(preset.thinkingLevel)) return i18n.t('presets:selectAValidReasoningLevel');
   const reply = preset.type === 'reply_assist';
-  const systemIds = reply ? ['main','sessionGoal','personaInfo','characterInfo','worldInfo','currentState','chatHistory'] : narrativeIds;
+  const systemIds = reply ? ['main','sessionGoal','characterInfo','worldInfo','currentState','chatHistory'] : narrativeIds;
   const ids = new Set<string>();
   for (const node of preset.nodes) {
-    if (!node.id || ids.has(node.id) || !node.name.trim() || typeof node.prompt !== 'string' || typeof node.enabled !== 'boolean') return i18n.t('presets:checkTheNodeNamePromptAndId');
+    if (!node.id || node.id === 'personaInfo' || ids.has(node.id) || !node.name.trim() || typeof node.prompt !== 'string' || typeof node.enabled !== 'boolean') return i18n.t('presets:checkTheNodeNamePromptAndId');
     ids.add(node.id);
     const required = systemIds.includes(node.id), optional = !reply && postprocessIds.includes(node.id);
     if (required || optional) {
@@ -52,8 +52,8 @@ export function getPresetValidationError(preset: WebPreset): string | null {
     }
   }
   if (systemIds.some(id => !ids.has(id))) return i18n.t('presets:thePresetIsMissingRequiredSystemNodes');
-  const builtinOrder = preset.nodes.filter(node => node.kind !== 'text').map(node => node.id);
-  if (builtinOrder.join(',') !== [...systemIds, ...postprocessIds.filter(id => ids.has(id))].join(',')) return i18n.t('presets:keepSystemNodesInTheirRequiredOrder');
+  const builtinOrder = preset.nodes.filter(node => node.kind === 'system').map(node => node.id);
+  if (builtinOrder.join(',') !== systemIds.join(',')) return i18n.t('presets:keepSystemNodesInTheirRequiredOrder');
   return null;
 }
 
@@ -61,7 +61,7 @@ export function presetInput(preset: WebPreset):PresetInput {
   return {
     type:preset.type,apiModelConfigId:preset.apiModelConfigId??null,name:preset.name.trim(),description:preset.description,
     config:{
-      schemaVersion:1,nodes:preset.nodes.map(({id,name,kind,role,enabled,prompt})=>({id,name,kind,role,enabled,prompt})),
+      schemaVersion:2,nodes:preset.nodes.map(({id,name,kind,role,enabled,prompt})=>({id,name,kind,role,enabled,prompt})),
       contextStrategy:{strategy:preset.contextStrategy,...(preset.type==='narrative'?{maxContextTokens:preset.maxContextTokens}:{}),maxOutputTokens:preset.maxOutputTokens,summaryPrompt:preset.summaryPrompt},
       modelParameters:{...samplingValues(preset),thinkingEnabled:preset.thinkingEnabled,...(preset.thinkingLevel===undefined?{}:{thinkingLevel:preset.thinkingLevel})},
     },

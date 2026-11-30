@@ -25,7 +25,7 @@ describe('portable preset documents', () => {
     const first = presets.importDocument(document), second = presets.importDocument(document), third = presets.importDocument(document);
     expect([first.name, second.name, third.name]).toEqual(['Imported', 'Imported(1)', 'Imported(2)']);
     expect(new Set([first.id, second.id, third.id]).size).toBe(3);
-    expect(first.config).toMatchObject({ schemaVersion: 1, nodes: document.config.nodes });
+    expect(first.config).toMatchObject({ schemaVersion: 2, nodes: document.config.nodes });
     expect(first).not.toHaveProperty('config_json');
     presets.delete(second.id);
     expect(presets.importDocument(document).name).toBe('Imported(1)');
@@ -36,7 +36,7 @@ describe('portable preset documents', () => {
     const created = presets.create(presets.getDefault());
     const updated = presets.update(created.id, { name: 'Current saved name', description: 'Saved edit' })!;
     const document = presets.toDocument(updated);
-    expect(document).toMatchObject({ name: updated.name, description: updated.description, config: { schemaVersion: 1 } });
+    expect(document).toMatchObject({ name: updated.name, description: updated.description, config: { schemaVersion: 2 } });
     expect(Object.keys(document).sort()).toEqual(['config', 'description', 'name', 'type']);
     const imported = presets.importDocument(document);
     expect(imported.name).toBe('Current saved name(1)');
@@ -55,4 +55,14 @@ describe('portable preset documents', () => {
     expect(() => presets.importDocument(document)).toThrow();
     expect(presets.list()).toEqual([]);
   });
+});
+
+it.each(['narrative', 'reply_assist'] as const)('rejects retired character nodes and paths throughout %s documents', type => {
+  const doc = presets.toDocument(presets.getDefault(type));
+  expect(() => presets.importDocument({ ...doc, config: { ...doc.config, schemaVersion: 1 } })).toThrow();
+  const node = { id: 'personaInfo', kind: 'text', role: 'system', enabled: false, name: 'custom', prompt: '' };
+  for (const extra of [node, { ...node, id: 'custom', prompt: '{{persona.content}}' },
+    { ...node, id: 'custom', prompt: '{{characters[*].sprites[*].asset}}' }]) {
+    expect(() => presets.importDocument({ ...doc, config: { ...doc.config, nodes: [...doc.config.nodes, extra] } })).toThrow();
+  }
 });

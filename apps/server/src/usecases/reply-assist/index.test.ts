@@ -105,6 +105,21 @@ describe('AI reply assist',()=>{
     expect(JSON.stringify(f.seen)).not.toContain('private');
     expect(sessions.getHistory('a')).toEqual([entry]);
   });
+  it('loads history for a custom node when the history node is disabled and main is empty',async()=>{
+    const preset=f.bind()!;
+    const config=preset.config;
+    config.nodes.find(node=>node.id==='main')!.prompt='';
+    config.nodes.find(node=>node.id==='chatHistory')!.enabled=false;
+    config.nodes.push({id:'custom',name:'Recall',kind:'text',role:'system',enabled:true,
+      prompt:'Before{{history.summary}}{{history.messages}}After'});
+    f.services.presets.update(preset.id,{config});
+    seedMessage(f.services,'a',{type:'message',role:'user',runId:'n',payload:{message:{role:'user',content:'prior',timestamp:1}}});
+    f.submit('a');
+    await vi.waitFor(()=>expect(f.stream).toHaveBeenCalledOnce());
+    expect(f.stream.mock.calls[0]![1].slice(-4,-1)).toMatchObject([
+      {role:'system',content:'Before'},{role:'user',content:'prior'},{role:'system',content:'After'},
+    ]);
+  });
   it('uses the same state-driven author templates for persona, characters and lore without persisting rendered text',async()=>{
     f.bind();
     const content="{% if state.message['affinity'].value >= 60 %}Trusted {{user.name}}/{{state.message[\"affinity\"].value}}{% else %}Guarded{% endif %}";
@@ -125,8 +140,11 @@ describe('AI reply assist',()=>{
     await vi.waitFor(()=>expect(f.seen.at(-1)?.event).toBe('reply_assist.completed'));
     const messages=f.stream.mock.calls[0]![1];
     const rendered=messages.map(message=>message.content).join('\n');
-    expect(rendered).toContain('Ready Traveler');
-    expect(rendered).toContain('Trusted Traveler/70');
+    expect(messages[0]?.content).toContain('「Traveler」（角色 ID：p）');
+    expect(JSON.parse(messages[1]!.content)).toEqual([
+      {id:'p', name:'Traveler', content:'Ready Traveler', sprites:[]},
+      {id:'alice', name:'Alice', content:'Trusted Traveler/70', sprites:[]},
+    ]);
     expect(rendered).toContain('Available clue');
     expect(rendered).not.toContain('Guarded');
     expect(messages.at(-1)?.content).toContain(draft);
@@ -148,16 +166,16 @@ describe('AI reply assist',()=>{
   });
 
   it.each([
-    ['persona.content','personaInfo','characters[0].content'],
-    ['characters.content','characterInfo','characters[1].content'],
+    ['characters["p"].content','characterInfo','characters[0].content'],
+    ['characters["alice"].content','characterInfo','characters[1].content'],
     ['world.lore','worldInfo','lorebook.entries[0].content'],
   ] as const)('ignores disabled %s material until a custom node consumes it',async(variable,builtinId,path)=>{
     const preset=f.bind()!;
     const source="Role\n{% if state.message['missing'].value > 0 %}unreachable facts{% endif %}";
     f.services.worlds.update('world',{
       characters:[
-        {id:'p',name:'Traveler',user_selectable:true,content:variable==='persona.content'?source:'Traveler facts'},
-        {id:'alice',name:'Alice',content:variable==='characters.content'?source:'Alice facts'},
+        {id:'p',name:'Traveler',user_selectable:true,content:variable==='characters["p"].content'?source:'Traveler facts'},
+        {id:'alice',name:'Alice',content:variable==='characters["alice"].content'?source:'Alice facts'},
       ],
       lorebook:{entries:[{id:'facts',content:variable==='world.lore'?source:'World facts'}]},
     });

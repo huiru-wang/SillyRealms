@@ -1,3 +1,5 @@
+import { parseCharacterReference } from '@sillyrealms/sdk/character-reference';
+import { readCharacterVariable } from '../../lib/character-variable.js';
 import { worldPublication } from '../../../../testing/fixtures.js';
 import { describe, expect, it, vi } from 'vitest';
 import { StateService } from '../../../../modules/state/service.js';
@@ -19,7 +21,7 @@ function sources(): MaterialSources {
     views: { global: { day: 2 }, session: { unlocked: true }, message: { coins: 5 } },
   };
 }
-function variable(input: MaterialSources, name: 'user.name' | 'persona.content' | 'characters.content' | 'world.lore' | 'state.message') {
+function variable(input: MaterialSources, name: 'user.name' | 'world.lore' | 'state.message') {
   const value = selectNarrativeMaterials(input, conditions).variables[name];
   if (value.type !== 'text') throw new Error('Expected text variable');
   return value.value;
@@ -65,9 +67,9 @@ describe('narrative material selection', () => {
     input.world.stateDefinition = {
       message: [{ id: 'coins', type: 'number', value: 0, description: 'Coins', min: 0 }],
     };
-    const { variables } = selectNarrativeMaterials(input, conditions);
-    expect(variables['persona.content'].value).toEqual(variables['state.message'].value);
-    expect(JSON.parse(String(variables['persona.content'].value))).toEqual([
+    const { variables, characters } = selectNarrativeMaterials(input, conditions);
+    expect(characters.get('traveler')?.content).toEqual(variables['state.message'].value);
+    expect(JSON.parse(String(characters.get('traveler')?.content))).toEqual([
       { id: 'coins', type: 'number', value: 5, description: 'Coins' },
     ]);
   });
@@ -93,8 +95,8 @@ describe('narrative material selection', () => {
     input.views.message.coins = 0;
     const result = selectNarrativeMaterials(input, conditions);
     const expected = '名={{state.message[\"coins\"].value}}/代号=&lt;{{user.name}}&gt;/城市=2/钱=0';
-    expect(result.variables['persona.content'].value).toBe(expected);
-    expect(result.variables['characters.content'].value).toBe(expected);
+    expect(result.characters.get('traveler')?.content).toBe(expected);
+    expect(result.characters.get('npc')?.content).toBe(expected);
     expect(result.variables['world.lore'].value).toBe(expected + '{{ weather.today }}');
     expect(result.records.message[0]?.description).toBe('{{state.global[\"day\"].value}}');
     expect(result.activeRoots).toEqual(['coins']);
@@ -110,11 +112,11 @@ describe('narrative material selection', () => {
       { id: 'never', name: 'Never', content: 'Never must not appear', load: { mode: 'never' } },
       { id: 'excluded', name: 'Excluded', content: 'Excluded must not appear', load: { mode: 'on_mention', keywords: ['harbor'], exclude_keywords: ['manor'] } },
     );
-    expect(variable(input, 'persona.content')).toBe('You are Robin.');
-    expect(variable(input, 'characters.content')).toBe('First &lt;Robin&gt;\n\nSecond Robin\n\nThird');
+    expect(selectNarrativeMaterials(input, conditions).characters.get('traveler')?.content).toBe('You are Robin.');
+    expect([...selectNarrativeMaterials(input, conditions).characters.values()].flatMap(row => row.content === undefined ? [] : [row.content])).toEqual(['You are Robin.', 'First &lt;Robin&gt;', 'Second Robin', 'Third']);
     input.world.characters[0] = { id: 'traveler', name: 'Robin', user_selectable: true, content: 'Hidden traveler', load: { mode: 'never' } };
     expect(variable(input, 'user.name')).toBe('Robin');
-    expect(variable(input, 'persona.content')).toBe('');
+    expect(selectNarrativeMaterials(input, conditions).characters.get('traveler')?.content).toBeUndefined();
   });
 
   it('applies lore load order, keyword logic, exclusions and read-only condition failures', () => {
@@ -212,8 +214,8 @@ describe('narrative material selection', () => {
       input.views.message.alice = { affinity, injured: true };
       const before = structuredClone(input);
       const result = selectNarrativeMaterials(input, conditions);
-      expect(result.variables['persona.content']).toEqual({ type: 'text', value: 'Ready Robin' });
-      expect(result.variables['characters.content']).toEqual({ type: 'text', value: 'Alice: ' + attitude + '/injured/' + affinity });
+      expect(result.characters.get('traveler')?.content).toBe('Ready Robin');
+      expect(result.characters.get('alice')?.content).toBe('Alice: ' + attitude + '/injured/' + affinity);
       expect(result.variables['world.lore']).toEqual({ type: 'text', value: affinity >= 60 ? 'Known to Robin' : 'Hidden' });
       expect(result.activeRoots).toEqual(['alice']);
       expect(input).toEqual(before);
@@ -238,7 +240,7 @@ describe('narrative material selection', () => {
     input.world.characters.push({ id: 'disabled', name: 'Disabled', load: { mode: 'never' },
       content: "{% if state.message['missing'].value > 0 %}not rendered{% endif %}" });
     const result = selectNarrativeMaterials(input, conditions);
-    expect(result.variables['characters.content'].value).toBe('visible=;mood=' + inserted);
+    expect(result.characters.get('alice')?.content).toBe('visible=;mood=' + inserted);
     expect(result.activeRoots).toEqual(['mood']);
     expect(result.variables['state.message'].value).not.toContain('Control flag');
   });
@@ -249,7 +251,7 @@ describe('narrative material selection', () => {
     if (source === 'character') input.world.characters.push({ id: 'alice', name: 'Alice', content });
     else input.world.lorebook = { entries: [{ id: 'attitude', content }] };
     let error: unknown;
-    try { variable(input, source === 'character' ? 'characters.content' : 'world.lore'); } catch (caught) { error = caught; }
+    try { if (source === 'character') JSON.stringify(selectNarrativeMaterials(input, conditions).characters.get('alice')); else variable(input, 'world.lore'); } catch (caught) { error = caught; }
     expect(error).toMatchObject({ code: 'INVALID_NARRATIVE_TEMPLATE' });
     expect(String(error)).toContain(source === 'character'
       ? 'characters[1].content (id: "alice")' : 'lorebook.entries[0].content (id: "attitude")');
@@ -276,7 +278,7 @@ describe('narrative material selection', () => {
     const result = selectNarrativeMaterials(input, { evaluateWhen });
     expect(evaluateWhen).toHaveBeenCalledTimes(3);
     expect(result.selection.characters).toMatchObject([
-      { id: 'traveler', name: 'Robin', role: 'persona', matched: true, reason: 'matched' },
+      { id: 'traveler', name: 'Robin', role: 'user', matched: true, reason: 'matched' },
       { id: 'visitor', name: 'Visitor', role: 'character', matched: true, reason: 'matched',
         condition: { enabled: true, load: { mode: 'on_mention', when: 'state.message["coins"].value >= 5' } },
         keywordMatch: { logic: 'all', matchedKeywords: ['harbor', 'manor'], excludedKeywords: [], result: true },
@@ -304,22 +306,56 @@ describe('presentation isolation from model material', () => {
     input.world.characters = [
       { id: 'traveler', name: 'Robin', user_selectable: true, content: 'PERSONA_FACTS',
         presentation: { type: 'markdown', text: 'USER_DISPLAY_ONLY' } },
-      { id: 'npc', name: 'NPC', content: 'NPC_FACTS',
+      { id: 'npc', name: 'NPC', content: 'NPC_FACTS', sprites: [{ id: 'default', description: 'SPRITE_MEANING', asset: 'https://example.org/hidden-asset.png' }],
         presentation: { type: 'component', component: 'DISPLAY_COMPONENT_ONLY' } },
     ];
     input.world.openings = [{ id: 'start', name: 'Start', content: 'OPENING_NOT_A_SEPARATE_NODE',
       presentation: { type: 'markdown', text: 'OPENING_DISPLAY_ONLY' } }];
     input.world.stateDefinition = { message: [{ id: "cash", type: 'number', value: 0, description: 'STATE_MEANING' }] };
     input.views.message.cash = 3;
-    input.characterSpriteCatalog = [{ characterId: 'npc', characterName: 'NPC', spriteId: 'default',
-      description: 'SPRITE_MEANING', asset: 'https://example.org/hidden-asset.png' }];
+
     const result = selectNarrativeMaterials(input, conditions);
-    expect(result.variables['persona.content'].value).toBe('PERSONA_FACTS');
-    expect(result.variables['characters.content'].value).toBe('NPC_FACTS');
-    const material = JSON.stringify(result.variables);
+    expect(result.characters.get('traveler')?.content).toBe('PERSONA_FACTS');
+    expect(result.characters.get('npc')?.content).toBe('NPC_FACTS');
+    const material = JSON.stringify([result.variables, ...result.characters.values()]);
     expect(material).toContain('STATE_MEANING');
     expect(material).toContain('SPRITE_MEANING');
     for (const hidden of ['WORLD_DISPLAY_ONLY', 'USER_DISPLAY_ONLY', 'DISPLAY_COMPONENT_ONLY',
       'OPENING_DISPLAY_ONLY', 'OPENING_NOT_A_SEPARATE_NODE', 'hidden-asset.png']) expect(material).not.toContain(hidden);
+  });
+});
+
+describe('character record projections', () => {
+  it('preserves each selection dimension, optional fields and per-character lazy content', () => {
+    const input = sources();
+    input.world.characters = [
+      { id: 'traveler', name: '重名', user_selectable: true, avatar: 'sr-asset://avatar.png',
+        content: '{% if true %}{{user.name}} {{user.id}}{% endif %}',
+        sprites: [{ id: 'default', description: '甲', asset: 'sr-asset://a.png' }] },
+      { id: '__proto__', name: '重名', order: -1, content: '秘密正文', load: { mode: 'never' },
+        sprites: [{ id: 'default', description: '乙', asset: 'sr-asset://b.png' }] },
+      { id: 'child', name: 'Child', content: '' },
+    ];
+    const evaluateWhen = vi.fn(conditions.evaluateWhen);
+    const materials = selectNarrativeMaterials(input, { evaluateWhen });
+    const read = (source: string) => readCharacterVariable(parseCharacterReference(source), materials.characters);
+    expect(materials.variables['user.id'].value).toBe('traveler');
+    expect(JSON.parse(read('characters[*].id'))).toEqual(['__proto__', 'traveler', 'child']);
+    expect(JSON.parse(read("characters[*].sprites['default'].description"))).toEqual(['乙', '甲', null]);
+    expect(JSON.parse(read("characters['missing','traveler','traveler','child'].sprites[*].id"))).toEqual([['default'], []]);
+    expect(JSON.parse(read('characters[*].avatar'))).toEqual([null, 'sr-asset://avatar.png', null]);
+    expect(read("characters['missing'].sprites[*]")).toBe('');
+    expect(read("characters['重名'].name")).toBe('');
+    expect(read("characters['__proto__'].content")).toBe('');
+    expect(evaluateWhen).not.toHaveBeenCalled();
+    expect(read("characters['traveler'].content")).toBe('重名 {{user.id}}');
+    expect(read('characters')).toBe(read('characters[*]'));
+    const records = JSON.parse(read('characters'));
+    expect(records).toEqual([
+      { id: '__proto__', name: '重名', sprites: [{ id: 'default', description: '乙' }] },
+      { id: 'traveler', name: '重名', avatar: 'sr-asset://avatar.png', content: '重名 {{user.id}}', sprites: [{ id: 'default', description: '甲' }] },
+      { id: 'child', name: 'Child', content: '', sprites: [] },
+    ]);
+    expect(evaluateWhen).toHaveBeenCalledTimes(1);
   });
 });

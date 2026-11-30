@@ -1,3 +1,4 @@
+import { parseCharacterReference, type CharacterReference } from '@sillyrealms/sdk/character-reference';
 import { parseStateReference, type StateReference } from '@sillyrealms/sdk/state-reference';
 export type { StateReference } from '@sillyrealms/sdk/state-reference';
 import { AppError } from '../errors.js';
@@ -11,10 +12,12 @@ export function renderUserName(source: string, name: string): string {
 
 type Segment<Name extends string> = { type: 'text'; value: string } | { type: 'variable'; name: Name } | StateReference;
 
+export function parsePromptTemplate<Name extends string>(prompt: string, names: readonly Name[], mode: 'author'): Segment<Name>[];
+export function parsePromptTemplate<Name extends string>(prompt: string, names: readonly Name[], mode?: 'preset' | 'author'): (Segment<Name> | CharacterReference)[];
 export function parsePromptTemplate<Name extends string>(
   prompt: string, names: readonly Name[], mode: 'preset' | 'author' = 'preset',
-): Segment<Name>[] {
-  const segments: Segment<Name>[] = [];
+): (Segment<Name> | CharacterReference)[] {
+  const segments: (Segment<Name> | CharacterReference)[] = [];
   let literal = '';
   const flush = () => {
     if (literal) segments.push({ type: 'text', value: literal });
@@ -28,10 +31,10 @@ export function parsePromptTemplate<Name extends string>(
     if (!prompt.startsWith('{{', index)) { literal += prompt[index++]!; continue; }
     const start = index;
     index += 2;
-    const stateSelector = /\s*state\./uy;
-    stateSelector.lastIndex = index;
-    // A quoted state ID or key may contain the template delimiters themselves.
-    const quotedKeys = stateSelector.test(prompt);
+    const selectorPrefix = mode === 'preset' ? /\s*(?:state\.|characters\s*\[)/uy : /\s*state\./uy;
+    selectorPrefix.lastIndex = index;
+    // A quoted ID or key may contain the template delimiters themselves.
+    const quotedKeys = selectorPrefix.test(prompt);
     let quote = '';
     while (index < prompt.length) {
       const ch = prompt[index]!;
@@ -58,6 +61,9 @@ export function parsePromptTemplate<Name extends string>(
     } else if (name.startsWith('state.') && !['state.global', 'state.session', 'state.message'].includes(name)) {
       try { flush(); segments.push(parseStateReference(name)); }
       catch { throw new AppError('INVALID_NARRATIVE_TEMPLATE', '状态变量路径无效：' + name); }
+    } else if (mode === 'preset' && /^characters(?:$|[.\[])/u.test(name)) {
+      try { flush(); segments.push(parseCharacterReference(name)); }
+      catch (error) { throw new AppError('INVALID_NARRATIVE_TEMPLATE', (error as Error).message); }
     } else if (mode === 'author') literal += prompt.slice(start, index);
     else throw new AppError('INVALID_NARRATIVE_TEMPLATE', '未知系统变量：' + (name || '空名称'));
   }

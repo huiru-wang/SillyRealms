@@ -21,3 +21,25 @@ it('keeps template delimiters inside a quoted state ID', () => {
     { type: 'state', scope: 'message', ids: ['雨}}云'], multiple: false, parts: ['value'] },
   ]);
 });
+
+it.each(["characters[0]", "characters['x'].load", "characters[*].sprites.asset",
+  "characters[*].sprites[*].asset", "characters[*].sprites[*].description.extra",
+  "characters.others", "characters[foo]", "characters['']", "characters[*].constructor"])(
+  'rejects invalid character selector %s in a preset', name => {
+    expect(() => parsePromptTemplate('{{' + name + '}}', [])).toThrow('角色路径无效');
+  });
+
+it('reads punctuation and escaped quotes in literal IDs and leaves character paths in author prose literal', () => {
+  const token = String.raw`{{characters['x.}},[{{','a\'b','a\'b'].sprites["s\\s"].description}}`;
+  expect(parsePromptTemplate(token, [])).toEqual([{ type: 'characters',
+    characters: { ids: ['x.}},[{{', "a'b"], multiple: true }, field: 'sprites',
+    sprites: { ids: ['s\\s'], multiple: false }, spriteField: 'description' }]);
+  const author = token + ' {{user.id}}';
+  expect(parsePromptTemplate(author, ['user.name'], 'author')).toEqual([{ type: 'text', value: author }]);
+});
+
+it('preserves an unfinished unknown author placeholder before a supported identity reference', () => {
+  expect(parsePromptTemplate("{{characters['unfinished {{user.name}}", ['user.name'], 'author')).toEqual([
+    { type: 'text', value: "{{characters['unfinished " }, { type: 'variable', name: 'user.name' },
+  ]);
+});

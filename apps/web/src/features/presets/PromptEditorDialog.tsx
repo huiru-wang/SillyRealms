@@ -28,8 +28,11 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
   const textVariables = [
   ['system.language', t('presets:applicationLanguage')],
   ['user.name', t('currentUserCharacterName')],
-  ['persona.content', t('userPersona')],
-  ['characters.content', t('loadedCharacters')],
+  ['user.id', t('currentUserCharacterId')],
+  ['characters[*]', t('characterRecords')],
+  ["characters['keeper'].content", t('characterContent')],
+  ["characters[*].sprites[*]", t('characterSprites')],
+  ["characters['keeper'].sprites['default'].description", t('spriteDescription')],
   ['world.lore', t('activeLorebook')],
   ['history.summary', t('existingSummary')],
   ['state.global', t('globalStateReadOnly')],
@@ -45,10 +48,10 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
   const formId = useId();
   const dirty = JSON.stringify(value) !== JSON.stringify(initialValue);
   const variables: ReadonlyArray<readonly [string, string]> = [
-    ...textVariables.filter(([name])=>!replyAssist || name!=='history.summary' || nodeId==='chatHistory'),
+    ...textVariables,
+    ['history.messages', t('originalHistoryMessages')],
     ...(replyAssist ? [['session.reply.assist.goal', t('sessions:assistGoal')] as const] : []),
-    ...(nodeId === 'chatHistory' ? [['history.messages', t('originalHistoryMessages')] as const] : []),
-    ...(nodeId === 'userInput' ? [['input.text', t('currentTurnInput')] as const] : []),
+    ...(!replyAssist ? [['input.text', t('currentTurnInput')] as const] : []),
   ];
   useEffect(() => {alive.current = true; return () => {alive.current = false;};}, []);
   useEffect(() => {
@@ -127,14 +130,14 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
           }}/>
       </label>
       <div className={styles.promptMeta}><span>{t('lineBreaksAndFormattingArePreserved')}</span><span>{t('presets:characterCount',{count:Array.from(value.prompt).length,value:Array.from(value.prompt).length.toLocaleString(i18n.resolvedLanguage)})}</span></div>
-      {nodeId && nodeId !== 'stateUpdate' && <details className={styles.variableHelp}>
+      {nodeId && <details className={styles.variableHelp}>
         <summary>{t('systemVariablesAndStateFields')}</summary>
         <div className={styles.variableList}>{variables.map(([name, label]) => <button key={name} type="button" disabled={restoring} onClick={() => insertVariable(name)} aria-label={t('presets:insertVariable',{name})}>
           <span>{label}</span><code>{'{{' + name + '}}'}</code>
         </button>)}</div>
         <p>{t('stateGroupsIncludeFieldDescriptionsToUse')}<code>{"{{state.session['人设'].value.姓名}}"}</code>{t('supportsGlobalSessionAndMessageMissingOr')}</p>
         <p>{t('presets:languageVariableHelp')}</p>
-        <p>{t('clickAVariableToInsertItAt')}{nodeId === 'chatHistory' ? t('keepTheHistoryVariableOncePreservingThe') : nodeId === 'userInput' ? t('keepTheCurrentInputVariableOnceYou') : ''}</p>
+        <p>{t('clickAVariableToInsertItAt')}</p>
       </details>}
     </form>
   </Modal>;

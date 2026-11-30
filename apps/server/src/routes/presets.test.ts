@@ -103,7 +103,7 @@ describe('preset HTTP operations', () => {
       data: { item: { ...input, apiModelConfigId: null, revision: 1, createdAt: expect.any(Number), updatedAt: expect.any(Number) } },
     });
     expect(services.presets.require('story').config).toMatchObject({
-      schemaVersion: 1, nodes: input.config.nodes,
+      schemaVersion: 2, nodes: input.config.nodes,
       contextStrategy: { maxContextTokens: input.config.contextStrategy.maxContextTokens },
       modelParameters: { thinkingEnabled: input.config.modelParameters.thinkingEnabled },
     });
@@ -196,10 +196,10 @@ describe('preset HTTP operations', () => {
     const body = await response.json();
     expect(body).toMatchObject({
       success: true, errorCode: null, errorMessage: '',
-      data: { item: { name: '标准叙事', config: { schemaVersion: 1 } } },
+      data: { item: { name: '标准叙事', config: { schemaVersion: 2 } } },
     });
     expect(body.data.item.config.nodes.map((node: { id: string }) => node.id)).toEqual([
-      'main', 'personaInfo', 'characterInfo', 'worldInfo', 'worldState', 'chatHistory', 'userInput', 'stateUpdate', 'actionSuggestions', 'characterSprite',
+      'main', 'characterInfo', 'worldInfo', 'worldState', 'chatHistory', 'userInput', 'stateUpdate', 'actionSuggestions', 'characterSprite',
     ]);
     expect(body.data.item).not.toHaveProperty('id');
     expect(services.presets.list()).toEqual([]);

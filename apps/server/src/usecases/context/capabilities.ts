@@ -1,4 +1,4 @@
-import { characterSpriteAvailable, resolvePostprocessPrompts, type PostprocessPrompts, type NarrativePresetConfig } from '../../modules/presets/service.js';
+import { capabilityEnabled, type NarrativePresetConfig } from '../../modules/presets/service.js';
 import type { CharacterSpriteCatalogItem } from '../../modules/worlds/service.js';
 import type { NarrativeMaterials } from './stages/materials/index.js';
 
@@ -10,20 +10,17 @@ export type ContextCapabilities = {
   characterSprite: boolean;
 };
 
-export function promptSpriteCatalog(config: NarrativePresetConfig, catalog: readonly CharacterSpriteCatalogItem[]): readonly CharacterSpriteCatalogItem[] {
-  return resolvePostprocessPrompts(config).characterSprite === undefined ? [] : catalog;
-}
-
 /** Past updates remain useful with read-only facts; a new update also requires message roots. */
 export function resolveContextCapabilities(
-  prompts: PostprocessPrompts, materials: NarrativeMaterials, catalog: readonly CharacterSpriteCatalogItem[],
+  config: NarrativePresetConfig, materials: NarrativeMaterials, catalog: readonly CharacterSpriteCatalogItem[],
 ): ContextCapabilities {
+  const update = capabilityEnabled(config, 'stateUpdate');
   const hasState = Object.values(materials.records).some(rows => rows.length > 0);
   return {
     worldState: hasState,
-    stateUpdateNotes: prompts.stateUpdate !== undefined && hasState,
-    stateUpdate: prompts.stateUpdate !== undefined && materials.activeRoots.length > 0,
-    actionSuggestions: prompts.actionSuggestions !== undefined,
-    characterSprite: characterSpriteAvailable(prompts, catalog.length),
+    stateUpdateNotes: update && hasState,
+    stateUpdate: update && materials.activeRoots.length > 0,
+    actionSuggestions: capabilityEnabled(config, 'actionSuggestions'),
+    characterSprite: capabilityEnabled(config, 'characterSprite') && catalog.length > 0,
   };
 }

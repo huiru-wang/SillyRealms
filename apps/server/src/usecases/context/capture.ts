@@ -11,7 +11,6 @@ import type { Session, SessionService } from '../../modules/sessions/service.js'
 import type { StateService, StateViews } from '../../modules/state/service.js';
 import type { CharacterSpriteCatalogItem, World, WorldService } from '../../modules/worlds/service.js';
 import { selectNarrativeMaterials, type NarrativeMaterials } from './stages/materials/index.js';
-import { promptSpriteCatalog } from './capabilities.js';
 
 export type ContextSources = {
   settings: Pick<SettingsReader, 'getOptional'>;
@@ -58,7 +57,6 @@ export function captureContext(services: ContextSources, sessionId: string): Con
   const materials = selectNarrativeMaterials({
     locale: captured.locale, world: captured.world, views: captured.views, history: captured.history,
     userCharacterId: captured.session.userCharacterId, inputText: captured.inputText,
-    characterSpriteCatalog: promptSpriteCatalog(captured.preset.config, captured.characterSpriteCatalog),
   }, services.state);
   return { ...captured, materials };
 }

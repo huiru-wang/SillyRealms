@@ -86,15 +86,15 @@ SQLite v16 使用 runs 和 entries。每次发送先预留 assistantEntryId。Ru
 
 角色与世界书保留 load.mode、keywords、keyword_logic、exclude_keywords、when 及 order 语义。角色通过 load.mode=never 禁用；世界书条目还支持 enabled=false。角色卡协议没有角色 enabled 字段，导入不会保留该字段。匹配区分大小写，扫描本次保留的历史叙事、有效摘要与当前输入；每个裁剪候选重新激活材料，不假定 token 估算随裁剪单调递减。用户系统指令块不用于触发关键词。when 通过 StateService 对已捕获的 global/session/message 视图进行受限 AST 求值，不执行任意 JavaScript，也不写状态。
 
-预设节点按原顺序编译。history.messages 展开为原角色消息，自定义文本节点保留位置和角色；最新普通消息为 user 时，该消息从 history.messages 的投影中移至 input.text，只在 userInput 节点插入一次；尾部 compaction 不改变这一判定。最新普通消息为 assistant（包括无可见正文的部分输出）或会话为空时，input.text 为空，userInput 节点不产生消息，即使节点包含包装文字；之前的用户消息仍留在历史原位置。预设模板支持固定变量、状态字段路径与原有转义，未知变量和非法路径仍报错。
+预设节点按原顺序编译。history.messages 展开为原角色消息，自定义文本节点保留位置和角色；最新普通消息为 user 时，该消息从 history.messages 的投影中移至 input.text，按作者对 input.text 的引用渲染；尾部 compaction 不改变这一判定。最新普通消息为 assistant（包括无可见正文的部分输出）或会话为空时，input.text 为空，userInput 节点不产生消息，即使节点包含包装文字；之前的用户消息仍留在历史原位置。预设模板支持固定变量、状态字段路径与原有转义，未知变量和非法路径仍报错。
 
 预设节点和已选中的玩家/NPC content、世界书 content 支持 `{{state.<global|session|message>.<路径>}}`：从本轮捕获视图逐段读对象自有属性，只能读取当前裁剪候选按 load 激活的根，不增加写授权。字符串原样填入（作者素材保留原有正文转义），其余值输出紧凑 JSON；缺值或不可见根留空。世界卡导入不检查变量；作者素材中非法的闭合 state 路径留空，不支持的自定义变量和未闭合正文原样保留。只扫描源字段，输入、历史、替换结果和最终消息均不再扫描；状态规则、开局、摘要提示不新增插值。
 
-stateUpdate、actionSuggestions、characterSprite 按固定相对顺序声明。PresetService.resolvePostprocessPrompts 只返回实际存在且 enabled=true 的节点，不补缺失节点、不替换空提示词、不读取旧变量别名。启用能力节点的空提示词在保存/导入时拒绝；模板编译失败明确报错，无默认回退。默认正文来自发行模板或用户显式恢复默认。main 使用遵守本轮实际构建能力的通用措辞。
+stateUpdate、actionSuggestions、characterSprite 与自定义节点均按 config.nodes 顺序渲染。各节点独立生成消息，引用历史时在所在位置展开原角色消息。运行时按已保存节点的启停状态确定历史旁注与写授权。可见输出协议写在各能力节点的提示词中，空提示词不产生消息；模板编译失败明确报错，无默认回退。默认正文来自发行模板或用户显式恢复默认。main 使用遵守本轮实际构建能力的通用措辞。
 
-worldState 是 chatHistory 前的固定 system 节点。三域状态依本轮候选的加载条件选择一次，任一域有适用根就渲染事实；缺失快照值时记录省略 value。stateUpdate 开启且有适用事实时，最近两条可见助手消息沿用历史状态更新旁注。只有最终候选有激活的 message 根时才加入更新节点、固定状态协议，并将这些根授权给后处理。三域材料包含 id、type、当前 value、description 与已提供的 rules；状态更新节点仅写协议，禁用变量插值。缺失或关闭更新节点时写授权为空，模型自行输出的更新仍逐行解析并记录校验结果。
+worldState 是 chatHistory 前的固定 system 节点。三域状态依本轮候选的加载条件选择一次，任一域有适用根就渲染事实；缺失快照值时记录省略 value。stateUpdate 开启且有适用事实时，最近两条可见助手消息沿用历史状态更新旁注。最终候选中有当前值的激活 message 根决定本轮后处理的写权限。三域材料包含 id、type、当前 value、description 与已提供的 rules；标准状态更新节点默认只写协议，作者可引用叙事预设变量。缺失或关闭更新节点时写授权为空，模型自行输出的更新仍逐行解析并记录校验结果。
 
-characterSprite 还要求世界目录非空。context 首次异步等待前捕获全卡已声明的合法素材，角色 load 只控制角色 content，不裁掉立绘目录；成功 request.characterSpriteCatalog 无论节点是否启用都保留，供实际输出校验。正式变量 `{{characterSprite.catalog}}` 只在立绘条件成立时提供角色 ID/姓名、素材 ID/说明、所选角色 ID（`userCharacterId`），不含 asset 地址、完整角色 content 或图片。该变量可用于其他预设节点，但关闭或缺失立绘节点时值为空。条件同时控制立绘节点、固定协议和历史来源；详情见 [预设创作](../creator/presets-and-models.md) 与 [世界卡协议](../reference/world-card.md)。
+两类预设从捕获的世界卡构造同一份角色名册。每个裁剪候选按自己的输入、历史、摘要计算 load。角色按 order 排序，同值按卡顺序排列。模型读取整项或 content 时才求值该角色正文，同候选复用结果。立绘路径只在所选角色下读取 id、description，独立于正文激活和能力启停。叙事在首次异步等待前另行捕获含 asset 的完整素材目录，用于校验实际输出、保存当时资源。历史立绘旁注只随启用的立绘能力及可用素材加载，使用原消息的已结算结果。两个预设的读取示例见[预设创作](../creator/presets-and-models.md)。
 
 ### 叙事输出语言
 
@@ -137,7 +137,7 @@ model-notes 构建按 entryId 关联的独立内存数据，历史正文始终�
 
 - sliding_window：从最旧完整 run 开始移除模型输入中的历史，选择符合软目标的最长连续后缀；达不到软目标则使用符合硬预算的最长候选。允许移除全部旧历史，不删除或改写数据库条目，不生成摘要，也不复用旧摘要替代原文。
 - rolling_summary：复用有效旧摘要及未覆盖原文，保护最近 5 个历史 run，末尾受保护的用户 run 另计；选择更早的完整前缀，必要时与旧摘要合并生成一份摘要。摘要输入排除玩家指令区段，不携带 reasoning/tool_calls。每次构建最多一次摘要，不为单独重写旧摘要发起调用；无可压缩前缀且超限时报 summary_capacity_exceeded。
-- history.summary 单独承载摘要，history.messages 只承载未覆盖原文，移至 input.text 的末尾用户消息不重复出现。rolling_summary 要求启用的非后处理模板中恰好出现一次 history.summary，否则 invalid_context；不修改已有预设文档。后处理提示词不能引用 input.text、history.messages 或 history.summary，编译拒绝这类引用，防止当前输入、历史消息或摘要重复注入。摘要与保留原文重新参与材料激活。
+- history.summary 单独承载摘要，history.messages 只承载未覆盖原文，移至 input.text 的末尾用户消息不重复出现。两种上下文策略均按作者的引用次数展开变量。能力节点与普通节点共用展开逻辑，历史保留原角色及模型旁注，每次展开计入预算。摘要与保留原文重新参与材料激活。
 - 摘要和正文共用本轮模型与凭据。摘要只接受正常 stop、非空正文且无工具请求的最终快照；允许最终快照修正之前增量。摘要失败/截断/中断不保存任何摘要记录及指标，不生成空 compaction。
 - compact 使用真实摘要复核最终候选，同时保留成功摘要草稿，即使最终预算或编译失败也不能丢失草稿。context 编排器独立保存成功摘要后才发布 run.summarized，返回实际 parentEntryId 与计量回执。不超过硬预算即可继续；仍超限直接 summary_capacity_exceeded 结束，保留用户、完整摘要及其 metrics。不再次摘要、不额外裁剪、不切换策略。
 

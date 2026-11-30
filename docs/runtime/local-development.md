@@ -76,3 +76,22 @@ Server 在监听前读取仓库的 [初始化资源清单](../../data/initial/ma
 - `SERVER_PORT` 设置 API 监听端口，Web 的默认代理随之调整。显式设置 `SR_WEB_SERVER_URL` 可覆盖代理目标。
 - 外部部署时主站和舞台各用一个来源。前端来源变量在构建时生效，服务端在启动时读取配置。来源配对与 CSP 配置见 [Web 部署说明](web-management.md#作者内容预览与部署)。
 - `pnpm test:scripts` 检查启动、停服和进程归属，测试使用独立子进程，不启动业务服务。`pnpm test` 执行上述脚本测试和前后端测试，`pnpm test:web` 单独执行前端函数测试，`pnpm typecheck` 检查两端类型，`pnpm lint` 检查后端规则。
+
+## 升级角色变量预设
+
+叙事与帮答共用预设 config.schemaVersion 2。启动遇到 v1 会报告预设 ID。停服后从项目根目录运行以下命令。使用自定义数据根时替换数据库路径，备份须指定一个新文件。
+
+```sh
+pnpm preset:upgrade-characters --db data/database.sqlite
+pnpm preset:upgrade-characters --db data/database.sqlite --apply --backup data/before-preset-v2.sqlite
+```
+
+预检列出待转换 ID 和 revision，遇到自定义冲突时输出节点位置与原文。数据库修改前完成全库预检并创建一致的 SQLite 备份。修改在一个事务中更新 config、revision 和时间戳，原预设 ID、模型绑定和会话引用保留。再次运行会跳过已经升级的记录。备份包含工作区数据，按原数据库的方式保存。
+
+某个预设需要人工修订时，用 `--replacements resolutions.json` 传入对象。每个键是预设 ID，对应值是 `{"revision": 原版本号, "document": 完整的v2便携文档}`。保留原类型、名称和描述。预检与应用使用同一份修订文件。将自定义身份指令合入主提示、角色信息或新 ID 的文本节点。需要原预设全文时，以下只读查询可以导出所有 v1 修订项作为编辑起点。将每个 document 的 config 更新到 v2 后再传入命令。
+
+```sh
+sqlite3 -readonly data/database.sqlite "SELECT json_group_object(id,json_object('revision',revision,'document',json_object('type',type,'name',name,'description',description,'config',json(config_json)))) FROM presets WHERE json_extract(config_json,'$.schemaVersion')=1"
+```
+
+便携文件使用 `pnpm preset:upgrade-characters --file old.json --output new.json`。省略 --output 只做预检。自定义文件可通过 --replacement revised.json 指定完整 v2 文档。路径相对于仓库根目录，也可传绝对路径。

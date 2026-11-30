@@ -2,7 +2,7 @@
 export type ContextMaterialDiagnostic = {
   id: string;
   name: string;
-  role?: 'persona' | 'character';
+  role?: 'user' | 'character';
   condition: {
     enabled: boolean;
     load: {
@@ -24,13 +24,13 @@ export type ContextMaterialDiagnostic = {
 export type ContextNodeDiagnostic = {
   id: string;
   name: string;
-  kind: 'system' | 'postprocess' | 'text' | 'protocol';
+  kind: 'system' | 'postprocess' | 'text';
   role: 'system' | 'user' | 'assistant' | 'auto';
   /** The configured flag; disabled nodes never contribute instructions or historical notes. */
   enabled: boolean;
   included: boolean;
-  reason: 'included' | 'disabled' | 'empty' | 'no_active_state' | 'no_character_sprites';
-  source: 'preset' | 'platform';
+  reason: 'included' | 'disabled' | 'empty' | 'no_active_state';
+  source: 'preset';
   /** Zero-based positions in the final model request, not log line numbers. */
   messageIndexes: number[];
   modelNoteEntryIds?: string[];

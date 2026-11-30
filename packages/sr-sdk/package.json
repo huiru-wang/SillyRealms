@@ -3,9 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "imports": {
+    "#id-selector": "./src/id-selector.ts"
+  },
   "exports": {
     ".": "./src/stage/index.tsx",
     "./assets": "./src/asset-url.ts",
+    "./character-reference": "./src/character-reference.ts",
     "./state-reference": "./src/state-reference.ts",
     "./state-validation": "./src/state-validation.ts",
     "./when-expression": "./src/when-expression.ts",

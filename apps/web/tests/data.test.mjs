@@ -6,8 +6,8 @@ import {fromServer,presetInput,getPresetValidationError,presetsByLastUpdate} fro
 
 const detail=()=>({
  id:'preset',revision:4,type:'narrative',name:'Story',description:'',createdAt:1,updatedAt:1,
- config:{schemaVersion:1,contextStrategy:{strategy:'sliding_window',maxContextTokens:100,maxOutputTokens:20,summaryPrompt:''},modelParameters:{thinkingEnabled:false},
- nodes:['main','personaInfo','characterInfo','worldInfo','worldState','chatHistory','userInput'].map(id=>({id,name:id,kind:'system',role:id==='chatHistory'?'auto':id==='userInput'?'user':'system',enabled:true,prompt:''}))},
+ config:{schemaVersion:2,contextStrategy:{strategy:'sliding_window',maxContextTokens:100,maxOutputTokens:20,summaryPrompt:''},modelParameters:{thinkingEnabled:false},
+ nodes:['main','characterInfo','worldInfo','worldState','chatHistory','userInput'].map(id=>({id,name:id,kind:'system',role:id==='chatHistory'?'auto':id==='userInput'?'user':'system',enabled:true,prompt:''}))},
 });
 
 test('preset shortcuts follow saved updates across both catalogs, including two of the same type',()=>{
@@ -64,6 +64,10 @@ test('saving model defaults preserves the standard preset nodes including option
 
  const sprite=draft.nodes.find(node=>node.id==='characterSprite');
  assert.ok(sprite);
+ draft.nodes.splice(draft.nodes.indexOf(sprite),1);
+ draft.nodes.splice(1,0,sprite);
+ assert.equal(getPresetValidationError(draft),null);
+ assert.equal(presetInput(draft).config.nodes[1].id,'characterSprite');
  sprite.enabled=false;
  assert.equal(getPresetValidationError(draft),null);
  sprite.role='assistant';
