@@ -31,7 +31,7 @@ const makeFixture = async () => {
   await services.credentials.set(credentialRef,'test-only');
   services.models.create({id:'model',name:'Model',providerId:'test',modelId:'writer',credentialRef});
   services.settings.ensure({ defaultPresetId:'sr-default-preset', defaultApiModelConfigId:null, defaultReplyAssistPresetId:presetId });
-  services.worlds.create({id:'world',name:'World',specVersion: '0.2', publication: worldPublication(),characters:[{id:'p',name:'Traveler',user_selectable:true}],
+  services.worlds.create({id:'world',name:'World',specVersion: '0.3', publication: worldPublication(),characters:[{id:'p',name:'Traveler',user_selectable:true}],
     openings:[{id:'open',name:'Open',content:'Opening'}]});
   for (const id of ['a','b']) services.sessions.create({id,worldId:'world',userCharacterId:'p',runtimeConfig: { narrativePresetId: 'sr-default-preset', apiModelConfigId: 'model' }});
   const seen:SessionEvent[]=[];
@@ -107,20 +107,18 @@ describe('AI reply assist',()=>{
   });
   it('uses the same state-driven author templates for persona, characters and lore without persisting rendered text',async()=>{
     f.bind();
-    const content="{% if getState('affinity', {scope: 'message'}) >= 60 %}Trusted {{user.name}}/{{state.message.affinity}}{% else %}Guarded{% endif %}";
+    const content="{% if state.message['affinity'].value >= 60 %}Trusted {{user.name}}/{{state.message[\"affinity\"].value}}{% else %}Guarded{% endif %}";
     f.services.worlds.update('world',{
       characters:[
         {id:'p',name:'Traveler',user_selectable:true,content:"{% if true %}Ready {{user.name}}{% endif %}"},
         {id:'alice',name:'Alice',content},
       ],
-      lorebook:{entries:[{id:'clue',content:"{% if getState('affinity', {scope: 'message'}) >= 60 %}Available clue{% endif %}"}]},
-      stateDefinition:{schema_version:2,scopes:{message:{
-        affinity:{type:'number',initial:0,description:'Affinity',min:0,max:100},
-      }}},
+      lorebook:{entries:[{id:'clue',content:"{% if state.message['affinity'].value >= 60 %}Available clue{% endif %}"}]},
+      stateDefinition:{ message: [{ id: "affinity", type:'number', value:0, description:'Affinity', min:0, max:100 }] },
     });
     const entry=seedMessage(f.services, 'a',{type:'message',role:'assistant',runId:'opening',
       payload:{message:{role:'assistant',content:'Opening',timestamp:1}}});
-    f.services.sessions.setEntryState('a',entry.id,[{key:'affinity',value:70}]);
+    f.services.sessions.setEntryState('a',entry.id,[{id:'affinity',value:70}]);
     const history=f.services.sessions.getHistory('a');
     const draft='{% if false %}unprocessed draft{% endif %}';
     f.submit('a',draft);
@@ -140,7 +138,7 @@ describe('AI reply assist',()=>{
     f.bind();
     f.services.worlds.update('world',{
       characters:[{id:'p',name:'Traveler',user_selectable:true,
-        content:"Persona\n{% if getState('missing', {scope: 'message'}) > 0 %}yes{% else %}wrong fallback{% endif %}"}],
+        content:"Persona\n{% if state.message['missing'].value > 0 %}yes{% else %}wrong fallback{% endif %}"}],
     });
     expect(()=>f.submit()).toThrow('INVALID_NARRATIVE_TEMPLATE: characters[0].content (id: "p")');
     expect(f.stream).not.toHaveBeenCalled();
@@ -155,7 +153,7 @@ describe('AI reply assist',()=>{
     ['world.lore','worldInfo','lorebook.entries[0].content'],
   ] as const)('ignores disabled %s material until a custom node consumes it',async(variable,builtinId,path)=>{
     const preset=f.bind()!;
-    const source="Role\n{% if getState('missing', {scope: 'message'}) > 0 %}unreachable facts{% endif %}";
+    const source="Role\n{% if state.message['missing'].value > 0 %}unreachable facts{% endif %}";
     f.services.worlds.update('world',{
       characters:[
         {id:'p',name:'Traveler',user_selectable:true,content:variable==='persona.content'?source:'Traveler facts'},

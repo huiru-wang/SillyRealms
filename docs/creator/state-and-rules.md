@@ -20,40 +20,40 @@
 
 ~~~json
 {
-  "schema_version": 2,
-  "scopes": {
-    "message": {
-      "coins": {
-        "type": "number",
-        "initial": 12,
-        "min": 0,
-        "description": "旅人随身的银币。",
-        "rules": {
-          "coins": "只在正文确认付款、收入、遗失或得到银币时更新余额。报价、计划购买和行动建议不扣款；没有变化时保留旧值。"
-        }
-      },
-      "clues": {
-        "type": "json",
-        "initial": [],
-        "description": "旅人已经确认的线索列表。",
-        "rules": {
-          "clues": "只收录正文中已获知的线索，保留已有线索、去除重复；猜测和计划调查的地点不写入。更新时给出完整数组。"
-        }
-      },
-      "quest": {
-        "type": "string",
-        "initial": "寻找信件的收件人",
-        "description": "当前正在推进的任务。",
-        "rules": {
-          "quest": "目标明确改变或完成后才更新；询问和建议本身不代表任务完成。"
-        }
+  "message": [
+    {
+      "id": "coins",
+      "type": "number",
+      "value": 12,
+      "min": 0,
+      "description": "旅人随身的银币。",
+      "rules": {
+        "coins": "只在正文确认付款、收入、遗失或得到银币时更新余额。报价、计划购买和行动建议不扣款；没有变化时保留旧值。"
+      }
+    },
+    {
+      "id": "clues",
+      "type": "json",
+      "value": [],
+      "description": "旅人已经确认的线索列表。",
+      "rules": {
+        "clues": "只收录正文中已获知的线索，保留已有线索、去除重复；猜测和计划调查的地点不写入。更新时给出完整数组。"
+      }
+    },
+    {
+      "id": "quest",
+      "type": "string",
+      "value": "寻找信件的收件人",
+      "description": "当前正在推进的任务。",
+      "rules": {
+        "quest": "目标明确改变或完成后才更新；询问和建议本身不代表任务完成。"
       }
     }
-  }
+  ]
 }
 ~~~
 
-根字段必需 `type`、`initial`、非空 `description`。`type` 可为 `string/number/boolean/json`；对象和数组用 `json`。只有 number 支持 `min/max`。
+根字段必需 `id`、`type`、`value`、非空 `description`。`type` 可为 `string/number/boolean/json`；对象和数组用 `json`。只有 number 支持 `min/max`。
 
 `rules` 可省略。它是给模型看的更新依据，不是执行代码，也不是“必须覆盖每个字段”的 schema。你可以只写容易误判的字段；程序检查数据、路径、数值边界等结构条件，不能证明某件剧情事实一定发生过。
 
@@ -63,22 +63,30 @@
 
 ~~~json
 {
-  "initial_state": {
-    "clues": ["信封上的灯塔印记"],
-    "quest": "向林舟核对灯塔印记"
-  }
+  "state": [
+    {
+      "id": "clues",
+      "value": [
+        "信封上的灯塔印记"
+      ]
+    },
+    {
+      "id": "quest",
+      "value": "向林舟核对灯塔印记"
+    }
+  ]
 }
 ~~~
 
 这段只合并到对应的 `openings[]`。银币不在覆盖列表，仍从 12 开始。所有开局覆盖的根必须先在 message 定义中声明。
 
-上面是只覆盖两个根的教学片段。仓库完整版为了让起点一目了然，在两个开局中都显式给出了 coins=12；如果直接修改完整版的 coins.initial，还要同步修改 openings 中的 coins 覆盖值。
+上面是只覆盖两个根的教学片段。仓库完整版为了让起点一目了然，在两个开局中都显式给出了 coins=12；如果直接修改完整版的 coins 定义的 value，还要同步修改 openings 中的 coins 覆盖值。
 
 **对象整根覆盖：**若有 `hero: {name, age, skills}`，开局中只给 `hero: {name}` 会替换整个 hero 根，其他字段不会自动补齐。以后写入已经消失的 `hero.age` 也不会自动创建它。希望保留的字段应在完整覆盖值里写全。
 
 ## 4. 让模型使用状态
 
-「标准叙事」的世界状态节点按加载条件提供当前值和含义。开启「状态更新」后，{{state.update.message}} 提供本轮可写消息根及作者填写的规则。
+「标准叙事」的「世界状态」用三个作用域变量加载本轮可见记录。规则与对应的值、说明一起出现。「状态更新」只写输出协议；启用它后模型才可以提交本轮已激活消息根的更新。
 
 模型更新只作用于本轮激活的 message 根及允许的已有路径。global/session 作为只读上下文。状态定义的 `load` 与人物、世界书相同；设为 `never` 或条件不满足的根不会成为本轮模型可更新状态。
 

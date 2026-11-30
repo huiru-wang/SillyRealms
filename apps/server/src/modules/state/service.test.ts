@@ -19,8 +19,8 @@ beforeEach(() => {
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'credential-ref' });
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
-    id: 'world', specVersion: '0.2', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
-    stateDefinition: { schema_version: 2, scopes: {} }, state: { day: 1 },
+    id: 'world', specVersion: '0.3', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
+    stateDefinition: {  }, state: { day: 1 },
   });
   sessions = services.sessions;
   state = services.state;
@@ -44,7 +44,7 @@ describe('read-only scope snapshots and inheritance', () => {
     expect(state.getGlobal('world')).toEqual({ day: 2 });
     expect(state.getSession('one')).toEqual({ reputation: 10 });
     expect(state.getSession('two')).toEqual({ reputation: 0 });
-    expect(services.worlds.get('world')!.stateDefinition).toEqual({ schema_version: 2, scopes: {} });
+    expect(services.worlds.get('world')!.stateDefinition).toEqual({  });
     expect(state.getGlobal('missing')).toBeNull();
     expect(state.getSession('missing')).toBeNull();
     expect(() => state.requireGlobal('missing')).toThrow('WORLD_NOT_FOUND');
@@ -53,16 +53,16 @@ describe('read-only scope snapshots and inheritance', () => {
 
   it('inherits message state through compaction and the linear predecessor chain', () => {
     append('root');
-    sessions.setEntryState('one', 'root', [{ key: 'coins', value: 3 }]);
+    sessions.setEntryState('one', 'root', [{ id: 'coins', value: 3 }]);
     seedMessage(services, 'one', { id: 'summary', runId: 'compact', type: 'compaction', role: null, payload: { summary: 'Summary' } });
     append('answer');
-    expect(state.getMessage('one', 'answer')).toEqual([{ key: 'coins', value: 3 }]);
-    sessions.setEntryState('one', 'answer', [{ key: 'coins', value: 99 }]);
+    expect(state.getMessage('one', 'answer')).toEqual([{ id: 'coins', value: 3 }]);
+    sessions.setEntryState('one', 'answer', [{ id: 'coins', value: 99 }]);
     append('continuation');
-    expect(state.getMessage('one', 'summary')).toEqual([{ key: 'coins', value: 3 }]);
-    expect(state.getMessage('one', 'continuation')).toEqual([{ key: 'coins', value: 99 }]);
+    expect(state.getMessage('one', 'summary')).toEqual([{ id: 'coins', value: 3 }]);
+    expect(state.getMessage('one', 'continuation')).toEqual([{ id: 'coins', value: 99 }]);
     expect(sessions.getEntryState('one', 'continuation')).toBeNull();
-    expect(sessions.getEntryState('one', 'answer')).toEqual([{ key: 'coins', value: 99 }]);
+    expect(sessions.getEntryState('one', 'answer')).toEqual([{ id: 'coins', value: 99 }]);
   });
 
   it('distinguishes an empty snapshot from inherited NULL and preserves ancestor snapshots', () => {
@@ -71,20 +71,20 @@ describe('read-only scope snapshots and inheritance', () => {
     expect(state.requireMessage('one', 'root')).toBeNull();
     expect(state.getMessage('one', 'missing')).toBeNull();
     expect(() => state.requireMessage('one', 'missing')).toThrow('ENTRY_NOT_FOUND');
-    sessions.setEntryState('one', 'root', [{ key: 'coins', value: 3 }]);
+    sessions.setEntryState('one', 'root', [{ id: 'coins', value: 3 }]);
     append('child');
     sessions.setEntryState('one', 'child', []);
     expect(state.getMessage('one', 'child')).toEqual([]);
     sessions.setEntryState('one', 'child', null);
-    expect(state.getMessage('one', 'child')).toEqual([{ key: 'coins', value: 3 }]);
+    expect(state.getMessage('one', 'child')).toEqual([{ id: 'coins', value: 3 }]);
     expect(sessions.getEntry('one', 'child')!.state).toBeNull();
-    expect(sessions.getEntry('one', 'root')!.state).toEqual([{ key: 'coins', value: 3 }]);
+    expect(sessions.getEntry('one', 'root')!.state).toEqual([{ id: 'coins', value: 3 }]);
   });
 
   it('never reads another session through a corrupt chain', () => {
     append('root'); append('child');
     append('foreign', undefined, 'two');
-    sessions.setEntryState('two', 'foreign', [{ key: 'secret', value: 7 }]);
+    sessions.setEntryState('two', 'foreign', [{ id: 'secret', value: 7 }]);
     db.prepare('UPDATE entries SET parent_id=? WHERE id=?').run('foreign', 'child');
     expect(state.getMessage('one', 'child')).toBeNull();
     db.prepare('UPDATE entries SET parent_id=? WHERE id=?').run('child', 'child');
@@ -96,11 +96,11 @@ describe('read-only scope snapshots and inheritance', () => {
       global: { day: 1 }, session: { reputation: 0 }, message: {},
     });
     append('root');
-    sessions.setEntryState('one', 'root', [{ key: 'coins', value: 3 }]);
+    sessions.setEntryState('one', 'root', [{ id: 'coins', value: 3 }]);
     append('child');
     const views = state.getViews({ worldId: 'world', sessionId: 'one', entryId: 'child' });
     expect(views.message).toEqual({ coins: 3 });
-    expect(state.evaluateWhen('getState("coins") === 3 && getState("day") === 1', views)).toBe(true);
+    expect(state.evaluateWhen('state.message["coins"].value === 3 && state.global["day"].value === 1', views)).toBe(true);
     views.message.coins = 99;
     expect(state.getViews({ worldId: 'world', sessionId: 'one', entryId: 'child' }).message).toEqual({ coins: 3 });
     expect(sessions.getEntryState('one', 'child')).toBeNull();
@@ -110,33 +110,35 @@ describe('read-only scope snapshots and inheritance', () => {
 
   it('rejects malformed or duplicate message-state roots instead of interpreting them', () => {
     append('root');
-    sessions.setEntryState('one', 'root', [{ key: 'coins', value: 1 }, { key: 'coins', value: 2 }]);
-    expect(() => state.getViews({ worldId: 'world', sessionId: 'one', entryId: 'root' })).toThrow('INVALID_NARRATIVE_STATE');
-    sessions.setEntryState('one', 'root', [1]);
-    expect(() => state.getViews({ worldId: 'world', sessionId: 'one', entryId: 'root' })).toThrow('INVALID_NARRATIVE_STATE');
+    for (const invalid of [[{ id: 'coins', value: 1 }, { id: 'coins', value: 2 }], [1], [{ key: 'coins', value: 3 }]]) {
+      expect(() => sessions.setEntryState('one', 'root', invalid as JsonValue[])).toThrow();
+      expect(sessions.getEntryState('one', 'root')).toBeNull();
+    }
   });
 });
 
 describe('read-only field preparation with state v2 definitions', () => {
-  const count = { type: 'number', initial: 1, description: 'Count', rules: { count: 'Keep the count' }, min: 0, max: 10 };
+  const count = { type: 'number', value: 1, description: 'Count', rules: { count: 'Keep the count' }, min: 0, max: 10 };
   const profile = {
-    type: 'json', initial: { coins: 1, nested: { value: 2 }, items: [{ name: 'key' }] }, description: 'Profile',
+    type: 'json', value: { coins: 1, nested: { value: 2 }, items: [{ name: 'key' }] }, description: 'Profile',
     rules: {
       profile: 'Keep the profile', 'profile.coins': 'Coins', 'profile.nested': 'Nested',
       'profile.nested.value': 'Value', 'profile.items': 'Items', 'profile.items[]': 'Item',
       'profile.items[].name': 'Name', 'profile.optional': 'Optional', 'profile.optional.child': 'Child',
     },
   };
-  const definitions = { count, profile, absent: { type: 'boolean', initial: false, description: 'Absent', rules: { absent: 'Optional runtime root' } } };
+  const definitions = { count, profile, absent: { type: 'boolean', value: false, description: 'Absent', rules: { absent: 'Optional runtime root' } } };
 
   beforeEach(() => {
     services.worlds.update('world', { stateDefinition: {
-      schema_version: 2, scopes: { global: definitions, session: definitions, message: definitions },
+      global: Object.entries(definitions).map(([id, field]) => ({ id, ...field })),
+      session: Object.entries(definitions).map(([id, field]) => ({ id, ...field })),
+      message: Object.entries(definitions).map(([id, field]) => ({ id, ...field })),
     } });
-    services.worlds.setState('world', { count: 1, profile: profile.initial });
-    sessions.setState('one', { count: 1, profile: profile.initial });
+    services.worlds.setState('world', { count: 1, profile: profile.value });
+    sessions.setState('one', { count: 1, profile: profile.value });
     append('root');
-    sessions.setEntryState('one', 'root', [{ key: 'count', value: 1 }, { key: 'profile', value: profile.initial }]);
+    sessions.setEntryState('one', 'root', [{ id: 'count', value: 1 }, { id: 'profile', value: profile.value }]);
     append('child');
   });
 
@@ -163,22 +165,22 @@ describe('read-only field preparation with state v2 definitions', () => {
 
   it('prepares independent object and root replacements without persisting', () => {
     const prepared = prepareObject('global', { path: 'profile.nested.value', value: 7 });
-    expect(prepared).toEqual({ changed: true, snapshot: { count: 1, profile: { ...profile.initial, nested: { value: 7 } } } });
-    expect(state.getGlobal('world')).toEqual({ count: 1, profile: profile.initial });
+    expect(prepared).toEqual({ changed: true, snapshot: { count: 1, profile: { ...profile.value, nested: { value: 7 } } } });
+    expect(state.getGlobal('world')).toEqual({ count: 1, profile: profile.value });
     const input = { coins: 9 };
     const session = prepareObject('session', { path: 'profile', value: input });
     input.coins = 99;
     expect(session).toEqual({ changed: true, snapshot: { count: 1, profile: { coins: 9 } } });
-    expect(state.getSession('one')).toEqual({ count: 1, profile: profile.initial });
+    expect(state.getSession('one')).toEqual({ count: 1, profile: profile.value });
   });
 
   it('ignores missing roots, intermediate nodes and leaves without creating them', () => {
     for (const path of ['missing', 'absent', 'profile.missing', 'profile.optional', 'profile.optional.child', 'profile.coins.child']) {
       expect(prepareObject('global', { path, value: 8 })).toEqual({
-        changed: false, snapshot: { count: 1, profile: profile.initial },
+        changed: false, snapshot: { count: 1, profile: profile.value },
       });
     }
-    expect(state.getGlobal('world')).toEqual({ count: 1, profile: profile.initial });
+    expect(state.getGlobal('world')).toEqual({ count: 1, profile: profile.value });
   });
 
   it('ignores paths without a declared root even when a snapshot contains a value', () => {
@@ -193,7 +195,7 @@ describe('read-only field preparation with state v2 definitions', () => {
     expect(() => prepareObject('session', { path: 'count', value: 'invalid' })).toThrow('INVALID_STATE_VALUE');
     expect(prepareMessage({ path: 'profile', value: { coins: 9, unruled: true } }).changed).toBe(true);
     expect(prepareObject('global', { path: 'profile.items', value: [{ name: 'key', extra: true }] }).changed).toBe(true);
-    expect(state.getGlobal('world')).toEqual({ count: 1, profile: profile.initial });
+    expect(state.getGlobal('world')).toEqual({ count: 1, profile: profile.value });
     expect(sessions.getEntryState('one', 'child')).toBeNull();
   });
 
@@ -210,7 +212,7 @@ describe('read-only field preparation with state v2 definitions', () => {
     const world = services.worlds.require('world');
     vi.spyOn(services.worlds, 'require').mockReturnValue({
       ...world,
-      stateDefinition: { schema_version: 2, scopes: { global: { count, broken: 'invalid definition' }, session: 'invalid scope' } },
+      stateDefinition: { global: [{ id: "count", ...count }, { id: "broken", type: 'invalid' }], session: 'invalid scope' },
       state: { count: 1, broken: { unruled: true } },
     });
     expect(prepareObject('global', { path: 'count', value: 2 })).toEqual({
@@ -222,9 +224,9 @@ describe('read-only field preparation with state v2 definitions', () => {
     const prepared = prepareMessage({ path: 'profile.coins', value: 8 });
     expect(prepared).toEqual({
       changed: true,
-      snapshot: [{ key: 'count', value: 1 }, { key: 'profile', value: { ...profile.initial, coins: 8 } }],
+      snapshot: [{ id: 'count', value: 1 }, { id: 'profile', value: { ...profile.value, coins: 8 } }],
     });
-    expect(sessions.getEntryState('one', 'root')).toEqual([{ key: 'count', value: 1 }, { key: 'profile', value: profile.initial }]);
+    expect(sessions.getEntryState('one', 'root')).toEqual([{ id: 'count', value: 1 }, { id: 'profile', value: profile.value }]);
     expect(sessions.getEntryState('one', 'child')).toBeNull();
   });
 
@@ -238,10 +240,10 @@ describe('read-only field preparation with state v2 definitions', () => {
   });
 
   it('preserves unrelated message values without validating their definitions', () => {
-    sessions.setEntryState('one', 'root', [{ key: 'count', value: 'invalid number' }, { key: 'profile', value: profile.initial }]);
+    sessions.setEntryState('one', 'root', [{ id: 'count', value: 'invalid number' }, { id: 'profile', value: profile.value }]);
     expect(prepareMessage({ path: 'profile.coins', value: 8 })).toEqual({
       changed: true,
-      snapshot: [{ key: 'count', value: 'invalid number' }, { key: 'profile', value: { ...profile.initial, coins: 8 } }],
+      snapshot: [{ id: 'count', value: 'invalid number' }, { id: 'profile', value: { ...profile.value, coins: 8 } }],
     });
   });
 
@@ -251,9 +253,9 @@ describe('read-only field preparation with state v2 definitions', () => {
 
     it('keeps valid rows before and after failures, preserving inherited roots and metadata without writes', () => {
       const inherited: JsonValue[] = [
-        { key: 'count', value: 1, authorHint: { visible: true } },
-        { key: 'profile', value: profile.initial },
-        { key: 'untouched', value: { private: true }, extra: 'retain' },
+        { id: 'count', value: 1 },
+        { id: 'profile', value: profile.value },
+        { id: 'untouched', value: { private: true } },
       ];
       sessions.setEntryState('one', 'root', inherited);
       const prepared = prepare([
@@ -276,9 +278,9 @@ describe('read-only field preparation with state v2 definitions', () => {
         { path: 'count', value: 5 },
       ]);
       expect(prepared).toMatchObject({ changed: true, snapshot: [
-        { key: 'count', value: 5, authorHint: { visible: true } },
-        { key: 'profile', value: { coins: 7, unruled: true } },
-        { key: 'untouched', value: { private: true }, extra: 'retain' },
+        { id: 'count', value: 5 },
+        { id: 'profile', value: { coins: 7, unruled: true } },
+        { id: 'untouched', value: { private: true } },
       ] });
       expect(prepared.change).toEqual({ event: 'state.changed', data: { scope: 'message', path: '', value: {
         count: 5, profile: { coins: 7, unruled: true }, untouched: { private: true },
@@ -300,7 +302,7 @@ describe('read-only field preparation with state v2 definitions', () => {
 
     it('rejects missing paths and undeclared roots while public field updates continue ignoring them', () => {
       sessions.setEntryState('one', 'root', [
-        { key: 'count', value: 1 }, { key: 'profile', value: profile.initial }, { key: 'unregistered', value: 3 },
+        { id: 'count', value: 1 }, { id: 'profile', value: profile.value }, { id: 'unregistered', value: 3 },
       ]);
       const paths = ['absent', 'profile.optional.child', 'profile.coins.child', 'unregistered'];
       const prepared = prepare(paths.map(path => ({ path, value: 8 })), ['absent', 'profile', 'unregistered']);
@@ -341,7 +343,7 @@ describe('read-only field preparation with state v2 definitions', () => {
       items[0]!.name = 'changed after processing';
       expect(prepared.results.map(result => result.status)).toEqual(['invalid_path', 'success', 'success', 'invalid_path']);
       expect(prepared.snapshot).toEqual([
-        { key: 'count', value: 1 }, { key: 'profile', value: { coins: 1, nested: null, items: [{ name: 'soup' }] } },
+        { id: 'count', value: 1 }, { id: 'profile', value: { coins: 1, nested: null, items: [{ name: 'soup' }] } },
       ]);
       expect(prepared.updates).toEqual([
         { path: 'profile.items', value: [{ name: 'soup' }] }, { path: 'profile.nested', value: null },
@@ -354,7 +356,7 @@ describe('read-only field preparation with state v2 definitions', () => {
       expect(prepared.results.map(result => result.status)).toEqual(['success', 'processing_error', 'success']);
       expect(prepared.results[1]).toMatchObject({ path: 'count', errorCode: 'STATE_UPDATE_PROCESSING_FAILED' });
       expect(prepared.snapshot).toEqual([
-        { key: 'count', value: 2 }, { key: 'profile', value: { ...profile.initial, coins: 5 } },
+        { id: 'count', value: 2 }, { id: 'profile', value: { ...profile.value, coins: 5 } },
       ]);
       expect(prepared.updates).toHaveLength(2);
     });

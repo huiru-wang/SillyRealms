@@ -1,3 +1,4 @@
+import { validateStateItems } from '@sillyrealms/sdk/state-validation';
 import { transaction } from '../../infrastructure/database/transaction.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { identifier, metricsSchema, runtimeConfigSchema, validateMessagePayload } from './schema.js';
@@ -5,6 +6,13 @@ import { AppError } from '../../errors.js';
 import { encodeJson, type JsonObject, type JsonValue } from '../../infrastructure/database/connection.js';
 import type { CreateSessionInput, SessionRuntimeConfig, RequestMetrics, SessionListOptions, UpdateSessionInput, NarrativeStopReason } from './types.js';
 import { aggregateUsage, decodeCapabilities, decodeMetrics, decodeRun, type MessageInput, type RunOptions, type SummaryInput, type Capabilities } from './run.js';
+
+function encodeEntryState(value: JsonValue[] | null) {
+  if (value === null) return null;
+  const json = encodeJson(value, 'array');
+  validateStateItems(JSON.parse(json));
+  return json;
+}
 
 export type SessionRow = {
   id: string; world_id: string; runtime_config: SessionRuntimeConfig;
@@ -158,7 +166,7 @@ export class SessionRepository {
     if (value.type === 'message' && validateMessagePayload(JSON.parse(payload), value.role).timestamp !== value.timestamp) {
       throw new AppError('INVALID_REQUEST', '消息时间与条目时间不一致');
     }
-    const state = value.state == null ? null : encodeJson(value.state, 'array');
+    const state = encodeEntryState(value.state ?? null);
     return transaction(this.#db, () => {
       const session = this.#requireSession(sessionId);
       const parent = value.parentId;
@@ -375,7 +383,7 @@ export class SessionRepository {
   }
 
   setEntryState(sessionId: string, entryId: string, value: JsonValue[] | null): JsonValue[] | null {
-    const state = value === null ? null : encodeJson(value, 'array');
+    const state = encodeEntryState(value);
     const result = this.#db.prepare('UPDATE entries SET state=?,updated_at=? WHERE session_id=? AND id=?')
       .run(state, Date.now(), sessionId, entryId);
     if (!result.changes) throw new AppError('ENTRY_NOT_FOUND');

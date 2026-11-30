@@ -58,7 +58,7 @@ function describeRoot(name: string, definition: StateDefinition): StateDescripti
       for (const [key, item] of Object.entries(value)) visit(child(node, key), item);
     }
   };
-  visit(root, definition.initial);
+  visit(root, definition.value);
   return root;
 }
 
@@ -66,8 +66,8 @@ export function describeWorldState(state: StateSchema | undefined): StateDescrip
   if (state !== undefined) validateStateSchema(state);
   const groups: StateDescriptionGroup[] = [];
   for (const scope of ['global', 'session', 'message'] as const) {
-    const definitions = Object.entries(state?.scopes[scope] ?? {});
-    if (definitions.length) groups.push({scope, nodes: definitions.map(([name, definition]) => describeRoot(name, definition))});
+    const definitions = state?.[scope] ?? [];
+    if (definitions.length) groups.push({scope, nodes: definitions.map(definition => describeRoot(definition.id, definition))});
   }
   return groups;
 }

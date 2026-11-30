@@ -1,5 +1,5 @@
 import { parseWhen } from '@sillyrealms/sdk/when-expression';
-import { invalidUserNameReference, userNameReferenceHint } from './prompt-template.js';
+import { invalidUserNameReference, userNameReferenceHint, parsePromptTemplate } from './prompt-template.js';
 
 type SourcePosition = { line: number; column: number };
 type TextNode = { type: 'text'; value: string };
@@ -63,7 +63,11 @@ export function parseAuthorTemplate(source: string): AuthorTemplate {
   const flush = (end: number) => {
     const invalid = source.slice(textStart, end).search(invalidUserNameReference);
     if (invalid >= 0) fail(sourcePosition(source, textStart + invalid), userNameReferenceHint);
-    if (literal) current.push({ type: 'text', value: literal });
+    if (literal) {
+      try { parsePromptTemplate(literal, ['user.name'], 'author'); }
+      catch (error) { fail(sourcePosition(source, textStart), error instanceof Error ? error.message : '无效的状态变量'); }
+      current.push({ type: 'text', value: literal });
+    }
     literal = '';
   };
   function fail(position: SourcePosition, message: string): never {

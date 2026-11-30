@@ -33,7 +33,7 @@ beforeEach(() => {
   services.presets.create({ ...preset, id: 'preset' });
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'original-reference' });
   services.worlds.create({
-    id: 'world', name: 'World', specVersion: '0.2', publication: worldPublication(),
+    id: 'world', name: 'World', specVersion: '0.3', publication: worldPublication(),
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, content: 'Original persona' }],
     openings: [{ id: 'start', name: 'Start', content: 'Opening' }],
   });
@@ -97,19 +97,17 @@ describe('public context preparation', () => {
   });
 
   it('renders author conditions from one captured state and switches on the next preparation only', async () => {
-    const content = "{% if getState('affinity', {scope: 'message'}) >= 60 %}Trusted {{user.name}}/{{state.message.affinity}}{% else %}Guarded {{user.name}}/{{state.message.affinity}}{% endif %}";
+    const content = "{% if state.message['affinity'].value >= 60 %}Trusted {{user.name}}/{{state.message[\"affinity\"].value}}{% else %}Guarded {{user.name}}/{{state.message[\"affinity\"].value}}{% endif %}";
     services.worlds.update('world', {
       characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, content }],
-      stateDefinition: { schema_version: 2, scopes: { message: {
-        affinity: { type: 'number', initial: 0, description: 'Affinity', min: 0, max: 100 },
-      } } },
+      stateDefinition: { message: [{ id: "affinity", type: 'number', value: 0, description: 'Affinity', min: 0, max: 100 }] },
     });
     const history = '{% if false %}historical literal{% endif %}';
     appendHistory('old', history);
     const request = input();
-    services.sessions.setEntryState('session', 'current', [{ key: 'affinity', value: 70 }]);
+    services.sessions.setEntryState('session', 'current', [{ id: 'affinity', value: 70 }]);
     const pending = prepareContext(dependencies, request);
-    services.sessions.setEntryState('session', 'current', [{ key: 'affinity', value: 40 }]);
+    services.sessions.setEntryState('session', 'current', [{ id: 'affinity', value: 40 }]);
 
     const first = await pending;
     expect(first.ok).toBe(true);
@@ -128,7 +126,7 @@ describe('public context preparation', () => {
   });
 
   it('retains author condition source diagnostics and does not prepare a model request after a failure', async () => {
-    const content = "Role\n{% if getState('missing', {scope: 'message'}) > 0 %}yes{% else %}wrong fallback{% endif %}";
+    const content = "Role\n{% if state.message['missing'].value > 0 %}yes{% else %}wrong fallback{% endif %}";
     services.worlds.update('world', {
       characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, content }],
     });
@@ -149,7 +147,7 @@ describe('public context preparation', () => {
     ['characters.content', 'characterInfo', 'characters[1].content'],
     ['world.lore', 'worldInfo', 'lorebook.entries[0].content'],
   ] as const)('evaluates %s only when an enabled preset node actually references it', async (variable, builtinId, path) => {
-    const source = "Role\n{% if getState('missing', {scope: 'message'}) > 0 %}unreachable facts{% endif %}";
+    const source = "Role\n{% if state.message['missing'].value > 0 %}unreachable facts{% endif %}";
     services.worlds.update('world', {
       characters: [
         { id: 'traveler', name: 'Traveler', user_selectable: true, content: variable === 'persona.content' ? source : 'Traveler facts' },
@@ -214,7 +212,7 @@ describe('public context preparation', () => {
 
   it('reads effective state at the actual tip, including a user state followed by compaction', async () => {
     const request = input();
-    services.sessions.setEntryState('session', 'current', [{ key: 'coins', value: 12 }]);
+    services.sessions.setEntryState('session', 'current', [{ id: 'coins', value: 12 }]);
     seedMessage(services, 'session', {
       id: 'trailing-summary', runId: 'current-run', type: 'compaction', role: null,
       payload: { summary: 'Unverified summary must not hide history' },

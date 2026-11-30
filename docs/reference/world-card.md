@@ -1,8 +1,8 @@
 # 世界卡格式参考
 
-本页对应当前仓库的导入器。世界卡只接受 `spec_version: "0.2"`，不兼容旧格式或旧字段；状态定义另有 `schema_version: 2`，公开版本目录使用 `schema_version: 1`。这些版本与作者的 `publication.release.version` 各自独立。
+本页对应当前仓库的导入器。世界卡只接受 `spec_version: "0.3"`，不兼容旧格式或旧字段，状态定义跟随世界卡版本，公开版本目录使用 `schema_version: 1`。这些版本与作者的 `publication.release.version` 各自独立。
 
-先做作品请读[第一张世界卡](../creator/first-world.md)；正式发行字段见 [0.2 示例](../world-card.json)，内置作品见[小饭馆](../../data/initial/worlds/xiaofanguan/world.json)。字段校验以[世界卡校验器](../../apps/server/src/modules/worlds/validation.ts)、[状态校验器](../../packages/sr-sdk/src/state-validation.ts)为准；通过 `pnpm world:check` 使用实际契约检查。
+先做作品请读[第一张世界卡](../creator/first-world.md)；正式发行字段见 [0.3 示例](../world-card.json)，内置作品见[小饭馆](../../data/initial/worlds/xiaofanguan/world.json)。字段校验以[世界卡校验器](../../apps/server/src/modules/worlds/validation.ts)、[状态校验器](../../packages/sr-sdk/src/state-validation.ts)为准；通过 `pnpm world:check` 使用实际契约检查。
 
 ## 目录
 
@@ -23,7 +23,7 @@
 
 ~~~json
 {
-  "spec_version": "0.2",
+  "spec_version": "0.3",
   "data": {
     "name": "我的世界",
     "publication": {
@@ -45,7 +45,7 @@
 }
 ~~~
 
-这是 0.2 正式卡的结构最小值，示例 UUID 应替换为自己作品首次生成并长期保留的值。实际作品应补充角色 content 和世界资料，让模型知道应该怎样继续故事。每张卡都必须声明 publication；不配置 update_url 即可作为离线作品使用。
+这是 0.3 正式卡的结构最小值，示例 UUID 应替换为自己作品首次生成并长期保留的值。实际作品应补充角色 content 和世界资料，让模型知道应该怎样继续故事。每张卡都必须声明 publication；不配置 update_url 即可作为离线作品使用。
 
 | 字段（位于 data） | 必填 | 类型 / 约束 |
 | --- | --- | --- |
@@ -57,7 +57,7 @@
 | `cover` | 否 | 图片地址字符串；包内素材用 sr-asset URI |
 | `tags` | 否 | 非空字符串数组 |
 | `lorebook` | 否 | `{entries: [...世界书条目]}` |
-| `state` | 否 | 状态 v2 定义 |
+| `state` | 否 | 状态定义与运行时 定义 |
 | `components` | 否 | 组件声明数组，最多 100 项 |
 | `stage_component` | 否 | 已登记的组件 ID |
 | `message_render` | 否 | `{rules: [...显示规则]}` |
@@ -206,10 +206,10 @@ publication、authors 各项及 release 均拒绝未知键；其他作者扩展�
 | 字段 | 必填 | 类型 / 含义 |
 | --- | --- | --- |
 | `id/name/content` | 是 | 非空字符串；id 在开局数组内唯一 |
-| `initial_state` | 否 | message 根名到完整初值的对象 |
+| `state` | 否 | message 开局覆盖数组，每项为 {id,value} |
 | `presentation` | 否 | 开局预览展示对象；省略时展示公开的 content |
 
-content 在创建会话时作为第一条助手消息保存，精确 `{{user.name}}` 替换一次；创建会话不生成模型开场。initial_state 只能覆盖已声明的 message 根，按整根替换并校验值；没覆盖的根使用定义初值。
+content 在创建会话时作为第一条助手消息保存，精确 `{{user.name}}` 替换一次；创建会话不生成模型开场。开局 state 数组只能覆盖已声明的 message 根，按整根替换并校验值；没覆盖的根使用定义初值。
 
 presentation 只影响世界详情中的开局预览，不能替代首条助手消息，也不会作为独立节点在每轮重复注入。预览组件不能执行会话初始化、读取 session/message 或代替平台创建会话。
 
@@ -243,11 +243,11 @@ order 默认 0，同值保留原数组顺序。条目 content 与角色 content 
 关键词是区分大小写的字面匹配，范围为当前准备的摘要、保留历史和本轮输入。always 仍受 when 约束；never 不加载。它不是在场人物识别或“仅匹配最后一句”的保证。
 
 ~~~text
-getState('coins', {scope: 'message'}) >= 5
-getState('route', {scope: 'session'}) === 'lighthouse'
+state.message['coins'].value >= 5
+state.session['route'].value === 'lighthouse'
 ~~~
 
-when 仅允许安全子集：字符串、数字、布尔、null、`! + -` 一元运算、比较、算术、严格相等、`&& || ??` 和三元表达式。函数调用只允许 getState；路径可用字符串或字符串字面量数组。不提供赋值、循环、网络或其他 JavaScript 函数。详见[表达式实现](../../packages/sr-sdk/src/when-expression.ts)。
+when 仅允许安全子集：字符串、数字、布尔、null、`! + -` 一元运算、比较、算术、严格相等、`&& || ??` 和三元表达式。条件通过单个状态 ID 的 value 读取已捕获的快照，可继续访问对象字段和数组下标。不提供赋值、循环、网络或其他 JavaScript 函数。详见[表达式实现](../../packages/sr-sdk/src/when-expression.ts)。
 
 ## 作者正文模板
 
@@ -256,9 +256,9 @@ when 仅允许安全子集：字符串、数字、布尔、null、`! + -` 一元
 ### 条件与变量
 
 ~~~text
-{% if getState('affinity', {scope: 'message'}) >= 80 %}
+{% if state.message['affinity'].value >= 80 %}
 非常亲近{{user.name}}。
-{% elif getState('affinity', {scope: 'message'}) >= 60 %}
+{% elif state.message['affinity'].value >= 60 %}
 已经信任{{user.name}}。
 {% else %}
 对{{user.name}}保持戒心。
@@ -269,13 +269,13 @@ when 仅允许安全子集：字符串、数字、布尔、null、`! + -` 一元
 
 条件复用[加载条件](#加载条件)的受限表达式，结果必须是 boolean；不允许赋值、循环、网络或任意函数调用。状态来源为本轮捕获的完整 global/session/message 视图，与 load.when 一致。建议总是显式指定 scope；省略时按 global、session、message 查找首个存在路径。
 
-正文中的精确 `{{user.name}}` 和 `{{state.global.…}}` / `{{state.session.…}}` / `{{state.message.…}}` 沿用作者变量规则：状态根必须属于本轮可见根；不存在、无效或未加载的路径输出空字符串。字符串直接插入，其他 JSON 值序列化；未知普通 `{{…}}` 占位符保留原文。裸 `{{user}}`（含括号内带空白的写法）是无效的姓名引用。角色和世界书正文、开局正文、状态说明和规则值在校验时都会拒绝该引用并指出字段路径。姓名使用 `{{user.name}}`。状态根的 load 不限制条件读取，但限制状态插值与原有 message 更新授权。
+正文中的精确 `{{user.name}}` 和 `{{state.message['coins'].value}}` 等状态变量 沿用作者变量规则：状态根必须属于本轮可见根；合法但不存在或未加载的单选路径输出空字符串，非法状态选择器在校验时拒绝。字符串直接插入，其他 JSON 值序列化；未知普通 `{{…}}` 占位符保留原文。裸 `{{user}}`（含括号内带空白的写法）是无效的姓名引用。角色和世界书正文、开局正文、状态说明和规则值在校验时都会拒绝该引用并指出字段路径。姓名使用 `{{user.name}}`。状态根的 load 不限制条件读取，但限制状态插值与原有 message 更新授权。
 
 ### 解析、执行与错误
 
 - 导入和世界内容校验检查全部条件块的配对、指令、表达式及数量/深度上限，包括未执行分支；不会求值、初始化状态或展开普通变量。
 - 运行时保留现有 load 筛选与状态根选择，仅在本候选实际编译的预设节点引用 `persona.content`、`characters.content` 或 `world.lore` 时解释对应材料的原始模板。关闭/跳过的节点和未引用变量不触发正文条件；启用的自定义节点同样可消费材料，不能按固定节点 ID 判断。同一候选内复用同一材料的渲染结果。每组只检查直到首个命中的条件，嵌套条件只在父分支选中时求值；仅选中分支执行变量替换。替换结果与组装后的消息不再扫描，状态值中带有模板语法也不会执行。
-- 条件表达式异常会使本次上下文准备失败，不视为 false，也不跳到 else。允许缺失值时作者应显式使用 `??`，例如 `(getState('affinity', {scope: 'message'}) ?? 0) >= 60`。
+- 条件表达式异常会使本次上下文准备失败，不视为 false，也不跳到 else。允许缺失值时作者应显式使用 `??`，例如 `(state.message['affinity'].value ?? 0) >= 60`。
 - 新值从下一次上下文构建生效；渲染不写状态、不重写世界卡，也不改变模型状态更新范围。
 - 未知 `{% … %}` 指令或未配对块是语法错误。需要字面起始标记时写 `\{%`，仅消耗紧邻标记的一个反斜杠，其他反斜杠保持原样；JSON 字符串写为 `"\\{% ... %}"`。条件内引号包围的 `%}` 属于字符串，不结束指令。
 - 错误位置使用指令开头的 1-based 行/列。导入通过卡片错误的字段路径报告；运行期在服务端 `context.failed` 诊断保留来源字段与位置，主叙事沿用 `invalid_context` 停止原因。
@@ -286,27 +286,28 @@ when 仅允许安全子集：字符串、数字、布尔、null、`! + -` 一元
 
 ~~~json
 {
-  "schema_version": 2,
-  "scopes": {
-    "message": {
-      "coins": {
-        "type": "number",
-        "initial": 12,
-        "description": "旅人的金币。",
-        "min": 0,
-        "rules": {"coins": "确认收支后更新余额；报价和计划不改变金币。"}
+  "message": [
+    {
+      "id": "coins",
+      "type": "number",
+      "value": 12,
+      "description": "旅人的金币。",
+      "min": 0,
+      "rules": {
+        "coins": "确认收支后更新余额；报价和计划不改变金币。"
       }
     }
-  }
+  ]
 }
 ~~~
 
-scopes 可包含 global、session、message。每个根定义：
+state 可包含 global、session、message 三个数组。域内按 id 唯一，省略的域按空数组处理。每项字段如下。
 
 | 字段 | 必填 | 约束 |
 | --- | --- | --- |
 | `type` | 是 | string / number / boolean / json |
-| `initial` | 是 | 符合 type 的 JSON 值；json 可为数组或对象等安全 JSON |
+| `id` | 是 | 域内唯一的根名，支持中文 |
+| `value` | 是 | 符合 type 的 JSON 值；json 可为数组或对象等安全 JSON |
 | `description` | 是 | 非空字符串，说明含义 |
 | `min/max` | 否 | 仅 number，有限数字，范围合法 |
 | `rules` | 否 | 规则路径到非空文本的对象，可为空 |
@@ -314,7 +315,7 @@ scopes 可包含 global、session、message。每个根定义：
 
 根名和对象字段允许中文，但不能含点号或方括号，不能使用 `__proto__/prototype/constructor`。规则路径可写 `hero.name`、`clues[]` 等；数组元素规则只描述语义，不成为可直接写入的路径，也不要求每个字段都有规则。
 
-主叙事只更新本轮激活的 message 根。SDK 可按已有路径提交允许的作用域写入；生成期间受运行锁约束。数组按完整字段替换，不支持数组下标或 add/remove 操作协议。具体示例见[状态与规则](../creator/state-and-rules.md)，精确运行契约见[状态 v2](../runtime/state-v2.md)。
+主叙事只更新本轮激活的 message 根。SDK 可按已有路径提交允许的作用域写入；生成期间受运行锁约束。数组按完整字段替换，不支持数组下标或 add/remove 操作协议。具体示例见[状态与规则](../creator/state-and-rules.md)，精确运行契约见[状态定义与运行时](../runtime/state-v2.md)。
 
 ## 组件与挂载
 

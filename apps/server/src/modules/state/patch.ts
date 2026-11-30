@@ -20,13 +20,13 @@ export function parseStatePath(path: string, scope: StateScope): string[] {
 /** Read only the selected definition; unrelated roots never gate a field write. */
 function definitionFor(state: JsonValue | null, scope: StateScope, root: string): unknown {
   if (state === null) return undefined;
-  if (!isObject(state) || state.schema_version !== 2 || !isObject(state.scopes)) {
+  if (!isObject(state)) {
     throw new StateValidationError('INVALID_STATE', scope, 'state');
   }
-  const definitions = state.scopes[scope];
+  const definitions = state[scope];
   if (definitions === undefined) return undefined;
-  if (!isObject(definitions)) throw new StateValidationError('INVALID_STATE', scope, 'scopes.' + scope);
-  return Object.hasOwn(definitions, root) ? definitions[root] : undefined;
+  if (!Array.isArray(definitions)) throw new StateValidationError('INVALID_STATE', scope, scope);
+  return definitions.find(item => isObject(item) && item.id === root);
 }
 
 /** Prepare one replacement without creating paths or validating other state roots. */

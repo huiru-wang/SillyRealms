@@ -46,7 +46,7 @@ beforeEach(async () => {
     ? { ...node, prompt: '根据当前场景选择完整立绘快照。\n{{characterSprite.catalog}}' } : node);
   services.presets.create({ ...preset, id: 'preset', config: { ...preset.config, nodes } });
   services.worlds.create({
-    id: 'world', specVersion: '0.2', publication: worldPublication(), name: 'World',
+    id: 'world', specVersion: '0.3', publication: worldPublication(), name: 'World',
     characters: [
       { id: 'traveler', name: 'Traveler', user_selectable: true },
       ...Object.entries(assets).map(([id, asset]) => ({ id, name: id,
@@ -248,10 +248,8 @@ describe('character sprite narrative integration', () => {
 });
 
 it('appends the saved state, suggestion and sprite rows to the previous assistant in the next actual model request', async () => {
-  services.worlds.update('world', { stateDefinition:{schema_version:2,scopes:{message:{
-    coins:{type:'number',initial:1,description:'Coins',rules:{coins:'Track spending'}},
-  }}} });
-  services.sessions.setEntryState('session','opening',[{key:'coins',value:1}]);
+  services.worlds.update('world', { stateDefinition:{ message: [{ id: "coins", type:'number', value:1, description:'Coins', rules:{coins:'Track spending'} }] } });
+  services.sessions.setEntryState('session','opening',[{id:'coins',value:1}]);
   script(body + '<state_update>\n{"path":"coins","value":3}\n</state_update>'
     + '<action_suggestions>["查看行囊"]</action_suggestions>' + block([rows[0]]));
   const first = submit();

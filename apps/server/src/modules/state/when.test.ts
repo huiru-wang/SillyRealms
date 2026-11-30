@@ -7,28 +7,30 @@ const views: StateViews = {
 };
 
 describe('bounded read-only when evaluation', () => {
-  it('preserves scope priority, explicit scopes, nested paths and nullish defaults', () => {
-    expect(evaluateWhen('getState("coins") === 4', views)).toBe(true);
-    expect(evaluateWhen('getState("coins", {scope: "session"}) === 9', views)).toBe(true);
-    expect(evaluateWhen('getState(["people", "0", "name"], {scope: "message"}) === "Alice"', views)).toBe(true);
-    expect(evaluateWhen('(getState("missing") ?? 3) + 1 === 4 && !getState("flag")', views)).toBe(true);
-    expect(evaluateWhen('getState("nullable") === null', views)).toBe(true);
-    expect(evaluateWhen('getState("flag") ? false : 2 * 3 >= 6', views)).toBe(true);
+  it('reads explicit scopes, nested paths and nullish defaults', () => {
+    expect(evaluateWhen('state.global["coins"].value === 4', views)).toBe(true);
+    expect(evaluateWhen('state.session["coins"].value === 9', views)).toBe(true);
+    expect(evaluateWhen('state.message["people"].value[0].name === "Alice"', views)).toBe(true);
+    expect(evaluateWhen('(state.message["missing"].value ?? 3) + 1 === 4 && !state.global["flag"].value', views)).toBe(true);
+    expect(evaluateWhen('(state.message["people"].value.length ?? 0) === 0', views)).toBe(true);
+    expect(evaluateWhen('(state.message["people"].value["0"] ?? null) === null', views)).toBe(true);
+    expect(evaluateWhen('state.message["nullable"].value === null', views)).toBe(true);
+    expect(evaluateWhen('state.global["flag"].value ? false : 2 * 3 >= 6', views)).toBe(true);
   });
 
   it('uses lazy boolean branches and refuses missing values without an explicit fallback', () => {
-    expect(evaluateWhen('false && getState("missing") === 0', views)).toBe(false);
-    expect(evaluateWhen('true || getState("missing") === 0', views)).toBe(true);
-    expect(() => evaluateWhen('getState("missing") === 0', views)).toThrow();
-    expect(() => evaluateWhen('getState("coins")', views)).toThrow();
+    expect(evaluateWhen('false && state.message["missing"].value === 0', views)).toBe(false);
+    expect(evaluateWhen('true || state.message["missing"].value === 0', views)).toBe(true);
+    expect(() => evaluateWhen('state.message["missing"].value === 0', views)).toThrow();
+    expect(() => evaluateWhen('state.global["coins"].value', views)).toThrow();
     expect(() => evaluateWhen('1 / 0 > 2', views)).toThrow();
   });
 
   it.each([
-    'process.exit()', 'getState("coins").toString() === "4"', 'globalThis.value = 1',
-    'getState("__proto__.secret") === 1', 'getState(["constructor"]) === 1',
-    'getState("coins", {scope: "other"}) === 1', 'getState("coins") === 4; true',
-    'getState("coins") == 4', '(() => true)()',
+    'process.exit()', 'state.global["coins"].value.toString() === "4"', 'globalThis.value = 1',
+    'state.message["__proto__"].value.secret === 1', 'getState(["constructor"]) === 1',
+    'state.other["coins"].value === 1', 'state.global["coins"].value === 4; true',
+    'state.global["coins"].value == 4', '(() => true)()',
   ])('rejects executable or unsupported syntax: %s', expression => {
     expect(() => evaluateWhen(expression, views)).toThrow();
   });

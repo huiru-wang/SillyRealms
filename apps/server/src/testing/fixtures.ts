@@ -13,7 +13,7 @@ export function narrativePreset(name = 'Story'): Extract<CreatePresetInput, { ty
       })),
       ...(['stateUpdate', 'actionSuggestions', 'characterSprite'] as const).map(id => ({
         id, name: id, kind: 'postprocess' as const, role: 'system' as const, enabled: true,
-        prompt: id === 'stateUpdate' ? '{{state.update.message}}'
+        prompt: id === 'stateUpdate' ? '按协议更新本轮消息状态。'
           : id === 'characterSprite' ? '基于 {{characterSprite.catalog}} 输出完整立绘快照。' : '生成下一步行动建议。',
       }))],
       contextStrategy: {

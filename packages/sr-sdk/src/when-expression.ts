@@ -1,38 +1,17 @@
 import { parseExpressionAt, type AnyNode } from 'acorn';
-import toPath from 'lodash/toPath.js';
-import type { StateScope } from './state-validation.ts';
+import { parseStateReference } from '@sillyrealms/sdk/state-reference';
+import type { StateScope } from '@sillyrealms/sdk/state-validation';
 
-export type WhenStateReference = { path: string[]; scope: StateScope | null };
+export type WhenStateReference = { path: (string | number)[]; scope: StateScope };
 
-const blocked = new Set(['__proto__', 'constructor', 'prototype']);
 const operators = new Set(['===', '!==', '<', '<=', '>', '>=', '+', '-', '*', '/', '%']);
 const logical = new Set(['&&', '||', '??']);
 function unsupported(): never { throw new Error('Unsupported when expression'); }
 
-export function whenStateReference(node: Extract<AnyNode, { type: 'CallExpression' }>): WhenStateReference {
-  if (node.optional || node.callee.type !== 'Identifier' || node.callee.name !== 'getState' ||
-    node.arguments.length < 1 || node.arguments.length > 2) unsupported();
-  const path = node.arguments[0]!;
-  let parts: string[];
-  if (path.type === 'Literal' && typeof path.value === 'string') parts = toPath(path.value);
-  else if (path.type === 'ArrayExpression') {
-    parts = path.elements.map(element => {
-      if (element?.type !== 'Literal' || typeof element.value !== 'string') unsupported();
-      return element.value;
-    });
-  } else unsupported();
-  if (!parts.length || parts.length > 32 || parts.some(part => !part || blocked.has(part))) unsupported();
-  const options = node.arguments[1];
-  let scope: StateScope | null = null;
-  if (options) {
-    if (options.type !== 'ObjectExpression' || options.properties.length !== 1) unsupported();
-    const property = options.properties[0]!;
-    if (property.type !== 'Property' || property.computed || property.key.type !== 'Identifier' ||
-      property.key.name !== 'scope' || property.value.type !== 'Literal' ||
-      typeof property.value.value !== 'string' || !['global', 'session', 'message'].includes(property.value.value)) unsupported();
-    scope = property.value.value as StateScope;
-  }
-  return { path: parts, scope };
+export function whenStateReference(source: string): WhenStateReference {
+  const ref = parseStateReference(source);
+  if (ref.ids === '*' || ref.multiple || ref.parts[0] !== 'value') unsupported();
+  return { scope: ref.scope, path: [ref.ids[0]!, ...ref.parts.slice(1)] };
 }
 
 /** Validate the bounded author expression grammar; this module never evaluates expressions. */
@@ -58,8 +37,8 @@ export function parseWhen(input: string, onReference?: (reference: WhenStateRefe
         validate(node.left); validate(node.right); break;
       case 'ConditionalExpression':
         validate(node.test); validate(node.consequent); validate(node.alternate); break;
-      case 'CallExpression': {
-        const reference = whenStateReference(node);
+      case 'MemberExpression': {
+        const reference = whenStateReference(input.slice(node.start, node.end));
         onReference?.(reference);
         break;
       }

@@ -39,7 +39,7 @@ export function applyWorldVersion(ctx: WorldUpdatesContext, worldId: string, inp
       const cached = await readIndex(ctx, source);
       const release = requireRelease(cached.index, value.version);
       if (release.artifact.sha256 !== value.expectedSha256) throw new AppError('WORLD_UPDATE_CONFLICT');
-      if (release.spec_version !== '0.2') throw new AppError('WORLD_RELEASE_UNSUPPORTED');
+      if (release.spec_version !== '0.3') throw new AppError('WORLD_RELEASE_UNSUPPORTED');
       assertActive(ctx, controller.signal);
       const artifact = await ctx.downloads.getArtifact(release, controller.signal);
       assertActive(ctx, controller.signal);

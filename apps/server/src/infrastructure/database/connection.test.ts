@@ -3,8 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DATABASE_APPLICATION_ID, DATABASE_VERSION, encodeJson, openDatabase, upgradeModelConfigTags, upgradeSessionModelBinding } from './connection.js';
-import { V16_SCHEMA_SQL } from './schema-v16.js';
+import { DATABASE_APPLICATION_ID, DATABASE_VERSION, encodeJson, openDatabase } from './connection.js';
 import { transaction } from './transaction.js';
 
 describe('V2 database lifecycle and constraints', () => {
@@ -25,49 +24,6 @@ describe('V2 database lifecycle and constraints', () => {
     db.prepare('INSERT INTO api_model_configs(id,name,provider_id,model_id,credential_ref,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('m', 'Model', 'provider', 'model', 'credential-ref', 1, 1);
     db.prepare('INSERT INTO presets(id,type,name,description,config_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('p', 'narrative', 'Preset', null, '{}', 1, 1);
   }
-
-  it('atomically upgrades a v16 database and preserves its tags on retry', () => {
-    db.close();
-    db = new DatabaseSync(':memory:');
-    db.exec(V16_SCHEMA_SQL);
-    db.exec('PRAGMA application_id=' + DATABASE_APPLICATION_ID + '; PRAGMA user_version=16');
-    seedSession();
-    expect(() => upgradeModelConfigTags(db, () => { throw Error('lookup failed'); })).toThrow('lookup failed');
-    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(16);
-    expect(db.prepare('PRAGMA table_info(api_model_configs)').all().map(row => row.name)).not.toContain('task_tags_json');
-    expect(upgradeModelConfigTags(db, () => ['text-generation'])).toBe(1);
-    expect(upgradeModelConfigTags(db, () => { throw Error('unexpected lookup'); })).toBe(0);
-    expect(db.prepare('SELECT task_tags_json, updated_at FROM api_model_configs').get()).toEqual({
-      task_tags_json: '["text-generation"]', updated_at: 1,
-    });
-  });
-
-  it('upgrades a populated v17 database, preserving explicit models, history and foreign keys', () => {
-    db.close();
-    db = new DatabaseSync(':memory:');
-    db.exec(V16_SCHEMA_SQL);
-    db.exec('PRAGMA application_id=' + DATABASE_APPLICATION_ID + '; PRAGMA user_version=16');
-    upgradeModelConfigTags(db, () => []);
-    seedSession();
-    db.exec(`INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at)
-      VALUES('w','0.2','{}','World','[]','[]','{}',1,1);
-      INSERT INTO sessions(id,world_id,runtime_config,user_character_id,state,created_at,updated_at)
-      VALUES('s','w','{"narrative_preset_id":"p","api_model_config_id":"m"}','traveler','{}',1,2);
-      INSERT INTO entries(id,session_id,run_id,seq,type,role,timestamp,payload,created_at,updated_at,status)
-      VALUES('e','s','r',1,'message','assistant',1,'{}',1,1,'complete');`);
-    const before = db.prepare('SELECT * FROM sessions').get();
-    const clear = "UPDATE sessions SET runtime_config=json_set(runtime_config,'$.api_model_config_id',NULL)";
-    expect(() => db.exec(clear)).toThrow();
-    upgradeSessionModelBinding(db);
-    upgradeSessionModelBinding(db);
-    expect(db.prepare('SELECT * FROM sessions').get()).toEqual(before);
-    expect(db.prepare('SELECT id FROM entries').get()?.id).toBe('e');
-    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(18);
-    expect(() => db.exec("DELETE FROM api_model_configs WHERE id='m'")).toThrow();
-    db.exec(clear);
-    expect(db.prepare('SELECT model_ref FROM sessions').get()?.model_ref).toBeNull();
-    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-  });
 
   it('initializes the eight tables without inserting business data', () => {
     const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
@@ -158,7 +114,7 @@ describe('V2 database lifecycle and constraints', () => {
     seedSession();
     expect(() => db.prepare('INSERT INTO presets(id,type,name,description,config_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('p2', 'narrative', 'Preset', null, '{}', 1, 1)).toThrow();
     expect(() => db.prepare('INSERT INTO presets(id,type,name,description,config_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('p2', 'narrative', 'Other', null, '[]', 1, 1)).toThrow();
-    db.prepare("INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at) VALUES('w','0.2','{}','World','[]','[]','{}',1,1)").run();
+    db.prepare("INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at) VALUES('w','0.3','{}','World','[]','[]','{}',1,1)").run();
     db.prepare("INSERT INTO world_tags VALUES('w','adventure',0)").run();
     db.prepare("INSERT INTO sessions(id,world_id,runtime_config,user_character_id,state,created_at,updated_at) VALUES('s','w',?,'traveler','{}',1,1)").run(
       JSON.stringify({ narrative_preset_id: 'p', api_model_config_id: 'm', reply_assist_preset_id: null, reply_assist_goal: '', font_size: 16 }));

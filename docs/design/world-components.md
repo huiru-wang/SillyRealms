@@ -30,7 +30,7 @@
   }],
   "openings": [{
     "id": "opening-1", "name": "开局 1", "content": "咚咚咚……",
-    "initial_state": {}, "presentation": { "type": "component", "component": "OpeningPreview" }
+    "state": [], "presentation": { "type": "component", "component": "OpeningPreview" }
   }]
 }
 ```
@@ -40,7 +40,7 @@
 - `components` 是共享源码库，组件 ID 唯一；仅支持 `@sillyrealms/sdk` 与世界卡内部 `./ID` 默认静态导入。旧 SDK 名称不兼容。
 - 世界、角色和开局的 presentation 共用判别结构：`{type:"markdown",text:"..."}` 或 `{type:"component",component:"ID"}`。Markdown 文本非空；组件 ID 必须有效且已登记，介绍组件没有消息匹配参数。presentation 不自动进入模型上下文，也不执行角色正文变量替换。
 - 世界省略 presentation 时显示暂无介绍；角色省略时不展示模型正文 content；开局省略时展示公开 content。开局预览与实际会话正文独立；图片、音频等可在预览源码或 Markdown 中引用。明确配置但加载失败的组件展示错误和重试，不以另一份正文静默替代。
-- V2 将 `content` 中全部精确的 `{{user.name}}` 替换为所选玩家角色名称后保存为普通 assistant 消息；`initial_state` 保持消息状态整项覆盖语义。开局预览独立于消息渲染。会话内所有消息统一适用 `message_render` 正则与组件替换，不按开场身份分支；Web 会话渲染在独立来源的 frame 内执行。
+- V2 将 `content` 中全部精确的 `{{user.name}}` 替换为所选玩家角色名称后保存为普通 assistant 消息；`state` 保持消息状态整项覆盖语义。开局预览独立于消息渲染。会话内所有消息统一适用 `message_render` 正则与组件替换，不按开场身份分支；Web 会话渲染在独立来源的 frame 内执行。
 - 消息规则的 Markdown/HTML 替换文本分别使用 `{type:"markdown",text:"..."}`、`{type:"html",text:"..."}`；只有消息替换支持 HTML 类型，presentation 不因此扩展。外层 replacement 和舞台 stage_component 保持各自语义。`message_render.rules[].replacement.component` 引用 `components[].id`。`CGImage` 若依赖 `groups`，只作为正则消息组件使用，不自动成为介绍或开局预览。
 - 缺失引用在导入时拒绝，包括 `stage_component`；源码编译/运行错误在具体视图内显示重试，不阻止使用有效的其他入口。
 

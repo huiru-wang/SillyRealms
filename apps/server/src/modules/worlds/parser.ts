@@ -17,8 +17,8 @@ export function parseCardBytes(bytes: Uint8Array): WorldCard {
 }
 
 export function initialCardState(card: WorldCard, scope: StateScope): JsonObject {
-  return Object.fromEntries(Object.entries(card.data.state?.scopes[scope] ?? {})
-    .map(([key, definition]) => [key, structuredClone(definition.initial)]));
+  return Object.fromEntries((card.data.state?.[scope] ?? [])
+    .map(({ id, value }) => [id, structuredClone(value)]));
 }
 
 export function cardToWorld(card: WorldCard): CreateWorld {

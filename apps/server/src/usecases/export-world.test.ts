@@ -53,7 +53,7 @@ describe('export world use case', () => {
     expect(Object.keys(entries).sort()).toEqual(['assets/scene.txt', 'world.json']);
     expect(entries['assets/scene.txt']!.toString()).toBe('current resource');
     const card = JSON.parse(entries['world.json']!.toString());
-    expect(card).toMatchObject({ spec_version: '0.2', data: {
+    expect(card).toMatchObject({ spec_version: '0.3', data: {
       name: '新的世界', tags: ['当前标签'], state: raw.data.state, extensions: { author_key: 'current' },
     } });
     expect(card).not.toHaveProperty('spec');

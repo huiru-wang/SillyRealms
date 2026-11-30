@@ -4,7 +4,7 @@ import { parseReleaseIndex, releaseIndexLimits, validateReleaseIndex } from './p
 
 const id = '49e876ea-152b-4d13-a75d-6d342211a127';
 const record = (version = '1.0.0') => ({
-  version, published_at: '2026-11-26T10:00:00+08:00', notes: '修复', spec_version: '0.2',
+  version, published_at: '2026-11-26T10:00:00+08:00', notes: '修复', spec_version: '0.3',
   artifact: { format: 'zip', url: 'https://cdn.example/card.zip', sha256: 'a'.repeat(64), size_bytes: 123 },
 });
 const index = () => ({ schema_version: 1, package_id: id, versions: [record()] });

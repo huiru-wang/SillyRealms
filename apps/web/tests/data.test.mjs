@@ -80,7 +80,7 @@ test('the state facts are fixed while state updates can be edited, disabled or o
  const update=draft.nodes.find(n=>n.id==='stateUpdate');
  assert.equal(update.enabled,true);
  update.enabled=false;
- update.prompt='Rules: {{state.update.message}}';
+ update.prompt='Update existing message paths only.';
  assert.equal(getPresetValidationError(draft),null);
  assert.deepEqual(presetInput(draft).config.nodes.find(n=>n.id==='stateUpdate'),update);
  draft.nodes=draft.nodes.filter(n=>n!==update);

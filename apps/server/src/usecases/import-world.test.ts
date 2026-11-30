@@ -38,10 +38,13 @@ async function names(directory: string) {
 }
 
 describe('import world use case', () => {
-  it('retains valid, invalid, custom and unfinished author placeholders verbatim', async () => {
+  it('validates state selectors while preserving author source and ordinary placeholders', async () => {
     const card = worldCardFixture();
-    const prompt = '{{state.session.人设.姓名}} {{state.bad.姓名}} {{ weather.today }} {{unfinished';
+    const prompt = '{{state.session[\"人设\"].value.姓名}} {{ weather.today }} {{unfinished';
     Object.assign(card.data.characters[0]!, { content: prompt });
+    const invalid = structuredClone(card);
+    Object.assign(invalid.data.characters[0]!, { content: "{{state.message['场景.故事日']}}" });
+    await expect(importWorld({ format: 'json', bytes: json(invalid) })).rejects.toThrow('状态变量路径无效');
     const world = await importWorld({ format: 'json', bytes: json(card) });
     expect(services.worlds.require(world.id).characters[0]).toMatchObject({ content: prompt });
   });

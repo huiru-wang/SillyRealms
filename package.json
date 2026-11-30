@@ -3,8 +3,6 @@
   "private": true,
   "packageManager": "pnpm@10.12.1",
   "scripts": {
-    "db:upgrade-v18": "pnpm --filter @sillyrealms/server exec tsx ../../scripts/upgrade-session-model-v18.mts",
-    "db:upgrade-v17": "pnpm --filter @sillyrealms/server exec tsx ../../scripts/upgrade-model-configs-v17.mts",
     "dev": "node scripts/start.mjs dev",
     "debug": "node scripts/start.mjs debug",
     "build": "pnpm --filter @sillyrealms/web build",

@@ -1,16 +1,20 @@
 import { expect, it } from 'vitest';
+import { parseStateReference } from '@sillyrealms/sdk/state-reference';
 import { readStateVariable } from './state-variable.js';
 
-it('serializes JSON values and descends only through visible own object keys', () => {
-  const views = { message: {}, global: {}, session: {
-    data: { '0': false, empty: '', nil: null, items: [0], count: 0 }, hidden: 'secret',
-  } };
-  const roots = { message: new Set<string>(), global: new Set<string>(), session: new Set(['data', 'absent']) };
-  const read = (path: string) => readStateVariable({ type: 'state', scope: 'session', parts: path.split('.') }, views, roots);
-  expect(read('data')).toBe(JSON.stringify(views.session.data));
-  expect(['data.0', 'data.empty', 'data.nil', 'data.items', 'data.count'].map(read))
-    .toEqual(['false', '', 'null', '[0]', '0']);
-  for (const path of ['data.items.0', 'data.count.x', 'data.missing', 'data.toString', 'hidden', 'absent']) {
-    expect(read(path)).toBe('');
-  }
+it('selects visible records by ID and reads only public fields and own nested values', () => {
+  const records = { global: [], session: [], message: [
+    { id: '店', type: 'json', value: { dishes: ['面'], open: false }, description: 'menu' },
+    { id: '天气', type: 'json', value: null, description: 'weather' },
+  ] };
+  const read = (selector: string) => readStateVariable(parseStateReference('state.message' + selector), records);
+  expect(read("['店'].value.dishes[0]")).toBe('面');
+  expect(read("['店'].value.open")).toBe('false');
+  expect(read("['天气'].value")).toBe('null');
+  expect(read("['未知'].value")).toBe('');
+  expect(JSON.parse(read("[*].rules"))).toEqual([null, null]);
+  expect(JSON.parse(read("['天气','店'].id"))).toEqual(['天气','店']);
+  expect(JSON.parse(read("['店']"))).toEqual(records.message[0]);
+  for (const selector of ["['店.dishes']", "['店'].load", "['店'].value.constructor"])
+    expect(() => read(selector)).toThrow();
 });

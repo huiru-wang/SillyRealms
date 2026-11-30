@@ -36,7 +36,7 @@ beforeEach(async () => {
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef });
   const preset = narrativePreset(); preset.config.contextStrategy.maxContextTokens = 1500;
   services.presets.create({ ...preset, id: 'preset' });
-  services.worlds.create({ id: 'world', name: 'World', specVersion: '0.2', publication: worldPublication(),
+  services.worlds.create({ id: 'world', name: 'World', specVersion: '0.3', publication: worldPublication(),
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'opening', name: 'Opening', content: 'Start' }],
   });
   services.sessions.create({ id: 'session', worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler' });
@@ -55,7 +55,7 @@ function seed(oldSize = 7000) {
     id: 'old-' + i, runId: 'past-' + i, type: 'message', role: 'assistant',
     payload: { message: { role: 'assistant', content: i < 3 ? 'Old story ' + 'x'.repeat(oldSize) : 'Recent ' + i, timestamp: i } },
   });
-  services.sessions.setEntryState('session', 'old-7', [{ key: 'coins', value: 3 }]);
+  services.sessions.setEntryState('session', 'old-7', [{ id: 'coins', value: 3 }]);
 }
 function submit(sessionId = 'session') {
   const finished = new Promise<NarrativeTerminalEvent>(resolve => {
@@ -281,7 +281,7 @@ describe('summary execution and accounting', () => {
     expect(await submit().finished).toMatchObject({ event: 'run.completed' });
     expect(stream).toHaveBeenCalledTimes(3); expect(summaries()).toHaveLength(1);
     expect(stream.mock.calls[2]?.[1].some(message => message.content.includes('Old story'))).toBe(false);
-    services.sessions.setEntryState('session', 'old-0', [{ key: 'coins', value: 100 }]);
+    services.sessions.setEntryState('session', 'old-0', [{ id: 'coins', value: 100 }]);
     await submit().finished;
     expect(summaries()).toHaveLength(1);
     db.prepare('UPDATE entries SET payload=? WHERE id=?').run(JSON.stringify({ message: { role: 'assistant', content: 'Edited story ' + 'e'.repeat(7000), timestamp: 0 } }), 'old-0');

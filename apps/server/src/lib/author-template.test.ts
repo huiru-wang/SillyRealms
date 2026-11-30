@@ -19,7 +19,7 @@ function templateError(action: () => unknown): AuthorTemplateError {
 
 describe('author conditional templates', () => {
   it('keeps plain text, whitespace and all interpolation syntax for the text renderer', () => {
-    const source = '\n你好 {{user.name}} {{ state.message.affinity }} {{custom.name}} {{unclosed\n<% arbitrary text %>';
+    const source = '\n你好 {{user.name}} {{ state.message["affinity"].value }} {{custom.name}} {{unclosed\n<% arbitrary text %>';
     expect(render(source)).toBe(source);
     const renderText = vi.fn((text: string) => text);
     expect(renderAuthorTemplate(parseAuthorTemplate(''), { evaluateCondition: () => false, renderText })).toBe('');
@@ -33,15 +33,15 @@ describe('author conditional templates', () => {
     [89, 'trusted'],
     [90, 'close'],
   ])('chooses the first matching if/elif/else branch for affinity %s', (affinity, expected) => {
-    const source = "{% if getState('affinity', {scope: 'message'}) >= 90 %}close"
-      + "{% elif getState('affinity', {scope: 'message'}) >= 60 %}trusted"
+    const source = "{% if state.message['affinity'].value >= 90 %}close"
+      + "{% elif state.message['affinity'].value >= 60 %}trusted"
       + '{% else %}guarded{% endif %}';
     expect(render(source, state({ affinity }))).toBe(expected);
   });
 
   it('renders independent blocks, nested blocks, and an omitted else', () => {
-    const source = "A{% if getState('trusted') %}T{% if getState('injured') %}I{% else %}H{% endif %}"
-      + "{% else %}G{% endif %}B{% if getState('injured') %}slow{% endif %}C";
+    const source = "A{% if state.message['trusted'].value %}T{% if state.message['injured'].value %}I{% else %}H{% endif %}"
+      + "{% else %}G{% endif %}B{% if state.message['injured'].value %}slow{% endif %}C";
     expect(render(source, state({ trusted: true, injured: true }))).toBe('ATIBslowC');
     expect(render(source, state({ trusted: true, injured: false }))).toBe('ATHBC');
     expect(render(source, state({ trusted: false, injured: true }))).toBe('AGBslowC');
@@ -56,8 +56,8 @@ describe('author conditional templates', () => {
       if (text.includes('hidden')) throw new Error('An inactive text was rendered');
       return text;
     });
-    const source = '{% if true %}visible{% elif getState("missing") > 0 %}hidden'
-      + '{% else %}{% if getState("missing") %}hidden{% endif %}{% endif %}';
+    const source = '{% if true %}visible{% elif state.message["missing"].value > 0 %}hidden'
+      + '{% else %}{% if state.message["missing"].value %}hidden{% endif %}{% endif %}';
     expect(renderAuthorTemplate(parseAuthorTemplate(source), { evaluateCondition, renderText })).toBe('visible');
     expect(evaluateCondition).toHaveBeenCalledExactlyOnceWith('true');
     expect(renderText).toHaveBeenCalledExactlyOnceWith('visible');
@@ -68,7 +68,7 @@ describe('author conditional templates', () => {
       if (expression === 'false') return false;
       throw new Error('The nested condition must remain inactive');
     });
-    const source = '{% if false %}{% if getState("missing") %}hidden{% endif %}{% else %}shown{% endif %}';
+    const source = '{% if false %}{% if state.message["missing"].value %}hidden{% endif %}{% else %}shown{% endif %}';
     expect(renderAuthorTemplate(parseAuthorTemplate(source), { evaluateCondition, renderText: text => text })).toBe('shown');
     expect(evaluateCondition).toHaveBeenCalledExactlyOnceWith('false');
   });
@@ -76,14 +76,14 @@ describe('author conditional templates', () => {
   it('does not reparse interpolated data or text assembled across branch boundaries', () => {
     const inserted = '{% if false %}data{% endif %} {{user.name}}';
     const evaluateCondition = vi.fn(() => true);
-    const renderText = vi.fn((text: string) => text.replace('{{state.message.note}}', inserted));
-    const source = '{% if true %}{{state.message.note}}{% endif %}';
+    const renderText = vi.fn((text: string) => text.replace('{{state.message[\"note\"].value}}', inserted));
+    const source = '{% if true %}{{state.message[\"note\"].value}}{% endif %}';
     expect(renderAuthorTemplate(parseAuthorTemplate(source), { evaluateCondition, renderText })).toBe(inserted);
     expect(evaluateCondition).toHaveBeenCalledOnce();
-    expect(renderText).toHaveBeenCalledExactlyOnceWith('{{state.message.note}}');
-    expect(renderAuthorTemplate(parseAuthorTemplate('{{sta{% if true %}te.message.note{% endif %}' + '}}'), {
+    expect(renderText).toHaveBeenCalledExactlyOnceWith('{{state.message[\"note\"].value}}');
+    expect(renderAuthorTemplate(parseAuthorTemplate('{{sta{% if true %}te.message["note"].value{% endif %}' + '}}'), {
       evaluateCondition, renderText,
-    })).toBe('{{state.message.note}}');
+    })).toBe('{{state.message[\"note\"].value}}');
   });
 
   it('supports escaped literal opening markers without rescanning them', () => {
@@ -96,14 +96,14 @@ describe('author conditional templates', () => {
 
   it.each(['%}', "it's %}", 'quoted " %}', 'backslash \\ %}', '{% if true %}'])(
     'does not close a directive at a delimiter inside the quoted value %s', marker => {
-      const source = "{% if getState('marker', {scope: 'message'}) === " + JSON.stringify(marker)
+      const source = "{% if state.message['marker'].value === " + JSON.stringify(marker)
         + ' %}matched{% else %}missed{% endif %}';
       expect(render(source, state({ marker }))).toBe('matched');
     },
   );
 
   it('recognizes an escaped quote inside a single-quoted condition string', () => {
-    const source = "{% if getState('marker') === 'it\\'s %}' %}matched{% endif %}";
+    const source = "{% if state.message['marker'].value === 'it\\'s %}' %}matched{% endif %}";
     expect(render(source, state({ marker: "it's %}" }))).toBe('matched');
   });
 
@@ -113,7 +113,7 @@ describe('author conditional templates', () => {
     Object.freeze(views.session);
     Object.freeze(views.message);
     Object.freeze(views);
-    const source = "{% if getState('affinity', {scope: 'message'}) >= 60 && !getState('injury') %}trusted{% else %}guarded{% endif %}";
+    const source = "{% if state.message['affinity'].value >= 60 && !state.message['injury'].value %}trusted{% else %}guarded{% endif %}";
     const parsed = parseAuthorTemplate(source);
     const before = structuredClone(parsed);
     const context = {
@@ -127,13 +127,13 @@ describe('author conditional templates', () => {
   });
 
   it('allows an explicit missing-state fallback without treating errors as false', () => {
-    expect(render("{% if (getState('missing') ?? 0) >= 60 %}trusted{% else %}guarded{% endif %}")).toBe('guarded');
-    const error = templateError(() => render("{% if getState('missing') >= 60 %}trusted{% else %}guarded{% endif %}"));
+    expect(render("{% if (state.message['missing'].value ?? 0) >= 60 %}trusted{% else %}guarded{% endif %}")).toBe('guarded');
+    const error = templateError(() => render("{% if state.message['missing'].value >= 60 %}trusted{% else %}guarded{% endif %}"));
     expect(error).toMatchObject({ kind: 'evaluation', line: 1, column: 1 });
   });
 
   it('reports an evaluation failure at its original elif position and omits exception details', () => {
-    const source = 'heading\n{% if false %}first\n  {% elif getState("missing") %}second\n{% else %}fallback{% endif %}';
+    const source = 'heading\n{% if false %}first\n  {% elif state.message["missing"].value %}second\n{% else %}fallback{% endif %}';
     const renderText = vi.fn((text: string) => text);
     const error = templateError(() => renderAuthorTemplate(parseAuthorTemplate(source), {
       evaluateCondition: expression => {
@@ -177,11 +177,11 @@ describe('author conditional templates', () => {
 
   it.each([
     'process.exit()',
-    'getState("affinity") = 100',
+    'state.message["affinity"].value = 100',
     'setState("affinity", 100)',
-    'getState("profile").name === "secret"',
+    'state.message["profile"].load === "secret"',
     '(() => true)()',
-    'getState("affinity", {scope: "other"}) > 0',
+    'state.other["affinity"].value > 0',
   ])('rejects expressions outside the existing when grammar: %s', expression => {
     const error = templateError(() => parseAuthorTemplate('first\n  {% if ' + expression + ' %}text{% endif %}'));
     expect(error).toMatchObject({ kind: 'syntax', line: 2, column: 3 });

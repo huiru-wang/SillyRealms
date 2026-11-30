@@ -12,7 +12,7 @@ export function loreStateReferences(expression: string): WhenStateReference[] | 
   return [...references.values()];
 }
 
-export function stateReferencePath(parts: string[]): string {
-  return parts.map((part, index) => /[.\[\]]/.test(part) ? '[' + JSON.stringify(part) + ']'
+export function stateReferencePath(parts: (string | number)[]): string {
+  return parts.map((part, index) => typeof part === 'number' ? '[' + part + ']' : /[.\[\]]/.test(part) ? '[' + JSON.stringify(part) + ']'
     : (index ? '.' : '') + part).join('');
 }

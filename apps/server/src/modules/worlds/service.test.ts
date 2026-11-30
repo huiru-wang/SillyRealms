@@ -14,7 +14,7 @@ let worlds: WorldService;
 let services: ReturnType<typeof createServices>;
 let dataRoot: string;
 const content = () => ({
-  specVersion: '0.2', publication: worldPublication(), name: '雾港',
+  specVersion: '0.3', publication: worldPublication(), name: '雾港',
   characters: [{ id: 'traveler', name: '旅人', user_selectable: true }],
   openings: [{ id: 'start', name: '抵达', content: '船靠岸了。' }],
 });
@@ -72,7 +72,7 @@ describe('world definitions and tags', () => {
     vi.spyOn(Date, 'now').mockReturnValue(1000);
     const created = worlds.create({
       ...content(), tags: [' 悬疑 ', '城市', '悬疑'], state: { weather: 'rain' },
-      stateDefinition: { schema_version: 2, scopes: {} },
+      stateDefinition: {  },
       extensions: { author: 'test' },
     });
     expect(created.id).toMatch(/^[a-f0-9-]{36}$/);
@@ -135,14 +135,10 @@ describe('world definitions and tags', () => {
     worlds.setState(original.id, { coins: 99 });
     expect(worlds.getState(original.id)).toEqual({ coins: 99 });
     time.mockReturnValue(2000);
-    const coins = { type: 'number', initial: 0, description: '余额' };
-    expect(() => worlds.update(original.id, { tags: ['invalid'], stateDefinition: {
-      schema_version: 2, scopes: { global: { coins: { ...coins, rules: { coins: 123 } } } },
-    } })).toThrow('INVALID_WORLD_CARD');
+    const coins = { type: 'number', value: 0, description: '余额' };
+    expect(() => worlds.update(original.id, { tags: ['invalid'], stateDefinition: { global: [{ id: "coins", ...coins, rules: { coins: 123 } }] } })).toThrow('INVALID_WORLD_CARD');
     expect(worlds.require(original.id).tags).toEqual(['old']);
-    const updated = worlds.update(original.id, { name: '新雾港', tags: ['new'], stateDefinition: {
-      schema_version: 2, scopes: { global: { coins } },
-    } })!;
+    const updated = worlds.update(original.id, { name: '新雾港', tags: ['new'], stateDefinition: { global: [{ id: "coins", ...coins }] } })!;
     expect(updated.name).toBe('新雾港');
     expect(updated.tags).toEqual(['new']);
     expect(updated.state).toEqual({ coins: 99 });

@@ -6,7 +6,7 @@ import { validateCharacters, validateWorldStateDefinition } from './validation.j
 type ReplacementDefinition = Pick<WorldContent, 'specVersion' | 'publication' | 'characters' | 'stateDefinition'>;
 
 function stateSchema(value: WorldContent['stateDefinition']): StateSchema {
-  if (value === null) return { schema_version: 2, scopes: {} };
+  if (value === null) return {};
   validateWorldStateDefinition(value);
   return value;
 }
@@ -18,16 +18,16 @@ export function assertWorldReplacementCompatible(
   userCharacterIds: readonly string[],
 ): void {
   const fail = (detail: string): never => { throw new AppError('WORLD_UPDATE_INCOMPATIBLE', detail); };
-  if (next.specVersion !== '0.2' ||
+  if (next.specVersion !== '0.3' ||
     current.publication.package_id !== next.publication.package_id) fail('publication.package_id 或卡片协议不匹配');
   const selectableCharacterIds = new Set(validateCharacters(next.characters).filter(character => character.user_selectable === true).map(character => character.id));
   for (const id of userCharacterIds) if (!selectableCharacterIds.has(id)) fail('会话玩家角色不可用：' + id);
   const before = stateSchema(current.stateDefinition), after = stateSchema(next.stateDefinition);
   const scopes: StateScope[] = userCharacterIds.length ? ['global', 'session', 'message'] : ['global'];
   for (const scope of scopes) {
-    const left = before.scopes[scope] ?? {}, right = after.scopes[scope] ?? {};
-    for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
-      const oldRoot = left[key], newRoot = right[key];
+    const left = new Map(before[scope]?.map(d => [d.id, d])), right = new Map(after[scope]?.map(d => [d.id, d]));
+    for (const key of new Set([...left.keys(), ...right.keys()])) {
+      const oldRoot = left.get(key), newRoot = right.get(key);
       const path = scope + '.' + key;
       if (!oldRoot || !newRoot) fail('保留状态的根集合不能改变：' + path);
       if (oldRoot!.type !== newRoot!.type) fail('保留状态的根类型不能改变：' + path);

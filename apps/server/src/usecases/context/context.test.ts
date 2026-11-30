@@ -31,7 +31,7 @@ beforeEach(() => {
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'ref' });
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
-    id: 'world', specVersion: '0.2', publication: worldPublication(), name: 'World',
+    id: 'world', specVersion: '0.3', publication: worldPublication(), name: 'World',
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, content: 'Traveler prompt' }],
     openings: [{ id: 'start', name: 'Start', content: 'Opening stays unused' }], state: { day: 2 },
   });
@@ -89,21 +89,22 @@ describe('compiled context composition', () => {
   });
 
   it('rechecks visible roots for every candidate without rescanning material or rereading inherited state', () => {
-    const token = '{{state.message.coins}}';
+    const token = '{{state.message[\"coins\"].value}}';
     services.worlds.update('world', {
       characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, content: '角色=' + token }],
-      stateDefinition: { schema_version: 2, scopes: { message: {
-        coins: { type: 'string', initial: '', description: 'Coins', rules: { coins: 'Coins' },
-          load: { mode: 'on_mention', keywords: ['gate'] } },
-      } } },
+      stateDefinition: {
+        message: [
+          { id: "coins", type: 'string', value: '', description: 'Coins', rules: { coins: 'Coins' }, load: { mode: 'on_mention', keywords: ['gate'] } },
+        ],
+      },
     });
     append('prior', 'assistant', 'gate');
     const value = '{{user.name}}' + '金'.repeat(2048);
-    services.sessions.setEntryState('session', 'prior', [{ key: 'coins', value }]);
+    services.sessions.setEntryState('session', 'prior', [{ id: 'coins', value }]);
     const snapshot = capture(token);
     snapshot.preset.config.nodes[0]!.prompt = '{{persona.content}}；预设=' + token;
     snapshot.preset.config.nodes.find(node => node.id === 'actionSuggestions')!.prompt = '建议=' + token + '。';
-    services.sessions.setEntryState('session', 'prior', [{ key: 'coins', value: 'new value' }]);
+    services.sessions.setEntryState('session', 'prior', [{ id: 'coins', value: 'new value' }]);
     const evaluate = createCandidateEvaluator(snapshot, model, services.state);
     const full = evaluate(snapshot.historyEntries, '');
     const trimmed = evaluate(snapshot.historyEntries.slice(1), '');
@@ -163,10 +164,10 @@ describe('synchronous session snapshot', () => {
 
   it('reads message state at the actual tip and captures objects independent of later edits', () => {
     append('prior', 'assistant', 'Previous answer');
-    services.sessions.setEntryState('session', 'prior', [{ key: 'coins', value: 5 }]);
+    services.sessions.setEntryState('session', 'prior', [{ id: 'coins', value: 5 }]);
     const snapshot = capture();
     services.worlds.update('world', { name: 'Changed', characters: [{ id: 'traveler', name: 'Different', user_selectable: true }] });
-    services.sessions.setEntryState('session', 'prior', [{ key: 'coins', value: 99 }]);
+    services.sessions.setEntryState('session', 'prior', [{ id: 'coins', value: 99 }]);
     db.prepare('UPDATE entries SET payload=? WHERE id=?').run(JSON.stringify({ message: { role: 'assistant', content: 'Edited', timestamp: 100 } }), 'prior');
     expect(snapshot.world.name).toBe('World');
     expect(snapshot.history.map(item => item.text)).toEqual(['Previous answer']);
@@ -237,7 +238,7 @@ describe('synchronous session snapshot', () => {
     seedMessage(services, 'session', {
       id: 'partial', runId: 'run-prior-user', type: 'message', role: 'assistant', payload: { message },
     });
-    services.sessions.setEntryState('session', 'partial', [{ key: 'coins', value: 9 }]);
+    services.sessions.setEntryState('session', 'partial', [{ id: 'coins', value: 9 }]);
     services.worlds.update('world', { lorebook: { entries: [
       { id: 'hidden', content: 'Must stay inactive', load: { mode: 'on_mention', keywords: ['hidden-trigger'] } },
     ] } });
@@ -302,10 +303,8 @@ describe('core narrative compilation', () => {
   });
 
   it('renders read-only scopes in the world state node and custom prompts without authorizing state updates', () => {
-    const field = (key: string) => ({ type: 'number', initial: 0, description: key, rules: { [key]: 'Rule' } });
-    services.worlds.update('world', { stateDefinition: { schema_version: 2, scopes: {
-      global: { day: field('day') }, session: { reputation: field('reputation') },
-    } } });
+    const field = (key: string) => ({ type: 'number', value: 0, description: key, rules: { [key]: 'Rule' } });
+    services.worlds.update('world', { stateDefinition: { global: [{ id: "day", ...field('day') }], session: [{ id: "reputation", ...field('reputation') }] } });
     const config = services.presets.require('preset').config;
     config.nodes.push({ id: 'custom', name: 'Profile', kind: 'text', role: 'system', enabled: true,
       prompt: 'Profile {{state.session}}' });
@@ -314,9 +313,9 @@ describe('core narrative compilation', () => {
     const snapshot = capture();
     const compiled = compileNarrativeContext(snapshot, model);
     expect(compiled.allowedStateUpdateRoots).toEqual([]);
-    expect(compiled.messages.find(item => item.content.startsWith('Profile'))?.content).toContain('value: 3');
-    const facts = compiled.messages.find(item => item.content.includes('value: 2'))!;
-    expect(facts.content).toContain('value: 3');
+    expect(compiled.messages.find(item => item.content.startsWith('Profile'))?.content).toContain('"value": 3');
+    const facts = compiled.messages.find(item => item.content.includes('"value": 2'))!;
+    expect(facts.content).toContain('"value": 3');
     expect(compiled.messages.at(-1)!.content).not.toContain('state_update');
     expect(compiled.messages.find(item => item.role === 'assistant')?.content).toContain('<state_update>');
     expect(compiled.diagnostics.nodes.find(node => node.id === 'worldState')?.included).toBe(true);
@@ -324,7 +323,7 @@ describe('core narrative compilation', () => {
     snapshot.preset.config.nodes.find(node => node.id === 'worldState')!.prompt = 'Global only {{state.global}}';
     const customized = compileNarrativeContext(snapshot, model).messages.find(item => item.content.startsWith('Global only'))!.content;
     expect(customized).toContain('Global only');
-    expect(customized).not.toContain('value: 3');
+    expect(customized).not.toContain('"value": 3');
   });
 
   it('compiles over-budget candidates without trimming or rejecting them before context policy runs', () => {
@@ -346,11 +345,9 @@ describe('core narrative compilation', () => {
   it('includes declared capability instructions in the real budget without mixing them into history or summaries', () => {
     const preset = services.presets.getDefault();
     services.presets.update('preset', { config: preset.config });
-    services.worlds.update('world', { stateDefinition: { schema_version: 2, scopes: { message: {
-      coins: { type: 'number', initial: 5, description: 'Coins', rules: { coins: 'Track spending' } },
-    } } } });
+    services.worlds.update('world', { stateDefinition: { message: [{ id: "coins", type: 'number', value: 5, description: 'Coins', rules: { coins: 'Track spending' } }] } });
     append('prior', 'assistant', 'Earlier visible story');
-    services.sessions.setEntryState('session', 'prior', [{ key: 'coins', value: 5 }]);
+    services.sessions.setEntryState('session', 'prior', [{ id: 'coins', value: 5 }]);
     const snapshot = capture(), compiled = compileNarrativeContext(snapshot, model);
     const protocol = compiled.messages.at(-1)!;
     expect(compiled.allowedStateUpdateRoots).toEqual(['coins']);
@@ -370,7 +367,7 @@ describe('core narrative compilation', () => {
   it.each(['main', 'actionSuggestions'])('rejects the update material outside its owner when compiling %s', id => {
     const snapshot = capture();
     snapshot.preset.config.nodes.find(node => node.id === id)!.prompt = '{{state.update.message}}';
-    expect(() => compileNarrativeContext(snapshot, model)).toThrow('只能用于状态更新节点');
+    expect(() => compileNarrativeContext(snapshot, model)).toThrow('状态变量路径无效');
   });
 
   it('rejects a capability template that repeats historical material instead of falling back', () => {
@@ -708,13 +705,15 @@ describe('character sprite context', () => {
   });
 
   it('disables state and actions in both current instructions and historical notes without changing active roots', () => {
-    services.worlds.update('world', { stateDefinition: { schema_version: 2, scopes: { message: {
-      coins: { type: 'number', initial: 0, description: 'Coins' },
-    } } } });
+    services.worlds.update('world', { stateDefinition: { message: [{ id: "coins", type: 'number', value: 0, description: 'Coins' }] } });
     const config = services.presets.require('preset').config;
     for (const node of config.nodes) if (node.kind === 'postprocess') node.enabled = false;
     services.presets.update('preset', { config });
-    append('prior', 'assistant', 'Earlier scene');
+    seedMessage(services, 'session', {
+      id: 'prior', runId: 'run-prior', type: 'message', role: 'assistant',
+      payload: { message: { role: 'assistant', content: 'Earlier scene', timestamp: 100 } },
+      state: [{ id: 'coins', value: 5 }],
+    });
     const snapshot = capture(), compiled = compileNarrativeContext(snapshot, model);
     expect(compiled.allowedStateUpdateRoots).toEqual([]);
     expect(compiled.diagnostics.activeRoots).toEqual(['coins']);
@@ -725,9 +724,7 @@ describe('character sprite context', () => {
   });
 
   it('re-evaluates state source availability after trimming without reviving older assistant notes', () => {
-    services.worlds.update('world', { stateDefinition: { schema_version: 2, scopes: { message: {
-      coins: { type: 'number', initial: 0, description: 'Coins', load: { mode: 'on_mention', keywords: ['gate'] } },
-    } } } });
+    services.worlds.update('world', { stateDefinition: { message: [{ id: "coins", type: 'number', value: 0, description: 'Coins', load: { mode: 'on_mention', keywords: ['gate'] } }] } });
     append('old', 'assistant', 'gate');
     append('recent', 'assistant', 'Recent scene');
     const snapshot = capture();

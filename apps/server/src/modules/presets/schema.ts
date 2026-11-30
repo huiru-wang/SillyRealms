@@ -8,14 +8,14 @@ const builtinIds: readonly string[] = [...systemNodeIds, ...postprocessNodeIds];
 export const systemVariableNames = [
   'system.language', 'user.name', 'persona.content', 'characters.content', 'world.lore',
   'history.summary', 'history.messages', 'input.text', 'state.message', 'state.session', 'state.global',
-  'characterSprite.catalog', 'state.update.message',
+  'characterSprite.catalog',
 ] as const;
 
-/** The rule projection belongs exclusively to the state-update instruction. */
+/** State updates consume static protocol text; facts and rules belong to worldState. */
 export function parsePresetNodePrompt(nodeId: string, prompt: string) {
   const segments = parsePromptTemplate(prompt, systemVariableNames);
-  if (nodeId !== 'stateUpdate' && segments.some(part => part.type === 'variable' && part.name === 'state.update.message')) {
-    throw new AppError('INVALID_NARRATIVE_TEMPLATE', 'state.update.message 只能用于状态更新节点');
+  if (nodeId === 'stateUpdate' && segments.some(part => part.type !== 'text')) {
+    throw new AppError('INVALID_NARRATIVE_TEMPLATE', '状态更新节点仅支持静态协议文本');
   }
   return segments;
 }

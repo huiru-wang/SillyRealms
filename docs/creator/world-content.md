@@ -61,7 +61,7 @@
 ~~~json
 {
   "mode": "always",
-  "when": "getState('quest', {scope: 'message'}) === '向林舟核对灯塔印记'"
+  "when": "state.message['quest'].value === '向林舟核对灯塔印记'"
 }
 ~~~
 
@@ -76,10 +76,18 @@
   "id": "lantern",
   "name": "灯塔下的约定",
   "content": "你站在灯塔石阶下，信封上的印记在风灯照耀下逐渐清晰。林舟问：“你从哪里找到它的？”",
-  "initial_state": {
-    "clues": ["信封上的灯塔印记"],
-    "quest": "向林舟核对灯塔印记"
-  }
+  "state": [
+    {
+      "id": "clues",
+      "value": [
+        "信封上的灯塔印记"
+      ]
+    },
+    {
+      "id": "quest",
+      "value": "向林舟核对灯塔印记"
+    }
+  ]
 }
 ~~~
 
@@ -94,13 +102,13 @@
 | 变量 | 示例结果 |
 | --- | --- |
 | `{{user.name}}` | 选中身份的名称，例如“旅人” |
-| `{{state.message.coins}}` | 本轮可见的消息状态银币 |
-| `{{state.session.profile.name}}` | 已定义且已加载的本局资料字段 |
-| `{{state.global.weather}}` | 已定义且已加载的世界共享字段 |
+| `{{state.message['coins'].value}}` | 本轮可见的消息状态银币 |
+| `{{state.session['profile'].value.name}}` | 已定义且已加载的本局资料字段 |
+| `{{state.global['weather'].value}}` | 已定义且已加载的世界共享字段 |
 
-对象、数组整体输出为 JSON；数字 0 不会消失；数组下标不支持。不存在、无效或本轮未加载的状态路径展开为空。未知自定义占位保留原文，替换结果不会再次递归展开。这些规则针对角色 content 和世界书正文，不代表所有卡片字段都支持模板。
+对象、数组整体输出为 JSON；数字 0 不会消失；通过 `[0]` 读取数组第一项。单选不存在或本轮未加载的根时输出空文本。非法状态选择器在导入时报告。未知自定义占位保留原文，替换结果不会再次递归展开。这些规则针对角色 content 和世界书正文，不代表所有卡片字段都支持模板。
 
-预设使用另一组固定聚合变量，见[预设与模型](presets-and-models.md)。不要把 `{{char}}`、酒馆脚本宏或自创的 `{{weather.today}}` 当作 SR 已实现的变量。
+预设与作者正文使用相同的状态记录与字段路径。其他预设变量见[预设与模型](presets-and-models.md)。不要把 `{{char}}`、酒馆脚本宏或自创的 `{{weather.today}}` 当作 SR 已实现的变量。
 
 ## 正文模板：按状态改变角色段落
 
@@ -113,25 +121,23 @@
 ~~~json
 {
   "state": {
-    "schema_version": 2,
-    "scopes": {
-      "message": {
-        "keeper": {
-          "type": "json",
-          "initial": {
-            "affinity": 70,
-            "injured": true,
-            "mood": "紧张，但努力保持镇定"
-          },
-          "description": "林舟的当前关系、身体与情绪状态。",
-          "rules": {
-            "keeper.affinity": "根据本轮已发生的互动调整好感度；计划和建议不改变关系。",
-            "keeper.injured": "只有实际受伤或完成治疗时改变。",
-            "keeper.mood": "描述本轮结束时的情绪，不替角色编造新的经历。"
-          }
+    "message": [
+      {
+        "id": "keeper",
+        "type": "json",
+        "value": {
+          "affinity": 70,
+          "injured": true,
+          "mood": "紧张，但努力保持镇定"
+        },
+        "description": "林舟的当前关系、身体与情绪状态。",
+        "rules": {
+          "keeper.affinity": "根据本轮已发生的互动调整好感度；计划和建议不改变关系。",
+          "keeper.injured": "只有实际受伤或完成治疗时改变。",
+          "keeper.mood": "描述本轮结束时的情绪，不替角色编造新的经历。"
         }
       }
-    }
+    ]
   }
 }
 ~~~
@@ -140,17 +146,17 @@
 
 ~~~text
 林舟守护旧灯塔多年，习惯先观察再行动。
-他当前的情绪是：{{state.message.keeper.mood}}。
+他当前的情绪是：{{state.message['keeper'].value.mood}}。
 
-{% if getState('keeper.affinity', {scope: 'message'}) >= 80 %}
+{% if state.message['keeper'].value.affinity >= 80 %}
 林舟十分亲近{{user.name}}，愿意主动谈起自己的顾虑。
-{% elif getState('keeper.affinity', {scope: 'message'}) >= 60 %}
+{% elif state.message['keeper'].value.affinity >= 60 %}
 林舟已经信任{{user.name}}，愿意分享自己知道且适合透露的线索。
 {% else %}
 林舟对{{user.name}}保持戒心，谈及关键线索时会有所保留。
 {% endif %}
 
-{% if getState('keeper.injured', {scope: 'message'}) === true %}
+{% if state.message['keeper'].value.injured === true %}
 林舟目前受伤，行动迟缓，会避免剧烈活动。
 {% endif %}
 ~~~
@@ -178,7 +184,7 @@
 - 角色、玩家身份和世界书通过 load 后，仅当本次实际编译的预设节点引用 `{{characters.content}}`、`{{persona.content}}` 或 `{{world.lore}}` 时，才渲染对应正文。关闭或跳过的节点、未被引用的材料不会触发正文条件；启用的自定义节点也可以引用，不要求固定节点名称。同一候选上下文里，多次引用同一材料会复用结果。
 - 运行时只求值需要判断的条件，只渲染选中的分支。状态字符串、玩家名称等替换结果不会再次执行模板，即使其中出现 `{% if … %}` 或 `{{state.…}}`。
 - 导入和世界内容校验会检查所有条件块的配对与表达式语法，包括未命中分支；保留原始字符串，不读取运行状态，也保留未知的普通 `{{…}}` 占位符。姓名只使用 `{{user.name}}`；旧姓名占位符会导致校验失败，包括未命中的分支。
-- 不存在的状态直接参与比较可能使条件求值失败。确实允许缺失时显式写默认值，例如 `(getState('keeper.affinity', {scope: 'message'}) ?? 0) >= 60`。求值错误会终止本次上下文准备，不会被当作 false 后进入 else。
+- 不存在的状态直接参与比较可能使条件求值失败。确实允许缺失时显式写默认值，例如 `(state.message['keeper'].value.affinity ?? 0) >= 60`。求值错误会终止本次上下文准备，不会被当作 false 后进入 else。
 - 导入错误指出源字段路径和模板行列；运行时可在服务端的 `context.failed` 诊断中查看源字段与从 1 开始的行、列。主叙事仍通过现有 `invalid_context` 停止原因报告准备失败。
 - 未知的 `{% … %}` 指令、缺少 endif、重复 else 等会报语法错误。需要字面展示起始标记时写 `\{%`，渲染时只消耗紧邻标记的一个反斜杠；JSON 字符串中相应写成 `"\\{% ... %}"`。条件引号里的 `%}` 不会提前结束指令。
 

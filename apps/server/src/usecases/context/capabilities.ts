@@ -18,7 +18,7 @@ export function promptSpriteCatalog(config: NarrativePresetConfig, catalog: read
 export function resolveContextCapabilities(
   prompts: PostprocessPrompts, materials: NarrativeMaterials, catalog: readonly CharacterSpriteCatalogItem[],
 ): ContextCapabilities {
-  const hasState = Object.values(materials.visibleRoots).some(roots => roots.size > 0);
+  const hasState = Object.values(materials.records).some(rows => rows.length > 0);
   return {
     worldState: hasState,
     stateUpdateNotes: prompts.stateUpdate !== undefined && hasState,

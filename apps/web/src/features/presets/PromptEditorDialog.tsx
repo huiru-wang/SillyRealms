@@ -47,7 +47,6 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
   const variables: ReadonlyArray<readonly [string, string]> = [
     ...textVariables.filter(([name])=>!replyAssist || name!=='history.summary' || nodeId==='chatHistory'),
     ...(replyAssist ? [['session.reply.assist.goal', t('sessions:assistGoal')] as const] : []),
-    ...(nodeId === 'stateUpdate' ? [['state.update.message', t('messageUpdateRules')] as const] : []),
     ...(nodeId === 'chatHistory' ? [['history.messages', t('originalHistoryMessages')] as const] : []),
     ...(nodeId === 'userInput' ? [['input.text', t('currentTurnInput')] as const] : []),
   ];
@@ -128,12 +127,12 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
           }}/>
       </label>
       <div className={styles.promptMeta}><span>{t('lineBreaksAndFormattingArePreserved')}</span><span>{t('presets:characterCount',{count:Array.from(value.prompt).length,value:Array.from(value.prompt).length.toLocaleString(i18n.resolvedLanguage)})}</span></div>
-      {nodeId && <details className={styles.variableHelp}>
+      {nodeId && nodeId !== 'stateUpdate' && <details className={styles.variableHelp}>
         <summary>{t('systemVariablesAndStateFields')}</summary>
         <div className={styles.variableList}>{variables.map(([name, label]) => <button key={name} type="button" disabled={restoring} onClick={() => insertVariable(name)} aria-label={t('presets:insertVariable',{name})}>
           <span>{label}</span><code>{'{{' + name + '}}'}</code>
         </button>)}</div>
-        <p>{t('stateGroupsIncludeFieldDescriptionsToUse')}<code>{'{{state.session.人设.姓名}}'}</code>{t('supportsGlobalSessionAndMessageMissingOr')}</p>
+        <p>{t('stateGroupsIncludeFieldDescriptionsToUse')}<code>{"{{state.session['人设'].value.姓名}}"}</code>{t('supportsGlobalSessionAndMessageMissingOr')}</p>
         <p>{t('presets:languageVariableHelp')}</p>
         <p>{t('clickAVariableToInsertItAt')}{nodeId === 'chatHistory' ? t('keepTheHistoryVariableOncePreservingThe') : nodeId === 'userInput' ? t('keepTheCurrentInputVariableOnceYou') : ''}</p>
       </details>}

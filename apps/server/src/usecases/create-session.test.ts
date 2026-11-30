@@ -23,7 +23,7 @@ const model: ModelInfo = {
   api: 'test', input: ['text'], reasoning: false, thinkingLevels: ['off'], thinkingLevelMap: null,
   promptCache: null, supportsMidConversationSystemMessages: true,
 };
-const number = (key: string, initial: number) => ({ type: 'number', initial, min: 0, max: 100, description: key, rules: { [key]: 'Change with the story.' } });
+const number = (key: string, value: number) => ({ type: 'number', value, min: 0, max: 100, description: key, rules: { [key]: 'Change with the story.' } });
 beforeEach(() => {
   db = openDatabase(':memory:');
   dataRoot = mkdtempSync(join(tmpdir(), 'sr-create-session-'));
@@ -33,15 +33,18 @@ beforeEach(() => {
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'not-read-on-create' });
   services.worlds.create({
-    id: 'world', name: 'World', specVersion: '0.2', publication: worldPublication(),
+    id: 'world', name: 'World', specVersion: '0.3', publication: worldPublication(),
     characters: [{ id: 'traveler', name: '掌柜', user_selectable: true }, { id: 'npc', name: 'NPC' }],
-    openings: [{ id: 'start', name: '夜归', content: '{{user.name}}，欢迎回来。{{user.name}}！', initial_state: { coins: 20, bag: { gold: 5 } } }],
-    stateDefinition: { schema_version: 2, scopes: {
-      global: { day: number('day', 1) },
-      session: { visits: number('visits', 0) },
-      message: { coins: number('coins', 1), energy: { ...number('energy', 5), load: { mode: 'never' } },
-        bag: { type: 'json', initial: { gold: 1, items: [] }, description: 'Bag', rules: { bag: 'Bag', 'bag.gold': 'Gold', 'bag.items': 'Items', 'bag.items[]': 'Item' } } },
-    } }, state: { day: 9 },
+    openings: [{ id: 'start', name: '夜归', content: '{{user.name}}，欢迎回来。{{user.name}}！', state: [{ id: "coins", value: 20 }, { id: "bag", value: { gold: 5 } }] }],
+    stateDefinition: {
+      global: [{ id: "day", ...number('day', 1) }],
+      session: [{ id: "visits", ...number('visits', 0) }],
+      message: [
+        { id: "coins", ...number('coins', 1) },
+        { id: "energy", ...number('energy', 5), load: { mode: 'never' } },
+        { id: "bag", type: 'json', value: { gold: 1, items: [] }, description: 'Bag', rules: { bag: 'Bag', 'bag.gold': 'Gold', 'bag.items': 'Items', 'bag.items[]': 'Item' } },
+      ],
+    }, state: { day: 9 },
   });
 });
 afterEach(async () => { await usecases.narrative.shutdown(); vi.restoreAllMocks(); db.close(); rmSync(dataRoot, { recursive: true, force: true }); });
@@ -67,7 +70,7 @@ describe('create a ready session', () => {
     expect(result.item).toMatchObject({ id: 'session', title: '夜归', tipEntryId: result.opening.message.id, state: { visits: 0 } });
     expect(services.sessions.getEntry('session', result.opening.message.id)!).toMatchObject({ sessionId: 'session', seq: 1, parentId: null, type: 'message', role: 'assistant',
       payload: { message: { role: 'assistant', content: '掌柜，欢迎回来。掌柜！', timestamp: result.opening.message.timestamp } },
-      state: [{ key: 'coins', value: 20 }, { key: 'energy', value: 5 }, { key: 'bag', value: { gold: 5 } }],
+      state: [{ id: 'coins', value: 20 }, { id: 'energy', value: 5 }, { id: 'bag', value: { gold: 5 } }],
       status: 'complete', extData: {} });
     expect(services.worlds.require('world')).toEqual(globalBefore);
     expect(services.sessions.getRun('session', result.opening.runId).capabilities).toEqual({
@@ -141,12 +144,12 @@ describe('create a ready session', () => {
   });
 
   it('allows opening overrides without rules for the new fields', () => {
-    services.worlds.update('world', { openings: [{ id: 'start', name: 'Start', content: 'Hi', initial_state: { bag: { surprise: true } } }] });
-    expect(services.sessions.getEntry('session', usecases.createSession(input).opening.message.id)!.state).toContainEqual({ key: 'bag', value: { surprise: true } });
+    services.worlds.update('world', { openings: [{ id: 'start', name: 'Start', content: 'Hi', state: [{ id: "bag", value: { surprise: true } }] }] });
+    expect(services.sessions.getEntry('session', usecases.createSession(input).opening.message.id)!.state).toContainEqual({ id: 'bag', value: { surprise: true } });
   });
 
   it.each([{ unknown: 1 }, { coins: 999 }, { 'bag.gold': 1 }] as JsonObject[])('rejects invalid initial overrides: %j', initialState => {
-    const opening = { id: 'start', name: 'Start', content: 'Hi', initial_state: initialState };
+    const opening = { id: 'start', name: 'Start', content: 'Hi', state: Object.entries(initialState).map(([id, value]) => ({ id, value })) };
     expect(() => services.worlds.update('world', { openings: [opening] })).toThrow('INVALID_WORLD_CARD');
     // A malformed storage/source projection must still fail before session persistence.
     vi.spyOn(services.worlds, 'requireOpening').mockReturnValue(opening);
@@ -209,10 +212,11 @@ describe('create a ready session', () => {
       ].join('\n') }]);
     expect(context.request.allowedStateUpdateRoots).toEqual(['coins', 'bag']);
     const instructions = context.request.messages.at(-1)!.content;
-    const facts = context.request.messages.find(message => message.role === 'system' && message.content.includes('value: 20'));
-    expect(facts?.content).toContain('"gold":5');
-    expect(instructions).toContain('coins: Change with the story.');
-    expect(instructions).not.toContain('value: 20');
+    const facts = context.request.messages.find(message => message.role === 'system' && message.content.includes('"value": 20'));
+    expect(facts?.content).toContain('"gold": 5');
+    expect(facts?.content).toContain('Change with the story.');
+    expect(instructions).not.toContain('Change with the story.');
+    expect(instructions).not.toContain('"value": 20');
     expect(services.state.getViews({ worldId: 'world', sessionId: 'session', entryId: user.id }))
       .toEqual({ global: { day: 9 }, session: { visits: 0 }, message: { coins: 20, energy: 5, bag: { gold: 5 } } });
     expect(services.state.requireMessage('session', user.id)).toEqual(services.sessions.getEntry('session', result.opening.message.id)!.state);

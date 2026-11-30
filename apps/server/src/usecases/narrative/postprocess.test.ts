@@ -47,20 +47,22 @@ beforeEach(async () => {
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef });
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
-    id: 'world', name: 'World', specVersion: '0.2', publication: worldPublication(),
+    id: 'world', name: 'World', specVersion: '0.3', publication: worldPublication(),
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
     openings: [{ id: 'start', name: 'Start', content: 'Opening' }],
-    stateDefinition: { schema_version: 2, scopes: { message: {
-      coins: { type: 'number', initial: 10, description: 'Coins', rules: { coins: 'Track spending' }, min: 0 },
-      energy: { type: 'number', initial: 5, description: 'Energy', rules: { energy: 'Track energy' }, min: 0 },
-      secret: { type: 'number', initial: 99, description: 'Unrelated', rules: { secret: 'Retain' }, load: { mode: 'never' } },
-    } } },
+    stateDefinition: {
+      message: [
+        { id: "coins", type: 'number', value: 10, description: 'Coins', rules: { coins: 'Track spending' }, min: 0 },
+        { id: "energy", type: 'number', value: 5, description: 'Energy', rules: { energy: 'Track energy' }, min: 0 },
+        { id: "secret", type: 'number', value: 99, description: 'Unrelated', rules: { secret: 'Retain' }, load: { mode: 'never' } },
+      ],
+    },
   });
   services.sessions.create({ id: 'session', worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler' });
   seedMessage(services, 'session', {
     id: 'opening', runId: 'opening-run', type: 'message', role: 'assistant',
     payload: { message: { role: 'assistant', content: 'Opening', timestamp: 1 } },
-    state: [{ key: 'coins', value: 10, label: 'Currency' }, { key: 'energy', value: 5 }, { key: 'secret', value: 99 }],
+    state: [{ id: 'coins', value: 10 }, { id: 'energy', value: 5 }, { id: 'secret', value: 99 }],
   });
   hub = new EventHub(); seen = [];
   hub.subscribe('session', event => seen.push(structuredClone(event)));
@@ -122,7 +124,7 @@ describe('narrative postprocessing integration', () => {
       actionSuggestions: { status: 'partial_success', items: ['继续询问。', '离开酒馆。'] },
     });
     expect(saved(accepted).payload.message).toMatchObject({ content: body });
-    expect(saved(accepted).state).toContainEqual({ key: 'coins', value: 8, label: 'Currency' });
+    expect(saved(accepted).state).toContainEqual({ id: 'coins', value: 8 });
     expect(visible().map(message => message.delta.content ?? '').join('')).toBe(body);
     expect(visible().at(-1)?.snapshot?.content).toBe(body);
     expect(JSON.stringify(visible())).not.toMatch(/state_update|action_suggestions/i);
@@ -309,10 +311,8 @@ describe('narrative postprocessing integration', () => {
 
   it.each(['enabled', 'disabled', 'absent'] as const)('carries scene facts across turns with state updates %s', async mode => {
     const scene = { 当前日期: '新历2088年01月01日', 当前时刻: '23:00', 当日时段: '侍寝时段', 当前地点: '走廊' };
-    services.worlds.update('world', { stateDefinition: { schema_version: 2, scopes: { message: {
-      世界: { type: 'json', initial: scene, description: '场景时间与地点', rules: { '世界.当前时刻': '按经过的时长推进。' } },
-    } } } });
-    services.sessions.setEntryState('session', 'opening', [{ key: '世界', value: scene }]);
+    services.worlds.update('world', { stateDefinition: { message: [{ id: "世界", type: 'json', value: scene, description: '场景时间与地点', rules: { '世界.当前时刻': '按经过的时长推进。' } }] } });
+    services.sessions.setEntryState('session', 'opening', [{ id: '世界', value: scene }]);
     const config = services.presets.getDefault().config;
     services.presets.update('preset', { config });
     const arrival = { path: '世界.当前地点', value: 'Robin主卧', reason: '抵达主卧' };
@@ -331,11 +331,11 @@ describe('narrative postprocessing integration', () => {
     expect((await turn.finished).event).toBe('run.completed');
     const messages = stream.mock.calls[1]![1];
     const facts = messages.find(message => message.content.startsWith('这些是当前会话'))!.content;
-    expect(facts).toContain(JSON.stringify({ ...scene, 当前地点: 'Robin主卧' }));
-    expect(facts).toContain('type: json');
-    expect(facts).not.toContain('rules:');
+    const sceneRecords = (prompt: string) => JSON.parse(prompt.split('【消息状态】')[1]!);
+    expect(sceneRecords(facts)).toEqual([{ id: '世界', type: 'json', value: { ...scene, 当前地点: 'Robin主卧' },
+      description: '场景时间与地点', rules: { '世界.当前时刻': '按经过的时长推进。' } }]);
     const instructions = messages.at(-1)!.content;
-    expect(instructions.includes('世界.当前时刻: 按经过的时长推进。')).toBe(enabled);
+    expect(instructions).not.toContain('按经过的时长推进。');
     expect(instructions.includes('state_update 使用 JSONL')).toBe(enabled);
     const arrivalHistory = messages.find(message => message.content.startsWith('阿柳走进主卧。'))!;
     expect(arrivalHistory.content.includes(stateBlock(JSON.stringify(arrival)))).toBe(enabled);
@@ -350,7 +350,7 @@ describe('narrative postprocessing integration', () => {
     script('她看了一眼钟。');
     expect((await submit('看看几点了').finished).event).toBe('run.completed');
     const next = stream.mock.calls[2]![1];
-    expect(next.find(message => message.content.startsWith('这些是当前会话'))!.content).toContain(JSON.stringify(finalScene));
+    expect(sceneRecords(next.find(message => message.content.startsWith('这些是当前会话'))!.content)[0].value).toEqual(finalScene);
     expect(next.find(message => message.content.startsWith(story))!.content.includes(stateBlock(JSON.stringify(tick)))).toBe(enabled);
   });
 

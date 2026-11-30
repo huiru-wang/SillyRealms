@@ -300,7 +300,7 @@ describe('declared postprocess prompt resolution', () => {
     const facts = config.nodes.find(node => node.id === 'worldState')!;
     expect(facts).toMatchObject({ kind: 'system', enabled: true });
     expect(facts.prompt).toContain('【消息状态】\n{{state.message}}');
-    expect(resolved.stateUpdate).toContain('【本轮可更新的消息状态】\n{{state.update.message}}');
+    expect(resolved.stateUpdate).not.toContain('{{');
     expect(resolved.actionSuggestions).toContain('优先生成三个');
     expect(resolved.characterSprite).toContain('{{characterSprite.catalog}}');
     expect(config.nodes.filter(node => node.kind === 'postprocess').map(node => node.id))
@@ -331,7 +331,7 @@ describe('declared postprocess prompt resolution', () => {
     node.prompt = String.raw`literal \{{state.entries}} and {{state.message}}`;
     const imported = presets.importDocument(document);
     expect(presets.toDocument(imported).config.nodes[0]!.prompt).toBe(node.prompt);
-    node.prompt = '{{state.session.人设.姓名}}';
+    node.prompt = '{{state.session[\"人设\"].value.姓名}}';
     expect(presets.toDocument(presets.importDocument(document)).config.nodes[0]!.prompt).toBe(node.prompt);
     node.prompt = '{{state.session.人设..姓名}}';
     expect(() => presets.importDocument(document)).toThrow('状态变量路径无效');
@@ -348,13 +348,13 @@ describe('declared postprocess prompt resolution', () => {
     expect(resolvePostprocessPrompts(config)).not.toHaveProperty(id);
   });
 
-  it.each(['main', 'worldState', 'actionSuggestions', 'characterSprite'])('restricts the update material in %s on save and import', id => {
+  it.each(['stateUpdate', 'main', 'worldState', 'actionSuggestions', 'characterSprite'])('restricts the update material in %s on save and import', id => {
     const value = presets.getDefault();
     value.config.nodes.find(node => node.id === id)!.prompt = '{{state.update.message}}';
-    expect(() => presets.create(value)).toThrow('只能用于状态更新节点');
+    expect(() => presets.create(value)).toThrow('状态变量路径无效');
     const document = presets.toDocument(presets.getDefault());
     document.config.nodes.find(node => node.id === id)!.prompt = '{{state.update.message}}';
-    expect(() => presets.importDocument(document)).toThrow('只能用于状态更新节点');
+    expect(() => presets.importDocument(document)).toThrow('状态变量路径无效');
   });
 
   it.each(['{{input.text}}', '{{history.messages}}', '{{history.summary}}'])('rejects duplicate conversational material in capability prompt %s', prompt => {

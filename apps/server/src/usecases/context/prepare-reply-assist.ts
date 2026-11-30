@@ -57,7 +57,7 @@ export function prepareReplyAssistContext(deps: ReplyAssistSources, input: Reply
       };
       for (const part of parsePromptTemplate(node.prompt, replyVariableNames)) {
         if (part.type === 'text') text += part.value;
-        else if (part.type === 'state') text += readStateVariable(part, views, materials.visibleRoots);
+        else if (part.type === 'state') text += readStateVariable(part, materials.records);
         else if (part.name === 'session.reply.assist.goal') text += session.runtimeConfig.replyAssistGoal;
         else {
           const variable = materials.variables[part.name];

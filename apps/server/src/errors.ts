@@ -87,7 +87,7 @@ export const ERRORS = {
   INVALID_STATE: { message: '世界状态无效', status: 422 },
   INVALID_STATE_KEY: { message: '状态字段名无效', status: 422 },
   INVALID_STATE_TYPE: { message: '状态类型无效', status: 422 },
-  STATE_INITIAL_REQUIRED: { message: '状态缺少初始值', status: 422 },
+  STATE_VALUE_REQUIRED: { message: '状态缺少 value 字段', status: 422 },
   INVALID_STATE_RANGE: { message: '状态范围定义无效', status: 422 },
   INVALID_STATE_VALUE: { message: '状态值无效', status: 422 },
   STATE_OUT_OF_RANGE: { message: '状态值超出允许范围', status: 422 },

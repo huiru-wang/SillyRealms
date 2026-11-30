@@ -1,5 +1,8 @@
 # 04 状态读写
 
+例如模板用 `{{state.message['盘缠'].value.银币}}` 读取银币；舞台组件对同一值使用业务路径 `盘缠.银币`。声明和消息快照的格式见[状态运行时](../runtime/state-v2.md)。
+
+
 展示单个字段时使用 `useSRState`，一次读取多个路径或提交多项更新时使用 `useSRStateAPI`。路径相对于作用域，例如作用域为 `message` 时用 `coins`，不要再拼上 `message.`。
 
 ## 选择目标

@@ -77,7 +77,7 @@ function normalizeContent(input: WorldContent): WorldContent {
     content[field] = field === 'defaultPresetId' || field === 'defaultReplyAssistPresetId' || field === 'defaultApiModelConfigId' ? nonblank(value, field) : value;
   }
   content.publication = validateWorldPublication(content.publication);
-  if (content.specVersion !== '0.2') throw new AppError('INVALID_WORLD_CARD', 'Unsupported world card format');
+  if (content.specVersion !== '0.3') throw new AppError('INVALID_WORLD_CARD', 'Unsupported world card format');
   if (content.extensions !== null) validateWorldExtensions(content.extensions);
   return content;
 }

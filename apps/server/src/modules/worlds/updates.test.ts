@@ -24,7 +24,7 @@ const publication = (version = '1.0.0'): WorldPublication => ({
 });
 const card = (version = '1.0.0') => {
   const value = worldCardFixture();
-  return { ...value, spec_version: '0.2', data: { ...value.data, publication: publication(version) } };
+  return { ...value, spec_version: '0.3', data: { ...value.data, publication: publication(version) } };
 };
 const bytes = (value: unknown) => Buffer.from(JSON.stringify(value));
 const rawIndex = '{\n  "package_id": "' + packageId + '", "schema_version": 1, "versions": []\n}\n';
@@ -145,7 +145,7 @@ describe('in-place world replacement', () => {
 
   it('preserves conditional template source through author edits and release replacement', async () => {
     const world = await install();
-    const source = "{% if getState('future_affinity', {scope: 'message'}) >= 60 %}Trust {{user.name}}{% else %}Wait {{custom.note}}{% endif %}";
+    const source = "{% if state.message['future_affinity'].value >= 60 %}Trust {{user.name}}{% else %}Wait {{custom.note}}{% endif %}";
     const patch = {
       characters: [{ id: 'traveler', name: '旅人', user_selectable: true, content: source }],
       lorebook: { entries: [{ id: 'relationship', content: source }] },
@@ -174,7 +174,7 @@ describe('in-place world replacement', () => {
     const value = card('1.1.0');
     value.data.name = '新版作者名字';
     value.data.tags = ['author'];
-    value.data.state.scopes.global.coins.initial = 99;
+    value.data.state.global[0]!.value = 99;
     value.data.publication = { ...publication('1.1.0'), authors: [{ name: 'New author' }], update_url: 'https://other.example.org/releases.json' };
     const updated = await replacement(world, value);
     expect(updated).toMatchObject({
@@ -284,38 +284,35 @@ describe('in-place world replacement', () => {
 
 describe('retained-state compatibility', () => {
   const definition = () => ({
-    specVersion: '0.2', publication: publication(),
+    specVersion: '0.3', publication: publication(),
     characters: card().data.characters,
     stateDefinition: {
-      schema_version: 2,
-      scopes: {
-        global: { coins: { type: 'number', initial: 3, description: 'coins', min: 0, max: 100 } },
-        session: { mood: { type: 'string', initial: '', description: 'mood' } },
-        message: { bag: { type: 'json', initial: {}, description: 'bag' } },
-      },
+      global: [{ id: "coins", type: 'number', value: 3, description: 'coins', min: 0, max: 100 }],
+      session: [{ id: "mood", type: 'string', value: '', description: 'mood' }],
+      message: [{ id: "bag", type: 'json', value: {}, description: 'bag' }],
     },
   });
   it('keeps global roots/types and bounds even without sessions, and checks every session’s selected character', () => {
     const current = definition();
-    const removed = structuredClone(current); removed.stateDefinition.scopes.global = {} as typeof current.stateDefinition.scopes.global;
+    const removed = structuredClone(current); removed.stateDefinition.global = [];
     expect(() => assertWorldReplacementCompatible(current, removed, [])).toThrow('global.coins');
-    const tight = structuredClone(current); tight.stateDefinition.scopes.global.coins.min = 1;
+    const tight = structuredClone(current); tight.stateDefinition.global[0]!.min = 1;
     expect(() => assertWorldReplacementCompatible(current, tight, [])).toThrow('global.coins');
-    const changed = structuredClone(current); changed.stateDefinition.scopes.global.coins.type = 'string';
-    changed.stateDefinition.scopes.global.coins.initial = '' as unknown as number;
-    delete (changed.stateDefinition.scopes.global.coins as { min?: number }).min;
-    delete (changed.stateDefinition.scopes.global.coins as { max?: number }).max;
+    const changed = structuredClone(current); changed.stateDefinition.global[0]!.type = 'string';
+    changed.stateDefinition.global[0]!.value = '' as unknown as number;
+    delete (changed.stateDefinition.global[0]! as { min?: number }).min;
+    delete (changed.stateDefinition.global[0]! as { max?: number }).max;
     expect(() => assertWorldReplacementCompatible(current, changed, [])).toThrow('global.coins');
     expect(() => assertWorldReplacementCompatible(current, current, ['missing-traveler'])).toThrow('missing-traveler');
   });
   it('allows relaxed ranges and changed initial/rules but only permits session/message schema changes without sessions', () => {
     const current = definition(), next = structuredClone(current);
-    next.stateDefinition.scopes.global.coins.min = -10;
-    next.stateDefinition.scopes.global.coins.max = 1000;
-    next.stateDefinition.scopes.global.coins.initial = 99;
+    next.stateDefinition.global[0]!.min = -10;
+    next.stateDefinition.global[0]!.max = 1000;
+    next.stateDefinition.global[0]!.value = 99;
     expect(() => assertWorldReplacementCompatible(current, next, ['traveler'])).not.toThrow();
-    next.stateDefinition.scopes.session = {} as typeof next.stateDefinition.scopes.session;
-    next.stateDefinition.scopes.message = {} as typeof next.stateDefinition.scopes.message;
+    next.stateDefinition.session = [];
+    next.stateDefinition.message = [];
     expect(() => assertWorldReplacementCompatible(current, next, [])).not.toThrow();
     expect(() => assertWorldReplacementCompatible(current, next, ['traveler'])).toThrow('session.mood');
     const other = { ...current, publication: { ...publication(), package_id: 'd952f219-48ce-426d-997b-938d7558a214' } };

@@ -92,7 +92,7 @@ SQLite v16 使用 runs 和 entries。每次发送先预留 assistantEntryId。Ru
 
 stateUpdate、actionSuggestions、characterSprite 按固定相对顺序声明。PresetService.resolvePostprocessPrompts 只返回实际存在且 enabled=true 的节点，不补缺失节点、不替换空提示词、不读取旧变量别名。启用能力节点的空提示词在保存/导入时拒绝；模板编译失败明确报错，无默认回退。默认正文来自发行模板或用户显式恢复默认。main 使用遵守本轮实际构建能力的通用措辞。
 
-worldState 是 chatHistory 前的固定 system 节点。三域状态依本轮候选的加载条件选择一次，任一域有适用根就渲染事实；缺失快照值标为未设置。stateUpdate 开启且有适用事实时，最近两条可见助手消息沿用历史状态更新旁注。只有最终候选有激活的 message 根时才加入更新节点、固定状态协议，并将这些根授权给后处理。{{state.update.message}} 仅可在该节点中使用，列出根名及作者已有的规则。缺失或关闭更新节点时写授权为空，模型自行输出的更新仍逐行解析并记录校验结果。
+worldState 是 chatHistory 前的固定 system 节点。三域状态依本轮候选的加载条件选择一次，任一域有适用根就渲染事实；缺失快照值时记录省略 value。stateUpdate 开启且有适用事实时，最近两条可见助手消息沿用历史状态更新旁注。只有最终候选有激活的 message 根时才加入更新节点、固定状态协议，并将这些根授权给后处理。三域材料包含 id、type、当前 value、description 与已提供的 rules；状态更新节点仅写协议，禁用变量插值。缺失或关闭更新节点时写授权为空，模型自行输出的更新仍逐行解析并记录校验结果。
 
 characterSprite 还要求世界目录非空。context 首次异步等待前捕获全卡已声明的合法素材，角色 load 只控制角色 content，不裁掉立绘目录；成功 request.characterSpriteCatalog 无论节点是否启用都保留，供实际输出校验。正式变量 `{{characterSprite.catalog}}` 只在立绘条件成立时提供角色 ID/姓名、素材 ID/说明、所选角色 ID（`userCharacterId`），不含 asset 地址、完整角色 content 或图片。该变量可用于其他预设节点，但关闭或缺失立绘节点时值为空。条件同时控制立绘节点、固定协议和历史来源；详情见 [预设创作](../creator/presets-and-models.md) 与 [世界卡协议](../reference/world-card.md)。
 

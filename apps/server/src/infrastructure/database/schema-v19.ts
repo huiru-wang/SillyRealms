@@ -1,7 +1,8 @@
-export const V16_SCHEMA_SQL = `
+export const SCHEMA_SQL = `
 CREATE TABLE api_model_configs (
     id             TEXT PRIMARY KEY NOT NULL,
     name           TEXT NOT NULL,
+    task_tags_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(task_tags_json) AND json_type(task_tags_json) = 'array'),
     provider_id    TEXT NOT NULL,
     model_id       TEXT NOT NULL,
     credential_ref TEXT NOT NULL,
@@ -25,7 +26,7 @@ CREATE TABLE presets (
 
 CREATE TABLE worlds (
     id                          TEXT PRIMARY KEY NOT NULL,
-    spec_version                TEXT NOT NULL CHECK(spec_version = '0.2'),
+    spec_version                TEXT NOT NULL CHECK(spec_version = '0.3'),
     publication_json            TEXT NOT NULL CHECK(json_valid(publication_json) AND json_type(publication_json) = 'object'),
     revision                    INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
     name                        TEXT NOT NULL,
@@ -62,7 +63,7 @@ CREATE TABLE sessions (
     runtime_config      TEXT NOT NULL CHECK(json_valid(runtime_config) AND json_type(runtime_config) = 'object'),
     narrative_preset_ref TEXT GENERATED ALWAYS AS (json_extract(runtime_config,'$.narrative_preset_id')) VIRTUAL NOT NULL REFERENCES presets(id) ON DELETE RESTRICT,
     reply_preset_ref     TEXT GENERATED ALWAYS AS (json_extract(runtime_config,'$.reply_assist_preset_id')) VIRTUAL REFERENCES presets(id) ON DELETE RESTRICT,
-    model_ref            TEXT GENERATED ALWAYS AS (json_extract(runtime_config,'$.api_model_config_id')) VIRTUAL NOT NULL REFERENCES api_model_configs(id) ON DELETE RESTRICT,
+    model_ref            TEXT GENERATED ALWAYS AS (json_extract(runtime_config,'$.api_model_config_id')) VIRTUAL REFERENCES api_model_configs(id) ON DELETE RESTRICT,
     user_character_id   TEXT NOT NULL,
     tip_entry_id        TEXT,
     title               TEXT,

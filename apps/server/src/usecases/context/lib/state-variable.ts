@@ -1,15 +1,15 @@
-import type { StateReference } from '../../../lib/prompt-template.js';
-import type { StateViews } from '../../../modules/state/service.js';
-import type { JsonValue } from '../../../infrastructure/database/connection.js';
+import { readStatePath, type StateReference } from '@sillyrealms/sdk/state-reference';
+import type { StateScope } from '@sillyrealms/sdk/state-validation';
+import type { JsonObject } from '../../../infrastructure/database/connection.js';
 
-export type VisibleRoots = Record<keyof StateViews, ReadonlySet<string>>;
+export type StateRecords = Record<StateScope, readonly JsonObject[]>;
 
-export function readStateVariable(reference: StateReference, views: StateViews, roots: VisibleRoots): string {
-  if (!roots[reference.scope].has(reference.parts[0]!)) return '';
-  let value: JsonValue = views[reference.scope];
-  for (const key of reference.parts) {
-    if (value === null || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, key)) return '';
-    value = value[key]!;
-  }
-  return typeof value === 'string' ? value : JSON.stringify(value);
+export function readStateVariable(reference: StateReference, records: StateRecords): string {
+  const available = records[reference.scope];
+  const rows = reference.ids === '*' ? available : reference.ids
+    .map(id => available.find(row => row.id === id))
+    .filter(row => row !== undefined);
+  const values = rows.map(row => readStatePath(row, reference.parts));
+  const result = reference.multiple ? values : values[0];
+  return result === undefined ? '' : typeof result === 'string' ? result : JSON.stringify(result, null, 4);
 }

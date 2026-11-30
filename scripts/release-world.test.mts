@@ -22,7 +22,7 @@ async function fixture(t: TestContext) {
   const directory = join(temporary, 'world');
   await mkdir(directory);
   const card = {
-    spec_version: '0.2',
+    spec_version: '0.3',
     data: {
       name: '测试旅店',
       publication: {
@@ -74,7 +74,7 @@ function oldIndex() {
     schema_version: 1, package_id: packageId, community: { label: '保留扩展' },
     versions: [{
       version: '1.9.0', published_at: '2026-01-02T00:00:00Z', notes: '旧发行',
-      spec_version: '0.2', attribution: '旧版本扩展',
+      spec_version: '0.3', attribution: '旧版本扩展',
       artifact: { format: 'zip', url: 'https://cdn.example.org/inn/versions/1.9.0/world.zip',
         sha256: 'a'.repeat(64), size_bytes: 100 },
     }],
@@ -179,7 +179,7 @@ test('release rejects retired formats and missing publication before creating ou
   const { name, characters, openings } = f.card.data;
   for (const card of [
     { ...f.card, spec_version: '0.1' },
-    { spec_version: '0.2', data: { name, characters, openings } },
+    { spec_version: '0.3', data: { name, characters, openings } },
   ]) {
     await f.save(card);
     const result = run(f.args, f.temporary);

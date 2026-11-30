@@ -29,7 +29,7 @@ export function LoreList({entries}:{entries:LoreEntry[]}){
     {when!==undefined&&<dl className={styles.loreCondition}>
      <dt>{t('linkedState')}</dt>
      <dd>{references?.length?<ul>{references.map(ref=><li key={JSON.stringify(ref)}>
-      <span>{ref.scope?scopeLabels[ref.scope]:t('automatic')}</span> · {stateReferencePath(ref.path)}
+      <span>{scopeLabels[ref.scope]}</span> · {stateReferencePath(ref.path)}
      </li>)}</ul>:references===null?t('cannotParseLinkedState'):t('noStateReferences')}</dd>
      <dt>{t('originalExpression')}</dt><dd><pre><code>{when}</code></pre></dd>
     </dl>}

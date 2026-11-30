@@ -19,9 +19,9 @@
 
 常见错误及处理：
 
-- `INVALID_WORLD_CARD`：看 `$.data...` 指出的字段。必须有 `spec_version: "0.2"`、完整 publication、非空名称、至少一个可扮演角色和一个有效开局。旧字段不会自动转换。
+- `INVALID_WORLD_CARD`：看 `$.data...` 指出的字段。必须有 `spec_version: "0.3"`、完整 publication、非空名称、至少一个可扮演角色和一个有效开局。旧字段不会自动转换。
 - 组件找不到：世界/角色/开局 presentation、stage_component 或消息规则引用的 ID 必须存在于 components。路径文件存在不等于组件已登记。
-- `initial_state` 无效：只能覆盖已声明的 message 根，值要符合对应定义。不要加 scope 外壳或未声明字段。
+- `state` 无效：只能覆盖已声明的 message 根，值要符合对应定义。不要加 scope 外壳或未声明字段。
 - JSON 不能读包内资源：使用 components.path 或 sr-asset 资源后改用 ZIP。
 - `INVALID_WORLD_PACKAGE`：检查根布局、重复/大小写冲突路径、符号链接和大小。资源不要包含操作系统额外打包的目录或隐藏文件。
 
@@ -54,7 +54,7 @@
 
 按这条链路定位：
 
-1. **定义存在吗？** 检查 `data.state.schema_version: 2` 和根字段的初值。开局整根覆盖是否漏了对象子字段。
+1. **定义存在吗？** 检查 对应作用域数组中根的 id 和 value。开局整根覆盖是否漏了对象子字段。
 2. **域选对吗？** 主叙事只更新 message，global/session 是只读背景。
 3. **本轮加载了吗？** `load.mode: "never"` 或未通过关键词/when 的根不会成为本轮模型更新目标。
 4. **预设启用了吗？** 检查预设的「状态更新」开关，以及本轮是否激活了可写的消息根。当前值在「世界状态」节点展示。

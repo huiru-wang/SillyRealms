@@ -39,8 +39,8 @@ beforeEach(() => {
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'ref' });
   services.worlds.create({
-    id: 'world', specVersion: '0.2', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
-    stateDefinition: { schema_version: 2, scopes: {} }, state: { day: 1, weather: 'rain' },
+    id: 'world', specVersion: '0.3', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
+    stateDefinition: {  }, state: { day: 1, weather: 'rain' },
   });
   services.sessions.create({ ...sessionInput('one'), state: { coins: 1, reputation: 0 } });
   services.sessions.create(sessionInput('blocked'));
@@ -225,7 +225,7 @@ describe('session HTTP operations', () => {
 
   it('filters by worldId and advances a scoped cursor across tied timestamps', async () => {
     services.sessions.delete('one'); services.sessions.delete('blocked');
-    services.worlds.create({ id: 'other', specVersion: '0.2', publication: worldPublication(), name: 'Other', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
+    services.worlds.create({ id: 'other', specVersion: '0.3', publication: worldPublication(), name: 'Other', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
     vi.spyOn(Date, 'now').mockReturnValue(100);
     for (const id of ['a', 'b', 'c']) services.sessions.create(sessionInput(id));
     services.sessions.create({ ...sessionInput('foreign'), worldId: 'other' });
@@ -357,7 +357,7 @@ describe('state field queries', () => {
     const owner = { scope: 'message', sessionId: 'one', entryId: 'root' };
     seedMessage(services, 'one', entryInput('root'));
     expect(await data(await request('POST', '/state/query', owner))).toEqual([]);
-    services.sessions.setEntryState('one', 'root', [{ key: 'coins', value: 3 }]);
+    services.sessions.setEntryState('one', 'root', [{ id: 'coins', value: 3 }]);
     seedMessage(services, 'one', entryInput('child'));
     expect(await data(await request('POST', '/state/query', { ...owner, entryId: 'child' }))).toEqual([{ path: 'coins', value: 3 }]);
     services.sessions.setEntryState('one', 'child', []);
@@ -378,25 +378,22 @@ describe('state field queries', () => {
 describe('field state HTTP operations', () => {
   beforeEach(() => {
     const numberDefinition = (root: string) => ({
-      type: 'number', initial: 0, description: root, min: 0, max: 20, rules: { [root]: 'Keep the current number.' },
+      type: 'number', value: 0, description: root, min: 0, max: 20, rules: { [root]: 'Keep the current number.' },
     });
     services.worlds.update('world', {
       stateDefinition: {
-        schema_version: 2,
-        scopes: {
-          global: {
-            day: numberDefinition('day'),
-            weather: { type: 'string', initial: 'rain', description: 'Weather', rules: { weather: 'Current weather.' } },
-          },
-          session: { coins: numberDefinition('coins'), reputation: numberDefinition('reputation') },
-          message: {
-            coins: numberDefinition('coins'),
-            inventory: {
-              type: 'json', initial: { keys: 1 }, description: 'Inventory',
-              rules: { inventory: 'Current inventory.', 'inventory.keys': 'Number of keys.' },
-            },
-          },
-        },
+        global: [
+          { id: "day", ...numberDefinition('day') },
+          { id: "weather", type: 'string', value: 'rain', description: 'Weather', rules: { weather: 'Current weather.' } },
+        ],
+        session: [
+          { id: "coins", ...numberDefinition('coins') },
+          { id: "reputation", ...numberDefinition('reputation') },
+        ],
+        message: [
+          { id: "coins", ...numberDefinition('coins') },
+          { id: "inventory", type: 'json', value: { keys: 1 }, description: 'Inventory', rules: { inventory: 'Current inventory.', 'inventory.keys': 'Number of keys.' } },
+        ],
       },
     });
   });
@@ -441,7 +438,7 @@ describe('field state HTTP operations', () => {
 
   it('patches inherited message state on the selected entry and leaves ignored paths inherited', async () => {
     seedMessage(services, 'one', { ...entryInput('root'), type: 'message', role: 'assistant' });
-    services.sessions.setEntryState('one', 'root', [{ key: 'coins', value: 3 }, { key: 'inventory', value: { keys: 1 } }]);
+    services.sessions.setEntryState('one', 'root', [{ id: 'coins', value: 3 }, { id: 'inventory', value: { keys: 1 } }]);
     seedMessage(services, 'one', { ...entryInput('child'), type: 'message', role: 'assistant' });
     const ignored = await data<StateWriteResult[]>(await request('POST', '/state/update', { scope: 'message', sessionId: 'one', entryId: 'child',
       updates: [{ path: 'inventory.missing', value: 2 }, { path: 'coins', value: 3 }],
@@ -451,8 +448,8 @@ describe('field state HTTP operations', () => {
     expect(await data(await request('POST', '/state/update', { scope: 'message', sessionId: 'one', entryId: 'child', updates: [{ path: 'inventory.keys', value: 2 }] }))).toEqual([
       { path: 'inventory.keys', scope: 'message', success: true, errorCode: null, errorMessage: '' },
     ]);
-    expect(services.sessions.getEntryState('one', 'child')).toEqual([{ key: 'coins', value: 3 }, { key: 'inventory', value: { keys: 2 } }]);
-    expect(services.sessions.getEntryState('one', 'root')).toEqual([{ key: 'coins', value: 3 }, { key: 'inventory', value: { keys: 1 } }]);
+    expect(services.sessions.getEntryState('one', 'child')).toEqual([{ id: 'coins', value: 3 }, { id: 'inventory', value: { keys: 2 } }]);
+    expect(services.sessions.getEntryState('one', 'root')).toEqual([{ id: 'coins', value: 3 }, { id: 'inventory', value: { keys: 1 } }]);
     services.sessions.setEntryState('one', 'child', []);
     expect((await data<StateWriteResult[]>(await request('POST', '/state/update', { scope: 'message', sessionId: 'one', entryId: 'child',
       updates: [{ path: 'coins', value: 4 }],

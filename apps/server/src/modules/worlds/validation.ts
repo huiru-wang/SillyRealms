@@ -4,8 +4,8 @@ import type { WorldPublication } from './types.js';
 import { parseWhen } from '@sillyrealms/sdk/when-expression';
 import { parseSRAssetUri } from '@sillyrealms/sdk/assets';
 import {
-  isSafeStateKey, validateStateJson, validateStateSchema, validateStateValue,
-  type StateSchema,
+  openingStateOverrides, validateStateItems, validateStateSchema,
+  type StateSchema, type StateItem,
 } from '@sillyrealms/sdk/state-validation';
 import { AppError } from '../../errors.js';
 import { invalidUserNameReference, userNameReferenceHint } from '../../lib/prompt-template.js';
@@ -27,7 +27,7 @@ function authorTemplate(source: string, ctx: z.RefinementCtx): void {
 const authorContent = z.string().superRefine(authorTemplate);
 const authorLoreContent = nonblank.superRefine(authorTemplate);
 const id=z.string().trim().min(1);
-const dict=z.record(z.string(),z.unknown());
+
 const condition=z.string().superRefine((value,ctx)=>{
   try {parseWhen(value);} catch {ctx.addIssue({code:'custom',message:'Unsupported when expression'});}
 });
@@ -64,7 +64,14 @@ const presentationSchema=z.discriminatedUnion('type', [
   componentView,
 ]);
 const character=z.object({id,name:nonblank,presentation:presentationSchema.optional(),content:authorContent.optional(),avatar:z.string().optional(),order:z.number().int().optional(),user_selectable:z.boolean().optional(),load:load.optional(),sprites:sprites.optional()}).strict();
-export const openingSchema=z.object({id,name:nonblank,content:nonblank.refine(value => !invalidUserNameReference.test(value), userNameReferenceHint),initial_state:dict.optional(),presentation:presentationSchema.optional()}).strict();
+const openingItems = z.unknown().transform((value, ctx): StateItem[] => {
+  try { validateStateItems(value); return value; }
+  catch (error) {
+    ctx.addIssue({ code: 'custom', message: error instanceof Error ? error.message : 'Invalid opening state' });
+    return z.NEVER;
+  }
+});
+export const openingSchema=z.object({id,name:nonblank,content:nonblank.refine(value => !invalidUserNameReference.test(value), userNameReferenceHint),state:openingItems.optional(),presentation:presentationSchema.optional()}).strict();
 const lore=z.object({id,title:z.string().optional(),content:authorLoreContent,enabled:z.boolean().optional(),load:loreLoad.optional()}).strict();
 function unique(items:{id:string}[],ctx:z.RefinementCtx) {
   const seen=new Set<string>();
@@ -136,7 +143,7 @@ const publicationSchema = z.object({
   homepage: publicationUrl(['http:', 'https:']).optional(),
   update_url: publicationUrl(['https:'], true).optional(),
 }).strict();
-const schema=z.object({spec_version:z.literal('0.2'),data:z.object({
+const schema=z.object({spec_version:z.literal('0.3'),data:z.object({
   publication: publicationSchema,
   name:id,presentation:presentationSchema.optional(),tags:z.array(id).optional(),cover:z.string().optional(),
   characters,
@@ -160,13 +167,16 @@ export function validateWorldStateDefinition(value: unknown): asserts value is S
   try {
     validateStateSchema(value);
     for (const scope of ['global', 'session', 'message'] as const) {
-      for (const [root, definition] of Object.entries(value.scopes[scope] ?? {})) {
-        const path = '$.data.state.scopes.' + scope + '.' + root;
+      for (const [index, definition] of (value[scope] ?? []).entries()) {
+        const path = '$.data.state.' + scope + '[' + index + ']';
         if (invalidUserNameReference.test(definition.description)) throw new CardError(path + '.description', userNameReferenceHint);
         for (const [key, rule] of Object.entries(definition.rules ?? {})) {
           if (invalidUserNameReference.test(rule)) throw new CardError(path + '.rules[' + JSON.stringify(key) + ']', userNameReferenceHint);
         }
-        if (definition.load?.when !== undefined) parseWhen(definition.load.when);
+        if (definition.load?.when !== undefined) {
+          try { parseWhen(definition.load.when); }
+          catch { throw new CardError(path + '.load.when', 'Unsupported when expression'); }
+        }
       }
     }
   } catch (error) {
@@ -184,15 +194,6 @@ export function validateCard(raw: unknown): WorldCard {
   depth(raw, 0);
   const rawState = (raw as { data?: { state?: unknown } } | null)?.data?.state;
   if (rawState !== undefined) validateWorldStateDefinition(rawState);
-  const openings = (raw as { data?: { openings?: unknown } } | null)?.data?.openings;
-  if (Array.isArray(openings)) openings.forEach((opening, index) => {
-    if (opening && typeof opening === 'object' && 'initial_state' in opening) {
-      try { validateStateJson(opening.initial_state); }
-      catch (error) {
-        throw new CardError('$.data.openings[' + index + '].initial_state', error instanceof Error ? error.message : 'Invalid initial value');
-      }
-    }
-  });
   const parsed = schema.safeParse(raw);
   if (!parsed.success) {
     const issue = parsed.error.issues[0]!;
@@ -214,13 +215,9 @@ export function validateCard(raw: unknown): WorldCard {
   card.data.openings.forEach((opening, index) => {
     const path = '$.data.openings[' + index + ']';
     presentationReference(opening.presentation, path + '.presentation');
-    for (const [key, value] of Object.entries(opening.initial_state ?? {})) {
-      if (!isSafeStateKey(key)) throw new CardError(path + '.initial_state.' + key, 'Unsafe state key');
-      const definition = card.data.state?.scopes.message?.[key];
-      if (!definition) throw new CardError(path + '.initial_state.' + key, 'State root not found');
-      try { validateStateValue(definition, value, key, 'message'); }
-      catch (error) { throw new CardError(path + '.initial_state.' + key, error instanceof Error ? error.message : 'Invalid initial value'); }
-    }
+    if (!opening.state?.length) return;
+    try { openingStateOverrides(card.data.state?.message ?? [], opening.state); }
+    catch (error) { throw new CardError(path + '.state', error instanceof Error ? error.message : 'Invalid opening state'); }
   });
   card.data.message_render?.rules?.forEach((rule, index) => {
     if (rule.replacement.type === 'component') reference(rule.replacement.component, '$.data.message_render.rules[' + index + '].replacement.component');

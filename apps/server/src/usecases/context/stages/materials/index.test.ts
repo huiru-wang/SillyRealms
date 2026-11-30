@@ -8,7 +8,7 @@ function sources(): MaterialSources {
   return {
     locale: 'zh-CN',
     world: {
-      id: 'world', revision: 1, specVersion: '0.2', publication: worldPublication(), name: 'World', presentation: null, cover: null,
+      id: 'world', revision: 1, specVersion: '0.3', publication: worldPublication(), name: 'World', presentation: null, cover: null,
       characters: [{ id: 'traveler', name: 'Robin', user_selectable: true, content: 'You are {{user.name}}.' }],
       openings: [], lorebook: null, stateDefinition: null, messageRender: null, components: null,
       stageComponent: null, extensions: null, coverMosaicEnabled: false, defaultPresetId: null, defaultReplyAssistPresetId: null, defaultApiModelConfigId: null,
@@ -19,73 +19,84 @@ function sources(): MaterialSources {
     views: { global: { day: 2 }, session: { unlocked: true }, message: { coins: 5 } },
   };
 }
-function variable(input: MaterialSources, name: 'user.name' | 'persona.content' | 'characters.content' | 'world.lore' | 'state.message' | 'state.update.message') {
+function variable(input: MaterialSources, name: 'user.name' | 'persona.content' | 'characters.content' | 'world.lore' | 'state.message') {
   const value = selectNarrativeMaterials(input, conditions).variables[name];
   if (value.type !== 'text') throw new Error('Expected text variable');
   return value.value;
 }
 
 describe('narrative material selection', () => {
-  it('renders only supplied message rules without changing writable roots or revalidating stored paths', () => {
+  it('projects supplied rules and omits missing values from write authorization', () => {
     const input = sources();
-    const field = { type: 'json', initial: { items: [] }, description: 'Inventory' };
-    input.world.stateDefinition = { schema_version: 2, scopes: { message: {
-      bag: field, box: { ...field, rules: {} }, pack: { ...field, rules: { 'pack.items[]': 'Item' } },
-    } } };
+    const field = { type: 'json', value: { items: [] }, description: 'Inventory' };
+    input.world.stateDefinition = { message: [{ id: "bag", ...field }, { id: "box", ...field, rules: {} }, { id: "pack", ...field, rules: { 'pack.items[]': 'Item' } }] };
     const materials = selectNarrativeMaterials(input, conditions);
-    expect(materials.activeRoots).toEqual(['bag', 'box', 'pack']);
-    expect(String(materials.variables['state.update.message'].value).match(/- rules:/g)).toHaveLength(1);
-    expect(materials.variables['state.message'].value).not.toContain('rules:');
-    expect(materials.variables['state.update.message'].value).toContain('- bag:\n- box:\n- pack:');
-    expect(materials.variables['state.update.message'].value).toContain('pack.items[]（元素规则，非直接更新路径）: Item');
-    input.world.stateDefinition = { schema_version: 2, scopes: { message: {
-      pack: { ...field, rules: { 'legacy.label': 'Already stored' } },
-    } } };
-    expect(variable(input, 'state.update.message')).toContain('legacy.label: Already stored');
+    expect(materials.activeRoots).toEqual([]);
+    expect(materials.records.message.map(field => field.rules)).toEqual([undefined, {}, { 'pack.items[]': 'Item' }]);
+    expect(materials.records.message[0]).not.toHaveProperty('value');
   });
 
-  it('renders falsy facts literally and reserves the type label for message JSON', () => {
+  it('renders falsy values and declared types across all scopes', () => {
     const input = sources();
     const fields = {
-      coins: { type: 'number', initial: 0, min: 0, max: 10, description: 'Coins' },
-      open: { type: 'boolean', initial: false, description: 'Open' },
-      box: { type: 'json', initial: null, description: 'Box' },
+      coins: { type: 'number', value: 0, min: 0, max: 10, description: 'Coins' },
+      open: { type: 'boolean', value: false, description: 'Open' },
+      box: { type: 'json', value: null, description: 'Box' },
     };
-    input.world.stateDefinition = { schema_version: 2, scopes: { global: fields, session: fields, message: fields } };
+    input.world.stateDefinition = {
+      global: Object.entries(fields).map(([id, field]) => ({ id, ...field })),
+      session: Object.entries(fields).map(([id, field]) => ({ id, ...field })),
+      message: Object.entries(fields).map(([id, field]) => ({ id, ...field })),
+    };
     for (const snapshot of Object.values(input.views)) Object.assign(snapshot, { coins: 0, open: false, box: null });
     const { variables } = selectNarrativeMaterials(input, conditions);
     for (const scope of ['state.global', 'state.session', 'state.message'] as const) {
       const facts = variables[scope].value;
-      expect(facts).toContain('value: 0');
-      expect(facts).toContain('value: false');
-      expect(facts).toContain('value: null');
-      expect(facts).not.toMatch(/rules:|min:|max:|type: (?:number|boolean)/);
-      expect(String(facts).includes('type: json')).toBe(scope === 'state.message');
+      const rows = JSON.parse(String(facts));
+      expect(rows.map((row: {value: unknown}) => row.value)).toEqual([0, false, null]);
+      expect(rows.map((row: {type: string}) => row.type)).toEqual(['number', 'boolean', 'json']);
+      expect(rows[0]).not.toHaveProperty('min');
     }
-    expect(variables['state.update.message'].value).toBe('- coins:\n- open:\n- box:');
+  });
+
+  it('shares whole-scope records between author content and presets', () => {
+    const input = sources();
+    input.world.characters = [{ id: 'traveler', name: 'Robin', user_selectable: true, content: '{{state.message}}' }];
+    input.world.stateDefinition = {
+      message: [{ id: 'coins', type: 'number', value: 0, description: 'Coins', min: 0 }],
+    };
+    const { variables } = selectNarrativeMaterials(input, conditions);
+    expect(variables['persona.content'].value).toEqual(variables['state.message'].value);
+    expect(JSON.parse(String(variables['persona.content'].value))).toEqual([
+      { id: 'coins', type: 'number', value: 5, description: 'Coins' },
+    ]);
   });
 
   it('interpolates only original author prompts and keeps state descriptions literal', () => {
     const input = sources();
-    const prompt = '名={{user.name}}/代号={{state.session.人设.代号}}/城市={{state.global.day}}/钱={{state.message.coins}}';
+    const prompt = '名={{user.name}}/代号={{state.session[\"人设\"].value.代号}}/城市={{state.global[\"day\"].value}}/钱={{state.message[\"coins\"].value}}';
     input.world.characters = [
-      { id: 'traveler', name: '{{state.message.coins}}', user_selectable: true, content: prompt },
+      { id: 'traveler', name: '{{state.message[\"coins\"].value}}', user_selectable: true, content: prompt },
       { id: 'npc', name: 'NPC', content: prompt },
     ];
     input.world.lorebook = { entries: [{ id: 'lore', content: prompt + '{{ weather.today }}' }] };
-    input.world.stateDefinition = { schema_version: 2, scopes: {
-      session: { 人设: { type: 'json', initial: { 代号: '' }, description: 'ID', rules: { 人设: 'profile', '人设.代号': 'name' } } },
-      global: { day: { type: 'number', initial: 1, description: 'Day', rules: { day: 'day' } } },
-      message: { coins: { type: 'number', initial: 0, description: '{{state.global.day}}', rules: { coins: 'coins' } } },
-    } };
+    input.world.stateDefinition = {
+      session: [
+        { id: "人设", type: 'json', value: { 代号: '' }, description: 'ID', rules: { 人设: 'profile', '人设.代号': 'name' } },
+      ],
+      global: [{ id: "day", type: 'number', value: 1, description: 'Day', rules: { day: 'day' } }],
+      message: [
+        { id: "coins", type: 'number', value: 0, description: '{{state.global[\"day\"].value}}', rules: { coins: 'coins' } },
+      ],
+    };
     input.views.session.人设 = { 代号: '<{{user.name}}>' };
     input.views.message.coins = 0;
     const result = selectNarrativeMaterials(input, conditions);
-    const expected = '名={{state.message.coins}}/代号=&lt;{{user.name}}&gt;/城市=2/钱=0';
+    const expected = '名={{state.message[\"coins\"].value}}/代号=&lt;{{user.name}}&gt;/城市=2/钱=0';
     expect(result.variables['persona.content'].value).toBe(expected);
     expect(result.variables['characters.content'].value).toBe(expected);
     expect(result.variables['world.lore'].value).toBe(expected + '{{ weather.today }}');
-    expect(result.variables['state.message'].value).toContain('description: {{state.global.day}}');
+    expect(result.records.message[0]?.description).toBe('{{state.global[\"day\"].value}}');
     expect(result.activeRoots).toEqual(['coins']);
   });
 
@@ -93,7 +104,7 @@ describe('narrative material selection', () => {
     const input = sources();
     input.world.characters.push(
       { id: 'later', name: 'Later', order: 2, content: 'Second {{user.name}}', load: { mode: 'on_mention', keywords: ['manor', 'harbor'], keyword_logic: 'all' } },
-      { id: 'early', name: 'Early', order: 1, content: 'First <{{user.name}}>', load: { when: 'getState("unlocked") && getState("coins") >= 5' } },
+      { id: 'early', name: 'Early', order: 1, content: 'First <{{user.name}}>', load: { when: 'state.session["unlocked"].value && state.message["coins"].value >= 5' } },
       { id: 'tie', name: 'Tie', order: 2, content: 'Third', load: { mode: 'always' } },
       { id: 'disabled', name: 'Disabled', enabled: false, content: 'Disabled must not appear' },
       { id: 'never', name: 'Never', content: 'Never must not appear', load: { mode: 'never' } },
@@ -110,10 +121,10 @@ describe('narrative material selection', () => {
     const input = sources();
     input.world.lorebook = { entries: [
       { id: 'second', content: 'Later', load: { order: 2, mode: 'on_mention', keywords: ['absent', 'harbor'], keyword_logic: 'any' } },
-      { id: 'first', content: 'Hello {{user.name}}', load: { order: 1, when: 'getState("day", {scope:"global"}) === 2' } },
+      { id: 'first', content: 'Hello {{user.name}}', load: { order: 1, when: 'state.global["day"].value === 2' } },
       { id: 'disabled', content: 'Disabled', enabled: false },
-      { id: 'false', content: 'False', load: { when: 'getState("coins") < 0' } },
-      { id: 'bad', content: 'Bad', load: { when: 'getState("missing") > 0' } },
+      { id: 'false', content: 'False', load: { when: 'state.message["coins"].value < 0' } },
+      { id: 'bad', content: 'Bad', load: { when: 'state.message["missing"].value > 0' } },
     ] };
     const materials = selectNarrativeMaterials(input, conditions);
     expect(materials.variables['world.lore']).toEqual({ type: 'text', value: 'Hello Robin\n\nLater' });
@@ -134,18 +145,20 @@ describe('narrative material selection', () => {
 
   it('exposes active state declarations and existing values without initializing absent roots or emitting updates', () => {
     const input = sources();
-    input.world.stateDefinition = { schema_version: 2, scopes: { message: {
-      coins: { type: 'number', initial: 0, min: 0, description: 'Coins for {{user.name}}', rules: { coins: 'Record changes for {{user.name}}.' } },
-      absent: { type: 'string', initial: 'Do not initialize this', description: 'Missing snapshot', rules: { absent: 'A rule' } },
-      hidden: { type: 'boolean', initial: false, description: 'Hidden', rules: { hidden: 'A rule' }, load: { mode: 'never' } },
-    } } };
+    input.world.stateDefinition = {
+      message: [
+        { id: "coins", type: 'number', value: 0, min: 0, description: 'Coins for {{user.name}}', rules: { coins: 'Record changes for {{user.name}}.' } },
+        { id: "absent", type: 'string', value: 'Do not initialize this', description: 'Missing snapshot', rules: { absent: 'A rule' } },
+        { id: "hidden", type: 'boolean', value: false, description: 'Hidden', rules: { hidden: 'A rule' }, load: { mode: 'never' } },
+      ],
+    };
     const materials = selectNarrativeMaterials(input, conditions);
-    expect(materials.activeRoots).toEqual(['coins', 'absent']);
+    expect(materials.activeRoots).toEqual(['coins']);
     const text = variable(input, 'state.message');
-    expect(text).toContain('value: 5');
+    expect(text).toContain('"value": 5');
     expect(text).toContain('Coins for Robin');
-    expect(variable(input, 'state.update.message')).toContain('Record changes for Robin.');
-    expect(text).toContain('未设置（当前快照无此状态）');
+    expect(variable(input, 'state.message')).toContain('Record changes for Robin.');
+    expect(materials.records.message[1]).not.toHaveProperty('value');
     expect(text).not.toContain('Do not initialize this');
     expect(text).not.toContain('<state_update>');
     expect(input.views.message).toEqual({ coins: 5 });
@@ -153,28 +166,28 @@ describe('narrative material selection', () => {
 
   it('filters identically named roots independently and only exposes message rules for writing', () => {
     const input = sources();
-    const field = { type: 'string', initial: 'Initial', description: 'Current name', rules: { name: 'Write rule' } };
-    input.world.stateDefinition = { schema_version: 2, scopes: {
-      global: { name: { ...field, load: { mode: 'on_mention', keywords: ['harbor'] } } },
-      session: { name: { ...field, load: { when: 'getState("unlocked", {scope:"session"})' } } },
-      message: { name: field },
-    } };
+    const field = { type: 'string', value: 'Initial', description: 'Current name', rules: { name: 'Write rule' } };
+    input.world.stateDefinition = {
+      global: [{ id: "name", ...field, load: { mode: 'on_mention', keywords: ['harbor'] } }],
+      session: [{ id: "name", ...field, load: { when: 'state.session["unlocked"].value' } }],
+      message: [{ id: "name", ...field }],
+    };
     input.views.global.name = 'World name';
     input.views.session.name = 'Traveler name';
     input.views.message.name = 'Local name';
     const { variables, activeRoots } = selectNarrativeMaterials(input, conditions);
     expect(variables['state.global'].value).toContain('World name');
     expect(variables['state.session'].value).toContain('Traveler name');
-    expect(variables['state.session'].value).not.toContain('Write rule');
+    expect(variables['state.session'].value).toContain('Write rule');
     expect(variables['state.message'].value).toContain('Local name');
-    expect(variables['state.message'].value).not.toContain('Write rule');
-    expect(variables['state.update.message'].value).toContain('Write rule');
+    expect(variables['state.message'].value).toContain('Write rule');
+    expect(variables['state.message'].value).toContain('Write rule');
     expect(activeRoots).toEqual(['name']);
     input.inputText = 'Elsewhere';
     input.views.session.unlocked = false;
     const filtered = selectNarrativeMaterials(input, conditions);
-    expect(filtered.variables['state.global'].value).toBe('');
-    expect(filtered.variables['state.session'].value).toBe('');
+    expect(filtered.variables['state.global'].value).toBe('[]');
+    expect(filtered.variables['state.session'].value).toBe('[]');
     expect(filtered.activeRoots).toEqual(['name']);
   });
 
@@ -183,21 +196,19 @@ describe('narrative material selection', () => {
     (affinity, attitude) => {
       const input = sources();
       const source = [
-        "Alice: {% if getState('alice.affinity', {scope: 'message'}) >= 80 %}Close",
-        "{% elif getState('alice.affinity', {scope: 'message'}) >= 60 %}Trusted",
+        "Alice: {% if state.message['alice'].value.affinity >= 80 %}Close",
+        "{% elif state.message['alice'].value.affinity >= 60 %}Trusted",
         '{% else %}Guarded{% endif %}',
-        "{% if getState('alice.injured', {scope: 'message'}) === true %}/injured{% endif %}",
-        '/{{state.message.alice.affinity}}',
+        "{% if state.message['alice'].value.injured === true %}/injured{% endif %}",
+        '/{{state.message[\"alice\"].value.affinity}}',
       ].join('');
       input.world.characters[0] = { id: 'traveler', name: 'Robin', user_selectable: true,
-        content: "{% if getState('unlocked', {scope: 'session'}) %}Ready {{user.name}}{% endif %}" };
+        content: "{% if state.session['unlocked'].value %}Ready {{user.name}}{% endif %}" };
       input.world.characters.push({ id: 'alice', name: 'Alice', content: source });
       input.world.lorebook = { entries: [{ id: 'attitude', content:
-        "{% if getState('alice.affinity', {scope: 'message'}) >= 60 %}Known to {{user.name}}{% else %}Hidden{% endif %}",
+        "{% if state.message['alice'].value.affinity >= 60 %}Known to {{user.name}}{% else %}Hidden{% endif %}",
       }] };
-      input.world.stateDefinition = { schema_version: 2, scopes: { message: {
-        alice: { type: 'json', initial: { affinity: 0, injured: false }, description: 'Alice state' },
-      } } };
+      input.world.stateDefinition = { message: [{ id: "alice", type: 'json', value: { affinity: 0, injured: false }, description: 'Alice state' }] };
       input.views.message.alice = { affinity, injured: true };
       const before = structuredClone(input);
       const result = selectNarrativeMaterials(input, conditions);
@@ -211,19 +222,21 @@ describe('narrative material selection', () => {
 
   it('keeps condition reads separate from visible interpolation and never executes inserted state text', () => {
     const input = sources();
-    const inserted = '{% if true %}literal{% endif %} {{user.name}} {{state.message.hidden}}';
-    input.world.stateDefinition = { schema_version: 2, scopes: { message: {
-      mood: { type: 'string', initial: '', description: 'Mood' },
-      hidden: { type: 'boolean', initial: false, description: 'Control flag', load: { mode: 'never' } },
-    } } };
+    const inserted = '{% if true %}literal{% endif %} {{user.name}} {{state.message[\"hidden\"].value}}';
+    input.world.stateDefinition = {
+      message: [
+        { id: "mood", type: 'string', value: '', description: 'Mood' },
+        { id: "hidden", type: 'boolean', value: false, description: 'Control flag', load: { mode: 'never' } },
+      ],
+    };
     input.views.message.mood = inserted;
     input.views.message.hidden = true;
     input.world.characters.push({ id: 'alice', name: 'Alice', content: [
-      "{% if getState('hidden', {scope: 'message'}) %}visible={{state.message.hidden}};mood={{state.message.mood}}",
-      "{% else %}{% if getState('missing') > 0 %}unreachable{% endif %}{% endif %}",
+      "{% if state.message['hidden'].value %}visible={{state.message[\"hidden\"].value}};mood={{state.message[\"mood\"].value}}",
+      "{% else %}{% if state.message['missing'].value > 0 %}unreachable{% endif %}{% endif %}",
     ].join('') });
     input.world.characters.push({ id: 'disabled', name: 'Disabled', load: { mode: 'never' },
-      content: "{% if getState('missing') > 0 %}not rendered{% endif %}" });
+      content: "{% if state.message['missing'].value > 0 %}not rendered{% endif %}" });
     const result = selectNarrativeMaterials(input, conditions);
     expect(result.variables['characters.content'].value).toBe('visible=;mood=' + inserted);
     expect(result.activeRoots).toEqual(['mood']);
@@ -232,7 +245,7 @@ describe('narrative material selection', () => {
 
   it.each(['character', 'lore'] as const)('reports a selected %s condition failure instead of using else', source => {
     const input = sources();
-    const content = "Heading\n{% if getState('missing', {scope: 'message'}) >= 60 %}trusted{% else %}wrong fallback{% endif %}";
+    const content = "Heading\n{% if state.message['missing'].value >= 60 %}trusted{% else %}wrong fallback{% endif %}";
     if (source === 'character') input.world.characters.push({ id: 'alice', name: 'Alice', content });
     else input.world.lorebook = { entries: [{ id: 'attitude', content }] };
     let error: unknown;
@@ -248,16 +261,16 @@ describe('narrative material selection', () => {
     const input = sources();
     input.world.characters.push(
       { id: 'visitor', name: 'Visitor', content: 'PRIVATE_CHARACTER_PROMPT', load: {
-        mode: 'on_mention', keywords: ['harbor', 'manor'], keyword_logic: 'all', when: 'getState("coins") >= 5',
+        mode: 'on_mention', keywords: ['harbor', 'manor'], keyword_logic: 'all', when: 'state.message["coins"].value >= 5',
       } },
-      { id: 'disabled', name: 'Disabled', enabled: false, content: 'PRIVATE_DISABLED_PROMPT', load: { when: 'getState("coins") >= 5' } },
+      { id: 'disabled', name: 'Disabled', enabled: false, content: 'PRIVATE_DISABLED_PROMPT', load: { when: 'state.message["coins"].value >= 5' } },
     );
     input.world.lorebook = { entries: [
       { id: 'excluded', title: 'Excluded lore', content: 'PRIVATE_LORE', load: {
-        mode: 'on_mention', keywords: ['harbor'], exclude_keywords: ['manor'], when: 'getState("coins") >= 5',
+        mode: 'on_mention', keywords: ['harbor'], exclude_keywords: ['manor'], when: 'state.message["coins"].value >= 5',
       } },
-      { id: 'false', title: 'False lore', content: 'PRIVATE_FALSE_LORE', load: { when: 'getState("coins") < 0' } },
-      { id: 'bad', content: 'PRIVATE_BAD_LORE', load: { when: 'getState("missing") > 0' } },
+      { id: 'false', title: 'False lore', content: 'PRIVATE_FALSE_LORE', load: { when: 'state.message["coins"].value < 0' } },
+      { id: 'bad', content: 'PRIVATE_BAD_LORE', load: { when: 'state.message["missing"].value > 0' } },
     ] };
     const evaluateWhen = vi.fn(conditions.evaluateWhen);
     const result = selectNarrativeMaterials(input, { evaluateWhen });
@@ -265,7 +278,7 @@ describe('narrative material selection', () => {
     expect(result.selection.characters).toMatchObject([
       { id: 'traveler', name: 'Robin', role: 'persona', matched: true, reason: 'matched' },
       { id: 'visitor', name: 'Visitor', role: 'character', matched: true, reason: 'matched',
-        condition: { enabled: true, load: { mode: 'on_mention', when: 'getState("coins") >= 5' } },
+        condition: { enabled: true, load: { mode: 'on_mention', when: 'state.message["coins"].value >= 5' } },
         keywordMatch: { logic: 'all', matchedKeywords: ['harbor', 'manor'], excludedKeywords: [], result: true },
         whenMatch: { result: true } },
       { id: 'disabled', matched: false, reason: 'disabled' },
@@ -296,9 +309,7 @@ describe('presentation isolation from model material', () => {
     ];
     input.world.openings = [{ id: 'start', name: 'Start', content: 'OPENING_NOT_A_SEPARATE_NODE',
       presentation: { type: 'markdown', text: 'OPENING_DISPLAY_ONLY' } }];
-    input.world.stateDefinition = { schema_version: 2, scopes: { message: {
-      cash: { type: 'number', initial: 0, description: 'STATE_MEANING' },
-    } } };
+    input.world.stateDefinition = { message: [{ id: "cash", type: 'number', value: 0, description: 'STATE_MEANING' }] };
     input.views.message.cash = 3;
     input.characterSpriteCatalog = [{ characterId: 'npc', characterName: 'NPC', spriteId: 'default',
       description: 'SPRITE_MEANING', asset: 'https://example.org/hidden-asset.png' }];

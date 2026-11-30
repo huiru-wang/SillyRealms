@@ -49,10 +49,10 @@ test('preview compilation reuses content and invalidates edited sources or faile
 
 test('opening state previews preserve complete defaults and reject undeclared overrides',async()=>{
  const {openingStateRows}=await import('../src/features/worlds/opening-state.ts');
- const state={schema_version:2,scopes:{message:{coins:{type:'number',initial:3,description:'金币',rules:{coins:'交易'}}}}};
- assert.deepEqual(openingStateRows(state,{coins:0}),[{name:'coins',value:0,overridden:true}]);
- assert.equal(state.scopes.message.coins.initial,3);
- assert.throws(()=>openingStateRows(state,{unknown:1}),/STATE_NOT_FOUND/);
+ const state={ message: [{ id: "coins", type:'number', value:3, description:'金币', rules:{coins:'交易'} }] };
+ assert.deepEqual(openingStateRows(state, [{id: 'coins', value: 0}]),[{name:'coins',value:0,overridden:true}]);
+ assert.equal(state.message[0].value,3);
+ assert.throws(()=>openingStateRows(state, [{id: 'unknown', value: 1}]),/STATE_NOT_FOUND/);
 });
 
 test('world detail keeps the selected playable role and explicit empty defaults',async()=>{

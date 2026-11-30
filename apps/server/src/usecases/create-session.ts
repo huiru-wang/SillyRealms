@@ -34,7 +34,7 @@ export function createSessionUsecase({ worlds, sessions, state, transaction, eve
         throw new AppError('INVALID_SESSION_CHARACTER');
       }
       let snapshots;
-      try { snapshots = state.prepareInitialSnapshots(world.stateDefinition, opening.initial_state); }
+      try { snapshots = state.prepareInitialSnapshots(world.stateDefinition, opening.state); }
       catch (error) {
         if (error instanceof StateValidationError) throw new AppError(error.code, error.scope + (error.path ? '.' + error.path : ''));
         throw error;
@@ -46,7 +46,7 @@ export function createSessionUsecase({ worlds, sessions, state, transaction, eve
       });
       const timestamp = Date.now();
       const content = renderUserName(opening.content, character.name);
-      const updates = snapshots.message.map(({ key, value }) => ({ status: 'success' as const, path: key, value }));
+      const updates = snapshots.message.map(({ id, value }) => ({ status: 'success' as const, path: id, value }));
       const runId = randomUUID();
       const message = sessions.createOpening(session.id, runId, {
         id: randomUUID(), parentId: null, timestamp,

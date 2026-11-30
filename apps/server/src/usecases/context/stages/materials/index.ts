@@ -5,12 +5,12 @@ import { validateStateSchema } from '@sillyrealms/sdk/state-validation';
 import { AppError } from '../../../../errors.js';
 import { parsePromptTemplate } from '../../../../lib/prompt-template.js';
 import { AuthorTemplateError, parseAuthorTemplate, renderAuthorTemplate } from '../../../../lib/author-template.js';
-import { readStateVariable, type VisibleRoots } from '../../lib/state-variable.js';
+import { readStateVariable, type StateRecords } from '../../lib/state-variable.js';
 import type { StateService, StateViews } from '../../../../modules/state/service.js';
 import type { CharacterSpriteCatalogItem, World, WorldCard } from '../../../../modules/worlds/service.js';
 import type { NarrativeHistoryMessage } from '../history/index.js';
 import type { ContextMaterialDiagnostic } from '../../diagnostics.js';
-import { encodeMaterialJson, escapeMaterialText, renderMessageRules, renderStateFacts } from './state-material.js';
+import { encodeMaterialJson, escapeMaterialText, stateRecord } from './state-material.js';
 
 export type MaterialSources = {
   locale: AppLocale;
@@ -28,7 +28,7 @@ export type PromptVariable = { type: 'text'; value: string } | { type: 'messages
 export type NarrativeMaterials = {
   variables: Record<SystemVariableName, PromptVariable>;
   activeRoots: string[];
-  visibleRoots: VisibleRoots;
+  records: StateRecords;
   diagnostics: { id: string; reason: string; path: string }[];
   selection: { characters: ContextMaterialDiagnostic[]; lore: ContextMaterialDiagnostic[] };
 };
@@ -40,7 +40,7 @@ type Conditions = Pick<StateService, 'evaluateWhen'>;
 const text = (value: string): PromptVariable => ({ type: 'text', value });
 
 /** Author conditions run only when a compiled node consumes the material, once per candidate. */
-const lazyText = (render: () => string): PromptVariable => {
+const lazyText = (render: () => string): Extract<PromptVariable, { type: 'text' }> => {
   let value: string | undefined;
   return { type: 'text', get value() { return value ??= render(); } };
 };
@@ -120,21 +120,24 @@ export function selectNarrativeMaterials(input: MaterialSources, conditions: Con
     try { validateStateSchema(definition, 'stored'); }
     catch { throw new AppError('INVALID_NARRATIVE_STATE'); }
   }
-  const scopes = definition?.scopes;
-  function stateMaterial(scope: keyof StateViews) {
-    const definitions = scopes?.[scope] ?? {};
-    const roots = Object.keys(definitions).filter(name =>
-      active({ id: name, load: definitions[name]!.load }, 'state.' + scope + '.' + name));
-    return { roots, variable: text(renderStateFacts(scope, definitions, roots, views[scope], userCharacterName)) };
-  }
-  const message = stateMaterial('message');
-  const session = stateMaterial('session');
-  const global = stateMaterial('global');
-  const visibleRoots = { message: new Set(message.roots), session: new Set(session.roots), global: new Set(global.roots) };
-  const renderAuthorText = (source: string) => parsePromptTemplate(source, ['user.name'], 'author').map(segment => {
+  const stateMaterial = (scope: keyof StateViews) => {
+    const fields = (definition?.[scope] ?? []).filter(field =>
+      active({ id: field.id, load: field.load }, 'state.' + scope + '.' + field.id));
+    return fields.map(field => stateRecord(field, views[scope], userCharacterName));
+  };
+  const records = { message: stateMaterial('message'), session: stateMaterial('session'), global: stateMaterial('global') };
+  const stateVariables = {
+    'state.global': lazyText(() => JSON.stringify(records.global, null, 4)),
+    'state.session': lazyText(() => JSON.stringify(records.session, null, 4)),
+    'state.message': lazyText(() => JSON.stringify(records.message, null, 4)),
+  };
+  const renderAuthorText = (source: string) => parsePromptTemplate(source, ['user.name', 'state.global', 'state.session', 'state.message'] as const, 'author').map(segment => {
     if (segment.type === 'text') return segment.value;
-    if (segment.type === 'variable') return userCharacterName;
-    return readStateVariable(segment, views, visibleRoots);
+    if (segment.type === 'variable') {
+      if (segment.name === 'user.name') return userCharacterName;
+      return stateVariables[segment.name].value;
+    }
+    return readStateVariable(segment, records);
   }).join('');
   const authorPrompt = (source: string, path: string) => {
     try {
@@ -151,6 +154,7 @@ export function selectNarrativeMaterials(input: MaterialSources, conditions: Con
   };
   return {
     variables: {
+      ...stateVariables,
       'system.language': text(languageNames[input.locale]),
       'user.name': text(userCharacterName),
       'persona.content': lazyText(() => userCharacterActive
@@ -164,14 +168,11 @@ export function selectNarrativeMaterials(input: MaterialSources, conditions: Con
       'history.summary': text(input.summary ?? ''),
       'history.messages': { type: 'messages', value: history },
       'input.text': text(inputText),
-      'state.message': message.variable,
-      'state.update.message': text(renderMessageRules(scopes?.message ?? {}, message.roots, userCharacterName)),
-      'state.session': session.variable,
-      'state.global': global.variable,
       'characterSprite.catalog': text(input.characterSpriteCatalog?.length
         ? encodeMaterialJson({ userCharacterId, items: input.characterSpriteCatalog.map(({ characterId, characterName, spriteId, description }) =>
           ({ characterId, characterName, spriteId, description })) }) : ''),
     },
-    activeRoots: message.roots, visibleRoots, diagnostics, selection,
+    records, activeRoots: records.message.filter(row => Object.hasOwn(row, 'value')).map(row => row.id),
+    diagnostics, selection,
   };
 }

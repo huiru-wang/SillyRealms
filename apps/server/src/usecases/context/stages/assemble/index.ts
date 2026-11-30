@@ -76,7 +76,7 @@ export function compileNarrativeContext(snapshot: ContextSnapshot, model: Pick<M
     for (const segment of parsePresetNodePrompt(node.id, node.prompt)) {
       if (segment.type === 'text') { append(segment.value, 'systemBytes'); continue; }
       if (segment.type === 'state') {
-        append(readStateVariable(segment, snapshot.views, snapshot.materials.visibleRoots), 'systemBytes');
+        append(readStateVariable(segment, snapshot.materials.records), 'systemBytes');
         continue;
       }
       if (segment.name === 'history.summary') summaryCount++;
@@ -114,7 +114,7 @@ export function compileNarrativeContext(snapshot: ContextSnapshot, model: Pick<M
   if (config.contextStrategy.strategy === 'rolling_summary' && summaryCount !== 1) throw new AppError('INVALID_NARRATIVE_TEMPLATE');
   const render = (id: string, prompt: string): string => parsePresetNodePrompt(id, prompt).map(segment => {
     if (segment.type === 'text') return segment.value;
-    if (segment.type === 'state') return readStateVariable(segment, snapshot.views, snapshot.materials.visibleRoots);
+    if (segment.type === 'state') return readStateVariable(segment, snapshot.materials.records);
     const variable = readVariable(segment.name);
     // Postprocessing instructions cannot duplicate the current input or historical message sequence.
     if (segment.name === 'input.text' || segment.name === 'history.messages' || segment.name === 'history.summary' || variable.type !== 'text') {

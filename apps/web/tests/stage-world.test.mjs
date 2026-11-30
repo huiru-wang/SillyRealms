@@ -5,7 +5,7 @@ import {loadStageWorld, loadStageRender} from '../src/features/worlds/stage-worl
 const world=()=>({
   id:'world/one',publication:{release:{version:'1.0.0'}},revision:2,name:'世界',characters:[],openings:[],components:[{id:'stage',path:'components/stage.tsx'},{id:'bad',path:'components/bad.tsx'}],
   stageComponent:'stage',messageRender:{rules:[{id:'card',roles:['assistant'],pattern:'card',replacement:{type:'component',component:'bad'}}]},
-  stateDefinition:{schema_version:2,scopes:{global:{weather:{initial:'clear',rules:{weather:'private'}}},message:{coins:{initial:8}}}},
+  stateDefinition:{ global: [{ id: "weather", value:'clear', rules:{weather:'private'} }], message: [{ id: "coins", value:8 }] },
 });
 
 test('stage world loads current V2 fields, package resources and a minimal state manifest',async()=>{

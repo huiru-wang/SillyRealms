@@ -3,17 +3,14 @@ import { ZipFile } from 'yazl';
 import { fromBuffer, type Entry, type ZipFile as InputZip } from 'yauzl';
 
 export const worldCardFixture = () => ({
-  spec_version: '0.2',
+  spec_version: '0.3',
   data: {
     publication: worldPublication(),
     name: '雾港',
     tags: ['冒险'],
     characters: [{ id: 'traveler', name: '旅人', user_selectable: true }],
     openings: [{ id: 'start', name: '抵达', content: '船靠岸了。' }],
-    state: {
-      schema_version: 2,
-      scopes: { global: { coins: { type: 'number', initial: 3, description: '金币', rules: { coins: '按叙事中的交易变化' } } } },
-    },
+    state: { global: [{ id: "coins", type: 'number', value: 3, description: '金币', rules: { coins: '按叙事中的交易变化' } }] },
   },
 });
 

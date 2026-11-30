@@ -3,6 +3,27 @@ import { cardToWorld, parseCard, worldToCard } from './parser.js';
 import { worldCardFixture } from './test-fixtures.js';
 
 describe('world card protocol', () => {
+  it('accepts ordered current records and rejects ambiguous or obsolete state shapes', () => {
+    const raw = worldCardFixture();
+    const root = { id: '天气', type: 'json', value: { key: 0, initial: false }, description: '天气' };
+    const withState = (state: unknown) => ({ ...raw, data: { ...raw.data, state } });
+    expect(parseCard(withState({ global: [root], message: [root] })).data.state?.message).toEqual([root]);
+    for (const state of [
+      { schema_version: 2, scopes: {} }, { message: { 天气: root } },
+      { message: [root, root] }, { message: [{ ...root, scope: 'message' }] },
+      { message: [{ ...root, initial: null }] }, { message: [{ ...root, id: '天气.当前' }] },
+    ]) expect(() => parseCard(withState(state))).toThrow('$.data.state');
+    expect(() => parseCard({ ...raw, spec_version: '0.2' })).toThrow('$.spec_version');
+    for (const patch of [
+      { initial_state: {} }, { state: [{ key: '天气', value: null }] },
+      { state: [{ id: '天气', value: null }, { id: '天气', value: false }] },
+    ]) {
+      const card = withState({ message: [root] });
+      expect(() => parseCard({ ...card, data: { ...card.data, openings: [{ ...raw.data.openings[0], ...patch }] } }))
+        .toThrow('$.data.openings[0]');
+    }
+  });
+
   it('requires a selectable character under the current field name', () => {
     const { data, spec_version } = worldCardFixture();
     const character = { id: 'traveler', name: '旅人' };
@@ -16,16 +37,14 @@ describe('world card protocol', () => {
   it.each(['{{user}}', '{{ user }}'])('rejects %s in world template sources with the field path', token => {
     const { data, spec_version } = worldCardFixture();
     const content = '{% if false %}' + token + '{% endif %}';
-    const field = data.state.scopes.global.coins;
-    const withField = (changes: Partial<typeof field>) => ({ ...data.state, scopes: {
-      global: { coins: { ...field, ...changes } },
-    } });
+    const field = data.state.global[0]!;
+    const withField = (changes: Partial<typeof field>) => ({ ...data.state, global: [{ ...field, ...changes }] });
     const cases = [
       ['characters[0].content', { characters: [{ ...data.characters[0], content }] }],
       ['lorebook.entries[0].content', { lorebook: { entries: [{ id: 'dock', content }] } }],
       ['openings[0].content', { openings: [{ ...data.openings[0], content: token }] }],
-      ['state.scopes.global.coins.description', { state: withField({ description: token }) }],
-      ['state.scopes.global.coins.rules["coins"]', { state: withField({ rules: { coins: token } }) }],
+      ['state.global[0].description', { state: withField({ description: token }) }],
+      ['state.global[0].rules["coins"]', { state: withField({ rules: { coins: token } }) }],
     ] as const;
     for (const [path, patch] of cases) {
       expect(() => parseCard({ spec_version, data: { ...data, ...patch } }))
@@ -100,13 +119,11 @@ describe('world card protocol', () => {
   it('accepts optional and partial rule maps and rejects malformed entries at import', () => {
     const raw = worldCardFixture();
     const parse = (fields: object) => parseCard({ ...raw, data: { ...raw.data,
-      state: { schema_version: 2, scopes: { message: { bag: {
-        type: 'json', initial: { items: [], gold: 5 }, description: 'Bag', ...fields,
-      } } } },
-      openings: [{ ...raw.data.openings[0], initial_state: { bag: { items: [{ extra: 1 }] } } }],
+      state: { message: [{ id: "bag", type: 'json', value: { items: [], gold: 5 }, description: 'Bag', ...fields }] },
+      openings: [{ ...raw.data.openings[0], state: [{ id: "bag", value: { items: [{ extra: 1 }] } }] }],
     } });
     for (const fields of [{}, { rules: {} }, { rules: { 'bag.gold': 'Gold' } }]) {
-      expect(parse(fields).data.state?.scopes.message?.bag).toMatchObject(fields);
+      expect(parse(fields).data.state?.message?.[0]).toMatchObject(fields);
     }
     for (const rules of [null, [], 'text', { bag: 1 }, { bag: ' ' }, { 'other.gold': 'Gold' }, { 'bag.items[0]': 'Item' }]) {
       expect(() => parse({ rules })).toThrow('INVALID_WORLD_CARD');
@@ -120,7 +137,7 @@ describe('world card protocol', () => {
     expect(card).toEqual(raw);
     expect(card).not.toHaveProperty('spec');
     const content = cardToWorld(card);
-    expect(content.specVersion).toBe('0.2');
+    expect(content.specVersion).toBe('0.3');
     expect(content.characters).toEqual(raw.data.characters);
     expect(content.state).toEqual({ coins: 3 });
     expect(content.stateDefinition).toEqual(raw.data.state);
@@ -136,9 +153,7 @@ describe('world card protocol', () => {
   it('validates state definitions and opening values without executing when expressions', () => {
     const raw = worldCardFixture();
     expect(() => parseCard({
-      ...raw, data: { ...raw.data, state: { schema_version: 2, scopes: { global: {
-        coins: { type: 'number', initial: 'invalid', description: '金币', rules: { coins: '按叙事中的交易变化' } },
-      } } } },
+      ...raw, data: { ...raw.data, state: { global: [{ id: "coins", type: 'number', value: 'invalid', description: '金币', rules: { coins: '按叙事中的交易变化' } }] } },
     })).toThrow('INVALID_WORLD_CARD');
     expect(() => parseCard({
       ...raw, data: { ...raw.data, characters: [{ ...raw.data.characters[0], load: { when: 'process.exit()' } }] },
@@ -147,8 +162,8 @@ describe('world card protocol', () => {
     poisoned.data.openings[0].initial_state = JSON.parse('{"__proto__":{"polluted":true}}');
     expect(() => parseCard(poisoned)).toThrow('INVALID_WORLD_CARD');
     expect(() => parseCard({
-      ...raw, data: { ...raw.data, openings: [{ ...raw.data.openings[0], initial_state: { absent: 1 } }] },
-    })).toThrow('State root not found');
+      ...raw, data: { ...raw.data, openings: [{ ...raw.data.openings[0], state: [{ id: "absent", value: 1 }] }] },
+    })).toThrow('STATE_NOT_FOUND');
   });
 });
 
@@ -158,9 +173,9 @@ describe('author conditional template import', () => {
     const raw = worldCardFixture();
     const source = [
       '{{user.name}} / {{custom.note}}',
-      "{% if getState('not_declared', {scope: 'message'}) >= 60 %}",
-      'Trusted {{state.message.not_declared}}',
-      "{% elif getState('not_declared', {scope: 'message'}) >= 30 %}",
+      "{% if state.message['not_declared'].value >= 60 %}",
+      'Trusted {{state.message[\"not_declared\"].value}}',
+      "{% elif state.message['not_declared'].value >= 30 %}",
       '{% if true %}Cautious{% else %}Unused{% endif %}',
       '{% else %}Stranger{% endif %}',
     ].join('\n');

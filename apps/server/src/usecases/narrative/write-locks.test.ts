@@ -75,7 +75,7 @@ afterEach(async () => {
 
 function createWorld(id: string) {
   return services.worlds.create({
-    id, name: id, specVersion: '0.2', publication: worldPublication(), state: { day: 1 },
+    id, name: id, specVersion: '0.3', publication: worldPublication(), state: { day: 1 },
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
     openings: [{ id: 'start', name: 'Start', content: 'Opening' }],
   });
@@ -157,7 +157,7 @@ describe('run write locks across session and state operations', () => {
     expect(() => services.sessions.update('other-session', { title: 'Allowed' })).not.toThrow();
     expect(services.sessions.setState('other-session', { coins: 7 })).toEqual({ coins: 7 });
     expect(append('other-entry', 'assistant', 'other-session').sessionId).toBe('other-session');
-    expect(services.sessions.setEntryState('other-session', 'other-entry', [{ key: 'coins', value: 4 }])).toEqual([{ key: 'coins', value: 4 }]);
+    expect(services.sessions.setEntryState('other-session', 'other-entry', [{ id: 'coins', value: 4 }])).toEqual([{ id: 'coins', value: 4 }]);
     expect(services.worlds.setState('other-world', { day: 3 })).toEqual({ day: 3 });
     expect(() => services.sessions.update('elsewhere', { title: 'Allowed' })).not.toThrow();
     const second = acquire('other-session');

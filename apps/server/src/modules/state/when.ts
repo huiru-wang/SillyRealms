@@ -1,9 +1,9 @@
+import { readStatePath } from '@sillyrealms/sdk/state-reference';
 import type { AnyNode } from 'acorn';
 import { parseWhen, whenStateReference } from '@sillyrealms/sdk/when-expression';
 import type { JsonObject } from '../../infrastructure/database/connection.js';
 
 export type StateViews = Record<'global' | 'session' | 'message', JsonObject>;
-const scopes = ['global', 'session', 'message'] as const;
 
 function unsupported(): never { throw new Error('Unsupported when expression'); }
 
@@ -32,19 +32,9 @@ export function evaluateWhen(input: string, state: StateViews): boolean {
         if (node.operator === '||') return left || evaluate(node.right);
         return left ?? evaluate(node.right);
       }
-      case 'CallExpression': {
-        const { path, scope } = whenStateReference(node);
-        for (const name of scope ? [scope] : scopes) {
-          let current: unknown = state[name], found = true;
-          for (const part of path) {
-            if (current === null || typeof current !== 'object' || !Object.hasOwn(current, part)) {
-              found = false; break;
-            }
-            current = (current as Record<string, unknown>)[part];
-          }
-          if (found) return current;
-        }
-        return undefined;
+      case 'MemberExpression': {
+        const { path, scope } = whenStateReference(input.slice(node.start, node.end));
+        return readStatePath(state[scope], path);
       }
       case 'BinaryExpression': {
         const left = evaluate(node.left), right = evaluate(node.right);

@@ -59,8 +59,8 @@
 | `{{input.text}}` | 本轮用户输入 |
 | `{{state.global}}` | 已加载的全局状态，只读背景 |
 | `{{state.session}}` | 已加载的本局状态，只读背景 |
-| `{{state.message}}` | 当前消息状态的值和说明，JSON 根附 type: json |
-| `{{state.update.message}}` | 「状态更新」节点专用，列出已激活的消息根和已提供的规则。缺少 rules 的根仍可更新 |
+| `{{state.message}}` | 消息域可见记录数组，每条含 id、type、当前 value、description 及可选 rules |
+| `{{state.message['盘缠'].value}}` | 指定根的当前值。多选示例 `{{state.message['盘缠','天气'].description}}`，全选示例 `{{state.message[*].rules}}` |
 | `{{characterSprite.catalog}}` | 角色 ID/姓名、素材 ID/说明及所选角色 ID（`userCharacterId`）；不包含图片地址 |
 
 `characterSprite.catalog` 可在其他节点引用，但只有 characterSprite 节点存在、启用且世界有素材时才有值；否则为空，不能通过自定义节点绕过开关加载目录。
@@ -69,7 +69,7 @@
 
 裸 `{{user}}` 会导致预设校验失败。启动时也会校验已保存的内置预设；含旧变量的内置预设会阻止启动。
 
-角色/世界书里的 `{{state.message.coins}}` 是作者字段变量，不等同于预设整域变量。不要把两套规则互相套用；详见[世界内容变量](world-content.md#变量不要复制酒馆宏后就假定会展开)。
+角色正文、世界书以及两类预设共用按 ID 读取状态的写法，如 `{{state.message['coins'].value}}`。详见[世界内容变量](world-content.md#变量不要复制酒馆宏后就假定会展开)。
 
 ## 状态更新与行动建议
 

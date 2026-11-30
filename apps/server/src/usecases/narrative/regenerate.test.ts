@@ -49,7 +49,7 @@ beforeEach(async () => {
   services.models.create({ id: 'model', name: 'Model', providerId: model.providerId, modelId: model.modelId, credentialRef });
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
-    id: 'world', name: 'World', specVersion: '0.2', publication: worldPublication(), state: { day: 1 },
+    id: 'world', name: 'World', specVersion: '0.3', publication: worldPublication(), state: { day: 1 },
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
     openings: [{ id: 'start', name: 'Start', content: 'An unused opening' }],
   });
@@ -171,8 +171,8 @@ describe('regeneration of the latest user round', () => {
   });
 
   it('publishes the inherited message state only after deletion commits under the run lock', async () => {
-    const user = seedMessage(services, 'session',{id:'user',runId:'round',type:'message',role:'user',payload:{message:{role:'user',content:'Go',timestamp:1}},state:[{key:'coins',value:5}]});
-    seedMessage(services, 'session',{id:'old-ai',runId:'round',type:'message',role:'assistant',payload:{message:{role:'assistant',content:'Old',timestamp:1}},state:[{key:'coins',value:3}]});
+    const user = seedMessage(services, 'session',{id:'user',runId:'round',type:'message',role:'user',payload:{message:{role:'user',content:'Go',timestamp:1}},state:[{id:'coins',value:5}]});
+    seedMessage(services, 'session',{id:'old-ai',runId:'round',type:'message',role:'assistant',payload:{message:{role:'assistant',content:'Old',timestamp:1}},state:[{id:'coins',value:3}]});
     const changes: unknown[] = [], observations: Array<{deleted:boolean;locked:boolean}> = [];
     events.subscribe('session',event=>{
       if(event.event!=='state.changed')return;
