@@ -8,7 +8,7 @@ HTTP适配器位于 `apps/server/src/routes/`，可调用业务模块Service或�
 
 Service 公共输入输出采用显式驼峰领域类型，存储行到领域对象的转换位于 Service，存储行及列名留在模块内部。HTTP 使用 V2 管理接口契约；跨模块展示字段由 route 调属主 Service 组合，不放回 Repository JOIN 或相互依赖的 Service 展示逻辑。作者 JSON、状态键及文档协议里的键不做递归改名。
 
-业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。数据库 `user_version=20`，首次创建当前结构。已有目录必须符合 v20，旧库在写入前拒绝。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 和 sr-default-reply-assist-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
+业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。数据库 `user_version=23`，首次创建当前结构。完整的 v22 启动时自动迁移 VN 状态；更早版本须先完成离线升级。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 和 sr-default-reply-assist-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
 
 ## 普通 JSON 响应
 
@@ -93,7 +93,7 @@ Service 公共输入输出采用显式驼峰领域类型，存储行到领域对
 
 预设列表支持 type、limit、cursor；模型配置列表支持 limit、cursor，也保留显式 offset 分页。cursor 与 offset 不能同时使用；游标绑定对应资源及筛选条件，不能挪到其他查询。Service 只接收类型化分页参数，HTTP 负责游标编码。
 
-预设详情返回 `{id,revision,type,name,description,apiModelConfigId,config,createdAt,updatedAt}`；列表返回含 apiModelConfigName 的摘要，不读取每个预设的配置正文。类型支持 `narrative` 与 `reply_assist`，创建后固定。列表和默认模板的 type 查询参数默认 narrative。两类预设的本机模型绑定均可空。config 为 `{schemaVersion:3,nodes,contextStrategy,modelParameters}`。CRUD 不再接受 config_json/context_strategy/model_parameters 顶层字段。
+预设详情返回 `{id,revision,type,name,description,apiModelConfigId,config,createdAt,updatedAt}`；列表返回含 apiModelConfigName 的摘要，不读取每个预设的配置正文。类型支持 `narrative` 与 `reply_assist`，创建后固定。列表和默认模板的 type 查询参数默认 narrative。两类预设的本机模型绑定均可空。config 为 `{schemaVersion:4,nodes,contextStrategy,modelParameters}`。CRUD 不再接受 config_json/context_strategy/model_parameters 顶层字段。
 
 modelParameters 包含可选有限数值 temperature（0–2）、topP（0–1）、frequencyPenalty 与 presencePenalty（各 −2–2），以及 thinkingEnabled 开关及可选 thinkingLevel（minimal、low、medium、high、xhigh、max）。思考深度不指定时保留默认行为；关闭思考或模型不支持思考时不传思考参数。模型支持思考但不支持所选深度时，仅忽略该深度选择并沿用既有默认深度，保持思考开关语义。便携文件及 SQLite JSON 使用相同的 modelParameters 字段。
 
@@ -101,9 +101,9 @@ modelParameters 包含可选有限数值 temperature（0–2）、topP（0–1�
 
 创建接收 `{name,description,type,config}`（可提供 id）。PATCH 接收修改字段及必填 expectedRevision，成功后 revision 加一；版本过期返回 PRESET_REVISION_CONFLICT/409，保持服务端内容不变。温度可省略，表示未指定；summaryPrompt 只有 rolling_summary 策略要求非空。
 
-叙事预设中的 worldState 是 worldInfo 与 chatHistory 之间必需的 system 节点。标准预设在 worldState 加载三域记录及规则，在 stateUpdate 提供更新协议。能力节点按提交的数组顺序保存和编译，可移动、移除或关闭。各节点的 prompt 可为空，可按需省略、引用或重复所属预设的变量；不在读取时补节点、补默认提示词或转换 state.entries。两类预设均支持角色与立绘 ID 选择、世界书条目选择和 context.messages 的集合与最近索引，详见 [预设创作](../creator/presets-and-models.md)。
+叙事预设中的 worldState 是 worldInfo 与 context 之间必需的 system 节点。标准预设在 worldState 输出全部 message 记录及规则，在 stateUpdate 提供更新协议。能力节点按提交的数组顺序保存和编译，可移动、移除或关闭。提示词节点的 prompt 可为空，保存与导入检查 EJS 语法，运行时按候选共享顶层声明并逐节点收集文本；不在读取时补节点、补默认提示词或转换 state.entries。两类预设均须包含唯一的 `{"id":"context","kind":"context"}`；额外字段、替换类型和非法顺序均在写入时拒绝。自定义提示节点使用 custom，支持角色、立绘和世界书条目选择，详见 [预设创作](../creator/presets-and-models.md)。
 
-默认模板接口返回 `data.item`，没有 ID/revision，不创建持久化记录。便携文档为 `{type,name,description,config}`，type 必填，config.schemaVersion 必须为 3。帮答预设使用 sliding_window，summaryPrompt 为空字符串。模型绑定不随文件传输，导入后为 null。导入成功返回领域详情。导出使用同一便携文档协议，当前名称加 .json，排除 ID、revision、时间戳；GET/HEAD 下载成功不套包络。文件导入与导出由 PresetService 校验。
+默认模板接口返回 `data.item`，没有 ID/revision，不创建持久化记录。便携文档为 `{type,name,description,config}`，type 必填，config.schemaVersion 必须为 4。帮答预设使用 sliding_window，summaryPrompt 为空字符串。模型绑定不随文件传输，导入后为 null。导入成功返回领域详情。导出使用同一便携文档协议，当前名称加 .json，排除 ID、revision、时间戳；GET/HEAD 下载成功不套包络。文件导入与导出由 PresetService 校验。
 
 模型创建接收 `{name,providerId,modelId,apiKey}`，ID 由服务端生成；PATCH 接收上述字段的非空子集，省略 apiKey 保留原值，更换 providerId 必须同时提供新 apiKey。客户端不能传 credentialRef。响应为 `{id,name,providerId,modelId,taskTags,credentialStatus,createdAt,updatedAt}`，不返回密钥或引用。credentialStatus 为 configured（凭据存在）、missing（未保存或不属于当前存储）、unavailable（存储不可访问），不代表已验证模型调用。
 
@@ -148,7 +148,7 @@ promptCache 是 SDK 提供的最佳估计保留时长，缺失表示未提供，
 
 世界列表支持 q（名称包含匹配，最多 200 字符）、tag（精确标签名）、limit（1–200，默认 24）、cursor；不接受 offset/tagId。按 createdAt/id 倒序进行 keyset 分页，编辑内容或状态不改变顺序。游标绑定名称及标签筛选，不能挪到其他查询。Repository 读取摘要、正式发行信息并批量读取本页标签，不逐世界读取作者正文；sessionCount 由 route 调 SessionService 批量组合，版本摘要由同一 worldUpdates.getSummaries 读取本地目录后批量聚合，不跨模块 JOIN，也不访问远端。
 
-列表项为 `{id,name,cover,coverMosaicEnabled,tags:string[],sessionCount,createdAt,updatedAt,currentVersion,latestVersion,updateStatus}`。详情为 `data.item`，顶层字段包括 id、revision、specVersion、name、presentation、cover、coverMosaicEnabled、tags、characters、openings、lorebook、stateDefinition、messageRender、components、stageComponent、extensions、publication、currentVersion、latestVersion、updateStatus、defaultPresetId、defaultReplyAssistPresetId、defaultApiModelConfigId、createdAt、updatedAt。不再包装 item.data 或返回空 warnings；stateDefinition 是作者声明，详情不包含运行 state。presentation 为 null 或 `{type:"markdown",text:string}` / `{type:"component",component:string}`；不接受字符串简写。角色和开局的 presentation 使用相同结构，角色正文为 content；作者对象内部协议键不递归转换。publication 为严格 WorldPublication 对象，内部沿用 package_id、creator_notes、release.published_at、update_url 等作者协议键；不是任意 metadata 字典。
+列表项为 `{id,name,cover,coverMosaicEnabled,tags:string[],sessionCount,createdAt,updatedAt,currentVersion,latestVersion,updateStatus}`。详情为 `data.item`，顶层字段包括 id、revision、specVersion、name、presentation、cover、coverMosaicEnabled、tags、characters、resources、openings、lorebook、stateDefinition、messageRender、components、stageComponent、extensions、publication、currentVersion、latestVersion、updateStatus、defaultPresetId、defaultReplyAssistPresetId、defaultApiModelConfigId、createdAt、updatedAt。不再包装 item.data 或返回空 warnings；stateDefinition 是作者声明，详情不包含运行 state。presentation 为 null 或 `{type:"markdown",text:string}` / `{type:"component",component:string}`；不接受字符串简写。角色和开局的 presentation 使用相同结构，角色正文为 prompt；作者对象内部协议键不递归转换。publication 为严格 WorldPublication 对象，内部沿用 package_id、creator_notes、release.published_at、update_url 等作者协议键；不是任意 metadata 字典。
 
 PATCH 仅接受 name、tags、coverMosaicEnabled、defaultPresetId、defaultReplyAssistPresetId、defaultApiModelConfigId 的非空子集，以及必填 expectedRevision。只写提交的管理列；标签 trim、去重并保留顺序，与 revision 更新在同一事务中完成。成功 revision 加一；过期返回 WORLD_REVISION_CONFLICT/409，引用不存在或校验失败不部分保存。显式 null 清除世界默认引用；defaultReplyAssistPresetId 仅接受 reply_assist 类型预设，创建会话时预填到 runtimeConfig.replyAssistPresetId，null 继续表示跟随应用默认。默认预设和模型引用是本机配置，不随世界卡导出。不提供 POST /worlds、PUT /worlds/:id/tags 或旧 /tags 别名；除上述马赛克保留键外，作者内容与运行状态不通过管理 PATCH 更新。
 
@@ -168,7 +168,7 @@ DELETE `/worlds/:id` 未确认关联删除时，有关联会话返回 WORLD_HAS_
 
 世界模块内部职责：`parser.ts` 解码 JSON、调用统一校验并转换卡片与领域对象；`validation.ts` 校验卡结构、引用、状态与条件表达式；`assets.ts` 读取组件源码并检查资源引用；`archive.ts` 处理导入文件、ZIP 解压和导出打包；`files.ts` 管理目录、暂存、发布、清理和文件流。条件表达式只做静态验证，不执行。上述实现通过 `service.ts` 对外提供能力，不改变本节 HTTP 和磁盘布局契约。
 
-世界导入采用multipart/form-data，HTTP 层按实际字节限制读取正文流并保留 boundary，不依赖 Node 适配器 Request 对象具有原生 Fetch 内部状态。只接受一个file字段，扩展名为.json或.zip。上传原名只用于判断格式，不保存、不参与导出命名；保留上传原始字节。ZIP根目录为world.json，资源只能位于components/和assets/，允许子目录；验证重复/冲突路径、符号链接、大小、资源引用和世界卡内容。JSON导入不能引用不存在的包内资源。卡使用spec_version和data，不再要求固定spec标识，导出也不生成spec。只接受0.3且必须有正式publication；旧格式、旧展示字段、角色prompt与旧消息替换content均明确拒绝。不会从extensions推断作品身份或发行版本。
+世界导入采用multipart/form-data，HTTP 层按实际字节限制读取正文流并保留 boundary，不依赖 Node 适配器 Request 对象具有原生 Fetch 内部状态。只接受一个file字段，扩展名为.json或.zip。上传原名只用于判断格式，不保存、不参与导出命名；保留上传原始字节。ZIP根目录为world.json，资源只能位于components/和assets/，允许子目录；验证重复/冲突路径、符号链接、大小、资源引用和世界卡内容。JSON导入不能引用不存在的包内资源。卡使用spec_version和data，不再要求固定spec标识，导出也不生成spec。只接受0.4且必须有正式publication；旧格式、旧展示字段、角色content与旧消息替换content均明确拒绝。不会从extensions推断作品身份或发行版本。
 
 启动安装内置 ZIP 和手动上传共用世界导入流程。前者按发行清单的固定 ID 补齐，后者每次生成独立的 UUID。
 
@@ -176,7 +176,7 @@ DELETE `/worlds/:id` 未确认关联删除时，有关联会话返回 WORLD_HAS_
 
 当前世界导出从DB读取世界卡与标签，结合package/当前资源重新构建ZIP，忽略原始上传字节与package中旧world.json。文件名为当前world.name.zip，非法文件名字符做安全替换，中文使用标准下载头编码；导出使用no-store。导出产物先完整生成，再打开下载流，完成/取消/HEAD后清理临时文件。
 
-导出按唯一当前0.3格式重新校验世界卡并保留publication，不包含releases.json和内存检查状态。横跨内容替换的导出或组件读取会被判定失效，不交付混合版本。正文、presentation 和语义 description 各自按标准保留；未知或旧字段明确返回 INVALID_WORLD_CARD/422，不静默丢弃。
+导出按唯一当前0.4格式重新校验世界卡并保留publication，不包含releases.json和内存检查状态。横跨内容替换的导出或组件读取会被判定失效，不交付混合版本。正文、presentation 和语义 description 各自按标准保留；未知或旧字段明确返回 INVALID_WORLD_CARD/422，不静默丢弃。
 
 ## 世界版本与覆盖
 
@@ -203,7 +203,7 @@ DELETE `/worlds/:id` 未确认关联删除时，有关联会话返回 WORLD_HAS_
 }
 ~~~
 
-`WorldReleaseRecord` 沿用公开目录的 version、title、published_at、notes、spec_version、artifact 等 snake_case 字段；列表按数字三段版本降序。supported 只在 spec_version 为 0.3 时为 true；其他格式仍可展示，客户端禁用应用并提示检查 SR 版本。latestVersion 取完整有效目录的最大版本，不受 supported 过滤。
+`WorldReleaseRecord` 沿用公开目录的 version、title、published_at、notes、spec_version、artifact 等 snake_case 字段；列表按数字三段版本降序。supported 只在 spec_version 为 0.4 时为 true；其他格式仍可展示，客户端禁用应用并提示检查 SR 版本。latestVersion 取完整有效目录的最大版本，不受 supported 过滤。
 
 currentVersion 来自当前 publication。lastSuccessAt 来自有效目录文件 mtime，lastAttemptAt 为当前进程最近尝试时间，两者均为 Unix 毫秒；errorCode 只表示本进程最近一次失败。updateStatus 优先表达无源、有效进行中检查、最近失败，再区分有有效目录的 ready 和尚无目录的 not_checked。文件缺失、损坏或作品身份不符时按无可用目录返回，不隐式联网。
 
@@ -235,6 +235,7 @@ SHA-256 示例需替换为所选目录记录真实值。服务端校验当前目
 
 | 方法 | 路径 | 能力 |
 |---|---|---|
+| GET | /sessions/groups/worlds | 按世界分页，含组内全部可见会话的基础信息 |
 | GET / POST | /sessions | 会话列表 / 创建 |
 | GET / PATCH / DELETE | /sessions/:id | 会话读取 / 修改 / 删除 |
 | GET | /sessions/:id/entries/:entryId/character-sprites | 指定消息自身的立绘结果，缺失为 null |
@@ -249,6 +250,8 @@ SHA-256 示例需替换为所选目录记录真实值。服务端校验当前目
 | GET / HEAD | /sessions/:id/events | SSE 事件连接 / 仅检查响应头 |
 
 会话列表支持 worldId、limit、cursor，不提供关键词搜索。route 解析游标位置后调用 SessionService；列表项的 worldName/cover 通过 WorldService 在 route 组合，同一请求缓存重复世界读取。SessionService 只返回自身的 Session 领域对象。已保存消息通过轮次游标分页读取。整数 query 必须是合法安全整数，再由 Service 校验允许范围。
+
+侧栏读取 `GET /sessions/groups/worlds`。它只接受各出现一次的可选参数 `limit`（默认 50，范围 1–200）和 `cursor`，返回标准分页包络并设置 `Cache-Control: no-store`。每项包含 `{worldId,worldName,sessionCount,lastSessionUpdatedAt,sessions:[{id,title,updatedAt}]}`。标题允许 null，时间为 Unix 毫秒。先按当前请求的会话访问范围筛选，再按世界 ID 分组。仅返回非空组；计数等于完整 sessions 数组长度，最新时间等于其首项 updatedAt。组内按 updatedAt/id 倒序，组间按 lastSessionUpdatedAt/worldId 倒序。游标仅用于此分组查询，以末项位置续页，即使该世界已删除仍可使用。各页反映读取时的数据，刷新从首页开始；空页与末页返回 hasMore:false、nextCursor:null。未知、重复、越界参数或无效游标返回 400 INVALID_REQUEST。
 
 会话列表、创建、详情与更新响应均返回会话的 `runtimeConfig`。创建、详情和修改响应另含只读 `item.capabilities`。其中 `characterSprites` 取自关联叙事预设的立绘节点；`actionSuggestions` 读取同名会话配置，创建默认值为 true。配置存储在 `sessions.runtime_config`，三个引用由 SQLite 虚拟生成列维护外键约束。
 
@@ -377,7 +380,7 @@ metrics.requests 每项为 `{requestId,provider,modelId,usage,durationMs?,firstT
 
 它只选最新已保存的主叙事 assistant 请求，排除 compaction；输入量取该请求真实 usage，未知时为 null，不拿上一轮已知用量替代。记录没有快照时窗口为 null、组成省略，不猜测历史模型窗口。切换配置、当前配置的供应商/模型改变或快照条目的 seq 超过当前 tip时 stale=true；正常追加下一轮或改标题不使旧快照自动过期。没有实际请求或没有保存助手时不产生新快照。
 
-组成来自最终发给模型的 UTF-8 文本：系统模板/材料/后处理说明归 system，摘要归 summary，历史正文/模型旁注/本次 user.input 归 history。沿用 V1 每消息 16 B 的约定开销，普通拼装消息归 system、普通对话归 history、原生摘要消息归 summary。明确角色内的上下文 JSON 将实际转义后的摘要正文计入 summary，剩余 JSON 结构和对话计入 history。只统计实际发出的内容；这是字节占比，不是逐类计费 Token。上下文窗口占比使用实际 inputTokens/contextWindowTokens，累计 Token 包含已记录摘要及主叙事请求，缓存读写作为输入细分不重复相加。
+组成按最终发给模型的 UTF-8 消息计算。原生摘要和对话各自计入 summary、history，并计入每条 16 B 的约定开销。userInput 节点渲染后的整段文字归 history，该节点开销和其他提示词节点归 system。自定义节点通过 EJS 引用用户输入时，输出随自定义节点计入 system。上下文窗口使用率取实际 inputTokens/contextWindowTokens。
 
 ## 叙事后处理结果
 
@@ -546,7 +549,7 @@ HTTP 历史与 SSE 均携带本轮捕获的 asset。包内素材通过 GET /worl
 
 state 用例组合属主服务和 StateService，每项实际变化在提交后通过现有会话 SSE 发布 `state.changed`，然后处理下一项。事件仍为 `{path,scope,value}`。global 广播到世界下的全部会话，session/message 仅通知所属会话。message 比较当前 tip 的有效状态，修改历史条目仅在影响当前 tip 时通知。完整快照追加等内部流程仍以空事件路径表示整个 scope 替换。查询、同值、缺失路径忽略和回滚均不发布事件。
 
-初次加载和重连可省略 paths 查询各 scope 的全部根。更新成功可能表示字段缺失或值相同，调用方通过查询或已提交事件同步有效值。叙事上下文继续使用内部 getViews/evaluateWhen，模型后处理仅允许本轮激活的 message 根。详见[会话事件](server-events.md#状态事件)。
+初次加载和重连可省略 paths 查询各 scope 的全部根。更新成功可能表示字段缺失或值相同，调用方通过查询或已提交事件同步有效值。叙事上下文继续使用内部 getViews/evaluateWhen，模型后处理仅允许已声明且有当前值的 message 根。详见[会话事件](server-events.md#状态事件)。
 
 ## SSE 与下载例外
 

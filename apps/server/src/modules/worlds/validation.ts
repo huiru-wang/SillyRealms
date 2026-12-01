@@ -1,3 +1,4 @@
+import { mediaType } from '../../lib/media-type.js';
 import { z } from 'zod';
 import { isReleaseVersion } from '@sillyrealms/sdk/release-version';
 import type { WorldPublication } from './types.js';
@@ -9,7 +10,7 @@ import {
 } from '@sillyrealms/sdk/state-validation';
 import { AppError } from '../../errors.js';
 import { invalidUserNameReference, userNameReferenceHint } from '../../lib/prompt-template.js';
-import { AuthorTemplateError, parseAuthorTemplate } from '../../lib/author-template.js';
+import { compileTemplate } from '../../infrastructure/template-runtime/compiler.mjs';
 import type { JsonObject, JsonValue } from '../../infrastructure/database/connection.js';
 
 
@@ -17,10 +18,9 @@ const atomicStateSchema = z.custom<StateSchema>((value) => value !== null && typ
 const nonblank=z.string().refine(v=>v.trim().length>0,'Expected nonempty text');
 
 function authorTemplate(source: string, ctx: z.RefinementCtx): void {
-  try { parseAuthorTemplate(source); }
+  try { compileTemplate(source); }
   catch (error) {
-    if (!(error instanceof AuthorTemplateError)) throw error;
-    ctx.addIssue({ code: 'custom', message: `Invalid author template at line ${error.line}, column ${error.column}: ${error.message}` });
+    ctx.addIssue({ code: 'custom', message: 'Invalid EJS template: ' + (error instanceof Error ? error.message : 'syntax error') });
   }
 }
 
@@ -40,7 +40,7 @@ function keywords(rule:{mode?:string;keywords?:string[]},ctx:z.RefinementCtx) {
 }
 const load=z.object(rules).strict().superRefine(keywords);
 const loreLoad=z.object({...rules,order:z.number().int().optional()}).strict().superRefine(keywords);
-const spriteAsset = nonblank.superRefine((value, ctx) => {
+const assetReference = nonblank.superRefine((value, ctx) => {
   try {
     if (/^sr-asset:/i.test(value)) parseSRAssetUri(value, 'assets');
     else {
@@ -51,10 +51,16 @@ const spriteAsset = nonblank.superRefine((value, ctx) => {
     ctx.addIssue({ code: 'custom', message: 'Expected an HTTP(S) URL or sr-asset://assets/ package path' });
   }
 });
-const sprite = z.object({ id, asset: spriteAsset, description: nonblank }).strict();
-const sprites = z.array(sprite).superRefine(unique).superRefine((items, ctx) => {
-  if (items.length && !items.some(item => item.id === 'default')) {
-    ctx.addIssue({ code: 'custom', message: 'Nonempty sprites must contain default' });
+const resourceFields = { id, asset: assetReference, prompt: nonblank };
+const worldResource = z.discriminatedUnion('type', [
+  z.object({ ...resourceFields, type: z.enum(['background','music','sound']) }).strict(),
+  z.object({ ...resourceFields, type: z.literal('sprite'), characterId: id }).strict(),
+]).superRefine((item, ctx) => {
+  if (!/^sr-asset:/i.test(item.asset)) return;
+  // assetReference reports malformed package URIs separately.
+  const category = item.type === 'background' || item.type === 'sprite' ? 'image/' : 'audio/';
+  if (!mediaType(item.asset).startsWith(category)) {
+    ctx.addIssue({ code: 'custom', path: ['asset'], message: 'Unexpected media type for ' + item.type });
   }
 });
 const componentId=z.string().regex(/^[A-Za-z_$][A-Za-z0-9_$-]*$/);
@@ -63,7 +69,7 @@ const presentationSchema=z.discriminatedUnion('type', [
   z.object({type:z.literal('markdown'),text:nonblank.refine(value=>Buffer.byteLength(value,'utf8')<=100000,'Exceeds 100000 bytes')}).strict(),
   componentView,
 ]);
-const character=z.object({id,name:nonblank,presentation:presentationSchema.optional(),content:authorContent.optional(),avatar:z.string().optional(),order:z.number().int().optional(),user_selectable:z.boolean().optional(),load:load.optional(),sprites:sprites.optional()}).strict();
+const character=z.object({id,name:nonblank,presentation:presentationSchema.optional(),prompt:authorContent.optional(),avatar:z.string().optional(),order:z.number().int().optional(),user_selectable:z.boolean().optional(),load:load.optional()}).strict();
 const openingItems = z.unknown().transform((value, ctx): StateItem[] => {
   try { validateStateItems(value); return value; }
   catch (error) {
@@ -72,7 +78,7 @@ const openingItems = z.unknown().transform((value, ctx): StateItem[] => {
   }
 });
 export const openingSchema=z.object({id,name:nonblank,content:nonblank.refine(value => !invalidUserNameReference.test(value), userNameReferenceHint),state:openingItems.optional(),presentation:presentationSchema.optional()}).strict();
-const lore=z.object({id,title:z.string().optional(),content:authorLoreContent,enabled:z.boolean().optional(),load:loreLoad.optional()}).strict();
+const lore=z.object({id,title:z.string().optional(),prompt:authorLoreContent,enabled:z.boolean().optional(),load:loreLoad.optional()}).strict();
 function unique(items:{id:string}[],ctx:z.RefinementCtx) {
   const seen=new Set<string>();
   items.forEach((item,i)=>{if(seen.has(item.id)) ctx.addIssue({code:'custom',path:[i,'id'],message:'Duplicate ID'}); seen.add(item.id);});
@@ -143,11 +149,12 @@ const publicationSchema = z.object({
   homepage: publicationUrl(['http:', 'https:']).optional(),
   update_url: publicationUrl(['https:'], true).optional(),
 }).strict();
-const schema=z.object({spec_version:z.literal('0.3'),data:z.object({
+const schema=z.object({spec_version:z.literal('0.4'),data:z.object({
   publication: publicationSchema,
   name:id,presentation:presentationSchema.optional(),tags:z.array(id).optional(),cover:z.string().optional(),
   characters,
   openings:z.array(openingSchema).min(1).superRefine(unique),state:atomicStateSchema.optional(),
+  resources:z.array(worldResource).superRefine(unique).optional(),
   lorebook:z.object({entries:z.array(lore).superRefine(unique)}).strict().optional(),message_render:messageRender.optional(),components:components.optional(),stage_component:componentId.optional(),extensions:extensions.optional()
 }).strict()}).strict();
 
@@ -173,10 +180,6 @@ export function validateWorldStateDefinition(value: unknown): asserts value is S
         for (const [key, rule] of Object.entries(definition.rules ?? {})) {
           if (invalidUserNameReference.test(rule)) throw new CardError(path + '.rules[' + JSON.stringify(key) + ']', userNameReferenceHint);
         }
-        if (definition.load?.when !== undefined) {
-          try { parseWhen(definition.load.when); }
-          catch { throw new CardError(path + '.load.when', 'Unsupported when expression'); }
-        }
       }
     }
   } catch (error) {
@@ -200,6 +203,12 @@ export function validateCard(raw: unknown): WorldCard {
     throw new CardError(location(issue.path), issue.message);
   }
   const card = parsed.data;
+  const characterIds = new Set(card.data.characters.map(c => c.id));
+  card.data.resources?.forEach((resource, i) => {
+    if (resource.type === 'sprite' && !characterIds.has(resource.characterId)) {
+      throw new CardError('$.data.resources[' + i + '].characterId', 'Character not found');
+    }
+  });
   const components = new Set(card.data.components?.map(component => component.id));
   const reference = (id: string | undefined, path: string) => {
     if (id !== undefined && !components.has(id)) throw new CardError(path, 'Component not found');

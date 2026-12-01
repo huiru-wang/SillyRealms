@@ -1,5 +1,5 @@
 export const stagePackage = 'sillyrealms/stage-components';
-export const stageExports = ['Stage', 'ReadingPane', 'WorldStory', 'ActionSuggestions', 'CharacterSprites'] as const;
+export const stageExports = ['Stage', 'ReadingPane', 'WorldStory', 'ActionSuggestions', 'CharacterSprites', 'VisualNovel'] as const;
 export const defaultStage = stagePackage + '/Stage';
 const imports = new Set(stageExports.map(name => stagePackage + '/' + name));
 

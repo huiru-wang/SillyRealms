@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build && vite build --mode world-preview",
+    "build": "tsc --noEmit && pnpm run test:theme && vite build && vite build --mode world-preview",
     "test": "node --experimental-strip-types --test tests/*.test.mjs tests/ui/theme.test.mjs",
     "dev:world-preview": "vite --mode world-preview",
     "preview:world-preview": "vite preview --mode world-preview",

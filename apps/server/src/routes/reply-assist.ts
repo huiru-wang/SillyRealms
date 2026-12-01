@@ -13,7 +13,7 @@ export function createReplyAssistRoutes({ sessions, canAccessSession, shutdownSi
     await requireSessionAccess(sessions, id, c.req.raw, canAccessSession, shutdownSignal);
     const body = await readJson<Parameters<typeof replyAssist.submit>[1]>(c);
     assertAccepting(shutdownSignal);
-    return success(c, replyAssist.submit(id, body), 202);
+    return success(c, await replyAssist.submit(id, body), 202);
   });
   routes.post('/:id/reply-assist/:requestId/stop', async c => {
     const id = c.req.param('id');

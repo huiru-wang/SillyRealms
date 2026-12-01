@@ -58,7 +58,7 @@ pnpm dev
 
 打开 [http://127.0.0.1:5176](http://127.0.0.1:5176)，配置模型，在世界库进入内置作品《小饭馆》，选择「掌柜的」和「小馆开门」即可开始会话。[完整体验步骤](docs/getting-started.md) · [小饭馆源码](data/initial/worlds/xiaofanguan/world.json)
 
-[Linux 单机部署](deploy/README.md) · [本地运行、调试与备份](docs/runtime/local-development.md)
+[Windows 与 macOS 桌面客户端](docs/runtime/desktop.md) · [Linux 单机部署](deploy/README.md) · [本地运行、调试与备份](docs/runtime/local-development.md)
 
 ## 开始创作
 

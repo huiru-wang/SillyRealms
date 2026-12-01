@@ -1,7 +1,7 @@
 import { transaction } from '../../infrastructure/database/transaction.js';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { encodeJson, type JsonObject, type JsonValue } from '../../infrastructure/database/connection.js';
-import type { WorldPresentation, WorldListOptions, WorldPublication, WorldUpdateSource } from './types.js';
+import type { WorldPresentation, WorldResource, WorldListOptions, WorldPublication, WorldUpdateSource } from './types.js';
 
 /** Decoded storage rows stay inside this module; only the Service exposes domain objects. */
 export type WorldContentRow = {
@@ -12,6 +12,7 @@ export type WorldContentRow = {
   cover: string | null;
   characters_json: JsonValue[];
   openings_json: JsonValue[];
+  resources_json: WorldResource[] | null;
   lorebook_json: JsonValue | null;
   state_definition_json: JsonValue | null;
   message_render_json: JsonValue | null;
@@ -26,7 +27,7 @@ export type WorldRow = WorldContentRow & {
   id: string; revision: number; state: JsonObject; tags: string[]; created_at: number; updated_at: number;
 };
 const contentColumns = [
-  'spec_version', 'publication_json', 'name', 'presentation_json', 'cover', 'characters_json', 'openings_json',
+  'spec_version', 'publication_json', 'name', 'presentation_json', 'cover', 'characters_json', 'openings_json', 'resources_json',
   'lorebook_json', 'state_definition_json', 'message_render_json', 'components',
   'stage_component', 'extensions_json', 'default_preset_id', 'default_reply_assist_preset_id', 'default_api_model_config_id',
 ] as const;
@@ -36,7 +37,7 @@ function contentValues(input: WorldContentRow): SQLInputValue[] {
   return contentColumns.map(field => {
     const value = input[field];
     if (field === 'characters_json' || field === 'openings_json') return encodeJson(value, 'array');
-    if (field === 'components') return value === null ? null : encodeJson(value, 'array');
+    if (field === 'components' || field === 'resources_json') return value === null ? null : encodeJson(value, 'array');
     if (nullableJsonFields.has(field)) return value === null ? null : encodeJson(value);
     return value as SQLInputValue;
   });
@@ -45,6 +46,12 @@ function contentValues(input: WorldContentRow): SQLInputValue[] {
 /** Module-private persistence; each transaction contains only worlds and world_tags SQL. */
 export class WorldRepository {
   constructor(private readonly db: DatabaseSync) {}
+
+  namesByIds(ids: readonly string[]): Map<string, string> {
+    const rows = this.db.prepare('SELECT id, name FROM worlds WHERE id IN (SELECT value FROM json_each(?))')
+      .all(JSON.stringify(ids));
+    return new Map(rows.map(row => [String(row.id), String(row.name)]));
+  }
 
   exists(id: string): boolean {
     return this.db.prepare('SELECT 1 FROM worlds WHERE id = ?').get(id) !== undefined;
@@ -64,6 +71,7 @@ export class WorldRepository {
       cover: row.cover === null ? null : String(row.cover),
       characters_json: JSON.parse(String(row.characters_json)) as JsonValue[],
       openings_json: JSON.parse(String(row.openings_json)) as JsonValue[],
+      resources_json: nullableJson('resources_json') as WorldResource[] | null,
       lorebook_json: nullableJson('lorebook_json'),
       state_definition_json: nullableJson('state_definition_json'),
       message_render_json: nullableJson('message_render_json'),

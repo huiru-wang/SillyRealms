@@ -1,3 +1,4 @@
+import { InfoHelp } from '../../components/ui/InfoHelp';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../components/ui/Button';
@@ -33,7 +34,7 @@ export function SamplingRow({ field, value, onChange }: Props) {
   return <div className={styles.parameterRow + ' ' + styles.samplingRow} data-custom={custom} role="group" aria-labelledby={id}>
     <div className={styles.settingCopy}>
       <strong id={id}>{field.label}</strong>
-      {custom && <p id={help}>{field.help}</p>}
+      <InfoHelp id={help} label={t('parameterHelp', { label: field.label })} text={field.help} />
     </div>
     <div className={styles.samplingToggle}>
       <label htmlFor={id + '-custom'}>{t('custom')}</label>

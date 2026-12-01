@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { DEFAULT_LOCALE, isAppLocale } from '@sillyrealms/sdk/locale';
 import { localOrigin } from '../../local-origin';
 import { readAppearance } from '../../styles/theme';
+import { Loading } from '../../components/ui/Loading';
 import { Button } from '../../components/ui/Button';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../api';
@@ -274,12 +275,13 @@ function MountedWorldComponent({
     );
   return (
     <>
-      {!loaded && <p role="status">{t('preview.loading')}</p>}
+      {!loaded && <Loading text={t('preview.loading')} />}
       {source && (
         <iframe
           key={source}
           ref={frame}
           title={title}
+          inert={!loaded}
           data-world-component={entry}
           src={source}
           sandbox="allow-scripts allow-same-origin"

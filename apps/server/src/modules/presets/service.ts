@@ -11,7 +11,7 @@ import { presetDocumentSchema, type PresetDocument, presetValueSchema } from './
 import type { CreatePresetInput, Preset, PresetListOptions, PresetPage, PresetSummary, UpdatePresetInput } from './types.js';
 
 export type { CreatePresetInput, Preset, PresetListOptions, PresetPage, PresetSummary, UpdatePresetInput } from './types.js';
-export { replyVariableNames, postprocessNodeIds, systemVariableNames } from './schema.js';
+export { postprocessNodeIds } from './schema.js';
 export type { NarrativePresetConfig, PresetNode } from './schema.js';
 export type { PresetDocument } from './schema.js';
 export { capabilityEnabled } from './postprocess.js';
@@ -71,8 +71,7 @@ export class PresetService {
 
   ensureBuiltins(): string {
     const legacy = this.#repository.firstLegacyPresetId();
-    if (legacy) throw new Error('预设 ' + legacy + ' 使用旧版配置。停服后运行 pnpm preset:upgrade-context --db <数据库路径> 预检。');
-    this.#repository.removeReplyAssistInputLimits();
+    if (legacy) throw new Error('预设 ' + legacy + ' 的配置版本不受支持，当前需要 schemaVersion 4。');
     for (const [id, { file, value }] of this.#templates) {
       try {
         this.installDocument(value, id);

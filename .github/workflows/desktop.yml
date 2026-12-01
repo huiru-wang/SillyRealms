@@ -1,0 +1,129 @@
+name: Desktop
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'apps/**'
+      - 'packages/**'
+      - 'scripts/**'
+      - 'data/initial/**'
+      - 'data/components/**'
+      - 'package.json'
+      - 'pnpm-*'
+      - 'tsconfig.base.json'
+      - '.github/workflows/desktop.yml'
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-2022, platform: win32, arch: x64, cert: WIN_CSC_LINK, password: WIN_CSC_PASSWORD}
+          - {os: macos-15, platform: darwin, arch: arm64, cert: MAC_CSC_LINK, password: MAC_CSC_PASSWORD}
+          - {os: macos-15-intel, platform: darwin, arch: x64, cert: MAC_CSC_LINK, password: MAC_CSC_PASSWORD}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.2
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test:desktop
+      - run: pnpm desktop:build
+      - run: pnpm --filter @sillyrealms/desktop probe
+      - name: Package internal build
+        if: github.event_name == 'workflow_dispatch'
+        run: node apps/desktop/scripts/package.mjs ${{ matrix.platform }} ${{ matrix.arch }}
+      - name: Package signed release
+        if: github.event_name == 'push'
+        env:
+          SR_RELEASE_SIGNED: 'true'
+          CSC_LINK: ${{ secrets[matrix.cert] }}
+          CSC_KEY_PASSWORD: ${{ secrets[matrix.password] }}
+          APPLE_ID: ${{ matrix.platform == 'darwin' && secrets.APPLE_ID || '' }}
+          APPLE_TEAM_ID: ${{ matrix.platform == 'darwin' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.platform == 'darwin' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+        run: node apps/desktop/scripts/package.mjs ${{ matrix.platform }} ${{ matrix.arch }}
+      - name: Verify public macOS signature and notarization
+        if: github.event_name == 'push' && runner.os == 'macOS'
+        run: |
+          bundle=$(find apps/desktop/dist -maxdepth 2 -name SillyRealms.app)
+          codesign --verify --deep --strict "$bundle"
+          xcrun stapler validate "$bundle"
+      - name: Verify public Windows signature
+        if: github.event_name == 'push' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem apps/desktop/dist/SillyRealms-*.exe
+          if ((Get-AuthenticodeSignature $installer.FullName).Status -ne 'Valid') { throw 'Invalid installer signature' }
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: SillyRealms-${{ matrix.platform }}-${{ matrix.arch }}-${{ github.sha }}
+          path: |
+            apps/desktop/dist/*.exe
+            apps/desktop/dist/*.dmg
+          if-no-files-found: error
+          overwrite: true
+
+  release:
+    name: Prepare release draft
+    if: github.event_name == 'push'
+    needs: desktop
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: SillyRealms-*-${{ github.sha }}
+          path: artifacts
+      - name: Assemble signed installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          test "$GITHUB_REF_NAME" = "v$version"
+          mkdir installers
+          for pair in 'win32-x64 win-x64.exe' 'darwin-arm64 mac-arm64.dmg' 'darwin-x64 mac-x64.dmg'; do
+            read -r target suffix <<< "$pair"
+            file="SillyRealms-$version-$suffix"
+            source="artifacts/SillyRealms-$target-$GITHUB_SHA/$file"
+            test -s "$source"
+            mv "$source" installers/
+          done
+      - name: Create or resume draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$GITHUB_REF_NAME
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$(git rev-parse HEAD)"
+          # The releases list includes drafts visible to this job. API failures abort before writing.
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -rs --arg tag "$tag" 'add | map(select(.tag_name == $tag)) | first | if . == null then "new" elif .draft then "draft" else "published" end')
+          case "$existing" in
+            new)
+              gh release create "$tag" installers/* --verify-tag --draft --title "SillyRealms ${tag#v}" --generate-notes
+              ;;
+            draft)
+              gh release upload "$tag" installers/* --clobber
+              ;;
+            published)
+              echo "Release $tag is already published; leaving it intact."
+              ;;
+          esac

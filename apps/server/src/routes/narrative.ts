@@ -8,7 +8,7 @@ import type { SessionService } from '../modules/sessions/service.js';
 import type { NarrativeUsecases, SubmitInput, RegenerateInput } from '../usecases/narrative/index.js';
 
 export type NarrativeRouteOptions = {
-  sessions: SessionService;
+  sessions: Pick<SessionService, 'exists'>;
   narrative: NarrativeUsecases;
   canAccessSession?: SessionAccessCheck;
   shutdownSignal: AbortSignal;

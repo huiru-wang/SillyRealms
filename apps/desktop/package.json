@@ -1,0 +1,24 @@
+{
+  "name": "@sillyrealms/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SillyRealms 桌面客户端",
+  "main": "build/app/main.cjs",
+  "scripts": {
+    "build": "node --experimental-strip-types scripts/build.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "start": "electron build/app",
+    "package": "pnpm build && node scripts/package.mjs",
+    "typecheck": "tsc --noEmit",
+    "probe": "node scripts/probe.cjs"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.25.12",
+    "typescript": "6.0.3",
+    "@types/node": "26.6.6",
+    "js-yaml": "4.3.2"
+  }
+}

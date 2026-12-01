@@ -71,31 +71,12 @@ Server 在监听前读取仓库的 [初始化资源清单](../../data/initial/ma
 ## 配置与检查
 
 - 默认数据根目录是仓库的 `data/`。SQLite 位于 `data/database.sqlite`，导入的世界卡原件与解包资源位于 `data/worlds/<worldId>/`。备份时应一并保存数据库和世界卡目录。
-- 当前数据库为 v20。停服并备份后，在仓库根目录使用 `pnpm db:upgrade-context data/database.sqlite` 升级精确 v19 库。自定义数据根传实际数据库路径。空数据目录启动时自动建库并安装内置资源。启动前会校验已有数据库的版本与结构；旧库需要由操作者单独处理。
+- 当前数据库为 v23。启动时自动将完整 v22 数据库中的 VN 成功状态从 captured 迁移到 success。v21 停服备份后执行 `pnpm db:upgrade-world-prompts data/database.sqlite`。停服并备份后，在仓库根目录执行 `pnpm db:upgrade-world-resources data/database.sqlite` 将 v20 升至 v21。v19 先执行 `pnpm db:upgrade-context data/database.sqlite` 升至 v20。自定义数据根传实际数据库路径。空数据目录启动时自动建库并安装内置资源。启动前会校验已有数据库的版本与结构；旧库需要由操作者单独处理。
 - 可通过 `SERVER_DATA_ROOT` 指定自定义绝对路径。已有部署若继续使用原目录，可将此变量指向该目录。迁移到新目录前先停止后端并整体移动数据；模型密钥按目录关联到 macOS Keychain，已有模型配置需在新目录下重新保存密钥。
 - `SERVER_PORT` 设置 API 监听端口，Web 的默认代理随之调整。显式设置 `SR_WEB_SERVER_URL` 可覆盖代理目标。
 - 外部部署时主站和舞台各用一个来源。前端来源变量在构建时生效，服务端在启动时读取配置。来源配对与 CSP 配置见 [Web 部署说明](web-management.md#作者内容预览与部署)。
 - `pnpm test:scripts` 检查启动、停服和进程归属，测试使用独立子进程，不启动业务服务。`pnpm test` 执行上述脚本测试和前后端测试，`pnpm test:web` 单独执行前端函数测试，`pnpm typecheck` 检查两端类型，`pnpm lint` 检查后端规则。
 
-<a id="升级角色变量预设"></a>
+## 预设格式
 
-## 升级上下文与世界书变量预设
-
-叙事与帮答共用预设 config.schemaVersion 3。启动遇到 v1 或 v2 会报告预设 ID。停服后从项目根目录运行以下命令。使用自定义数据根时替换数据库路径，备份须指定一个新文件。
-
-```sh
-pnpm preset:upgrade-context --db data/database.sqlite
-pnpm preset:upgrade-context --db data/database.sqlite --apply --backup data/before-preset-v3.sqlite
-```
-
-升级工具识别两种标准预设中原样保留的上下文与世界书提示，并转换叙事中实际引用的 `input.text`。旧世界书正文串在 v3 中变成 JSON 数组，摘要随完整上下文发送。修改过的历史或世界书引用（包括禁用节点）需要逐项确认其新含义，转义的字面示例保留原文。
-
-预检列出待转换 ID 和 revision，遇到自定义冲突时输出节点位置与原文。数据库修改前完成全库预检并创建一致的 SQLite 备份。修改在一个事务中更新 config、revision 和时间戳，原预设 ID、模型绑定和会话引用保留。再次运行会跳过已经升级的记录。备份包含工作区数据，按原数据库的方式保存。
-
-某个预设需要人工修订时，用 `--replacements resolutions.json` 传入对象。每个键是预设 ID，对应值是 `{"revision": 原版本号, "document": 完整的 v3 便携文档}`。保留原类型、名称和描述。预检与应用使用同一份修订文件。将自定义身份指令合入主提示、角色信息或新 ID 的文本节点。需要原预设全文时，以下只读查询可以导出所有 v1 和 v2 修订项作为编辑起点。将每个 document 的 config 更新到 v3 后再传入命令。
-
-```sh
-sqlite3 -readonly data/database.sqlite "SELECT json_group_object(id,json_object('revision',revision,'document',json_object('type',type,'name',name,'description',description,'config',json(config_json)))) FROM presets WHERE json_extract(config_json,'$.schemaVersion') IN (1,2)"
-```
-
-便携文件使用 `pnpm preset:upgrade-context --file old.json --output new.json`。省略 --output 只做预检。自定义文件可通过 --replacement revised.json 指定完整 v3 文档。路径相对于仓库根目录，也可传绝对路径。
+叙事与帮答使用 `config.schemaVersion: 4`。启动时发现其他版本的预设会报告其 ID 并停止初始化。可使用新的 `SERVER_DATA_ROOT` 安装发行资源，原目录可保留备份。预设格式独立于 SQLite 数据库版本。

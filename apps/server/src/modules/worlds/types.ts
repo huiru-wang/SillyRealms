@@ -12,6 +12,8 @@ export type WorldPublication = {
 };
 export type WorldUpdateSource = { worldId: string; packageId: string; updateUrl: string };
 
+export type WorldResource = { id: string; asset: string; prompt: string } & ({ type: 'background' | 'music' | 'sound' } | { type: 'sprite'; characterId: string });
+
 export type WorldPresentation = Presentation;
 
 export type WorldContent = {
@@ -22,6 +24,7 @@ export type WorldContent = {
   cover: string | null;
   characters: JsonValue[];
   openings: JsonValue[];
+  resources: WorldResource[] | null;
   lorebook: JsonValue | null;
   stateDefinition: JsonValue | null;
   messageRender: JsonValue | null;
@@ -64,6 +67,6 @@ export type CharacterSpriteCatalog = { worldId: string; items: CharacterSpriteCa
 
 export const worldContentFields = [
   'specVersion', 'publication', 'name', 'presentation', 'cover', 'characters', 'openings',
-  'lorebook', 'stateDefinition', 'messageRender', 'components',
+  'lorebook', 'resources', 'stateDefinition', 'messageRender', 'components',
   'stageComponent', 'extensions', 'defaultPresetId', 'defaultReplyAssistPresetId', 'defaultApiModelConfigId',
 ] as const;

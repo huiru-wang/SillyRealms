@@ -10,9 +10,8 @@ function failure(error: unknown): ContextFailure {
   if (error === 'summary_failed') return { code: 'SUMMARY_FAILED' };
   if (error === 'summary_capacity_exceeded') return { code: 'SUMMARY_CAPACITY_EXCEEDED' };
   if (!(error instanceof AppError)) return { code: 'INTERNAL_ERROR' };
-  return { code: error.code,
-    ...(error.code === 'INVALID_NARRATIVE_TEMPLATE' && error.detail ? { detail: error.detail } : {}),
-  };
+  const sourceError = error.code === 'INVALID_NARRATIVE_TEMPLATE' || error.code === 'INVALID_NARRATIVE_STATE';
+  return { code: error.code, ...(sourceError && error.detail ? { detail: error.detail } : {}) };
 }
 const assertRunning = (signal: AbortSignal) => {
   if (signal.aborted) throw new AppError('RUN_STOPPED');
@@ -31,7 +30,7 @@ export async function prepareContext(dependencies: ContextDependencies, input: P
     await Promise.resolve();
     assertRunning(input.signal);
     const model = dependencies.modelClient.resolve(snapshot.modelConfig.providerId, snapshot.modelConfig.modelId);
-    const evaluateCandidate = createCandidateEvaluator(snapshot, model, dependencies.state);
+    const evaluateCandidate = createCandidateEvaluator(snapshot, model, dependencies.state, input.signal);
     const result = await compactHistory({
       historyEntries: snapshot.historyEntries, contextStrategy: snapshot.preset.config.contextStrategy,
     }, model, evaluateCandidate, async request => {

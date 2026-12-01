@@ -3,7 +3,7 @@ import {useTranslation} from 'react-i18next';
 import {i18n} from '../../i18n/instance.ts';
 import {Button,IconButton} from '../../components/ui/Button';
 import {Input,Textarea} from '../../components/ui/Field';
-import {Select} from '../../components/ui/Select';
+import {SelectField} from '../../components/ui/SelectField';
 import {Range} from '../../components/ui/Range';
 import React,{useEffect,useRef} from 'react';
 import {X} from 'lucide-react';
@@ -39,14 +39,12 @@ export function SessionSettingsDialog(props:Props){
     <div className="host-settings-fields">
       <ActionSuggestionsField checked={props.actionSuggestions} onChange={props.onActionSuggestions} disabled={props.disabled}/>
       <label>{i18n.t("sessions:title")}<Input value={props.title} onChange={event=>props.onTitleChange(event.target.value)} maxLength={120} disabled={props.disabled}/></label>
-      <label>{i18n.t("sessions:apiModel")}<Select clearLabel={i18n.t("sessions:clearSessionModel")} aria-label={i18n.t("sessions:apiModel")} value={props.model} onChange={event=>props.onModelChange(event.target.value)} disabled={props.disabled}><option value="">{i18n.t("sessions:followNarrativePreset")}</option>{props.models.map(item=><option value={item.id} key={item.id}>{item.name}{item.modelId?' · '+item.modelId:''}</option>)}</Select></label>
-      <label>{props.narrativeLabel}<Select aria-label={props.narrativeLabel} value={props.preset} onChange={event=>props.onPresetChange(event.target.value)} disabled={props.disabled}><option value="">{i18n.t("sessions:selectPreset")}</option>{props.presets.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}</Select></label>
-      <label>{props.replyLabel}
-        <Select aria-label={props.replyLabel} value={props.replyPreset??''} disabled={props.disabled} onChange={event=>props.onReplyPresetChange(event.target.value||null)}>
+      <SelectField label={i18n.t("sessions:apiModel")} clearLabel={i18n.t("sessions:clearSessionModel")} value={props.model} onChange={event=>props.onModelChange(event.target.value)} disabled={props.disabled}><option value="">{i18n.t("sessions:followNarrativePreset")}</option>{props.models.map(item=><option value={item.id} key={item.id}>{item.name}{item.modelId?' · '+item.modelId:''}</option>)}</SelectField>
+      <SelectField label={props.narrativeLabel} value={props.preset} onChange={event=>props.onPresetChange(event.target.value)} disabled={props.disabled}><option value="">{i18n.t("sessions:selectPreset")}</option>{props.presets.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}</SelectField>
+      <SelectField label={props.replyLabel} value={props.replyPreset??''} disabled={props.disabled} onChange={event=>props.onReplyPresetChange(event.target.value||null)}>
           <option value="">{i18n.t("sessions:followAppDefault")}</option>
           {props.replyPresets.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}
-        </Select>
-      </label>
+        </SelectField>
       <label>{i18n.t("sessions:assistGoal")}<Textarea value={props.goal} maxLength={2000} disabled={props.disabled} onChange={event=>props.onGoalChange(event.target.value)}/></label>
     </div>
     <section className="host-reading-settings" aria-labelledby="host-reading-title">

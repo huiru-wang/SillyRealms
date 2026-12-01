@@ -8,6 +8,7 @@ import { assertAccepting, requireSessionAccess, type SessionAccessCheck } from '
 import type {
   ContextActivation, Session, SessionListOptions, SessionService, UpdateSessionInput,
 } from '../modules/sessions/service.js';
+import { sessionGroupPosition } from '../modules/sessions/service.js';
 import type { World, WorldCard, WorldService } from '../modules/worlds/service.js';
 import type { CreateSession, CreateSessionInput } from '../usecases/create-session.js';
 
@@ -80,6 +81,49 @@ export function createSessionRoutes({ events, sessions, worlds, createSession, c
   const access = (sessionId: string, request: Request) =>
     requireSessionAccess(sessions, sessionId, request, canAccessSession, shutdownSignal);
 
+  async function isVisible(id: string, request: Request) {
+    try {
+      await access(id, request);
+      return true;
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'SESSION_NOT_FOUND') return false;
+      throw error;
+    }
+  }
+
+  routes.get('/groups/worlds', async c => {
+    c.header('Cache-Control', 'no-store');
+    const params = new URL(c.req.url).searchParams;
+    for (const name of params.keys()) {
+      if ((name !== 'limit' && name !== 'cursor') || params.getAll(name).length !== 1) throw new AppError('INVALID_REQUEST');
+    }
+    const limit = numberQuery(c, 'limit') ?? 50;
+    if (limit < 1 || limit > 200) throw new AppError('INVALID_REQUEST', 'limit 必须介于 1 与 200');
+    const scope = 'session-world-groups';
+    const cursor = c.req.query('cursor');
+    const before = cursor === undefined ? undefined : sessionGroupPosition.parse(decodeCursor(cursor, scope));
+    assertAccepting(shutdownSignal);
+    let visibleIds: string[] | undefined;
+    if (canAccessSession) {
+      visibleIds = [];
+      for (const id of sessions.listIds()) {
+        if (await isVisible(id, c.req.raw)) visibleIds.push(id);
+      }
+    }
+    const page = sessions.listWorldGroups({ limit, before }, visibleIds);
+    const names = worlds.namesByIds(page.items.map(item => item.worldId));
+    const items = page.items.map(group => {
+      const worldName = names.get(group.worldId);
+      if (worldName === undefined) throw new AppError('INTERNAL_ERROR');
+      return { ...group, worldName };
+    });
+    const last = items.at(-1);
+    const nextCursor = page.hasMore && last ? encodeCursor(scope, {
+      lastSessionUpdatedAt: last.lastSessionUpdatedAt, worldId: last.worldId,
+    }) : null;
+    return success(c, { items, hasMore: page.hasMore, nextCursor });
+  });
+
   routes.get('/', async c => {
     const worldId = c.req.query('worldId'), limit = numberQuery(c, 'limit') ?? 100;
     if (limit < 1 || limit > 1000) throw new AppError('INVALID_REQUEST', 'limit 必须介于 1 与 1000');
@@ -102,13 +146,8 @@ export function createSessionRoutes({ events, sessions, worlds, createSession, c
     while (accessible.length <= limit) {
       const result = sessions.listPage({ worldId, limit, before });
       for (const item of result.items) {
-        try {
-          await access(item.id, c.req.raw);
-          accessible.push(item);
-          if (accessible.length > limit) break;
-        } catch (error) {
-          if (!(error instanceof AppError) || error.code !== 'SESSION_NOT_FOUND') throw error;
-        }
+        if (await isVisible(item.id, c.req.raw)) accessible.push(item);
+        if (accessible.length > limit) break;
       }
       if (accessible.length > limit || !result.hasMore) break;
       const last = result.items.at(-1)!;
@@ -136,7 +175,7 @@ export function createSessionRoutes({ events, sessions, worlds, createSession, c
     const patch = await readJson<UpdateSessionInput>(c);
     assertAccepting(shutdownSignal);
     const item = projectSession(sessions.update(id, patch), worlds, sessions);
-    if (patch.runtimeConfig?.narrativePresetId !== undefined) {
+    if (patch.title !== undefined || patch.runtimeConfig?.narrativePresetId !== undefined) {
       events.publish(id, { event: 'session.configuration.updated', data: { sessionId: id } });
     }
     return success(c, { item });

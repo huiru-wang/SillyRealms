@@ -1,7 +1,7 @@
 import {useTranslation} from 'react-i18next';
 import {i18n} from '../../i18n/instance.ts';
 import {useRef,type ButtonHTMLAttributes,type AnchorHTMLAttributes,type InputHTMLAttributes,type Ref,type ReactNode} from 'react';
-export type ButtonVariant='primary'|'secondary'|'ghost'|'text';
+export type ButtonVariant='primary'|'secondary'|'ghost'|'text'|'tab';
 export type ButtonSize='compact'|'standard'|'prominent';
 type Appearance={variant?:ButtonVariant;intent?:'neutral'|'danger';size?:ButtonSize};
 type Props=ButtonHTMLAttributes<HTMLButtonElement>&{ref?:Ref<HTMLButtonElement>}&Appearance&{icon?:ReactNode;children?:ReactNode;loading?:boolean;};
@@ -21,4 +21,9 @@ export function UploadButton({children,accept,onChange,disabled,loading,...props
  const input=useRef<HTMLInputElement>(null);
  return <><Button {...props} disabled={disabled} loading={loading} onClick={()=>input.current?.click()}>{children}</Button>
  <input ref={input} type="file" hidden disabled={disabled||loading} accept={accept} aria-label={props['aria-label']??i18n.t("common:chooseImportFile")} onChange={event=>{onChange?.(event);event.currentTarget.value='';}}/></>;
+}
+
+/** Compound rows lay out their own children and share the button interaction states. */
+export function RowButton({className='',type='button',...props}:ButtonHTMLAttributes<HTMLButtonElement>){
+ return <button {...props} type={type} className={'sr-row-button '+className}/>;
 }

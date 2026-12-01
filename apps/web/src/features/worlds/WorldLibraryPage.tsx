@@ -7,7 +7,7 @@ import {Button,UploadButton} from '../../components/ui/Button';
 import {api,ApiError} from '../../api';
 import {usePagedResource,useResource} from '../../data';
 import {useManagement} from '../../app/ManagementData';
-import {ErrorNotice} from '../../app/ui';
+import {ErrorNotice,Loading} from '../../app/ui';
 import type {Tag,WorldListItem,WorldDetail} from './api/worlds';
 import {WorldCard} from './WorldCard';
 import {WorldCleanupNotice} from './WorldActions';
@@ -36,13 +36,13 @@ export function WorldLibraryPage(){
 
   <div className={styles.body}>
    <nav className={styles.categories} aria-label={t('worldTags')}>
-    <button className={[styles.category,!tag?styles.categoryActive:''].join(' ')} aria-pressed={!tag} onClick={()=>filter('')}>{t('all')}</button>
-    {tag&&!tags.value?.items.some(item=>item.name===tag)&&<button className={[styles.category,styles.categoryActive].join(' ')} aria-pressed>{t('current')}{tag}</button>}
-    {tags.value?.items.map(item=><button key={item.name} className={[styles.category,tag===item.name?styles.categoryActive:''].join(' ')} aria-pressed={tag===item.name} onClick={()=>filter(item.name)}>{item.name}</button>)}
+    <Button variant="ghost" className={styles.category} aria-pressed={!tag} onClick={()=>filter('')}>{t('all')}</Button>
+    {tag&&!tags.value?.items.some(item=>item.name===tag)&&<Button variant="ghost" className={styles.category} aria-pressed>{t('current')}{tag}</Button>}
+    {tags.value?.items.map(item=><Button key={item.name} variant="ghost" className={styles.category} aria-pressed={tag===item.name} onClick={()=>filter(item.name)}>{item.name}</Button>)}
     {tags.error&&<ErrorNotice message={tags.error} onRetry={tags.reload}/>}
    </nav>
    <div className={styles.galleryArea}>
-    {list.loading&&!list.page&&<div className={styles.empty} role="status">{t('loadingWorlds')}</div>}
+    {list.loading&&!list.page&&<Loading text={t('loadingWorlds')}/>}
     {list.error&&<ErrorNotice message={list.error} onRetry={()=>list.page?void list.more():list.reload()}/>}
     <div className={styles.gallery}>{list.page?.items.map(world=><WorldCard key={world.id} world={world} onClick={()=>navigate('/worlds/'+encodeURIComponent(world.id)+'?'+new URLSearchParams({library:query.toString()}))}/>)}</div>
     {!list.loading&&!list.error&&list.page?.items.length===0&&<div className={styles.empty}><Info size={20}/><strong>{tag?t('noWorldsInThisCategory'):t('noWorldsYet')}</strong>{tag&&<Button onClick={()=>filter('')}>{t('viewAll')}</Button>}</div>}

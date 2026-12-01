@@ -7,6 +7,14 @@
 .detail{--session-toolbar-height:var(--space-12);--composer-glass-bg:var(--glass-bg);--composer-glass-edge:var(--glass-border);--composer-glass-shadow:var(--glass-shadow);height:var(--session-viewport-height,100dvh);min-width:0;display:flex;flex-direction:column;position:relative;overflow:hidden}
 /* One title line and compact actions share a fixed toolbar; the stage receives the freed space. */
 .topbar{height:var(--session-toolbar-height);min-height:var(--session-toolbar-height);flex:none;padding:0 var(--page-inset);display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);border-bottom:1px solid var(--stroke);z-index:1}
+:global([data-desktop]) .topbar{
+  padding-left:max(var(--page-inset),var(--window-controls-left,0px));
+  padding-right:calc(var(--page-inset) + var(--window-controls-right,0px));
+  app-region:drag;user-select:none;
+}
+:global([data-desktop]) [inert] .topbar,
+:global([data-desktop]) .topbar [data-sidebar-toggle],
+:global([data-desktop]) .topActions{app-region:no-drag}
 .identity{flex:1;min-width:0}
 .identity h1{font-size:16px;font-weight:600;line-height:22px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .topActions{display:flex;align-items:center;gap:var(--control-gap);flex-shrink:0}
@@ -25,11 +33,12 @@
 .mobileBack{display:none}
 
 .stageSlot{flex:1;min-width:0;min-height:0;overflow:hidden;position:relative}
+.preview[aria-hidden=true]{opacity:0;pointer-events:none}
 .preview{display:block;border:0;width:100%;height:100%;min-width:0;min-height:0}
 .preview :global(iframe){display:block;width:100%;height:100%;border:0}
-.composer,.expand,.stopCollapsed{border:1px solid var(--composer-glass-edge);background:var(--composer-glass-bg);box-shadow:var(--composer-glass-shadow);-webkit-backdrop-filter:blur(16px) saturate(150%);backdrop-filter:blur(16px) saturate(150%);pointer-events:auto}
+.composer,.expand{border:1px solid var(--composer-glass-edge);background:var(--composer-glass-bg);box-shadow:var(--composer-glass-shadow);-webkit-backdrop-filter:blur(16px) saturate(150%);backdrop-filter:blur(16px) saturate(150%);pointer-events:auto}
 
-.composer{--composer-glass-bg:color-mix(in srgb,var(--glass-bg) 74%,transparent);width:100%;max-width:var(--composer-width);min-width:0;margin:0 auto;display:grid;grid-template-columns:repeat(2,var(--touch-target)) minmax(0,1fr) 44px;align-items:end;gap:var(--space-1);padding:7px;border-radius:24px;transition:border-color var(--motion-fast),box-shadow var(--motion-fast)}
+.composer{--composer-glass-bg:color-mix(in srgb,var(--glass-bg) 74%,transparent);width:100%;max-width:var(--composer-width);min-width:0;margin:0 auto;display:grid;grid-template-columns:repeat(2,var(--touch-target)) minmax(0,1fr) var(--control-prominent-height);align-items:end;gap:var(--space-1);padding:var(--composer-padding);border-radius:24px;transition:border-color var(--motion-fast),box-shadow var(--motion-fast)}
 .moreActions{position:relative;align-self:stretch;display:flex;align-items:flex-end}
 .moreMenu{position:absolute;bottom:calc(100% + var(--space-3));left:0;z-index:var(--z-popover);min-width:140px;padding:var(--space-1);border:1px solid var(--stroke-strong);border-radius:var(--radius-control);background:var(--surface-raised);box-shadow:var(--shadow-popover)}
 .moreMenu button{width:100%;justify-content:flex-start}
@@ -47,21 +56,21 @@
 .editor :global(.sr-composer-block)::before{content:attr(data-label);margin-right:8px;color:var(--text-muted);font-size:11px}
 .editor :global(.sr-composer-instruction){color:var(--text-secondary)}
 .editor :global(.sr-composer-error){margin:4px 5px;font-size:12px;line-height:1.6;color:var(--text-secondary)}
-.collapse,.send,.expand,.stopCollapsed{display:grid;place-items:center;width:44px;height:44px;min-width:44px;min-height:44px;flex:none;padding:0;border-radius:17px;color:var(--text-secondary)}
+.collapse,.send,.expand{display:grid;place-items:center;width:var(--control-prominent-height);height:var(--control-prominent-height);min-width:var(--control-prominent-height);min-height:44px;flex:none;padding:0;border-radius:17px;color:var(--text-secondary)}
 .collapse{width:var(--touch-target);min-width:var(--touch-target)}
 .collapse:hover{background:color-mix(in srgb,var(--text) 7%,transparent);color:var(--text)}
 .send{background:var(--selection-bg);color:var(--text)}
 .send:not(:disabled):hover{background:var(--surface-active)}
 .send:disabled{opacity:.4;cursor:default}
 .collapsedActions{display:flex;align-items:center;justify-content:center;gap:8px;pointer-events:none}
-.expand,.stopCollapsed{border-radius:18px}
-.expand:hover,.stopCollapsed:hover{color:var(--text)}
+.expand{border-radius:18px}
+.expand:hover{color:var(--text)}
 .previewError{box-sizing:border-box;width:fit-content;max-width:min(740px,100%);max-height:clamp(32px,calc(var(--session-viewport-height,100dvh) - var(--session-toolbar-height) - 180px),80px);overflow-y:auto;overscroll-behavior:contain;margin:0 auto 8px;padding:5px 12px;border:1px solid var(--stroke-strong);border-radius:12px;background:var(--surface);color:var(--text-secondary);font-size:12px;line-height:1.6;pointer-events:auto}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  .composer,.expand,.stopCollapsed{background:var(--sidebar-bg)}
+  .composer,.expand{background:var(--sidebar-bg)}
 }
 @media(prefers-reduced-transparency:reduce){
-  .composer,.expand,.stopCollapsed{background:var(--sidebar-bg);backdrop-filter:none;-webkit-backdrop-filter:none}
+  .composer,.expand{background:var(--sidebar-bg);backdrop-filter:none;-webkit-backdrop-filter:none}
 }
 
 .contextDetailBar{width:100%;height:10px;margin:22px 0 16px}
@@ -92,7 +101,7 @@
   .listPage,:global([data-collapsed="true"]) .listPage{padding-top:var(--page-header-top)}
 
   .listIntro{margin-bottom:12px}
-  .topbar{gap:var(--space-1)}
+  .topbar{height:calc(var(--session-toolbar-height) + env(safe-area-inset-top));padding-top:env(safe-area-inset-top);gap:var(--space-1)}
   .mobileBack{display:grid;place-items:center;width:var(--touch-target);height:var(--touch-target);flex:none;border-radius:var(--radius-sm);color:var(--text-secondary)}
   .identity{flex:1;min-width:0}
   .identity h1{font-size:15px}
@@ -101,9 +110,19 @@
   .contextBar{width:48px;height:6px}
   .status{font-size:11px;gap:5px}
   .contextButton{min-width:var(--touch-target)}
-  .composer{padding:5px;border-radius:22px}
+  .composer{border-radius:22px}
   .editor :global(.sr-composer-editor){font-size:16px;max-height:min(168px,var(--composer-editor-room,168px),max(44px,calc((var(--session-viewport-height,100dvh) - var(--session-toolbar-height)) * .34)))}
   .editor :global(.sr-composer-placeholder){font-size:16px}
+}
+/* When native controls and session actions cannot share a row, keep the actions below them. */
+@media(max-width:480px){
+  :global([data-desktop]) .topbar{
+    display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:var(--window-bar-height) auto;
+    height:auto;gap:0 var(--control-gap);padding:0 var(--page-inset) var(--space-1);
+  }
+  :global([data-desktop]) .topbar [data-sidebar-toggle]{margin-left:calc(max(var(--window-controls-left,0px),var(--page-inset)) - var(--page-inset))}
+  :global([data-desktop]) .identity{grid-row:1;grid-column:2;margin-right:var(--window-controls-right,0px)}
+  :global([data-desktop]) .topActions{grid-row:2;grid-column:1/-1;justify-self:end}
 }
 @media(prefers-reduced-motion:reduce){
   .listPage,.composer{transition:none}

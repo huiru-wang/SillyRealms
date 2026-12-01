@@ -1,11 +1,13 @@
-import { SCHEMA_SQL, ADD_CONTEXT_ACTIVATION } from './schema-v20.js';
+import { SCHEMA_SQL } from './schema-v22.js';
+import { SCHEMA_SQL as V21, ADD_WORLD_RESOURCES } from './schema-v21.js';
+import { SCHEMA_SQL as V20, ADD_CONTEXT_ACTIVATION } from './schema-v20.js';
 import { SCHEMA_SQL as V19 } from './schema-v19.js';
 import { mkdirSync, realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { AppError } from '../../errors.js';
 
-export const DATABASE_VERSION = 20;
+export const DATABASE_VERSION = 23;
 export const DATABASE_APPLICATION_ID = 0x53525632; // SRV2; distinct from the old Server database.
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 export type JsonObject = { [key: string]: JsonValue };
@@ -48,21 +50,50 @@ function assertCompatible(info: ReturnType<typeof inspectDatabase>, version = DA
 
 /** Explicit offline upgrade. Opening a workspace never calls this function. */
 export function upgradeContextActivationDatabase(path: string): void {
+  upgradeDatabase(path, 19, V19, V20, ADD_CONTEXT_ACTIVATION);
+}
+
+export function upgradeWorldResourcesDatabase(path: string): void {
+  upgradeDatabase(path, 20, V20, V21, ADD_WORLD_RESOURCES);
+}
+
+/** Parent table replacement and converted JSON are committed as one offline operation. */
+export function upgradeWorldPromptsDatabase(path: string, convert: (db: DatabaseSync) => void): void {
+  const db = new DatabaseSync(realpathSync(path));
+  try {
+    db.exec('PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE');
+    const info = inspectDatabase(db);
+    if (info.version !== 22) {
+      assertCompatible(info, 21, expectedObjects(V21));
+      db.exec('CREATE TEMP TABLE world_conversion AS SELECT * FROM worlds');
+      convert(db);
+      const indexes = db.prepare("SELECT sql FROM sqlite_schema WHERE type='index' AND tbl_name='worlds' AND sql IS NOT NULL").all();
+      db.exec('DROP TABLE worlds');
+      db.exec(expectedSchema.get('worlds')!);
+      db.exec('INSERT INTO worlds SELECT * FROM temp.world_conversion');
+      for (const index of indexes) db.exec(String(index.sql));
+      db.exec('PRAGMA user_version=22');
+    }
+    assertCompatible(inspectDatabase(db), 22);
+    if (db.prepare('PRAGMA foreign_key_check').get() || db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok')
+      throw new Error('World migration integrity check failed');
+    db.exec('COMMIT');
+  } finally { db.close(); }
+}
+
+function upgradeDatabase(path: string, from: number, before: string, after: string, migration: string): void {
   const db = new DatabaseSync(realpathSync(path));
   try {
     db.exec('BEGIN IMMEDIATE');
     const info = inspectDatabase(db);
-    if (info.version !== DATABASE_VERSION) {
-      assertCompatible(info, 19, expectedObjects(V19));
-      db.exec(ADD_CONTEXT_ACTIVATION);
-      db.exec('PRAGMA user_version=' + DATABASE_VERSION);
+    if (info.version !== from + 1) {
+      assertCompatible(info, from, expectedObjects(before));
+      db.exec(migration);
+      db.exec('PRAGMA user_version=' + (from + 1));
     }
-    assertCompatible(inspectDatabase(db));
+    assertCompatible(inspectDatabase(db), from + 1, expectedObjects(after));
     db.exec('COMMIT');
-  } finally {
-    // Closing rolls back any uncommitted schema or version change.
-    db.close();
-  }
+  } finally { db.close(); }
 }
 
 /** Create the current schema or reopen that exact schema. The caller owns close(). */
@@ -73,14 +104,18 @@ export function openDatabase(path: string): DatabaseSync {
   try {
     db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON');
     const initial = inspectDatabase(db);
-    if (!isEmpty(initial)) assertCompatible(initial);
-    if (isEmpty(initial)) {
+    // v23 changes a stored capability value only. Validate the full v22 schema before writing.
+    if (initial.version === 22 || isEmpty(initial)) {
       db.exec('BEGIN IMMEDIATE');
       try {
         const current = inspectDatabase(db);
         if (isEmpty(current)) {
           db.exec(SCHEMA_SQL);
           db.exec('PRAGMA application_id=' + DATABASE_APPLICATION_ID);
+        } else if (current.version === 22) {
+          assertCompatible(current, 22);
+          db.exec(`UPDATE runs SET capabilities_json = json_set(capabilities_json, '$.vn.status', 'success')
+            WHERE json_extract(capabilities_json, '$.vn.status') = 'captured'`);
         } else {
           assertCompatible(current);
         }
@@ -91,6 +126,8 @@ export function openDatabase(path: string): DatabaseSync {
         db.exec('ROLLBACK');
         throw error;
       }
+    } else {
+      assertCompatible(initial);
     }
     db.exec('PRAGMA journal_mode=WAL');
     return db;

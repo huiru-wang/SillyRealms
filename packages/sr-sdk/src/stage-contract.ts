@@ -78,6 +78,8 @@ type StateUpdateRow =
       rulePath?: string;
     };
 export type RunCapabilities = {
+  /** Captured envelope from this assistant entry, prior to any playback validation. */
+  vn?: { status: 'success'; rawXml: string } | { status: 'invalid_tag' | 'processing_error' };
   stateUpdate?: {
     status: 'no_updates' | 'success' | 'partial_success' | 'invalid_updates' | 'invalid_tag' | 'processing_error';
     updates: readonly StateUpdateRow[];
@@ -122,7 +124,12 @@ export type RunPage = {
   tipEntryId: string | null;
 };
 
+export type StageResource = { id: string; asset: string } & (
+  { type: 'sprite'; characterId: string } | { type: 'music' | 'background' | 'sound' }
+);
+
 export type WorldView = {
+  resources: readonly StageResource[];
   id: string;
   name: string;
   characters: readonly { id: string; name: string; avatar?: string }[];

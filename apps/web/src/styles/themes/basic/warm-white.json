@@ -1,0 +1,22 @@
+{
+  "id": "warm-white",
+  "names": {
+    "zh-CN": "暖白",
+    "en": "Warm White",
+    "ja": "ウォームホワイト"
+  },
+  "baseMode": "light",
+  "colors": {
+    "canvas": "#F6F4EF",
+    "rail": "#EDEBE5",
+    "surface": "#F1EFEA",
+    "ink": "#343330",
+    "muted": "#625F58",
+    "line": "#D8D5CD",
+    "edge": "#ABA89F",
+    "selected": "#E3E0D8",
+    "popup": "#FAF9F5",
+    "hover": "#EBE8E1",
+    "accent": "#504D48"
+  }
+}

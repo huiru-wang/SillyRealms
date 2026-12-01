@@ -14,7 +14,7 @@ import type { Page } from '../http/pagination.js';
 import { errorHandler, type FailureResponse, type SuccessResponse } from '../http/response.js';
 import type { SessionAccessCheck } from '../http/session-access.js';
 import { createServices, type Services } from '../services.js';
-import type { SessionEntry } from '../modules/sessions/service.js';
+import type { SessionEntry, WorldSessionGroup } from '../modules/sessions/service.js';
 import type { StateWriteResult } from '../modules/state/service.js';
 import { narrativePreset } from '../testing/fixtures.js';
 import { createUsecases } from '../usecases.js';
@@ -39,7 +39,7 @@ beforeEach(() => {
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'ref' });
   services.worlds.create({
-    id: 'world', specVersion: '0.3', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
+    id: 'world', specVersion: '0.4', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
     stateDefinition: {  }, state: { day: 1, weather: 'rain' },
   });
   services.sessions.create({ ...sessionInput('one'), state: { coins: 1, reputation: 0 } });
@@ -85,6 +85,85 @@ async function failure(response: Response, code: string, status: number) {
 }
 
 describe('session HTTP operations', () => {
+  describe('world session groups', () => {
+    const path = '/sessions/groups/worlds';
+    type Group = WorldSessionGroup & { worldName: string };
+    const read = async (query = '') => data<Page<Group>>(await request('GET', path + query));
+
+    it('renames a sidebar session, notifies the open session and removes the confirmed deletion from its group', async () => {
+      const notified = vi.fn();
+      events.subscribe('one', notified);
+      await data(await request('PATCH', '/sessions/one', { title: '新标题' }));
+      expect(notified).toHaveBeenCalledWith({ event: 'session.configuration.updated', data: { sessionId: 'one' } });
+      expect((await read()).items.flatMap(group => group.sessions)).toContainEqual(
+        expect.objectContaining({ id: 'one', title: '新标题' }),
+      );
+      await data(await request('DELETE', '/sessions/one'));
+      expect((await read()).items.flatMap(group => group.sessions).map(session => session.id)).not.toContain('one');
+    });
+
+    it.each([false, true])('pages nonempty worlds with complete ordered children (access adapter: %s)', async restricted => {
+      if (!restricted) app = createApp({ events, services, usecases });
+      services.worlds.create({
+        id: 'other', name: 'World', specVersion: '0.4', publication: worldPublication(),
+        characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
+        openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
+      });
+      const createOther = () => services.sessions.create({ ...sessionInput('other-session'), worldId: 'other' });
+      for (let i = 0; i < 24; i++) services.sessions.create(sessionInput('s' + String(i).padStart(2, '0')));
+      expect((await read()).items.map(group => group.worldId)).toEqual(['world']);
+      createOther();
+      db.prepare('UPDATE sessions SET updated_at=10').run();
+      db.prepare("UPDATE sessions SET updated_at=20, title='Latest' WHERE id='blocked'").run();
+      const response = await request('GET', path + '?limit=1');
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      const first = await data<Page<Group>>(response);
+      expect(first.hasMore).toBe(true);
+      expect(first.items).toHaveLength(1);
+      const [group] = first.items;
+      expect(group).toMatchObject({ worldId: 'world', worldName: 'World', sessionCount: 26, lastSessionUpdatedAt: 20 });
+      expect(group!.sessions).toHaveLength(26);
+      expect(group!.sessions.slice(0, 2)).toEqual([
+        { id: 'blocked', title: 'Latest', updatedAt: 20 },
+        { id: 's23', title: null, updatedAt: 10 },
+      ]);
+      const second = await read('?limit=1&cursor=' + first.nextCursor);
+      expect(second).toEqual({ items: [{ worldId: 'other', worldName: 'World', sessionCount: 1,
+        lastSessionUpdatedAt: 10, sessions: [{ id: 'other-session', title: null, updatedAt: 10 }] }],
+        nextCursor: null, hasMore: false });
+      services.sessions.delete('other-session');
+      expect(await read('?limit=1&cursor=' + first.nextCursor)).toEqual({ items: [], hasMore: false, nextCursor: null });
+    });
+
+    it('uses only accessible sessions for counts, ordering and pagination', async () => {
+      services.worlds.create({
+        id: 'z', name: 'Second', specVersion: '0.4', publication: worldPublication(),
+        characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
+        openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
+      });
+      services.sessions.create({ ...sessionInput('visible'), worldId: 'z' });
+      db.prepare('UPDATE sessions SET updated_at=10').run();
+      db.prepare("UPDATE sessions SET updated_at=20 WHERE id='blocked'").run();
+      access = id => id !== 'blocked';
+      const first = await read('?limit=1');
+      expect(first.items.map(group => group.worldId)).toEqual(['z']);
+      services.sessions.delete('visible');
+      const second = await read('?cursor=' + first.nextCursor);
+      expect(second).toEqual({ items: [{ worldId: 'world', worldName: 'World', sessionCount: 1, lastSessionUpdatedAt: 10,
+        sessions: [{ id: 'one', title: null, updatedAt: 10 }] }], hasMore: false, nextCursor: null });
+      access = () => false;
+      expect(await read()).toEqual({ items: [], hasMore: false, nextCursor: null });
+    });
+
+    it('rejects invalid, repeated and foreign pagination parameters', async () => {
+      const sessions = await data<Page<SessionSummary>>(await request('GET', '/sessions?limit=1'));
+      for (const query of ['?offset=0', '?limit=0', '?limit=201', '?limit=1.5', '?limit=1&limit=1',
+        '?cursor=', '?cursor=invalid', '?cursor=' + sessions.nextCursor]) {
+        await failure(await request('GET', path + query), 'INVALID_REQUEST', 400);
+      }
+    });
+  });
+
   it('resolves recorded IDs in selection order against the current world under session access', async () => {
     const path = '/sessions/one/context-activation';
     const read = async () => data(await request('GET', path));
@@ -96,7 +175,7 @@ describe('session HTTP operations', () => {
     save.run(JSON.stringify(ids), 'one');
     services.worlds.update('world', {
       characters: [{ id: 'traveler', name: 'New name', user_selectable: true, avatar: 'sr-asset://assets/new.png' }],
-      lorebook: { entries: [{ id: 'port', title: 'New title', content: 'Hidden prose', enabled: false,
+      lorebook: { entries: [{ id: 'port', title: 'New title', prompt: 'Hidden prose', enabled: false,
         load: { mode: 'on_mention', keywords: ['tide'], exclude_keywords: ['sleep'], when: 'true' } }] },
     });
     const response = await request('GET', path);
@@ -127,8 +206,8 @@ describe('session HTTP operations', () => {
     await check();
     services.worlds.update('world', { characters: [
       { id: 'traveler', name: 'Traveler', user_selectable: true },
-      { id: 'keeper', name: 'Keeper', sprites: [{ id: 'default', description: 'At rest', asset: 'https://example.test/keeper.png' }] },
-    ] });
+      { id: 'keeper', name: 'Keeper' },
+    ], resources: [{ type: 'sprite', characterId: 'keeper', id: 'default', prompt: 'At rest', asset: 'https://example.test/keeper.png' }] });
     await check();
     const { config } = narrativePreset();
     services.presets.update('preset', { config: { ...config, nodes: config.nodes.map(node =>
@@ -252,7 +331,7 @@ describe('session HTTP operations', () => {
 
   it('filters by worldId and advances a scoped cursor across tied timestamps', async () => {
     services.sessions.delete('one'); services.sessions.delete('blocked');
-    services.worlds.create({ id: 'other', specVersion: '0.3', publication: worldPublication(), name: 'Other', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
+    services.worlds.create({ id: 'other', specVersion: '0.4', publication: worldPublication(), name: 'Other', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
     vi.spyOn(Date, 'now').mockReturnValue(100);
     for (const id of ['a', 'b', 'c']) services.sessions.create(sessionInput(id));
     services.sessions.create({ ...sessionInput('foreign'), worldId: 'other' });

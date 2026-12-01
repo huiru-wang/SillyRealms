@@ -77,7 +77,7 @@ function normalizeContent(input: WorldContent): WorldContent {
     content[field] = field === 'defaultPresetId' || field === 'defaultReplyAssistPresetId' || field === 'defaultApiModelConfigId' ? nonblank(value, field) : value;
   }
   content.publication = validateWorldPublication(content.publication);
-  if (content.specVersion !== '0.3') throw new AppError('INVALID_WORLD_CARD', 'Unsupported world card format');
+  if (content.specVersion !== '0.4') throw new AppError('INVALID_WORLD_CARD', 'Unsupported world card format');
   if (content.extensions !== null) validateWorldExtensions(content.extensions);
   return content;
 }
@@ -91,6 +91,7 @@ function initialContent(input: CreateWorld): WorldContent {
     cover: input.cover ?? null,
     characters: input.characters,
     openings: input.openings,
+    resources: input.resources ?? null,
     lorebook: input.lorebook ?? null,
     stateDefinition: input.stateDefinition ?? null,
     messageRender: input.messageRender ?? null,
@@ -116,6 +117,7 @@ function withCoverMosaic(extensions: JsonValue, enabled: boolean): JsonObject {
 function toWorld(row: WorldRow): World {
   return {
     id: row.id, revision: row.revision, coverMosaicEnabled: coverMosaicEnabled(row.extensions_json), specVersion: row.spec_version, publication: row.publication_json, name: row.name, presentation: row.presentation_json, cover: row.cover,
+    resources: row.resources_json,
     characters: row.characters_json, openings: row.openings_json, lorebook: row.lorebook_json,
     stateDefinition: row.state_definition_json, messageRender: row.message_render_json,
     components: row.components, stageComponent: row.stage_component, extensions: row.extensions_json,
@@ -127,6 +129,7 @@ function toWorld(row: WorldRow): World {
 function toContentRow(content: WorldContent): WorldContentRow {
   return {
     spec_version: content.specVersion, publication_json: content.publication, name: content.name, presentation_json: content.presentation, cover: content.cover,
+    resources_json: content.resources,
     characters_json: content.characters, openings_json: content.openings, lorebook_json: content.lorebook,
     state_definition_json: content.stateDefinition, message_render_json: content.messageRender,
     components: content.components, stage_component: content.stageComponent, extensions_json: content.extensions,
@@ -161,17 +164,10 @@ export class WorldService {
   getCharacterSpriteCatalog(worldId: string): CharacterSpriteCatalog {
     this.#dependencies.cache.assertWorldRead(worldId);
     const world = this.require(worldId);
-    const characters = validateCharacters(world.characters);
-    return {
-      worldId,
-      items: characters.flatMap(character => (character.sprites ?? []).map(sprite => ({
-        characterId: character.id,
-        characterName: character.name,
-        spriteId: sprite.id,
-        description: sprite.description,
-        asset: sprite.asset,
-      }))),
-    };
+    const names = new Map(validateCharacters(world.characters).map(c => [c.id, c.name]));
+    return { worldId, items: (world.resources ?? []).flatMap(r => r.type === 'sprite' ? [{
+      characterId: r.characterId, characterName: names.get(r.characterId)!, spriteId: r.id, description: r.prompt, asset: r.asset,
+    }] : []) };
   }
 
   listUpdateSources(): WorldUpdateSource[] {
@@ -194,6 +190,10 @@ export class WorldService {
       return current?.publication.package_id === input.packageId &&
         current.publication.update_url === input.updateUrl && isCurrent();
     });
+  }
+
+  namesByIds(ids: readonly string[]): Map<string, string> {
+    return this.#repository.namesByIds(ids);
   }
 
   listUsingDefaultPreset(presetId: string, type: 'narrative' | 'reply_assist' = 'narrative') {
@@ -260,7 +260,9 @@ export class WorldService {
     this.#dependencies.cache.assertWorldWrite(id);
     const content = normalizeContent(initialContent(input));
     const tags = tagsFrom(input.tags === undefined ? [] : input.tags);
-    worldToCard({ ...content, tags });
+    const { data } = worldToCard({ ...content, tags });
+    content.characters = data.characters;
+    content.resources = data.resources ?? null;
     this.checkReferences(content);
     return toWorld(this.#repository.create(id, toContentRow(content), tags, input.state === undefined ? {} : input.state));
   }
@@ -280,7 +282,7 @@ export class WorldService {
     if (patch.stateDefinition != null) validateWorldStateDefinition(patch.stateDefinition);
     if (patch.characters !== undefined) next.characters = validateCharacters(patch.characters);
     const tags = patch.tags === undefined ? undefined : tagsFrom(patch.tags);
-    worldToCard({ ...next, tags: tags ?? current.tags });
+    next.resources = worldToCard({ ...next, tags: tags ?? current.tags }).data.resources ?? null;
     this.checkReferences(next);
     return toWorld(this.#repository.update(id, toContentRow(next), tags));
   }

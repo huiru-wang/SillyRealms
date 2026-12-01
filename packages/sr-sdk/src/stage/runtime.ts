@@ -59,6 +59,7 @@ export class SessionRuntime {
     }
   }
   readonly buttons = new Map<symbol, readonly ComposerButton[]>();
+  readonly jumpToLatestActions = new Set<() => void>();
   stateRevision = 0;
   readonly command: Command;
   capabilities: SessionCapabilities;
@@ -260,6 +261,7 @@ export class SessionRuntime {
     this.listeners.clear();
     this.observers.clear();
     this.buttons.clear();
+    this.jumpToLatestActions.clear();
     this.assistId = null;
   }
 }

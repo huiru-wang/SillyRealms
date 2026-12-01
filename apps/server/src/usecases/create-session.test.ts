@@ -11,7 +11,7 @@ import { bindTransaction } from '../infrastructure/database/transaction.js';
 import { EventHub, type SessionEvent } from '../infrastructure/events/event-hub.js';
 import { createServices, type Services } from '../services.js';
 import { createUsecases, type Usecases } from '../usecases.js';
-import { narrativePreset } from '../testing/fixtures.js';
+import { narrativePreset, promptNode } from '../testing/fixtures.js';
 import { prepareContext, type ContextDependencies } from './context/index.js';
 import type { ModelInfo } from '../infrastructure/model/client.js';
 import { createSessionUsecase, type CreateSessionInput } from './create-session.js';
@@ -30,10 +30,12 @@ beforeEach(() => {
   services = createServices(db, dataRoot);
   events = new EventHub();
   usecases = createUsecases({ services, events, transaction: bindTransaction(db) });
-  services.presets.create({ ...narrativePreset(), id: 'preset' });
+  const preset = narrativePreset();
+  promptNode(preset.config.nodes, 'worldState').prompt = '<%- JSON.stringify(state.message, null, 4) %>';
+  services.presets.create({ ...preset, id: 'preset' });
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'not-read-on-create' });
   services.worlds.create({
-    id: 'world', name: 'World', specVersion: '0.3', publication: worldPublication(),
+    id: 'world', name: 'World', specVersion: '0.4', publication: worldPublication(),
     characters: [{ id: 'traveler', name: '掌柜', user_selectable: true }, { id: 'npc', name: 'NPC' }],
     openings: [{ id: 'start', name: '夜归', content: '{{user.name}}，欢迎回来。{{user.name}}！', state: [{ id: "coins", value: 20 }, { id: "bag", value: { gold: 5 } }] }],
     stateDefinition: {
@@ -41,7 +43,7 @@ beforeEach(() => {
       session: [{ id: "visits", ...number('visits', 0) }],
       message: [
         { id: "coins", ...number('coins', 1) },
-        { id: "energy", ...number('energy', 5), load: { mode: 'never' } },
+        { id: "energy", ...number('energy', 5) },
         { id: "bag", type: 'json', value: { gold: 1, items: [] }, description: 'Bag', rules: { bag: 'Bag', 'bag.gold': 'Gold', 'bag.items': 'Items', 'bag.items[]': 'Item' } },
       ],
     }, state: { day: 9 },
@@ -210,7 +212,7 @@ describe('create a ready session', () => {
         '{"path":"coins","value":20}', '{"path":"energy","value":5}', '{"path":"bag","value":{"gold":5}}',
         '</state_update>', '<action_suggestions>[]</action_suggestions>',
       ].join('\n') }]);
-    expect(context.request.allowedStateUpdateRoots).toEqual(['coins', 'bag']);
+    expect(context.request.allowedStateUpdateRoots).toEqual(['coins', 'energy', 'bag']);
     const instructions = context.request.messages.at(-1)!.content;
     const facts = context.request.messages.find(message => message.role === 'system' && message.content.includes('"value": 20'));
     expect(facts?.content).toContain('"gold": 5');

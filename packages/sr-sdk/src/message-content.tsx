@@ -31,8 +31,9 @@ export const MessageContent = React.memo(function MessageContent({message,runId}
   useEffect(()=>{
     let valid=true;
     if(!config.rules.length){setMatches([]);setFailed(false);setWarning(false);return;}
-    const timer=setTimeout(()=>{void config.match(message.content,message.role).then(result=>{if(valid){setMatches(result.matches);setWarning(result.warning);setFailed(false);}}).catch(()=>{if(valid){setMatches([]);setWarning(false);setFailed(true);}});},60);
-    return()=>{valid=false;clearTimeout(timer);};
+    const release=config.beginMatch?.();
+    const timer=setTimeout(()=>{void config.match(message.content,message.role).then(result=>{if(valid){setMatches(result.matches);setWarning(result.warning);setFailed(false);}}).catch(()=>{if(valid){setMatches([]);setWarning(false);setFailed(true);}}).finally(release);},60);
+    return()=>{valid=false;clearTimeout(timer);release?.();};
   },[message.content,message.role,config]);
   const rendered=useMemo(()=>{
     let cursor=0,raw='';const portals:Array<{key:string;component:React.ComponentType<MessageComponentProps>;props:MessageComponentProps}>=[];

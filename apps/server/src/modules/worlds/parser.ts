@@ -26,6 +26,7 @@ export function cardToWorld(card: WorldCard): CreateWorld {
   return {
     specVersion: card.spec_version, publication: data.publication, name: data.name, presentation: data.presentation ?? null, cover: data.cover ?? null,
     characters: data.characters as JsonValue[], openings: data.openings as JsonValue[],
+    resources: data.resources ?? null,
     lorebook: (data.lorebook as JsonValue) ?? null, stateDefinition: (data.state as JsonValue) ?? null,
     messageRender: (data.message_render as JsonValue) ?? null, components: (data.components as JsonValue[]) ?? null,
     stageComponent: data.stage_component ?? null, extensions: (data.extensions as JsonValue) ?? null,
@@ -41,6 +42,7 @@ export function worldToCard(world: WorldContent & { tags: readonly string[] }): 
       name: world.name, characters: world.characters, openings: world.openings, tags: world.tags,
       ...(world.presentation !== null ? { presentation: world.presentation } : {}),
       ...(world.cover !== null ? { cover: world.cover } : {}),
+      ...(world.resources != null ? { resources: world.resources } : {}),
       ...(world.lorebook !== null ? { lorebook: world.lorebook } : {}),
       ...(world.stateDefinition !== null ? { state: world.stateDefinition } : {}),
       ...(world.messageRender !== null ? { message_render: world.messageRender } : {}),

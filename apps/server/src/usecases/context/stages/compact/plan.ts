@@ -12,13 +12,13 @@ export type CompactInput = {
   historyEntries: readonly SessionEntry[];
   contextStrategy: Preset['config']['contextStrategy'];
 };
-export type CandidateEvaluator = (entries: readonly SessionEntry[], summary: string) => CompiledNarrativeContext;
+export type CandidateEvaluator = (entries: readonly SessionEntry[], summary: string) => Promise<CompiledNarrativeContext>;
 export type ContextPlan = {
   compiled: CompiledNarrativeContext;
   summary?: ReturnType<typeof summaryRequest> & { coveredCount: number; sourceHash: string; coveredThroughEntryId: string };
 };
 /** Pure selection over captured inputs. Every candidate re-evaluates keyword-dependent materials. */
-export function planContext(input: CompactInput, model: Pick<ModelInfo, 'contextWindow' | 'maxTokens'>, evaluateCandidate: CandidateEvaluator): ContextPlan {
+export async function planContext(input: CompactInput, model: Pick<ModelInfo, 'contextWindow' | 'maxTokens'>, evaluateCandidate: CandidateEvaluator): Promise<ContextPlan> {
   const messages = input.historyEntries.filter(entry => entry.type === 'message');
   const last = messages.at(-1);
   // An unanswered user protects its entire run, regardless of the caller or trailing summaries.
@@ -27,14 +27,14 @@ export function planContext(input: CompactInput, model: Pick<ModelInfo, 'context
   const rolling = input.contextStrategy.strategy === 'rolling_summary';
   const previous = rolling ? readSummary(input.historyEntries, messages, protectedStart) : null;
   const covered = previous?.coveredCount ?? 0;
-  const compiled = evaluateCandidate(messages.slice(covered), previous?.text ?? '');
+  const compiled = await evaluateCandidate(messages.slice(covered), previous?.text ?? '');
   const { inputBudget, target } = contextBudget(input, model);
   if (compiled.estimatedInputTokens < inputBudget) return { compiled };
   const boundaries = historyBoundaries(messages).filter(count => count <= protectedStart);
   if (!rolling) {
     let fallback: CompiledNarrativeContext | undefined;
     for (const count of boundaries) {
-      const candidate = evaluateCandidate(messages.slice(count), '');
+      const candidate = await evaluateCandidate(messages.slice(count), '');
       if (candidate.estimatedInputTokens <= target) return { compiled: candidate };
       if (!fallback && candidate.estimatedInputTokens <= inputBudget) fallback = candidate;
     }
@@ -52,7 +52,7 @@ export function planContext(input: CompactInput, model: Pick<ModelInfo, 'context
   // Reserve the summary's output allowance while choosing the longest recent suffix near the soft target.
   const placeholder = 's'.repeat(summaryBudget(model).maxTokens * 3);
   for (const count of candidates) {
-    if (evaluateCandidate(messages.slice(count), placeholder).estimatedInputTokens <= target) {
+    if ((await evaluateCandidate(messages.slice(count), placeholder)).estimatedInputTokens <= target) {
       coveredCount = count;
       break;
     }

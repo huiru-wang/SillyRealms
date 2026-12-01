@@ -77,7 +77,10 @@ test('reconnect checks the current release without recompiling unchanged author 
 });
 
 test('default root and rescue resolve the installed package alongside world-owned modules', async () => {
-  const work = {...world(), id:'work', stageComponent:null};
+  const work = {...world(), id:'work', stageComponent:null, resources:[
+    {id:'calm',type:'sprite',characterId:'keeper',asset:'sr-asset://assets/calm.webp',prompt:'Author note'},
+    {id:'hall',type:'background',asset:'sr-asset://assets/hall.webp',prompt:'Author note'},
+  ]};
   const root = 'sillyrealms/stage-components/Stage', compiled = [];
   const deps = {
     origin: 'https://web.test',
@@ -88,6 +91,7 @@ test('default root and rescue resolve the installed package alongside world-owne
   const signal = new AbortController().signal;
   const result = await loadStageRender(work.id,false,false,signal,undefined,deps);
   assert.equal(result.render.world.id, work.id);
+  assert.deepEqual(result.render.world.resources,work.resources.map(({prompt,...media})=>media));
   assert.equal(result.render.main, root);
   assert.equal(result.render.modules.code.Stage, 'local');
   assert.equal(result.render.modules.code[root], 'installed');

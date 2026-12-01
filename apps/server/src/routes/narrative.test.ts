@@ -2,14 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { errorHandler } from '../http/response.js';
 import { createNarrativeRoutes } from './narrative.js';
-import type { SessionService } from '../modules/sessions/service.js';
 import type { NarrativeUsecases } from '../usecases/narrative/index.js';
 
 const receipt = {runId:'round',userEntryId:'user',assistantEntryId:'new-ai',
   userMessage:{id:'user',role:'user',status:'complete',content:'Go',timestamp:1},tipEntryId:'user',deletedMessageIds:['old-ai']};
 function setup(allowed = true) {
   const regenerate = vi.fn(() => receipt), stop = vi.fn((runId: string) => ({runId,stopping:true}));
-  const routes = createNarrativeRoutes({sessions:{get:(id:string)=>id==='s'?{id}:null} as SessionService,
+  const routes = createNarrativeRoutes({sessions:{exists:id=>id==='s'},
     narrative:{regenerate,stop} as unknown as NarrativeUsecases,canAccessSession:()=>allowed,shutdownSignal:new AbortController().signal});
   const app = new Hono().route('/sessions',routes).onError(errorHandler);
   const post = (path: string, body: unknown) => app.request('/sessions/s/narrative/runs/'+path,

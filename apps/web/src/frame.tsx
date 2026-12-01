@@ -1,3 +1,5 @@
+import { FrameReady } from './frame/FrameReady';
+import { FrameStartup } from './frame-startup';
 import { localOrigin } from './local-origin';
 import { applyAppearance, applyTheme, builtinTheme, STORY_COLOR_MAP } from './styles/theme';
 import './styles/tokens.css';
@@ -32,6 +34,7 @@ import '../../../packages/sr-sdk/src/message-body.css';
 
 const bridge = new StageBridge();
 let runtime: SessionRuntime | undefined;
+let startup: FrameStartup | undefined;
 let port: MessagePort | undefined, matcher: MessageMatcher | undefined;
 const nonce = location.hash.slice(1);
 const hostOrigin = stageHostOrigin(
@@ -58,13 +61,9 @@ class Boundary extends React.Component<{ children: React.ReactNode }, { error: b
     return this.state.error ? <FrameStatus message="frame.pageError" /> : this.props.children;
   }
 }
-function Mounted({ component: Component }: { component: React.ComponentType }) {
-  React.useEffect(() => {
-    port?.postMessage({ type: 'mounted' });
-  }, []);
-  return <Component />;
-}
 function disconnect() {
+  startup?.close();
+  startup = undefined;
   runtime?.close();
   runtime = undefined;
   port = undefined;
@@ -85,7 +84,7 @@ function appearance(payload: Record<string, any>) {
     window.dispatchEvent(new Event('sr:font-size-changed'));
   }
 }
-function render(payload: StageRender, r: SessionRuntime) {
+function render(payload: StageRender, r: SessionRuntime, initial: FrameStartup, channel: MessagePort) {
   const loader = (modules: StageRender['modules']) =>
     createModuleLoader(
       modules.code,
@@ -153,6 +152,7 @@ function render(payload: StageRender, r: SessionRuntime) {
                   <StoryContext.Provider
                     value={{
                       debug: payload.debug,
+                      beginMatch: initial.hold,
                       components,
                       rules,
                       match: (text, role) =>
@@ -162,7 +162,7 @@ function render(payload: StageRender, r: SessionRuntime) {
                         }>,
                     }}
                   >
-                    <Mounted component={Component} />
+                    <FrameReady startup={initial} onReady={() => channel.postMessage({ type: 'mounted' })}><Component /></FrameReady>
                   </StoryContext.Provider>
                 </Boundary>
               </main>
@@ -210,14 +210,24 @@ window.addEventListener('message', (event) => {
       return;
     }
     if (data.type === 'init' && !runtime) {
+      const initial = new FrameStartup();
+      startup = initial;
       runtime = new SessionRuntime((method, input, signal) => {
         if (port !== channel) throw Error('SESSION_CLOSED');
-        return bridge.command(method, input, signal);
+        return initial.track(bridge.command(method, input, signal));
       }, data.capabilities as SessionCapabilities);
+      // Story and state components start their first reads when calibration supplies a known status.
+      const calibrated = initial.hold();
+      const session = runtime;
+      const stopWatching = session.watch(() => {
+        if (session.status === 'unknown') return;
+        stopWatching();
+        calibrated();
+      });
       runtime.connection(data.connected === true);
       if (!data.connected) void runtime.calibrate();
       try {
-        render(data.render, runtime);
+        render(data.render, runtime, initial, channel);
       } catch (error) {
         report('root-error', String(error));
       }

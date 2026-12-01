@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {localWebOrigins} from '../../scripts/local-network.mts';
-import {allowsEntry} from './entry-policy';
+import {allowsEntry, stagePolicy} from './entry-policy';
 
 function surface(preview: boolean, hosts: string[], csp: string): Plugin {
   const applyPolicy = (html: string) =>
@@ -64,9 +64,7 @@ export default defineConfig(({mode, command}) => {
   // Static deployments use their configured origin. Local servers trust only this machine's Web origins.
   const hosts = web ? [web] : command === 'build' ? ['http://127.0.0.1:5176'] : localWebOrigins();
   const sources = hosts.join(' ');
-  const csp = "default-src 'none'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
-    "img-src 'self' https: data: blob: " + sources + "; media-src 'self' https: blob: " + sources +
-    "; font-src 'self' data: " + sources + "; connect-src 'none'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'";
+  const csp = stagePolicy(hosts);
   const api = env.SR_WEB_SERVER_URL ?? 'http://127.0.0.1:' + (env.SERVER_PORT ?? '3001');
   const listener = {
     host: '0.0.0.0', port: preview ? 5177 : 5176, strictPort: true,
@@ -85,7 +83,7 @@ export default defineConfig(({mode, command}) => {
     },
     preview: listener,
     build: {
-      outDir: preview ? 'dist-preview' : 'dist',
+      outDir: resolve(env.SR_WEB_BUILD_ROOT ?? '.', preview ? 'dist-preview' : 'dist'),
       rollupOptions: {input: preview
         ? {stage: resolve(process.cwd(), 'frame.html'), world: resolve(process.cwd(), 'world-component.html')}
         : resolve(process.cwd(), 'index.html')},

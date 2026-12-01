@@ -44,7 +44,7 @@ function useStore(){
  });
  const getDefaultPrompt=async(nodeId:string,type:PresetType)=>{
   const {item}=await api<{item:PresetInput}>('v1/presets/default?type='+type);
-  const node=item.config.nodes.find(node=>node.id===nodeId);if(!node)throw Error(i18n.t('presets:defaultPromptNotFound'));return node.prompt;
+  const node=item.config.nodes.find(node=>node.id===nodeId);if(!node || node.kind === 'context')throw Error(i18n.t('presets:defaultPromptNotFound'));return node.prompt;
  };
  const importPreset=(text:string)=>mutate(async()=>insert((await api<{item:PresetDetail}>('v1/presets/import',{method:'POST',body:text})).item));
  const savePreset=(id:string)=>mutate(async()=>{

@@ -83,6 +83,7 @@ export function worldInfo(world: WorldDetail) {
     id: world.id,
     name: world.name,
     characters: world.characters.map(({ id, name, avatar }) => ({ id, name, avatar })),
+    resources: [],
     stateRoots: {
       global: Object.keys(scopes.global ?? {}),
       session: Object.keys(scopes.session ?? {}),
@@ -118,7 +119,12 @@ export async function loadStageRender(
     sources: { ...work, modules },
     key: JSON.stringify([work.world.id, work.world.publication.release.version, main, rescue]),
     render: {
-      world: worldInfo(work.world),
+      world: {
+        ...worldInfo(work.world),
+        resources: (work.world.resources ?? []).map(r => r.type === 'sprite'
+          ? { id: r.id, type: r.type, asset: r.asset, characterId: r.characterId }
+          : { id: r.id, type: r.type, asset: r.asset }),
+      },
       main,
       modules,
       rules: rescue ? [] : work.rules,

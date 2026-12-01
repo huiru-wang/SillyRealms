@@ -1,7 +1,6 @@
 {
-  "spec_version": "0.3",
+  "spec_version": "0.4",
   "data": {
-    "name": "我的世界",
     "publication": {
       "package_id": "8da0e392-2ea6-4ac1-a93a-b94abf6828a1",
       "authors": [
@@ -19,16 +18,21 @@
       "homepage": "https://creator.example.org/my-world/",
       "update_url": "https://cdn.example.org/worlds/my-world/releases.json"
     },
+    "name": "我的世界",
+    "presentation": {
+      "type": "markdown",
+      "text": "带着一封旧信抵达雾港，寻找守灯人。"
+    },
     "characters": [
       {
         "id": "traveler",
         "name": "旅人",
-        "user_selectable": true,
-        "content": "你是一位初次抵达雾港的旅人。",
         "presentation": {
           "type": "markdown",
           "text": "一位初次抵达雾港的旅人。"
-        }
+        },
+        "prompt": "你是一位初次抵达雾港的旅人。",
+        "user_selectable": true
       }
     ],
     "openings": [
@@ -37,10 +41,6 @@
         "name": "抵达",
         "content": "海风吹过码头，{{user.name}}来到了雾港。"
       }
-    ],
-    "presentation": {
-      "type": "markdown",
-      "text": "带着一封旧信抵达雾港，寻找守灯人。"
-    }
+    ]
   }
 }

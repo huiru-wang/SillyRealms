@@ -1,8 +1,10 @@
 # 世界卡格式参考
 
-本页对应当前仓库的导入器。世界卡只接受 `spec_version: "0.3"`，不兼容旧格式或旧字段，状态定义跟随世界卡版本，公开版本目录使用 `schema_version: 1`。这些版本与作者的 `publication.release.version` 各自独立。
+本页对应当前仓库的导入器。世界卡只接受 `spec_version: "0.4"`，不兼容旧格式或旧字段，状态定义跟随世界卡版本，公开版本目录使用 `schema_version: 1`。这些版本与作者的 `publication.release.version` 各自独立。
 
-先做作品请读[第一张世界卡](../creator/first-world.md)；正式发行字段见 [0.3 示例](../world-card.json)，内置作品见[小饭馆](../../data/initial/worlds/xiaofanguan/world.json)。字段校验以[世界卡校验器](../../apps/server/src/modules/worlds/validation.ts)、[状态校验器](../../packages/sr-sdk/src/state-validation.ts)为准；通过 `pnpm world:check` 使用实际契约检查。
+旧的 0.3 JSON 或 ZIP 可用 `pnpm world:convert-04 <输入> <新文件>` 生成 0.4 副本，命令输出立绘 ID 映射。自定义 EJS 中读取旧字段的表达式需由作者复核。
+
+先做作品请读[第一张世界卡](../creator/first-world.md)；正式发行字段见 [0.4 示例](../world-card.json)，内置作品见[小饭馆](../../data/initial/worlds/xiaofanguan/world.json)。字段校验以[世界卡校验器](../../apps/server/src/modules/worlds/validation.ts)、[状态校验器](../../packages/sr-sdk/src/state-validation.ts)为准；通过 `pnpm world:check` 使用实际契约检查。
 
 ## 目录
 
@@ -23,7 +25,7 @@
 
 ~~~json
 {
-  "spec_version": "0.3",
+  "spec_version": "0.4",
   "data": {
     "name": "我的世界",
     "publication": {
@@ -45,7 +47,7 @@
 }
 ~~~
 
-这是 0.3 正式卡的结构最小值，示例 UUID 应替换为自己作品首次生成并长期保留的值。实际作品应补充角色 content 和世界资料，让模型知道应该怎样继续故事。每张卡都必须声明 publication；不配置 update_url 即可作为离线作品使用。
+这是 0.4 正式卡的结构最小值，示例 UUID 应替换为自己作品首次生成并长期保留的值。实际作品应补充角色 prompt 和世界资料，让模型知道应该怎样继续故事。每张卡都必须声明 publication；不配置 update_url 即可作为离线作品使用。
 
 | 字段（位于 data） | 必填 | 类型 / 约束 |
 | --- | --- | --- |
@@ -56,6 +58,7 @@
 | `presentation` | 否 | 世界介绍，使用 Markdown 文本或组件展示对象，见下文 |
 | `cover` | 否 | 图片地址字符串；包内素材用 sr-asset URI |
 | `tags` | 否 | 非空字符串数组 |
+| `resources` | 否 | 有序的立绘、背景、音乐与音效目录，ID 在目录内唯一 |
 | `lorebook` | 否 | `{entries: [...世界书条目]}` |
 | `state` | 否 | 状态定义与运行时 定义 |
 | `components` | 否 | 组件声明数组，最多 100 项 |
@@ -71,9 +74,10 @@
 
 | 字段 | 含义 |
 | --- | --- |
-| `content` | 角色、开局、世界书的正文；是否进入上下文由各自业务规则决定 |
+| `prompt` | 角色、世界书的 EJS 提示词或资源的纯文本说明 |
+| `content` | 开局的公开消息正文 |
 | `presentation` | 世界介绍、角色介绍和开局预览的展示配置，不自动注入模型 |
-| `description` | 状态、立绘等对象的纯文本语义说明，可由对应模块组织进模型材料 |
+| `description` | 状态对象的纯文本语义说明，可由对应模块组织进模型材料 |
 
 三种介绍入口共用以下结构，不接受字符串简写、空对象或 HTML 类型：
 
@@ -85,9 +89,9 @@ type Presentation =
 
 Markdown 的 text 必须非空且不超过 100000 UTF-8 字节，纯文本也使用这个分支；包内图片使用 sr-asset URI 并随 ZIP 分发。组件分支只接受已登记的组件 ID，不在这里内联源码。presentation 不执行角色正文的提示词变量替换。未提供时省略字段；已配置但加载失败时显示错误与重试，不静默回退到另一份正文。
 
-世界没有 presentation 时显示暂无介绍；角色没有 presentation 时不展示可能含隐藏设定的 content；开局没有 presentation 时展示公开的 content。角色 content 不因有无介绍而改变原有 load、排序或变量规则。
+世界没有 presentation 时显示暂无介绍；角色没有 presentation 时不展示可能含隐藏设定的 prompt；开局没有 presentation 时展示公开的 content。角色 prompt 不因有无介绍而改变原有 load、排序或变量规则。
 
-旧 data.description、角色 prompt/description、开局平铺 type/component 和消息替换中的 content 均被拒绝，不静默丢弃。消息显示替换保留外层 replacement，舞台保留 stage_component；它们不改名为 presentation。状态与立绘的 description 仍为字符串。
+旧 data.description、角色 content/sprites/description、开局平铺 type/component 和消息替换中的 content 均被拒绝，不静默丢弃。消息显示替换保留外层 replacement，舞台保留 stage_component；它们不改名为 presentation。状态的 description 与立绘资源的 prompt 仍为字符串。
 
 ### 封面马赛克
 
@@ -136,7 +140,7 @@ Markdown 的 text 必须非空且不超过 100000 UTF-8 字节，纯文本也使
 | `homepage` | 可选 HTTP(S) 作品页面，面向人阅读 |
 | `update_url` | 可选固定公开 HTTPS 全版本目录地址，面向程序，不使用用户凭据或 URL 片段 |
 
-publication、authors 各项及 release 均拒绝未知键；其他作者扩展继续放在 `data.extensions`。作者署名不是账号认证。publication 不参与叙事提示词构建，不能用作者说明替代角色 content 或世界书。
+publication、authors 各项及 release 均拒绝未知键；其他作者扩展继续放在 `data.extensions`。作者署名不是账号认证。publication 不参与叙事提示词构建，不能用作者说明替代角色 prompt 或世界书。
 
 `1.10.0` 大于 `1.9.0`，按数字段比较；不接受 `v1.2.0`、`1.2`、`01.2.0`、`1.2.0-beta`、`1.2.0+build` 或自由文本。作品 ID 与版本绑定不可变发行文件，包内内容变化应发布新版本。发布时间与本地管理的 revision 都不参与版本大小比较。
 
@@ -152,48 +156,24 @@ publication、authors 各项及 release 均拒绝未知键；其他作者扩展�
 | --- | --- |
 | `id` | 稳定标识，角色数组内唯一 |
 | `name` | 显示名称；选中身份名称用于 `{{user.name}}` |
-| `presentation` | 可选展示对象，玩家可读角色介绍；省略时不展示 content |
-| `content` | 可选字符串，进入人物/玩家身份材料 |
+| `presentation` | 可选展示对象，玩家可读角色介绍；省略时不展示 prompt |
+| `prompt` | 可选字符串，进入人物/玩家身份材料 |
 | `avatar` | 可选图片地址 |
-| `sprites` | 可选立绘素材数组；非空时必须含 ID 为 default 的素材 |
 | `user_selectable` | 可选布尔，是否可被玩家选择 |
 | `order` | 可选整数，角色材料排序；默认 0 |
 | `load` | 可选加载条件 |
 
-角色 content 支持精确 `{{user.name}}`、本轮可见的 state 字段插值，以及[作者正文条件模板](#作者正文模板)。所选角色与其他角色同属预设的 `characters` 数组。角色通过 load 且预设读取该角色的整条记录或 content 时，渲染该角色正文。存储的 content 始终保留原始模板。详见[组织世界内容](../creator/world-content.md)。
+角色 prompt 与世界书共用[作者正文模板](#作者正文模板)。所选角色与其他角色同属预设的 characters 数组。
 
 ### 角色立绘
 
-在角色内声明素材。表情、姿态或服装的变化分别对应一张素材，由模型选择其 ID：
+在 `data.resources` 中用 `type: "sprite"` 声明立绘，用 `characterId` 引用本卡角色。资源 ID 在整张世界卡内唯一。角色可以有任意数量的立绘。模型需显式选择属于该角色的资源 ID。`default` 是普通 ID，作者可自由命名。
 
 ~~~json
-{
-  "id": "alice",
-  "name": "爱丽丝",
-  "sprites": [
-    {
-      "id": "default",
-      "asset": "sr-asset://assets/characters/alice/default.webp",
-      "description": "平静站立，适合日常交流。"
-    },
-    {
-      "id": "restrained_smile",
-      "asset": "sr-asset://assets/characters/alice/restrained-smile.webp",
-      "description": "勉强微笑，适合掩饰担忧或安慰他人。"
-    }
-  ]
-}
+{"type":"sprite","id":"alice-smile","characterId":"alice","asset":"sr-asset://assets/alice/smile.webp","prompt":"勉强微笑，适合掩饰担忧。"}
 ~~~
 
-| 素材字段 | 约束 |
-| --- | --- |
-| `id` | 非空，角色内部唯一；非空素材数组必须有 default。不同角色可以各自使用 default |
-| `asset` | 非空的 HTTP(S) URL，或安全的 sr-asset://assets/ 包内资源引用 |
-| `description` | 非空文本，说明模型应在什么情境选择这张素材 |
-
-素材对象只接受以上三个字段；`sprites` 可以省略或为 []。角色 ID 和素材 ID 是消息结果引用的稳定标识。立绘无需另设 emotion 字段，也不在素材中指定左右槽位、CSS 或组件名。
-
-目录包含全卡已声明的素材。角色 load 只控制角色 content 加载，不过滤立绘目录；素材说明是可被模型读取的选择资料，不应承担剧情解锁或隐藏信息的职责。两个预设均可通过角色的 sprites 读取素材 id 和 description。asset 供舞台读取，角色头像 avatar 独立按卡内原文提供。
+叙事 EJS 可用 `resources.filter(r => r.type === 'sprite' && r.characterId === 'alice')` 读取素材说明。资源 prompt 以原文提供。角色 load 控制角色提示词的激活，资源可单独被预设读取。
 
 引用包内图片时，必须将文件放进 ZIP 的对应 assets/ 路径。导入、导出、`world:check` 与打包都会检查声明的包内资源；单独 JSON 导入不能引用包内文件。在线地址只校验 URI，不在导入时下载或探测。
 
@@ -220,16 +200,16 @@ presentation 只影响世界详情中的开局预览，不能替代首条助手�
 | 字段 | 类型 / 含义 |
 | --- | --- |
 | `id` | 必填非空字符串，数组内唯一 |
-| `content` | 必填非空字符串，模型可用资料 |
+| `prompt` | 必填非空字符串，模型可用资料 |
 | `title` | 可选字符串，用于阅读与管理 |
 | `enabled` | 可选布尔；false 关闭条目 |
 | `load` | 加载条件，额外允许整数 order |
 
-order 默认 0，同值保留原数组顺序。条目 content 与角色 content 一样支持作者变量和条件模板，通过 load 后，在预设实际读取该条目的整项或 content 时渲染。资料被加载不意味着故事中对应事件发生或人物已经知情。
+order 默认 0，同值保留原数组顺序。条目 prompt 与角色 prompt 一样支持作者变量和条件模板，通过 load 后，在预设实际读取该条目的整项或 prompt 时渲染。资料被加载不意味着故事中对应事件发生或人物已经知情。
 
 ## 加载条件
 
-角色、世界书、状态根使用同类 load。省略 load 默认激活；世界书的 enabled=false 可单独禁用。
+角色和世界书使用同类 load。省略 load 默认激活；世界书的 enabled=false 可单独禁用。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -249,38 +229,21 @@ state.session['route'].value === 'lighthouse'
 
 when 仅允许安全子集：字符串、数字、布尔、null、`! + -` 一元运算、比较、算术、严格相等、`&& || ??` 和三元表达式。条件通过单个状态 ID 的 value 读取已捕获的快照，可继续访问对象字段和数组下标。不提供赋值、循环、网络或其他 JavaScript 函数。详见[表达式实现](../../packages/sr-sdk/src/when-expression.ts)。
 
+## 世界资源目录
+
+`data.resources` 可省略，也可以显式声明有序数组。每项包含唯一的 `id`、用途 `type`（background、music、sound 或 sprite）、资源引用 `asset` 和非空说明 `prompt`。包内引用需要 ZIP 中存在对应图片或音频；远程资源使用 HTTP(S)。例如：
+
+```json
+{"id":"hall-morning","type":"background","asset":"sr-asset://assets/hall.webp","prompt":"早晨开门营业的前堂"}
+```
+
+仅 sprite 必须声明 characterId。导出保留资源顺序，并区分省略目录和空数组。叙事模型通过 resources 读取 id、type 和 prompt，包内路径与远程地址用于资源读取。
+
 ## 作者正文模板
 
-适用字段仅为 `data.characters[].content` 和 `data.lorebook.entries[].content`。角色被选为玩家身份时同样适用。字段类型仍为字符串，主叙事与 AI 帮答在材料构建阶段使用同一渲染规则。原始 content 在导入、存储和导出时保留，不持久化本轮渲染结果。
+角色与世界书的 prompt 接受 EJS。导入或更新时仅编译检查语法并保留原文；构建候选时按 load 选材，首次读取一条已选正文时执行，并缓存到本候选结束。每条正文的独立作用域提供只读的 user.id、user.name 和三域状态记录。正文错误报告对应材料及源位置。
 
-### 条件与变量
-
-~~~text
-{% if state.message['affinity'].value >= 80 %}
-非常亲近{{user.name}}。
-{% elif state.message['affinity'].value >= 60 %}
-已经信任{{user.name}}。
-{% else %}
-对{{user.name}}保持戒心。
-{% endif %}
-~~~
-
-`if` 和 `elif` 必须带非空条件，`else` 和 `endif` 不接受参数。每组按顺序选择第一个结果为 true 的分支；else 可省略且最多一个，只能位于最后。支持连续多个条件组及嵌套，单份 content 最多 32 层、256 个 if/elif 条件。
-
-条件复用[加载条件](#加载条件)的受限表达式，结果必须是 boolean；不允许赋值、循环、网络或任意函数调用。状态来源为本轮捕获的完整 global/session/message 视图，与 load.when 一致。建议总是显式指定 scope；省略时按 global、session、message 查找首个存在路径。
-
-正文中的精确 `{{user.name}}` 和 `{{state.message['coins'].value}}` 等状态变量 沿用作者变量规则：状态根必须属于本轮可见根；合法但不存在或未加载的单选路径输出空字符串，非法状态选择器在校验时拒绝。字符串直接插入，其他 JSON 值序列化；未知普通 `{{…}}` 占位符保留原文。裸 `{{user}}`（含括号内带空白的写法）是无效的姓名引用。角色和世界书正文、开局正文、状态说明和规则值在校验时都会拒绝该引用并指出字段路径。姓名使用 `{{user.name}}`。状态根的 load 不限制条件读取，但限制状态插值与原有 message 更新授权。
-
-### 解析、执行与错误
-
-- 导入和世界内容校验检查全部条件块的配对、指令、表达式及数量/深度上限，包括未执行分支；不会求值、初始化状态或展开普通变量。
-- 运行时保留现有 load 筛选与状态根选择，仅在本候选实际编译的预设节点读取所选角色的 content 或选中的世界书条目整项或 content 时解释对应材料的原始模板。关闭/跳过的节点和未引用变量不触发正文条件；启用的自定义节点同样可消费材料，不能按固定节点 ID 判断。同一候选内复用同一材料的渲染结果。每组只检查直到首个命中的条件，嵌套条件只在父分支选中时求值；仅选中分支执行变量替换。替换结果与组装后的消息不再扫描，状态值中带有模板语法也不会执行。
-- 条件表达式异常会使本次上下文准备失败，不视为 false，也不跳到 else。允许缺失值时作者应显式使用 `??`，例如 `(state.message['affinity'].value ?? 0) >= 60`。
-- 新值从下一次上下文构建生效；渲染不写状态、不重写世界卡，也不改变模型状态更新范围。
-- 未知 `{% … %}` 指令或未配对块是语法错误。需要字面起始标记时写 `\{%`，仅消耗紧邻标记的一个反斜杠，其他反斜杠保持原样；JSON 字符串写为 `"\\{% ... %}"`。条件内引号包围的 `%}` 属于字符串，不结束指令。
-- 错误位置使用指令开头的 1-based 行/列。导入通过卡片错误的字段路径报告；运行期在服务端 `context.failed` 诊断保留来源字段与位置，主叙事沿用 `invalid_context` 停止原因。
-
-开局 content、presentation、预设节点、历史与模型回复不执行此条件模板。开局仍只在创建时替换精确 `{{user.name}}`；预设继续使用自身严格变量语法。正文模板不执行 EJS，完整状态定义与用法见[创作教程](../creator/world-content.md)。
+例如 `<%- state.session.find(r => r.id === '账本')?.value?.余额 ?? 0 %>` 输出当前余额。开局 content 仍只在创建会话时替换精确的 `{{user.name}}`。加载条件见上一节，正文示例见[组织世界内容](../creator/world-content.md)。
 
 ## 状态定义
 
@@ -311,11 +274,10 @@ state 可包含 global、session、message 三个数组。域内按 id 唯一，
 | `description` | 是 | 非空字符串，说明含义 |
 | `min/max` | 否 | 仅 number，有限数字，范围合法 |
 | `rules` | 否 | 规则路径到非空文本的对象，可为空 |
-| `load` | 否 | 同上加载条件 |
 
 根名和对象字段允许中文，但不能含点号或方括号，不能使用 `__proto__/prototype/constructor`。规则路径可写 `hero.name`、`clues[]` 等；数组元素规则只描述语义，不成为可直接写入的路径，也不要求每个字段都有规则。
 
-主叙事只更新本轮激活的 message 根。SDK 可按已有路径提交允许的作用域写入；生成期间受运行锁约束。数组按完整字段替换，不支持数组下标或 add/remove 操作协议。具体示例见[状态与规则](../creator/state-and-rules.md)，精确运行契约见[状态定义与运行时](../runtime/state-v2.md)。
+状态根只接受上表字段，包含 load 的定义会被拒绝。标准预设默认输出全部 message 记录。启用状态更新时，主叙事可更新已声明且有当前值的 message 根。SDK 可按已有路径提交允许的作用域写入；生成期间受运行锁约束。数组按完整字段替换，不支持数组下标或 add/remove 操作协议。具体示例见[状态与规则](../creator/state-and-rules.md)，精确运行契约见[状态定义与运行时](../runtime/state-v2.md)。
 
 ## 组件与挂载
 

@@ -6,8 +6,8 @@ import {fromServer,presetInput,getPresetValidationError,presetsByLastUpdate} fro
 
 const detail=()=>({
  id:'preset',revision:4,type:'narrative',name:'Story',description:'',createdAt:1,updatedAt:1,
- config:{schemaVersion:3,contextStrategy:{strategy:'sliding_window',maxContextTokens:100,maxOutputTokens:20,summaryPrompt:''},modelParameters:{thinkingEnabled:false},
- nodes:['main','characterInfo','worldInfo','worldState','chatHistory','userInput'].map(id=>({id,name:id,kind:'system',role:id==='chatHistory'?'auto':id==='userInput'?'user':'system',enabled:true,prompt:''}))},
+ config:{schemaVersion:4,contextStrategy:{strategy:'sliding_window',maxContextTokens:100,maxOutputTokens:20,summaryPrompt:''},modelParameters:{thinkingEnabled:false},
+ nodes:['main','characterInfo','worldInfo','worldState','context','userInput'].map(id=>id==='context'?{id,kind:'context'}:({id,name:id,kind:'system',role:id==='userInput'?'user':'system',enabled:true,prompt:''}))},
 });
 
 test('preset shortcuts follow saved updates across both catalogs, including two of the same type',()=>{
@@ -35,6 +35,22 @@ test('reply assist edits and exports only the output budget',()=>{
  assert.deepEqual(presetInput(draft).config.contextStrategy,{...assistPreset.config.contextStrategy,maxOutputTokens:768});
  draft.maxOutputTokens=0;
  assert.ok(getPresetValidationError(draft));
+});
+test('both preset types round-trip exactly one immutable context marker between movable custom nodes',()=>{
+ for(const file of [standardPreset,assistPreset]){
+  const draft=fromServer({...detail(),...file});
+  const i=draft.nodes.findIndex(n=>n.kind==='context');
+  const marker=draft.nodes[i];
+  assert.deepEqual(marker,{id:'context',kind:'context'});
+  const before={id:'before',name:'Before',kind:'custom',role:'user',prompt:'before',enabled:true};
+  draft.nodes.splice(i,1,before,marker,{...before,id:'after'});
+  assert.equal(getPresetValidationError(draft),null);
+  assert.deepEqual(presetInput(draft).config.nodes.slice(i,i+3),[before,marker,{...before,id:'after'}]);
+  marker.prompt='';
+  assert.ok(getPresetValidationError(draft));
+  draft.nodes.splice(i+1,1);
+  assert.ok(getPresetValidationError(draft));
+ }
 });
 test('thinking depth round-trips all standard choices and stays optional for existing presets',()=>{
  const legacy=fromServer(detail());

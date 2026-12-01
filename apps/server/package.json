@@ -20,8 +20,10 @@
     "@sillyrealms/roleplay": "workspace:*",
     "@sillyrealms/sdk": "workspace:*",
     "acorn": "8.19.0",
+    "ejs": "3.1.10",
     "entities": "9.0.0",
     "hono": "4.13.16",
+    "quickjs-emscripten": "0.32.0",
     "yauzl": "3.4.0",
     "yazl": "3.3.1",
     "zod": "4.6.7"

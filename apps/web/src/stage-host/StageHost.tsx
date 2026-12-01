@@ -9,6 +9,8 @@ import type { WorldInfo } from '../../../../packages/sr-sdk/src/stage/context';
 import type { StageWorld } from '../features/worlds/stage-world';
 import { sessionOperations } from './commands';
 import { ApiError } from '../api';
+import { useNotify } from '../components/ui/Notifications';
+import { notifySessionCommandError } from '../features/sessions/session-error-notices';
 import styles from '../features/sessions/Sessions.module.css';
 
 export type StageRender = {
@@ -21,15 +23,18 @@ export type StageRender = {
   debug: boolean;
 };
 type Props = {
+  ready: boolean;
   config: unknown;
   render: StageRender;
   channel: SessionChannel;
   sessionId: string;
   capabilities: SessionCapabilities;
   fontSize: number;
+  onReadyChange: (ready: boolean) => void;
   onFailure: (error: string) => void;
 };
 export function StageHost(props: Props) {
+  const notify = useNotify();
   const latest = useRef(props);
   latest.current = props;
   const frame = useRef<HTMLIFrameElement>(null),
@@ -45,8 +50,15 @@ export function StageHost(props: Props) {
     });
   }
   useLayoutEffect(() => {
-    const nonce = randomId(),
+    latest.current.onReadyChange(false);
+    const nonce = randomId();
+    let url: URL;
+    try {
       url = stageURL(props.config, location.origin, nonce);
+    } catch (error) {
+      latest.current.onFailure(error instanceof Error ? error.message : String(error));
+      return;
+    }
     let ready = false,
       timer: ReturnType<typeof setTimeout>;
     const pending = new Map<number, AbortController>();
@@ -90,6 +102,7 @@ export function StageHost(props: Props) {
         if (!ready) return;
         if (data.type === 'mounted') {
           clearTimeout(timer);
+          latest.current.onReadyChange(true);
           return;
         }
         if (data.type === 'root-error') {
@@ -111,16 +124,10 @@ export function StageHost(props: Props) {
           const result = await ops.dispatch(data.method, data.data, ac.signal);
           if (!ac.signal.aborted) port1.postMessage({ type: 'response', id: data.id, data: result });
         } catch (error) {
-          if (!ac.signal.aborted)
-            port1.postMessage({
-              type: 'response',
-              id: data.id,
-              error:
-                error instanceof ApiError
-                  ? error.errorCode
-                  : String(error instanceof Error ? error.message : error),
-              status: error instanceof ApiError ? error.status : undefined,
-            });
+          if (ac.signal.aborted) return;
+          const code = error instanceof ApiError ? error.errorCode : String(error instanceof Error ? error.message : error);
+          port1.postMessage({ type: 'response', id: data.id, error: code, status: error instanceof ApiError ? error.status : undefined });
+          notifySessionCommandError(data.method, code, notify);
         } finally {
           if (pending.get(data.id) === ac) pending.delete(data.id);
         }
@@ -128,6 +135,7 @@ export function StageHost(props: Props) {
       frame.current?.contentWindow?.postMessage({ type: 'sr-connect', nonce }, url.origin, [port2]);
     };
     probe.current = () => {
+      latest.current.onReadyChange(false);
       close();
       timeout();
       frame.current?.contentWindow?.postMessage({ type: 'sr-probe', nonce }, url.origin);
@@ -155,7 +163,7 @@ export function StageHost(props: Props) {
       i18n.off('languageChanged', appearance);
       window.removeEventListener('message', listen);
     };
-  }, [props.render, props.config, props.sessionId, props.channel]);
+  }, [props.render, props.config, props.sessionId, props.channel, notify]);
   useEffect(appearance, [props.fontSize]);
   useEffect(() => {
     current.current?.postMessage({ type: 'configuration', capabilities: props.capabilities });
@@ -164,6 +172,8 @@ export function StageHost(props: Props) {
     <iframe
       ref={frame}
       key={source.hash}
+      inert={!props.ready}
+      aria-hidden={!props.ready}
       title="舞台"
       className={styles.preview}
       sandbox="allow-scripts allow-same-origin"

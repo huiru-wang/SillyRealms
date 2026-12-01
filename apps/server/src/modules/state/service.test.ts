@@ -19,7 +19,7 @@ beforeEach(() => {
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'credential-ref' });
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
-    id: 'world', specVersion: '0.3', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
+    id: 'world', specVersion: '0.4', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
     stateDefinition: {  }, state: { day: 1 },
   });
   sessions = services.sessions;
@@ -270,7 +270,7 @@ describe('read-only field preparation with state v2 definitions', () => {
         'success', 'invalid_value', 'success', 'success', 'invalid_path', 'success',
       ]);
       expect(prepared.results[1]).toMatchObject({ path: 'count', errorCode: 'STATE_OUT_OF_RANGE' });
-      expect(prepared.results[4]).toMatchObject({ path: 'untouched', errorCode: 'STATE_ROOT_NOT_ACTIVE' });
+      expect(prepared.results[4]).toMatchObject({ path: 'untouched', errorCode: 'STATE_ROOT_NOT_WRITABLE' });
       expect(prepared.updates).toEqual([
         { path: 'count', value: 3, reason: 'Received coins' },
         { path: 'profile', value: { coins: 7, unruled: true } },
@@ -366,7 +366,7 @@ describe('read-only field preparation with state v2 definitions', () => {
         snapshot: state.requireMessage('one', 'child'), changed: false, change: null, updates: [], results: [],
       });
       expect(prepare([{ path: 'count', value: 2 }], []).results[0])
-        .toMatchObject({ status: 'invalid_path', errorCode: 'STATE_ROOT_NOT_ACTIVE' });
+        .toMatchObject({ status: 'invalid_path', errorCode: 'STATE_ROOT_NOT_WRITABLE' });
       sessions.setEntryState('one', 'child', []);
       expect(prepare([{ path: 'count', value: 2 }])).toMatchObject({
         snapshot: [], changed: false, updates: [], results: [{ status: 'invalid_path', errorCode: 'STATE_NOT_FOUND' }],

@@ -1,3 +1,4 @@
+import {useNotify} from '../../components/ui/Notifications';
 import {errorKey,errorMessage} from '../../i18n/errors.ts';
 import {useTranslation} from 'react-i18next';
 import {i18n} from '../../i18n/instance.ts';
@@ -13,6 +14,7 @@ import {updateSession,type SessionPatch} from './client';
 
 type Props={session:Session;disabled:boolean;onFontSize:(size:number)=>void;onClose:()=>void;onSaved:(session:Session)=>void};
 export function SessionConfiguration(props:Props){
+ const notify=useNotify();
   useTranslation();
   const {session}=props,{modelsRevision,refreshSessions}=useManagement(),presets=usePresetStore();
   const models=usePagedResource<ModelConfig>('v1/api-model-configs?limit=100',modelsRevision,true);
@@ -42,7 +44,7 @@ export function SessionConfiguration(props:Props){
     try{
       if(Object.keys(patch).length){const updated=await updateSession(session.id,patch);props.onSaved(updated);refreshSessions();}
       props.onClose();
-    }catch(reason){setError(errorKey(reason,"sessions:settingsSaveFailed"));}
+    }catch(reason){notify({error:errorKey(reason,"sessions:settingsSaveFailed")});}
     finally{pending.current=false;setSaving(false);}
   };
   const presetOptions=presets.presets.map(item=>({id:item.id,name:item.name}));

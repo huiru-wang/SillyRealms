@@ -16,7 +16,7 @@ import type { ComposerButton, SessionRuntime } from './runtime.ts';
 
 export const RuntimeContext = createContext<SessionRuntime | null>(null);
 export const WorldContext = createContext<WorldView | null>(null);
-export type WorldInfo = Pick<WorldView, 'id' | 'name' | 'characters' | 'stateRoots'>;
+export type WorldInfo = Pick<WorldView, 'id' | 'name' | 'characters' | 'stateRoots' | 'resources'>;
 export function worldView(
   info: WorldInfo,
   worldBase: string | null,
@@ -144,6 +144,23 @@ export function useSRComposerButtons(buttons: readonly ComposerButton[]) {
     [r]
   );
 }
+/** A pane registers while away from its tail. Inline callback changes keep its registration order. */
+export function useSRJumpToLatest(action: (() => void) | null) {
+  const runtime = useRuntime(), current = useRef(action);
+  const available = action !== null;
+  useLayoutEffect(() => { current.current = action; });
+  useLayoutEffect(() => {
+    if (!available) return;
+    const jump = () => current.current?.();
+    runtime.jumpToLatestActions.add(jump);
+    runtime.changed();
+    return () => {
+      runtime.jumpToLatestActions.delete(jump);
+      runtime.changed();
+    };
+  }, [runtime, available]);
+}
+
 function useOutput(kind: 'characterSprite' | 'actionSuggestions') {
   const r = useRuntime();
   const connection = useSyncExternalStore(r.watch, () => r.connected);

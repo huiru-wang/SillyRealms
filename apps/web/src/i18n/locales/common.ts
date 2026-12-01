@@ -1,5 +1,7 @@
 export const commonZh = {
-  "worlds": "世界卡",
+  "navigation": "导航",
+  "sidebarWidth": "侧栏宽度",
+  "worlds": "世界库",
   "presets": "预设",
   "sessions": "会话",
   "models": "模型",
@@ -41,6 +43,8 @@ export const commonZh = {
 };
 
 export const commonEn = {
+  "navigation": "Navigation",
+  "sidebarWidth": "Sidebar width",
   "worlds": "Worlds",
   "presets": "Presets",
   "sessions": "Sessions",
@@ -83,6 +87,8 @@ export const commonEn = {
 };
 
 export const commonJa: typeof commonZh = {
+  "navigation": "导航",
+  "sidebarWidth": "侧栏宽度",
   worlds: 'ワールド',
   presets: 'プリセット',
   sessions: 'セッション',

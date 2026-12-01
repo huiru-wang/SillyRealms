@@ -1,3 +1,4 @@
+import {NotificationProvider} from '../components/ui/Notifications';
 import {Navigate,Route,Routes} from 'react-router-dom';
 import {WorldLibraryPage} from '../features/worlds/WorldLibraryPage';
 import {WorldDetailPage} from '../features/worlds/WorldDetailPage';
@@ -10,7 +11,7 @@ import {PresetProvider} from '../features/presets/PresetStore';
 import {PresetLibraryPage} from '../features/presets/PresetLibraryPage';
 import {SessionDetailPage,SessionListPage} from '../features/sessions/Sessions';
 export default function App(){
-  return <ManagementProvider><PresetProvider><Routes>
+  return <NotificationProvider><ManagementProvider><PresetProvider><Routes>
     <Route element={<AppShell/>}>
       <Route path="/" element={<Navigate to="/presets" replace/>}/>
       <Route path="/worlds" element={<WorldLibraryPage/>}/><Route path="/worlds/:worldId" element={<WorldDetailPage/>}/>
@@ -21,5 +22,5 @@ export default function App(){
       <Route path="/settings" element={<SettingsPage/>}/>
       <Route path="*" element={<Navigate to="/presets" replace/>}/>
     </Route>
-  </Routes></PresetProvider></ManagementProvider>;
+  </Routes></PresetProvider></ManagementProvider></NotificationProvider>;
 }

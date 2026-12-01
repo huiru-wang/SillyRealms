@@ -10,10 +10,10 @@
 
 | 你想改变什么 | 优先改哪里 |
 | --- | --- |
-| 林舟的身世、习惯和知情边界 | 世界卡角色 content |
+| 林舟的身世、习惯和知情边界 | 世界卡角色 prompt |
 | 灯塔规矩和任务背景 | 世界书 |
 | 当前银币和已知线索 | 状态定义及更新规则 |
-| 有哪些表情、姿态或服装图片 | 世界卡角色 sprites |
+| 有哪些表情、姿态或服装图片 | 世界卡 resources 中 type 为 sprite 的条目 |
 | 哪些人物需要显示、怎样安排相对位置 | 预设 characterSprite 节点 |
 | 整体采用简短对白、慢节奏描写 | 预设 main / 自定义风格节点 |
 | 服务地址、API Key、可用模型 | 模型配置 |
@@ -37,57 +37,46 @@
 人物只依据亲历、被告知或已经确认的事实行动。保留未知信息，避免提前揭露答案。
 ~~~
 
-这段可以合并到适当节点，不应替换掉用于装入人物、历史、用户输入的必要变量。世界状态（worldState）是历史之前的固定系统节点。状态更新（stateUpdate）、行动建议（actionSuggestions）、角色立绘（characterSprite）都是可选能力节点。
+这段可以合并到适当节点，不应替换掉用于装入人物和用户输入的提示内容。世界状态（worldState）是历史之前的固定系统节点。状态更新（stateUpdate）、行动建议（actionSuggestions）、角色立绘（characterSprite）都是可选能力节点。
 
 服务端按实际声明并启用的节点构建。节点缺失或 enabled=false 时，不构建它的 prompt，也不在历史消息末尾追加它的数据块。启用的能力节点按列表位置各自生成消息，留空时跳过空文本。最后放一个自定义节点，该节点的文本就出现在最后。输出格式写在各能力节点自己的提示词里，可直接查看、编辑和导出。已有预设保留保存的正文，需要新版格式示例时，可在相应节点恢复默认。
 
-历史助手消息仍按原条件附带能力数据块。状态旁注需要有适用状态，立绘旁注需要有可用素材。模型写入只允许本轮已激活且有当前值的消息根。
+历史助手消息仍按原条件附带能力数据块。状态旁注需要启用状态更新且卡中至少声明一个状态根，立绘旁注需要有可用素材。模型写入只允许已声明且有当前值的消息根。
 
 状态更新开关也控制本轮模型的写权限。关闭后，当前状态仍可阅读；如果模型自行输出状态更新，服务端会解析并记录拒绝结果。
 
 ## 可用变量
 
-以下是此版本服务端预设可用的系统变量。世界素材与模型结果均按本轮捕获的数据构建。
+两个预设都接受 EJS。用 `<% … %>` 写 JavaScript，用 `<%- … %>` 原样输出结果，用 `<%= … %>` 输出经过 HTML 转义的文本。需要把对象交给模型时，显式调用 `JSON.stringify`；需要自然语言时，直接输出字符串或用 `join` 拼接。
 
-| 变量 | 内容 |
+| 模板数据 | 可以读取的内容 |
 | --- | --- |
-| `{{user.name}}` | 会话所选世界角色的名称，主叙事与 AI 帮答共用 |
-| `{{system.language}}` | 应用选择的回复语言：简体中文 / English / 日本語 |
-| `{{user.id}}` | 扮演角色的唯一 ID，两个预设的主提示用它和 user.name 指明用户身份 |
-| `{{characters}}` 或 `{{characters[*]}}` | 全卡公开角色记录数组，两个标准预设的「角色信息」均取整份 |
-| `{{characters['keeper']}}` | 单个角色对象，可读 id、name、avatar、content、sprites |
-| `{{characters['keeper','guest'].content}}` | 指定角色正文数组，按所写 ID 排列 |
-| `{{characters[*].sprites[*]}}` | 每个角色各自的立绘数组，每个素材仅含 id、description |
-| `{{characters['keeper'].sprites['default']}}` | 该角色的一条立绘记录，追加 .description 可读说明文本 |
-| `{{lorebook.entries}}` 或 `{{lorebook.entries[*]}}` | 已激活世界书条目数组，公开 id、可选 title、content |
-| `{{lorebook.entries['渡口'].content}}` | ID 为「渡口」的条目正文 |
-| `{{lorebook.entries['渡口','客栈'].title}}` | 按指定 ID 顺序取标题。两套标准预设用 `{{lorebook.entries[*].content}}` 获取全部激活正文 |
-| `{{context.messages}}` | 当前候选的完整上下文。已采用的摘要排第一，随后是从旧到新的普通消息，每项含 role 和 content |
-| `{{context.messages[0]}}` | 最新一条普通消息对象。模板索引刻意从最近往回数，跳过摘要 |
-| `{{context.messages.assistant}}`、`{{context.messages.user}}` | 该角色的普通消息集合，保持时间正序 |
-| `{{context.messages.assistant[0].content}}` | 最新一条助手正文。user 同理。单条也可取 .role，索引越界时留空 |
-| `{{user.input}}` | 仅叙事可用。本轮待回应的末尾用户输入，在标准预设中由「用户输入」独立发送 |
-| `{{session.reply.assist.goal}}` | 帮答的会话目标 |
-| `{{state.global}}` | 已加载的全局状态，只读背景 |
-| `{{state.session}}` | 已加载的本局状态，只读背景 |
-| `{{state.message}}` | 消息域可见记录数组，每条含 id、type、当前 value、description 及可选 rules |
-| `{{state.message['盘缠'].value}}` | 指定根的当前值。多选示例 `{{state.message['盘缠','天气'].description}}`，全选示例 `{{state.message[*].rules}}` |
+| `system.language` | 本次回复语言 |
+| `user.id`、`user.name` | 会话选中的角色身份 |
+| `user.input` | 叙事待回应的末尾用户输入。帮答的草稿由末尾任务消息承载 |
+| `characters` | 按角色顺序排列的数组。每项有 id、name、可选 avatar，以及命中加载条件的 prompt |
+| `resources` | 叙事预设可读的有序世界资源数组，每项含 id、type、prompt，立绘另有 characterId。未声明时为空数组 |
+| `lorebook.entries` | 本候选命中的条目，包含 id、可选 title 和 prompt |
+| `state.global`、`state.session`、`state.message` | 各域最新的已声明状态记录数组。每条带 id、type、description，以及有值时的 value 和作者填写的 rules |
+| `session.reply.assist.goal` | 仅帮答可读的会话目标 |
 
-角色全选按角色 order 升序，未填视为 0，同值按卡顺序。立绘保持卡内顺序。ID 区分大小写，按字面值精确选择，支持单引号或双引号。多选保留首次出现的 ID，跳过不存在的 ID。每次多选产生一层数组。例如 `{{characters[*].sprites['default'].description}}` 为每个角色保留一个位置，没有 default 的位置为 null。直接单选缺值留空，空集合输出 []，字符串直接插入，数组和对象输出缩进 JSON。
+例如，角色信息节点可以只输出姓名与正文。世界书节点可以把各条正文之间隔一个空行。
 
-角色 load 控制 content。整份角色名册包含未激活角色的 ID、姓名、头像和立绘说明，因此需要剧情解锁的秘密应放在受 load 控制的正文中。未声明头像或未加载的正文在单个对象中省略，缺少立绘时 sprites 为 []。预设读取头像只得到卡内引用文本。世界卡作者正文仍只执行已有的作者模板，user.id 和角色选择器仅在预设中展开。
+~~~ejs
+<%- JSON.stringify(characters.map(({ id, name, prompt }) => ({ id, name, prompt })), null, 2) %>
+~~~
 
-世界书只列出已启用并命中 load 的条目，按 load.order 升序，同序按卡内顺序。用条目 ID 精确选取。只取 id 或 title 时跳过正文渲染。单读缺项留空，多选跳过缺项，已选条目缺少 title 时标题数组保留 null。
+~~~ejs
+<%- lorebook.entries.map(entry => entry.prompt).join('\n\n') %>
+~~~
 
-假设本轮采用的上下文依次是「摘要：到达渡口」「用户：还有船吗？」「助手：还有一班。」「用户：多少钱？」「助手：三枚银币。」。整组 JSON 的首元素是摘要。**模板里的 `context.messages[0]` 刻意取最新普通消息**，其正文是「三枚银币。」。`context.messages[1].content` 取「多少钱？」，`context.messages.assistant[1].content` 取「还有一班。」。在外部程序里对导出数组使用普通 JSON 数组下标，首元素仍是摘要。模板只提供 user 和 assistant 角色索引。只有摘要时整组有一项，单条索引均留空。
+数组按下标读取。按 ID 查找可以写 `characters.find(c => c.id === 'keeper')`。存在缺值可能时用 `?.` 和 `??` 明确回退文本，例如 `<%- characters.find(c => c.id === 'keeper')?.name ?? '无名氏' %>`。
 
-两套标准预设的「上下文」使用 auto 角色，在节点所在位置展开集合。摘要按 system 消息发送，普通对话按原角色逐条发送。明确选了 system、user 或 assistant 的节点在正文中插入缩进 JSON。单读 .content 插入公开正文。叙事原生助手消息沿用能力旁注规则。只取一段正文时仅发送该段。帮答的未发送草稿由最终任务携带，已提交的用户消息仍可从帮答上下文读取。
+同一候选中，先执行的预设节点可用 `const` 或 `let` 声明变量，后面的节点可以直接读取。纯声明没有消息输出。要把变量留在当前段，可写 JavaScript 块作用域。节点需要各自具有完整语法；同一作用域内重复声明同名 const 会在构建时报告错误。下一轮或裁剪后重建时从新作用域开始。
 
-每个节点都可以省略或重复引用其预设支持的变量。每次实际发送的内容均计入输入预算。
+脚本同步执行，可使用标准 JavaScript 对象和数组方法。模板环境提供上表列出的业务数据；文件 include、Node.js 模块、网络和数据库接口均不可用。
 
-裸 `{{user}}` 会导致预设校验失败。预设导入、保存和使用均校验 v3 变量。旧工作区的预设须先做[离线预检与升级](../runtime/local-development.md#升级上下文与世界书变量预设)。
-
-角色正文、世界书以及两类预设共用按 ID 读取状态的写法，如 `{{state.message['coins'].value}}`。详见[世界内容变量](world-content.md#变量不要复制酒馆宏后就假定会展开)。
+固定的「上下文」节点按所在位置插入摘要和对话。普通节点使用自己的消息角色。预设文件使用 schemaVersion 4，自定义节点使用 kind custom。
 
 ## 状态更新与行动建议
 
@@ -109,9 +98,17 @@
 
 行动建议来自主叙事。AI 帮答使用单独的预设和模型，生成供玩家编辑的输入草稿。精确处理规则见[叙事协议](../runtime/server-narrative.md#叙事后处理与能力结果)。
 
+## 世界资源与视觉小说
+
+标准叙事的「世界资源」位于世界书之后。它是可关闭的系统节点；空目录的默认提示词生成空文本，整条消息跳过。自定义节点可以用 EJS 筛选资源，例如 `resources.filter(r => r.type === 'music')`。
+
+行动建议之后是默认关闭的「视觉小说」。启用后，模型会收到独立的演出协议提示。服务器将完整的 VN 外层标签及内容存为本轮的 rawXml。当前支持原文存档，逐页播放、脚本内容校验及跨幕舞台继承属于后续接入。
+
+「角色立绘」用于展示本轮结束时的人物快照。VN 用逐页指令描述同一轮中的换景、角色进退场和表情变化。两个节点独立开关；只需要最终人物画面时可以单独使用立绘。
+
 ## 角色立绘
 
-先在[角色 sprites](../reference/world-card.md#角色立绘)中声明可用素材，再启用预设的 characterSprite 节点。默认立绘节点引用「角色信息」中已经提供的角色与素材 ID，按本轮最终正文选择快照。启用的节点按预设顺序发送。没有可用素材时，协议要求省略输出块，历史消息跳过立绘旁注。
+先在[立绘资源](../reference/world-card.md#角色立绘)中声明可用素材，再启用预设的 characterSprite 节点。默认立绘节点引用「世界资源」中提供的 characterId 和资源 id，按本轮最终正文选择快照。启用的节点按预设顺序发送。没有可用素材时，协议要求省略输出块，历史消息跳过立绘旁注。
 
 创作者可以调整人物优先级、表情选择及相对位置策略。位置表达故事安排，支持 left、center、right、top、topleft、topright、truecenter；前端组件可以按自身布局选择展示其中哪些位置。
 
@@ -120,8 +117,8 @@
 ~~~text
 <character_sprite>
 {"position":"left","characterId":"alice","spriteId":"restrained_smile"}
-{"position":"center","characterId":"bob","spriteId":"default"}
-{"position":"right","characterId":"carol","spriteId":"default"}
+{"position":"center","characterId":"bob","spriteId":"bob-neutral"}
+{"position":"right","characterId":"carol","spriteId":"carol-serious"}
 </character_sprite>
 ~~~
 
@@ -143,7 +140,7 @@
 <character_sprite></character_sprite>
 ~~~
 
-立绘历史旁注采用同样的节点启用条件：从历史选最近两条有可见正文的助手消息，只对最终保留的消息追加其自身有效快照。没有结果、解析失败或数据读取失败时，也追加完整空标签，帮助模型遵守输出格式。历史空标签只存在于模型输入，不改写消息结果或额外通知清场；节点关闭时连空标签也不追加。
+立绘历史旁注采用同样的节点启用条件：从历史选最近两条有可见正文的助手消息，只对最终保留的消息追加其自身有效快照；角色、资源 ID 或 asset 与本轮目录不匹配的行跳过。没有结果、解析失败或数据读取失败时，也追加完整空标签，帮助模型遵守输出格式。历史空标签只存在于模型输入，不改写消息结果或额外通知清场；节点关闭时连空标签也不追加。
 
 世界详情提供角色素材声明，character_sprite.changed 事件的每个条目携带 asset，指定消息查询返回已保存的立绘 ID 与位置，图片仍通过既有资源入口访问。挂载官方立绘组件时，组件在输入框上方登记「立绘」按钮，玩家可临时收起或展开本轮已有的图片。精确接口见[Server HTTP](../runtime/server-http.md)。
 
@@ -161,4 +158,4 @@
 
 ## 配置 AI 帮答
 
-在预设库选择「帮答预设」，打开「标准帮答」，选择本机模型并保存。在应用设置选中这份帮答预设作为默认值，也可以在创建会话时或在舞台的「会话设置 → 帮答预设」为当前会话单独选择。会话设置中的目标可留空，预设节点使用 `{{session.reply.assist.goal}}` 引用当前会话的目标。主提示词始终启用，其余材料节点可关闭。草稿会流式填入玩家输入框，由玩家决定何时发送。
+在预设库选择「帮答预设」，打开「标准帮答」，选择本机模型并保存。在应用设置选中这份帮答预设作为默认值，也可以在创建会话时或在舞台的「会话设置 → 帮答预设」为当前会话单独选择。会话设置中的目标可留空，预设节点使用 `<%- session.reply.assist.goal %>` 引用当前会话的目标。主提示词和上下文始终启用，其他帮答材料节点可关闭。草稿会流式填入玩家输入框，由玩家决定何时发送。

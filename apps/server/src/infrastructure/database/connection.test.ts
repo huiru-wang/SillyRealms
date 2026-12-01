@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DATABASE_APPLICATION_ID, DATABASE_VERSION, encodeJson, openDatabase } from './connection.js';
 import { SCHEMA_SQL as SCHEMA_V19 } from './schema-v19.js';
-import { upgradeContextActivationDatabase } from './connection.js';
+import { upgradeContextActivationDatabase, upgradeWorldResourcesDatabase } from './connection.js';
 import { transaction } from './transaction.js';
 
 describe('V2 database lifecycle and constraints', () => {
@@ -59,12 +59,38 @@ describe('V2 database lifecycle and constraints', () => {
     damaged.close();
     upgradeContextActivationDatabase(path);
     upgradeContextActivationDatabase(path);
-    const reopened = openDatabase(path);
+    expect(() => openDatabase(path)).toThrow('INCOMPATIBLE');
+    upgradeWorldResourcesDatabase(path);
+    upgradeWorldResourcesDatabase(path);
+    const reopened = new DatabaseSync(path);
+    expect(reopened.prepare("SELECT resources_json FROM worlds WHERE id='w'").get()?.resources_json).toBeNull();
     try {
       expect(reopened.prepare('SELECT title,state,updated_at,context_activation_json FROM sessions').get()).toEqual({
         title: 'Keep', state: '{"gold":1}', updated_at: 2, context_activation_json: null,
       });
     } finally { reopened.close(); }
+  });
+
+  it('upgrades exact v22 files atomically, preserving VN sources and sibling capabilities on reopen', () => {
+    const path = file(), old = openDatabase(path);
+    const xml = '<vn title="captured"><custom>captured</custom></vn>';
+    const sibling = { actionSuggestions: { status: 'success', items: ['captured'] } };
+    const insert = old.prepare(`INSERT INTO runs(id,session_id,assistant_entry_id,status,capabilities_json,created_at,finished_at)
+      VALUES(?, 's', ?, 'completed', ?, 1, 2)`);
+    for (const [id, caps] of Object.entries({ a: { ...sibling, vn: { status: 'captured', rawXml: xml } }, b: sibling,
+      c: { vn: { status: 'invalid_tag' } } })) insert.run(id, id, JSON.stringify(caps));
+    old.exec('PRAGMA user_version=22');
+    old.close();
+    for (let i = 0; i < 2; i++) {
+      const current = openDatabase(path);
+      try {
+        expect(current.prepare('PRAGMA user_version').get()?.user_version).toBe(23);
+        expect(current.prepare('SELECT capabilities_json FROM runs ORDER BY id').all()
+          .map(row => JSON.parse(String(row.capabilities_json)))).toEqual([
+            { ...sibling, vn: { status: 'success', rawXml: xml } }, sibling, { vn: { status: 'invalid_tag' } },
+          ]);
+      } finally { current.close(); }
+    }
   });
 
   it('reopens persisted values without reseeding or mutating application content', () => {
@@ -77,7 +103,7 @@ describe('V2 database lifecycle and constraints', () => {
     finally { second.close(); }
   });
 
-  it.each(Array.from({ length: DATABASE_VERSION - 1 }, (_, index) => index + 1))('rejects previous V%s databases without modifying their data', version => {
+  it.each(Array.from({ length: 21 }, (_, index) => index + 1))('rejects previous V%s databases without modifying their data', version => {
     const path = file();
     const previous = openDatabase(path);
     previous.prepare('INSERT INTO app_settings(id,created_at,updated_at) VALUES(1,123,456)').run();
@@ -145,7 +171,7 @@ describe('V2 database lifecycle and constraints', () => {
     seedSession();
     expect(() => db.prepare('INSERT INTO presets(id,type,name,description,config_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('p2', 'narrative', 'Preset', null, '{}', 1, 1)).toThrow();
     expect(() => db.prepare('INSERT INTO presets(id,type,name,description,config_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('p2', 'narrative', 'Other', null, '[]', 1, 1)).toThrow();
-    db.prepare("INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at) VALUES('w','0.3','{}','World','[]','[]','{}',1,1)").run();
+    db.prepare("INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at) VALUES('w','0.4','{}','World','[]','[]','{}',1,1)").run();
     db.prepare("INSERT INTO world_tags VALUES('w','adventure',0)").run();
     db.prepare("INSERT INTO sessions(id,world_id,runtime_config,user_character_id,state,created_at,updated_at) VALUES('s','w',?,'traveler','{}',1,1)").run(
       JSON.stringify({ narrative_preset_id: 'p', api_model_config_id: 'm', reply_assist_preset_id: null, reply_assist_goal: '', font_size: 16 }));

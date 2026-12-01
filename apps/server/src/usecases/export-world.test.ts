@@ -37,6 +37,29 @@ afterEach(async () => {
 const input = () => ({ format: 'json' as const, bytes: Buffer.from(JSON.stringify(worldCardFixture())) });
 
 describe('export world use case', () => {
+  it('round-trips an ordered typed catalogue through ZIP, storage and export', async () => {
+    const source = worldCardFixture();
+    const resources = [
+      { id:'wind', type:'sound', asset:'sr-asset://assets/wind.ogg', prompt:'短风声' },
+      { id:'hall', type:'background', asset:'https://example.org/hall.webp', prompt:'晴天前堂' },
+    ];
+    const bytes = await zipBytes([
+      { name:'world.json', data:JSON.stringify({...source, data:{...source.data, resources}}) },
+      { name:'assets/wind.ogg', data:'test resource bytes' },
+    ]);
+    const imported = await importWorld({ format:'zip', bytes });
+    expect(services.worlds.require(imported.id).resources).toEqual(resources);
+    const result = await exportWorld(imported.id);
+    const files = await unzipBytes(new Uint8Array(await new Response(result.body).arrayBuffer()));
+    expect(JSON.parse(files['world.json']!.toString()).data.resources).toEqual(resources);
+    for (const invalid of [[resources[0],resources[0]], [{...resources[0],type:'background'}], [{...resources[0],asset:'file:///wind.ogg'}]]) {
+      await expect(importWorld({format:'json', bytes:Buffer.from(JSON.stringify({...source,data:{...source.data,resources:invalid}}))}))
+        .rejects.toThrow('INVALID_WORLD_CARD');
+    }
+    const missing = await zipBytes([{name:'world.json',data:JSON.stringify({...source,data:{...source.data,resources}})}]);
+    await expect(importWorld({format:'zip',bytes:missing})).rejects.toThrow('INVALID_WORLD_CARD');
+  });
+
   it('builds ZIP from current definition, tags and package while retaining the unchanged original', async () => {
     const raw = worldCardFixture();
     const original = await zipBytes([
@@ -53,7 +76,7 @@ describe('export world use case', () => {
     expect(Object.keys(entries).sort()).toEqual(['assets/scene.txt', 'world.json']);
     expect(entries['assets/scene.txt']!.toString()).toBe('current resource');
     const card = JSON.parse(entries['world.json']!.toString());
-    expect(card).toMatchObject({ spec_version: '0.3', data: {
+    expect(card).toMatchObject({ spec_version: '0.4', data: {
       name: '新的世界', tags: ['当前标签'], state: raw.data.state, extensions: { author_key: 'current' },
     } });
     expect(card).not.toHaveProperty('spec');
@@ -113,7 +136,7 @@ describe('export world use case', () => {
     expect(JSON.parse(entries['world.json']!.toString())).toEqual(source);
     const fields = {
       presentation,
-      characters: [{ ...source.data.characters[0]!, content: 'Model facts {{user.name}}', presentation }],
+      characters: [{ ...source.data.characters[0]!, prompt: 'Model facts {{user.name}}', presentation }],
       openings: [{ ...source.data.openings[0]!, presentation }],
       components: [{ id: 'Intro', component: 'export default () => null;' }],
       messageRender: { rules: [{ id: 'render', roles: ['assistant'], pattern: 'START',
@@ -128,7 +151,7 @@ describe('export world use case', () => {
       presentation, characters: fields.characters, openings: fields.openings, message_render: fields.messageRender,
     });
     expect(card.data).not.toHaveProperty('description');
-    expect(card.data.characters[0]).not.toHaveProperty('prompt');
+    expect(card.data.characters[0]).not.toHaveProperty('content');
     expect(card.data.characters[0]).not.toHaveProperty('description');
     expect(card.data.openings[0]).not.toHaveProperty('type');
     expect(card.data.openings[0]).not.toHaveProperty('component');

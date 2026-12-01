@@ -29,7 +29,7 @@ export async function compactHistory(
   signal: AbortSignal,
 ): Promise<CompactedContext> {
   if (signal.aborted) throw new AppError('RUN_STOPPED');
-  const plan = planContext(input, model, evaluateCandidate);
+  const plan = await planContext(input, model, evaluateCandidate);
   if (!plan.summary) return { compiled: plan.compiled };
   const result = await summarize({ messages: plan.summary.messages, maxTokens: plan.summary.maxTokens });
   if (signal.aborted) throw new AppError('RUN_STOPPED');
@@ -42,7 +42,7 @@ export async function compactHistory(
   };
   try {
     const retained = input.historyEntries.filter(entry => entry.type === 'message').slice(plan.summary.coveredCount);
-    const compiled = evaluateCandidate(retained, result.text);
+    const compiled = await evaluateCandidate(retained, result.text);
     return {
       compiled, summaryDraft,
       ...(compiled.estimatedInputTokens > compiled.inputBudget ? { failure: 'summary_capacity_exceeded' } : {}),

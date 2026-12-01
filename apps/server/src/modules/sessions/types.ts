@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 import type { JsonObject, JsonValue } from '../../infrastructure/database/connection.js';
 import type {
-  createSessionSchema, metricsSchema, runtimeConfigSchema, sessionListSchema, updateSessionSchema, narrativeStopReasonSchema,
+  createSessionSchema, metricsSchema, runtimeConfigSchema, sessionGroupPageSchema, sessionListSchema, updateSessionSchema, narrativeStopReasonSchema,
 } from './schema.js';
 
 export type RequestMetrics = z.infer<typeof metricsSchema>;
@@ -16,6 +16,14 @@ export type SessionEntry = {
   timestamp: number; payload: JsonObject; state: JsonValue[] | null; extData: JsonObject;
   status: 'complete' | 'partial' | null; createdAt: number; updatedAt: number;
 } & ({ type: 'message'; role: 'user' | 'assistant' } | { type: 'compaction'; role: null });
+
+export type SessionGroupOptions = z.infer<typeof sessionGroupPageSchema>;
+export type WorldSessionGroup = {
+  worldId: string;
+  lastSessionUpdatedAt: number;
+  sessionCount: number;
+  sessions: Pick<Session, 'id' | 'title' | 'updatedAt'>[];
+};
 
 export type SessionPage = { items: Session[]; hasMore: boolean };
 

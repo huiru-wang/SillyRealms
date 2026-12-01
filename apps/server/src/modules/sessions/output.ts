@@ -86,9 +86,15 @@ export function readCharacterSpriteOutput(value: unknown): CharacterSpriteOutput
   return parsed.success ? parsed.data : null;
 }
 
+const vnEnvelopeSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('success'), rawXml: z.string().min(1) }).strict(),
+  z.object({ status: z.enum(['invalid_tag', 'processing_error']) }).strict(),
+]);
+
 export const narrativeOutputSchema = z.object({
   stateUpdate: stateUpdateOutputSchema,
   actionSuggestions: actionSuggestionsOutputSchema,
+  vn: vnEnvelopeSchema.optional(),
   characterSprite: characterSpriteOutputSchema.optional(),
 }).strict();
 
@@ -100,6 +106,7 @@ export const storedNarrativeOutputSchema = narrativeOutputSchema.extend({
   actionSuggestions: actionSuggestionsOutputSchema.catch({
     status: 'processing_error', items: [], errors: [{ errorCode: 'ACTION_SUGGESTIONS_STORED_RESULT_INVALID' }],
   }),
+  vn: vnEnvelopeSchema.catch({ status: 'processing_error' }).optional(),
   characterSprite: characterSpriteOutputSchema.catch({
     status: 'processing_error', items: [], errors: [{ errorCode: 'CHARACTER_SPRITE_STORED_RESULT_INVALID' }],
   }).optional(),

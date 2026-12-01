@@ -6,6 +6,8 @@ const styles = `
   position: absolute; z-index: 1; inset: 0 0 calc(var(--sr-composer-inset, 0px) + 12px);
   pointer-events: none;
 }
+/* Compose with a reading pane even when a world places its sprite layer outside the pane. */
+body:has(.sr-reading-pane[data-vn-playing]) .sr-sprite-area { display:none; }
 .sr-sprite-viewer {
   position: absolute; right: 8px; bottom: 0; transform-origin: bottom right;
   max-width: min(27%, 220px); pointer-events: none;

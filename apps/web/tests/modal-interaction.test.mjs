@@ -66,3 +66,12 @@ test('cleanup preserves an inert root owned by an outer dialog',t=>{
   const dispose=activateModal(x.doc,()=>x.panel,()=>x.close,()=>{});
   dispose();assert.equal(x.root.inert,true);
 });
+
+test('only the top modal owns Escape and the root stays inert until the last close',t=>{
+ const x=fixture(t);let outer=0,inner=0;
+ const closeOuter=activateModal(x.doc,()=>x.panel,()=>x.close,()=>outer++);
+ const closeInner=activateModal(x.doc,()=>x.frame,()=>x.frame,()=>inner++);
+ x.key('Escape');assert.equal(outer,0);assert.equal(inner,1);assert.equal(x.panel.inert,true);
+ closeInner();assert.equal(x.panel.inert,false);assert.equal(x.root.inert,true);assert.equal(x.doc.activeElement,x.close);
+ x.key('Escape');assert.equal(outer,1);closeOuter();assert.equal(x.root.inert,false);assert.equal(x.doc.activeElement,x.trigger);
+});

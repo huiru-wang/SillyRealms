@@ -103,6 +103,8 @@ const styles = `.sr-loading-text { position: relative; display: inline-block; ma
 }
 .sr-story .sr-reasoning[open] > summary::after { transform: rotate(135deg); }
 .sr-story .sr-reasoning summary:hover { color: var(--_story-text); }
+.sr-story .sr-reasoning .sr-loading-text { color: inherit; }
+.sr-story .sr-reasoning .sr-loading-shine { color: var(--_story-text); }
 .sr-story .sr-reasoning :is(summary, .sr-reasoning-content):focus-visible {
   outline: 2px solid var(--_story-focus); outline-offset: 2px;
 }
@@ -170,7 +172,7 @@ function Reasoning({ text, live }: { text: string; live: boolean }) {
       following.current = true;
       el.scrollTop = live ? el.scrollHeight : 0;
     }}>
-      <summary>{live ? '思考中' : '思考完成'}</summary>
+      <summary>{live ? waitingText('思考中') : '思考完成'}</summary>
       <div ref={viewport} tabIndex={0} className="sr-reasoning-content" onScroll={event => {
         const el = event.currentTarget;
         following.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 2;

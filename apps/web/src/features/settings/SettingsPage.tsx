@@ -1,13 +1,15 @@
+import {useNotify} from '../../components/ui/Notifications';
 import {useEffect,useRef,useState} from 'react';
 import {useTranslation} from 'react-i18next';
-import {useOutletContext} from 'react-router-dom';
-import {Check,MonitorCog,SlidersHorizontal} from 'lucide-react';
+import {MonitorCog,SlidersHorizontal} from 'lucide-react';
 import {Panel} from '../../components/ui/Field';
 import {Button} from '../../components/ui/Button';
-import {Select} from '../../components/ui/Select';
+import {SelectField} from '../../components/ui/SelectField';
 import {Range} from '../../components/ui/Range';
 import {PageHeader} from '../../components/ui/PageHeader';
-import type {Theme} from '../../hooks/useTheme';
+import {currentLocale} from '../../i18n/instance.ts';
+import {useTheme} from '../../hooks/useTheme';
+import {themeOptions} from '../../styles/theme';
 import {ErrorNotice,Loading} from '../../app/ui';
 import {useManagement,type AppSettings} from '../../app/ManagementData';
 import {usePagedResource} from '../../data';
@@ -20,13 +22,15 @@ import {DEFAULT_LOCALE,SUPPORTED_LOCALES,isAppLocale,languageNames} from '@silly
 type Defaults=Pick<AppSettings,'defaultPresetId'|'defaultApiModelConfigId'|'defaultReplyAssistPresetId'>;
 const defaults=(value:AppSettings):Defaults=>({defaultReplyAssistPresetId:value.defaultReplyAssistPresetId,defaultPresetId:value.defaultPresetId,defaultApiModelConfigId:value.defaultApiModelConfigId});
 export function SettingsPage(){
+ const notify=useNotify();
  const {t}=useTranslation('settings');
- const {theme,toggleTheme}=useOutletContext<{theme:Theme;toggleTheme:()=>void}>();
+ const themeLocale=currentLocale();
+ const {theme,chooseTheme}=useTheme();
  const {settings,saveSettings,saveLocale,localeSaving,modelsRevision,
   coverMosaicDensity,setCoverMosaicDensity,saveCoverMosaicDensity,coverMosaicSaving,coverMosaicError}=useManagement();
  const presets=usePresetStore(),models=usePagedResource<ModelConfig>('v1/api-model-configs?limit=100',modelsRevision,true);
  const [baseline,setBaseline]=useState<Defaults|null>(null),[draft,setDraft]=useState<Defaults|null>(null);
- const [saving,setSaving]=useState(false),[saved,setSaved]=useState(false),[error,setError]=useState<unknown>(null);
+ const [saving,setSaving]=useState(false);
  const pending=useRef(false);
  const dirty=JSON.stringify(baseline)!==JSON.stringify(draft);
  useEffect(()=>{if(settings.value&&!dirty){const value=defaults(settings.value.item);setBaseline(value);setDraft(value);}},[settings.value,dirty]);
@@ -37,31 +41,30 @@ export function SettingsPage(){
   if(draft.defaultPresetId!==baseline.defaultPresetId)patch.defaultPresetId=draft.defaultPresetId;
   if(draft.defaultApiModelConfigId!==baseline.defaultApiModelConfigId)patch.defaultApiModelConfigId=draft.defaultApiModelConfigId;
   if(!Object.keys(patch).length)return;
-  pending.current=true;setSaving(true);setError(null);setSaved(false);
-  try{const next=defaults(await saveSettings(patch));setBaseline(next);setDraft(next);setSaved(true);}
-  catch(reason){setError(reason);}
+  pending.current=true;setSaving(true);
+  try{const next=defaults(await saveSettings(patch));setBaseline(next);setDraft(next);notify({key:'settings:defaultsSaved'});}
+  catch(reason){notify({error:reason});}
   finally{pending.current=false;setSaving(false);}
  };
- const set=(patch:Partial<Defaults>)=>{setDraft(current=>current?{...current,...patch}:current);setSaved(false);};
+ const set=(patch:Partial<Defaults>)=>{setDraft(current=>current?{...current,...patch}:current);};
  const changeLanguage=async(value:string)=>{
   if(!isAppLocale(value)||localeSaving||value===settings.value?.item.locale)return;
-  setError(null);setSaved(false);
-  try{await saveLocale(value);}catch(reason){setError(reason);}
+  try{await saveLocale(value);}catch(reason){notify({error:reason});}
  };
- return <main className="page settings-page">
-  <PageHeader title={t('title')} description={t('description')}/>
+ return <section className="page settings-page">
+  <PageHeader title={t('title')}/>
   {settings.error&&<ErrorNotice message={settings.error} onRetry={settings.reload}/>}
-  {!!error&&<ErrorNotice message={error}/>}
-  {saved&&<div className="preset-save-ok" role="status"><Check size={16}/>{t('defaultsSaved')}</div>}
   <div className="settings-stack">
    <Panel className="settings-group"><div className="settings-group-title"><span className="settings-group-icon"><MonitorCog size={18}/></span><h2>{t('appearance')}</h2></div>
-    <label className="settings-row"><span className="settings-row-label"><strong>{t('language')}</strong></span>
-     <Select aria-label={t('language')} value={settings.value?.item.locale??DEFAULT_LOCALE} disabled={!settings.value||localeSaving||saving} onChange={event=>void changeLanguage(event.target.value)}>
+    <SelectField fieldClassName="settings-row" labelClassName="settings-select-label" label={t('language')} value={settings.value?.item.locale??DEFAULT_LOCALE} disabled={!settings.value||localeSaving||saving} onChange={event=>void changeLanguage(event.target.value)}>
       {SUPPORTED_LOCALES.map(locale=><option key={locale} value={locale}>{languageNames[locale]}</option>)}
-     </Select>
-    </label>
+     </SelectField>
     {localeSaving&&<span role="status">{t('savingLanguage')}</span>}
-    <label className="settings-row settings-theme-row"><span className="settings-row-label"><strong>{t('theme')}</strong></span><Select aria-label={t('theme')} value={theme} onChange={event=>{if(event.target.value!==theme)toggleTheme();}}><option value="light">{t('light')}</option><option value="dark">{t('dark')}</option></Select></label>
+    <SelectField id="settings-theme" fieldClassName="settings-row" labelClassName="settings-select-label"
+      label={t('theme')} value={theme??''} onChange={event=>chooseTheme(event.target.value)}>
+      {theme&&!themeOptions.some(({definition})=>definition.id===theme)&&<option value={theme} data-swatches={['var(--canvas)','var(--selection-bg)','var(--accent)']} disabled>{theme}</option>}
+      {themeOptions.map(({definition,names})=><option key={definition.id} value={definition.id} data-swatches={[definition.colors?.canvas,definition.colors?.['selection-bg'],definition.colors?.accent]}>{names[themeLocale]}</option>)}
+    </SelectField>
     <div className="settings-row">
      <label className="settings-row-label" htmlFor="settings-mosaic-density"><strong>{t('mosaicDensity')}</strong></label>
      <div className={styles.mosaicControl} aria-busy={coverMosaicSaving}>
@@ -80,19 +83,18 @@ export function SettingsPage(){
     {presets.replyCatalog.error&&<ErrorNotice message={presets.replyCatalog.error} onRetry={presets.replyCatalog.reload}/>}
     {models.error&&<ErrorNotice message={models.error} onRetry={models.reload}/>}
     {!draft?(settings.loading?<Loading text={t('loading')}/>:null):<div className="settings-rows">
-     <label className="settings-row"><span className="settings-row-label"><strong>{t('sessions:narrativePreset')}</strong></span><Select aria-label={t('sessions:narrativePreset')} disabled={saving||localeSaving} value={draft.defaultPresetId??''} onChange={event=>set({defaultPresetId:event.target.value||null})}>
+     <SelectField fieldClassName="settings-row" labelClassName="settings-select-label" label={t('sessions:narrativePreset')} disabled={saving||localeSaving} value={draft.defaultPresetId??''} onChange={event=>set({defaultPresetId:event.target.value||null})}>
       <option value="">{t('unset')}</option>{draft.defaultPresetId&&!presets.presets.some(p=>p.id===draft.defaultPresetId)&&<option value={draft.defaultPresetId}>{t('currentPreset')}</option>}{presets.presets.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
-     </Select></label>
-     <label className="settings-row"><span className="settings-row-label"><strong>{t('sessions:assistPreset')}</strong></span>
-      <Select aria-label={t('sessions:assistPreset')} value={draft.defaultReplyAssistPresetId??''} disabled={saving||localeSaving} onChange={event=>set({defaultReplyAssistPresetId:event.target.value||null})}>
+     </SelectField>
+     <SelectField fieldClassName="settings-row" labelClassName="settings-select-label" label={t('sessions:assistPreset')} value={draft.defaultReplyAssistPresetId??''} disabled={saving||localeSaving} onChange={event=>set({defaultReplyAssistPresetId:event.target.value||null})}>
        <option value="">{t('unset')}</option>{presets.replyPresets.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
-      </Select></label>
-     <label className="settings-row"><span className="settings-row-label"><strong>{t('defaultModel')}</strong></span><Select aria-label={t('defaultModel')} disabled={saving||localeSaving} value={draft.defaultApiModelConfigId??''} onChange={event=>set({defaultApiModelConfigId:event.target.value||null})}>
+      </SelectField>
+     <SelectField fieldClassName="settings-row" labelClassName="settings-select-label" label={t('defaultModel')} disabled={saving||localeSaving} value={draft.defaultApiModelConfigId??''} onChange={event=>set({defaultApiModelConfigId:event.target.value||null})}>
       <option value="">{t('unset')}</option>{draft.defaultApiModelConfigId&&!models.page?.items.some(m=>m.id===draft.defaultApiModelConfigId)&&<option value={draft.defaultApiModelConfigId}>{t('currentModel')}</option>}{models.page?.items.map(m=><option key={m.id} value={m.id}>{m.name} · {m.modelId}</option>)}
-     </Select></label>
+     </SelectField>
      <div className="settings-row settings-row-action"><Button variant="primary" loading={saving} disabled={!dirty||localeSaving} onClick={()=>void save()}>{t('saveDefaults')}</Button></div>
     </div>}
    </Panel>
   </div>
- </main>;
+ </section>;
 }

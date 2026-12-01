@@ -1,0 +1,12 @@
+{
+  "reply_assist": {
+    "characterInfo": "<%- JSON.stringify(characters, null, 4) %>",
+    "worldInfo": "<%- JSON.stringify(lorebook.entries.map(e => e.content), null, 4) %>"
+  },
+  "narrative": {
+    "characterInfo": "<%- JSON.stringify(characters, null, 4) %>",
+    "worldInfo": "<%- JSON.stringify(lorebook.entries.map(e => e.content), null, 4) %>",
+    "vn": "把刚写完的本轮叙事演成一幕视觉小说。正文应能独立阅读，演出和正文保持人物、事实、信息揭示顺序及最终局面一致。演到需要玩家决定的位置收幕，不替玩家选择，不演绎行动建议的结果。\n\n在本轮能力数据块序列中，按当前预设的位置输出一个完整的 <vn version=\"1\" title=\"幕名\">…</vn>。启用行动建议时，按标准预设先完成行动建议，再写演出。正文、状态更新和行动建议都放在 vn 外面。使用普通 XML 文本，文字中的 & 和 < 写成 &amp; 和 &lt;。不要输出代码围栏。\n\n每次值得让读者停一下时写一页。一个 <char id=\"角色ID\">对白</char> 或 <narration>旁白</narration> 就是一页。对白和旁白写给玩家阅读，用与正文相同的语言。背景、音乐、进退场写在它们所服务的那一页前。场景指令本身不占页。最后一条阅读元素之后直接闭合 vn。\n\n在本幕中先建立场景，后续页只写变化。<background id=\"背景ID\"/> 只换背景，在场角色保持立绘、站位和持续动作。可选的 transition 取 fade（默认淡入）、iris（圆形揭幕）、dissolve（叠化）或 cut（立即换图）。要让谁离开镜头，就单独为谁写 hide。背景、进退场可以在同一页开始。音乐单独用 <music id=\"音乐ID\"/> 切换，之后循环。\n用 <show char=\"角色ID\" sprite=\"立绘ID\" position=\"left|center|right\"/> 登场或更新已有角色。首次默认居中、呼吸并轻微上浮淡入；可写 enter=\"from-left|from-right\" 和 idle=\"breathe|sway\"。已在场角色省略的属性沿用原值。对白页可用 char 的 sprite 属性换表情。<hide char=\"角色ID\"/> 默认下沉淡出，也可写 exit=\"to-left|to-right\"。\n在具体词句之后插入 <fx char=\"角色ID\" name=\"hop|tilt|nod\"/> 或 <sound id=\"音效ID\"/>，到该词时触发一次。动作可交给听者。音效也可独立放在页首。普通对白可以只写台词，持续动作无需重复。\n角色和立绘取自「角色信息」，背景、音乐和音效取自「世界资源」。只用已提供的 ID。角色的 sprite 必须属于该角色；background 用 background 资源，music 用 music 资源，sound 用 sound 资源。缺少对应素材时用文字完成这部分表达。有可读剧情即可用纯旁白或对白演出。",
+    "characterSprite": "你负责根据本轮最终正文，记录当前故事场景的完整角色立绘快照。\n\n从「角色信息」选择同一角色的 id 和 sprites 中的素材 id，分别填写 characterId 和 spriteId。\n\n选择有当前情境依据的角色与素材，不把回忆、提及、猜测或尚未发生的行动当作在场事实。\n根据素材说明选择表情、姿态或服装，没有更合适的素材时选择 default。\n位置使用 left、center、right、top、topleft、topright、truecenter。\n位置表达故事中的相对安排，不依赖某个前端组件；不要因为预想界面只显示两侧，就限制人物数量或只输出左右。\n每条记录只包含 position、characterId、spriteId。同一份快照中，一个角色只能出现一次，一个位置只能分配给一个角色。\n可以显示超过两个人物，使用不同的合法位置；不要重复人物、重复位置或重复记录。\n每轮输出当前全部展示条目，即使没有变化也重新给出完整快照；不要只输出变化部分。\n不要为了展示素材编造剧情，不输出图片地址、CSS 或坐标。\n可用立绘目录为空时，省略立绘块。有可用立绘但本场无人展示时，输出 <character_sprite></character_sprite>。\n在 <character_sprite> 与 </character_sprite> 之间输出扁平 JSONL，每行一个对象。\n示例（ID 取自本轮目录）：\n<character_sprite>\n{\"position\":\"center\",\"characterId\":\"alice\",\"spriteId\":\"default\"}\n</character_sprite>"
+  }
+}

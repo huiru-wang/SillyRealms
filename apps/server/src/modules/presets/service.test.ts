@@ -5,7 +5,7 @@ import { loadInitialData } from '../../infrastructure/initial-data/catalog.js';
 import { ModelService } from '../models/service.js';
 import { SettingsService } from '../settings/service.js';
 import { PresetService, capabilityEnabled, type CreatePresetInput } from './service.js';
-import { narrativePreset as preset } from '../../testing/fixtures.js';
+import { promptNode, narrativePreset as preset } from '../../testing/fixtures.js';
 
 let db: DatabaseSync;
 let presets: PresetService;
@@ -25,16 +25,16 @@ describe('typed preset persistence', () => {
     const template = presets.getDefault();
     expect(template).toMatchObject({
       type: 'narrative', name: '标准叙事',
-      config: { schemaVersion: 3, contextStrategy: { maxContextTokens: 65536, maxOutputTokens: 4096 } },
+      config: { schemaVersion: 4, contextStrategy: { maxContextTokens: 65536, maxOutputTokens: 4096 } },
     });
-    template.config.nodes[0]!.prompt = 'changed by caller';
-    expect(presets.getDefault().config.nodes[0]!.prompt).not.toBe('changed by caller');
+    promptNode(template.config.nodes, 'main').prompt = 'changed by caller';
+    expect(promptNode(presets.getDefault().config.nodes, 'main').prompt).not.toBe('changed by caller');
     expect(presets.list()).toEqual([]);
     const first = presets.require(presets.ensureBuiltins());
     expect(first.id).toBe('sr-default-preset');
     for (const installed of [first, presets.require(presets.defaultReplyAssistId!)]) {
       for (const config of [installed.config, presets.getDefault(installed.type).config]) {
-        expect(config.nodes.find(node => node.id === 'characterInfo')?.prompt).toBe('{{characters}}');
+        expect(promptNode(config.nodes, 'characterInfo').prompt).toBe('<%- JSON.stringify(characters.map(({ id, name, prompt }) => ({ id, name, prompt })), null, 4) %>');
       }
     }
     const changed = presets.update(first.id, { name: 'My saved default' });
@@ -42,20 +42,11 @@ describe('typed preset persistence', () => {
     expect(presets.list()).toHaveLength(1);
   });
 
-  it('removes obsolete input limits from installed assist presets and keeps their bindings', () => {
-    presets.ensureBuiltins();
-    const id = presets.defaultReplyAssistId!;
-    const previous = presets.require(id, 'reply_assist');
-    db.prepare("UPDATE presets SET config_json=json_set(config_json, '$.contextStrategy.maxContextTokens', 12000) WHERE id=?").run(id);
-    presets.ensureBuiltins();
-    const current = presets.require(id, 'reply_assist');
-    expect(current).toEqual({ ...previous, revision: previous.revision + 1, updatedAt: current.updatedAt });
-    expect(current.config.contextStrategy).not.toHaveProperty('maxContextTokens');
-    presets.ensureBuiltins();
-    expect(presets.require(id)).toEqual(current);
-    expect(presets.toDocument(current).config.contextStrategy).toEqual(current.config.contextStrategy);
-    const invalid = { ...current.config, contextStrategy: { ...current.config.contextStrategy, maxContextTokens: 12000 } };
-    expect(() => presets.update(id, { config: invalid })).toThrow();
+  it('rejects an installed v3 preset without converting its stored config', () => {
+    const id = presets.ensureBuiltins();
+    db.prepare("UPDATE presets SET config_json=json_set(config_json, '$.schemaVersion', 3) WHERE id=?").run(id);
+    expect(() => presets.ensureBuiltins()).toThrow(id);
+    expect(() => presets.require(id)).toThrow();
   });
 
   it('uses the manifest-selected portable document for both its template and its installed record', () => {
@@ -191,7 +182,7 @@ describe('typed preset persistence', () => {
   it('permits custom nodes between required nodes while enforcing flat, ordered system nodes', () => {
     const valid = preset();
     valid.config.nodes.splice(2, 0, {
-      id: 'extra', name: 'Extra', kind: 'text', role: 'assistant', enabled: false, prompt: '{{lorebook.entries[*].content}}',
+      id: 'extra', name: 'Extra', kind: 'custom', role: 'assistant', enabled: false, prompt: '{{lorebook.entries[*].content}}',
     });
     expect(presets.create(valid).config.nodes[2]?.id).toBe('extra');
 
@@ -200,7 +191,7 @@ describe('typed preset persistence', () => {
     expect(() => presets.create(unordered)).toThrow(/顺序/);
 
     const disabled = preset('Disabled');
-    disabled.config.nodes[0]!.enabled = false;
+    promptNode(disabled.config.nodes, 'main').enabled = false;
     expect(() => presets.create(disabled)).toThrow(/必须启用/);
 
     const duplicate = preset('Duplicate');
@@ -213,28 +204,17 @@ describe('typed preset persistence', () => {
   });
 
   it('validates template syntax and accepts repeated references and escaped literals', () => {
-    const unknown = preset('Unknown');
-    unknown.config.nodes[0]!.prompt = '{{not.allowed}}';
-    expect(() => presets.create(unknown)).toThrow(/未知系统变量/);
-    for (const variable of ['persona.content', 'persona.prompt', 'characters.content', 'characters.prompts', 'characterSprite.catalog', 'characters.sprites.catalog']) {
-      const old = preset('Deprecated ' + variable);
-      old.config.nodes[0]!.prompt = '{{' + variable + '}}';
-      expect(() => presets.create(old)).toThrow(/未知系统变量|角色路径无效/);
-    }
     const current = preset('Current role content');
-    current.config.nodes[0]!.prompt = '{{user.id}} / {{characters[*].content}}';
-    expect(presets.create(current).config.nodes[0]!.prompt).toBe(current.config.nodes[0]!.prompt);
+    promptNode(current.config.nodes, 'main').prompt = '<%- user.id %> / <%- characters.map(c => c.prompt).join() %>';
+    expect(promptNode(presets.create(current).config.nodes, 'main').prompt).toBe(promptNode(current.config.nodes, 'main').prompt);
     const unfinished = preset('Unfinished');
-    unfinished.config.nodes[0]!.prompt = '{{world.lore';
-    expect(() => presets.create(unfinished)).toThrow(/缺少结束标记/);
+    promptNode(unfinished.config.nodes, 'main').prompt = '<% if (true) {';
+    expect(() => presets.create(unfinished)).toThrow();
     const misplaced = preset('Misplaced');
-    misplaced.config.nodes[0]!.prompt = '{{user.input}}';
+    promptNode(misplaced.config.nodes, 'main').prompt = '<%- user.input %>';
     expect(presets.create(misplaced).config.nodes).toEqual(misplaced.config.nodes);
-    const duplicated = preset('Duplicated');
-    duplicated.config.nodes.find(node => node.id === 'chatHistory')!.prompt = '{{context.messages}}{{context.messages}}';
-    expect(presets.create(duplicated).config.nodes).toEqual(duplicated.config.nodes);
     const literal = preset('Literal');
-    literal.config.nodes[0]!.prompt = '\\{{unknown.literal}}';
+    promptNode(literal.config.nodes, 'main').prompt = '\\{{unknown.literal}}';
     expect(presets.create(literal).name).toBe('Literal');
   });
 
@@ -301,16 +281,16 @@ describe('model configurations and application defaults', () => {
 describe('declared postprocess prompt resolution', () => {
   it('provides explicit default nodes and variables without hardcoding capabilities into main', () => {
     const config = presets.require(presets.ensureBuiltins()).config;
-    const prompts = Object.fromEntries(config.nodes.map(node => [node.id, node.prompt]));
-    const facts = config.nodes.find(node => node.id === 'worldState')!;
+    const prompts = Object.fromEntries(config.nodes.filter(node => node.kind !== 'context').map(node => [node.id, node.prompt]));
+    const facts = promptNode(config.nodes, 'worldState');
     expect(facts).toMatchObject({ kind: 'system', enabled: true });
-    expect(facts.prompt).toContain('【消息状态】\n{{state.message}}');
+    expect(facts.prompt).toContain('【消息状态】\n<%- JSON.stringify(state.message, null, 4) %>');
     expect(prompts.stateUpdate).not.toContain('{{');
     expect(prompts.actionSuggestions).toContain('优先生成三个');
-    expect(prompts.characterSprite).toContain('sprites 中的素材 id');
+    expect(prompts.characterSprite).toContain('spriteId 填资源的 id');
     expect(config.nodes.filter(node => node.kind === 'postprocess').map(node => node.id))
-      .toEqual(['stateUpdate', 'actionSuggestions', 'characterSprite']);
-    const main = config.nodes.find(node => node.id === 'main')!.prompt;
+      .toEqual(['stateUpdate', 'actionSuggestions', 'vn', 'characterSprite']);
+    const main = promptNode(config.nodes, 'main').prompt;
     expect(main).toContain('本轮实际构建的能力');
     expect(main).not.toMatch(/state_update|action_suggestions|character_sprite/);
   });
@@ -319,8 +299,8 @@ describe('declared postprocess prompt resolution', () => {
     const current = presets.require(presets.ensureBuiltins());
     const config = structuredClone(current.config);
     config.nodes = config.nodes.filter(node => node.id !== 'stateUpdate');
-    config.nodes.find(node => node.id === 'actionSuggestions')!.enabled = false;
-    config.nodes.find(node => node.id === 'characterSprite')!.prompt = 'Custom {{characters[*].sprites[*]}}';
+    promptNode(config.nodes, 'actionSuggestions').enabled = false;
+    promptNode(config.nodes, 'characterSprite').prompt = 'Custom {{characters[*].sprites[*]}}';
     const stored = presets.update(current.id, { config }, current.revision)!;
     const before = structuredClone(stored);
     expect(capabilityEnabled(stored.config, 'stateUpdate')).toBe(false);
@@ -332,43 +312,57 @@ describe('declared postprocess prompt resolution', () => {
 
   it('rejects legacy variables rather than migrating them and preserves escaped literals', () => {
     const document = presets.toDocument(preset());
-    const node = document.config.nodes[0]!;
-    node.prompt = '{{ state.entries }}';
-    expect(() => presets.importDocument(document)).toThrow('状态变量路径无效');
+    const node = promptNode(document.config.nodes, 'main');
+    node.prompt = '<% if ( %>';
+    expect(() => presets.importDocument(document)).toThrow();
     node.prompt = String.raw`literal \{{state.entries}} and {{state.message}}`;
     const imported = presets.importDocument(document);
-    expect(presets.toDocument(imported).config.nodes[0]!.prompt).toBe(node.prompt);
+    expect(promptNode(presets.toDocument(imported).config.nodes, 'main').prompt).toBe(node.prompt);
     node.prompt = '{{state.session[\"人设\"].value.姓名}}';
-    expect(presets.toDocument(presets.importDocument(document)).config.nodes[0]!.prompt).toBe(node.prompt);
-    node.prompt = '{{state.session.人设..姓名}}';
-    expect(() => presets.importDocument(document)).toThrow('状态变量路径无效');
+    expect(promptNode(presets.toDocument(presets.importDocument(document)).config.nodes, 'main').prompt).toBe(node.prompt);
+    node.prompt = '<%- state.session..name %>';
+    expect(() => presets.importDocument(document)).toThrow();
   });
 
   it.each(['stateUpdate', 'actionSuggestions', 'characterSprite'] as const)('stores a blank %s prompt independently of enablement', id => {
     const config = presets.getDefault().config;
-    const node = config.nodes.find(node => node.id === id)!;
+    const node = promptNode(config.nodes, id);
     node.prompt = ' \n\t';
-    expect(presets.create({ ...preset('Enabled'), config }).config.nodes.find(item => item.id === id)?.prompt).toBe(node.prompt);
+    expect(promptNode(presets.create({ ...preset('Enabled'), config }).config.nodes, id).prompt).toBe(node.prompt);
     expect(capabilityEnabled(config, id)).toBe(true);
     node.enabled = false;
-    expect(presets.create({ ...preset(), config }).config.nodes.find(item => item.id === id)?.prompt).toBe(node.prompt);
+    expect(promptNode(presets.create({ ...preset(), config }).config.nodes, id).prompt).toBe(node.prompt);
     expect(capabilityEnabled(config, id)).toBe(false);
   });
 
-  it.each(['stateUpdate', 'main', 'worldState', 'actionSuggestions', 'characterSprite'])('rejects an unknown state selector in %s on save and import', id => {
+  it.each(['stateUpdate', 'main', 'worldState', 'actionSuggestions', 'characterSprite'])('rejects malformed JavaScript in %s on save and import', id => {
     const value = presets.getDefault();
-    value.config.nodes.find(node => node.id === id)!.prompt = '{{state.update.message}}';
-    expect(() => presets.create(value)).toThrow('状态变量路径无效');
+    promptNode(value.config.nodes, id).prompt = '<%- state..message %>';
+    expect(() => presets.create(value)).toThrow();
     const document = presets.toDocument(presets.getDefault());
-    document.config.nodes.find(node => node.id === id)!.prompt = '{{state.update.message}}';
-    expect(() => presets.importDocument(document)).toThrow('状态变量路径无效');
+    promptNode(document.config.nodes, id).prompt = '<%- state..message %>';
+    expect(() => presets.importDocument(document)).toThrow();
   });
 
-  it.each(['{{user.input}}', '{{context.messages}}', '{{context.messages[0]}}'])('accepts conversational material in all nodes on save and import: %s', prompt => {
+  it('accepts user input in every prompt node on save and import', () => {
     const config = presets.getDefault().config;
-    for (const node of config.nodes) node.prompt = prompt;
+    for (const node of config.nodes) if (node.kind !== 'context') node.prompt = '<%- user.input %>';
     const saved = presets.create({ ...preset(), config });
     expect(presets.importDocument(presets.toDocument(saved)).config.nodes).toEqual(saved.config.nodes);
+  });
+
+  it.each(['narrative', 'reply_assist'] as const)('enforces the read-only context contract for %s documents', type => {
+    const doc = presets.toDocument(presets.getDefault(type));
+    const nodes = doc.config.nodes;
+    const others = nodes.filter(n => n.kind !== 'context');
+    const replace = (node: unknown) => nodes.map(n => n.kind === 'context' ? node : n);
+    for (const invalid of [others, [...nodes, {id:'context',kind:'context'}], [{id:'context',kind:'context'}, ...others],
+      ...Object.entries({prompt:'', role:'system', name:'Context', enabled:true}).map(([key,value]) =>
+        replace({id:'context',kind:'context',[key]:value})),
+      replace({id:'elsewhere',kind:'context'}), replace({id:'context',kind:'custom',name:'Context',role:'system',enabled:true,prompt:''}),
+      [...nodes,{id:'extra',kind:'text',name:'Extra',role:'system',enabled:true,prompt:''}],
+    ]) expect(() => presets.importDocument({...doc,config:{...doc.config,nodes:invalid}})).toThrow();
+    expect(presets.importDocument(doc).config.nodes).toEqual(nodes);
   });
 
   it('round-trips the configured capability order', () => {

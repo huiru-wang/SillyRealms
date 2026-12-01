@@ -50,15 +50,16 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 
 `messages` 按顺序包含本轮普通消息。开场轮可以只有助手消息，生成中或中止的轮次可以只有玩家消息。每条 `Message` 有 `id`、`timestamp`、`role`、`content`、`status`。玩家消息为 `complete`，助手消息为 `complete` 或 `partial`，可包含 `reasoning_content` 和 `tool_calls`。每个 `ToolCall` 有 `index`、`id`、`type: 'function'` 及 `function: { name, arguments }`，其中 arguments 是字符串。
 
-`RunCapabilities` 的三个结果均为可选字段。绘制历史某一轮时直接读取该轮的结果。即使轮次为 `completed`，仍须分别检查所需能力的 status。
+`RunCapabilities` 的各项结果均为可选字段。绘制历史某一轮时直接读取该轮的结果。即使轮次为 `completed`，仍须分别检查所需能力的 status。
 
 | 字段 | 结果 | 可能的 status |
 | --- | --- | --- |
 | `stateUpdate` | `updates` 按行保留成功和失败记录 | `no_updates`、`success`、`partial_success`、`invalid_updates`、`invalid_tag`、`processing_error` |
 | `actionSuggestions` | `items` 保存有效建议文本 | `no_suggestions`、`success`、`partial_success`、`invalid_tag`、`invalid_json`、`invalid_suggestions`、`processing_error` |
 | `characterSprite` | `items` 保存这一条助手消息的立绘及其资源引用 | `success`、`partial_success`、`invalid_items`、`invalid_tag`、`processing_error` |
+| `vn` | 捕获成功时保存 `rawXml`，可传给官方 VisualNovel 的 xml 属性 | `success`、`invalid_tag`、`processing_error` |
 
-三个结果均可带 `errors`，每项有 `errorCode`，立绘诊断还可带 `line`。状态更新成功行有 `status: 'success'`、`path`、`value` 和可选的 `reason`。失败行的 status 为 `invalid_json`、`invalid_update`、`invalid_path`、`invalid_value` 或 `processing_error`，可按行读取已有的 `errorCode`、`statePath`、`rulePath` 等诊断。
+前三种结果均可带 `errors`，每项有 `errorCode`，立绘诊断还可带 `line`。状态更新成功行有 `status: 'success'`、`path`、`value` 和可选的 `reason`。失败行的 status 为 `invalid_json`、`invalid_update`、`invalid_path`、`invalid_value` 或 `processing_error`，可按行读取已有的 `errorCode`、`statePath`、`rulePath` 等诊断。
 
 `RunUsage.knownUsage` 汇总 inputTokens、outputTokens、totalTokens、cacheReadTokens、cacheWriteTokens。`recordedRequestCount` 是已记录请求数，`unknownUsageRequestCount` 是其中用量未知的请求数。
 
@@ -78,7 +79,7 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 
 `setDraft(text)` 只替换本 frame 的草稿，允许空串。调用者可等待结果：成功为 `{ ok: true }`，失败为 `{ ok: false, reason }`。`assist_active` 表示当前输入框正由 AI 帮答写入，`draft_too_long` 表示长度超过 100,000 或运行时传入非字符串，`session_closed` 表示 frame 会话运行时已关闭。
 
-`useSRComposerButtons(buttons: readonly ComposerButton[]): void` 在挂载时登记、卸载时移除本组件的按钮。`ComposerButton` 提供 `label: string` 和 `onClick(): void | Promise<void>`，并可用 `pressed?: boolean` 声明开关状态。点击时平台执行当前 `onClick`，由创作者组件更新状态，并将新值传回 `pressed`。平台同步图标与 `aria-pressed`。显隐开关可指定 `toggleIcon: 'visibility'`，开启时显示睁眼，关闭时显示闭眼。胶囊从输入框左边缘起，从左到右单行排列。停止、重新生成和发起 AI 帮答由平台输入框提供。
+`useSRComposerButtons(buttons: readonly ComposerButton[]): void` 在挂载时登记、卸载时移除本组件的按钮。`ComposerButton` 提供 `label: string` 和 `onClick(): void | Promise<void>`，并可用 `pressed?: boolean` 声明开关状态。点击时平台执行当前 `onClick`，由创作者组件更新状态，并将新值传回 `pressed`。平台同步图标与 `aria-pressed`。显隐开关可指定 `toggleIcon: 'visibility'`，开启时显示睁眼，关闭时显示闭眼。胶囊从输入框左边缘起，按标签自然宽度单行排列，溢出时可横向滚动。停止、重新生成和发起 AI 帮答由平台输入框提供。
 
 ```tsx
 import React from 'react';
@@ -96,3 +97,5 @@ export default function AskForMenu() {
 ```
 
 [会话类型](../../packages/sr-sdk/src/stage-contract.ts) · [运行时实现](../../packages/sr-sdk/src/stage/runtime.ts) · 下一章：[03 事件与流式输出](03-events.md)
+
+读取单轮结果时，`capabilities.vn` 可包含 `{status:"success",rawXml}`、`{status:"invalid_tag"}` 或 `{status:"processing_error"}`。缺少演出块时省略该字段。rawXml 是该轮模型输出的原文，success 只确认外层边界。

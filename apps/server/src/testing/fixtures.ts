@@ -1,16 +1,23 @@
-import type { CreatePresetInput } from '../modules/presets/service.js';
+import type { CreatePresetInput, PresetNode } from '../modules/presets/service.js';
+
+export function promptNode(nodes: readonly PresetNode[], id: string) {
+  const node = nodes.find(item => item.id === id);
+  if (!node || node.kind === 'context') throw new Error('Expected prompt node: ' + id);
+  return node;
+}
 
 export function narrativePreset(name = 'Story'): Extract<CreatePresetInput, { type: 'narrative' }> {
   return {
     type: 'narrative', name, description: 'Narrative preset',
     config: {
-      schemaVersion: 3,
-      nodes: [...['main', 'characterInfo', 'worldInfo', 'worldState', 'chatHistory', 'userInput'].map(id => ({
+      schemaVersion: 4,
+      nodes: [...(['main', 'characterInfo', 'worldInfo', 'worldState'] as const).map(id => ({
         id, name: id, kind: 'system' as const, enabled: true,
-        role: id === 'chatHistory' ? 'auto' as const : id === 'userInput' ? 'user' as const : 'system' as const,
-        prompt: id === 'chatHistory' ? '{{context.messages}}' : id === 'userInput' ? '{{user.input}}'
-          : id === 'worldState' ? '{{state.global}}\n{{state.session}}\n{{state.message}}' : '',
+        role: 'system' as const,
+        prompt: '',
       })),
+      { id: 'context', kind: 'context' },
+      { id: 'userInput', name: 'userInput', kind: 'system', role: 'user', enabled: true, prompt: '<%- user.input %>' },
       ...(['stateUpdate', 'actionSuggestions', 'characterSprite'] as const).map(id => ({
         id, name: id, kind: 'postprocess' as const, role: 'system' as const, enabled: true,
         prompt: id === 'stateUpdate' ? '按协议更新本轮消息状态。'

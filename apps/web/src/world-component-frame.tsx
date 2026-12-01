@@ -1,3 +1,5 @@
+import { FrameReady } from './frame/FrameReady';
+import { FrameStartup } from './frame-startup';
 import { localOrigin } from './local-origin';
 import { FrameLocale, stageHostOrigin } from './stage-frame-protocol';
 import { applyAppearance, applyTheme, builtinTheme } from './styles/theme';
@@ -22,6 +24,7 @@ let port: MessagePort | undefined,
   sequence = 0,
   locale: FrameLocale | undefined;
 const bridge = new StageBridge();
+const startup = new FrameStartup();
 const sdk = Object.freeze({ useSRWorld, useSRState, SR: Object.freeze({ Document: SR.Document }) });
 class Boundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -124,21 +127,18 @@ window.addEventListener('message', (event) => {
               new Function('module', 'exports', 'require', 'React', source)(module, module.exports, require, React)
           );
           const world = worldView(data.worldInfo, data.assetBaseUrl, data.assetBaseUrl, (paths, options) =>
-            bridge.command('world.queryGlobal', { paths }, options?.signal)
+            startup.track(bridge.command('world.queryGlobal', { paths }, options?.signal))
           );
           const Component = load(data.entry);
-          function Mounted() {
-            React.useEffect(() => {
-              port?.postMessage({ type: 'mounted' });
-            }, []);
-            return <Component />;
-          }
           root.render(
             <I18nextProvider i18n={i18n}>
               <Boundary>
                 <SRAssetProvider baseUrl={data.assetBaseUrl ?? null}>
                   <WorldContext.Provider value={world}>
-                    <Mounted />
+                    <FrameReady startup={startup} onReady={() => {
+                      reportHeight(true);
+                      channel.postMessage({ type: 'mounted' });
+                    }}><Component /></FrameReady>
                   </WorldContext.Provider>
                 </SRAssetProvider>
               </Boundary>
@@ -154,6 +154,7 @@ window.addEventListener('message', (event) => {
   port.postMessage({ type: 'ready' });
 });
 window.addEventListener('pagehide', () => {
+  startup.close();
   locale?.close();
   dialogKeyboard.dispose();
   activity.dispose();

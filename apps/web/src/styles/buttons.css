@@ -17,3 +17,19 @@
 /* Inset visual feedback leaves the full icon target and focus outline intact. */
 .sr-button.sr-icon-button[data-inset="true"]{padding:var(--space-1);border:0;background-clip:content-box}
 .sr-button:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+.sr-button[aria-pressed="true"]{--button-bg:var(--selection-bg);--button-fg:var(--selection-fg);font-weight:var(--weight-strong)}
+
+/* Section tabs reserve the underline for the current section. */
+.sr-button[data-variant="tab"]{
+  --button-bg:transparent;--button-hover:transparent;--button-pressed:transparent;--button-fg:var(--text-secondary);
+  position:relative;flex:none;padding-inline:var(--space-1);border:0;border-radius:0;
+}
+.sr-button[data-variant="tab"][aria-current="page"]{--button-fg:var(--text);font-weight:var(--weight-strong)}
+.sr-button[data-variant="tab"][aria-current="page"]::after{
+  content:"";position:absolute;inset-inline:var(--space-1);bottom:0;border-bottom:2px solid currentColor;
+}
+@media(hover:hover) and (pointer:fine){
+  .sr-button[data-variant="tab"]:not(:disabled):hover{--button-fg:var(--text)}
+}
+.sr-button[data-variant="tab"]:not(:disabled):active{--button-fg:var(--text)}
+.sr-button[data-variant="tab"]:focus-visible{outline-offset:-2px}

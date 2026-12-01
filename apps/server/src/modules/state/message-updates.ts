@@ -19,7 +19,7 @@ function rejected(error: unknown, path?: string): MessageUpdateResult {
     return { status: 'processing_error', ...(path === undefined ? {} : { path }), errorCode: 'STATE_UPDATE_PROCESSING_FAILED' };
   }
   const invalidPath = error.code === 'INVALID_STATE_PATH' || error.code === 'STATE_NOT_FOUND'
-    || error.code === 'STATE_ROOT_NOT_ACTIVE';
+    || error.code === 'STATE_ROOT_NOT_WRITABLE';
   return {
     status: invalidPath ? 'invalid_path' : 'invalid_value',
     ...(path === undefined ? {} : { path }),
@@ -52,7 +52,7 @@ export function prepareMessageUpdates(
         continue;
       }
       const root = parts[0]!;
-      if (!allowed.has(root)) throw new StateValidationError('STATE_ROOT_NOT_ACTIVE', 'message', path);
+      if (!allowed.has(root)) throw new StateValidationError('STATE_ROOT_NOT_WRITABLE', 'message', path);
       const value = row.value as JsonValue;
       const prepared = prepareStatePatch(messageValues(snapshot, root), definition, 'message',
         { path, value }, { requireExisting: true });

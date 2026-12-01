@@ -10,16 +10,16 @@ import { selectNarrativeMaterials } from './stages/materials/index.js';
 export function createCandidateEvaluator(
   snapshot: ContextSnapshot,
   model: Pick<ModelInfo, 'contextWindow' | 'maxTokens'>,
-  state: Pick<StateService, 'evaluateWhen'>,
+  state: Pick<StateService, 'evaluateWhen'>, signal?: AbortSignal,
 ): CandidateEvaluator {
   return (entries, summary) => {
     const projection = projectContextMessages(entries);
     const materials = selectNarrativeMaterials({
-      locale: snapshot.locale, world: snapshot.world, views: snapshot.views, userCharacterId: snapshot.session.userCharacterId,
+      locale: snapshot.locale, world: snapshot.world, state: snapshot.state, userCharacterId: snapshot.session.userCharacterId,
       inputText: projection.inputText, history: projection.history, summary,
     }, state);
     return compileNarrativeContext({
       ...snapshot, ...projection, materials,
-    }, model);
+    }, model, signal);
   };
 }

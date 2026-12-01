@@ -2,11 +2,11 @@ import {errorMessage} from '../../i18n/errors.ts';
 import {i18n} from '../../i18n/instance.ts';
 import {useTranslation} from 'react-i18next';
 import {Input,Textarea} from '../../components/ui/Field';
-import {Select} from '../../components/ui/Select';
+import {SelectField} from '../../components/ui/SelectField';
 import {useEffect, useId, useRef, useState} from 'react';
 import type {FormEvent} from 'react';
 import {Modal} from '../../components/ui/Modal';
-import {Button} from '../../components/ui/Button';
+import {Button,RowButton} from '../../components/ui/Button';
 import type {PresetRole} from './types';
 import styles from './Presets.module.css';
 
@@ -26,19 +26,17 @@ type Props = {
 export function PromptEditorDialog({title, initialValue, metadata = false, replyAssist = false, description, nodeId, onRestore, onApply, onClose}: Props) {
   const {t} = useTranslation('presets');
   const textVariables = [
-  ['system.language', t('presets:applicationLanguage')],
-  ['user.name', t('currentUserCharacterName')],
-  ['user.id', t('currentUserCharacterId')],
-  ['characters[*]', t('characterRecords')],
-  ["characters['keeper'].content", t('characterContent')],
-  ["characters[*].sprites[*]", t('characterSprites')],
-  ["characters['keeper'].sprites['default'].description", t('spriteDescription')],
-  ['lorebook.entries[*].content', t('activeLorebook')],
-  ["lorebook.entries['ferry'].content", t('loreById')],
-  ['state.global', t('globalStateReadOnly')],
-  ['state.session', t('sessionStateReadOnly')],
-  ['state.message', t('messageState')],
-] as const;
+    ['system.language', t('presets:applicationLanguage')],
+    ['user.name', t('currentUserCharacterName')],
+    ['user.id', t('currentUserCharacterId')],
+    ['JSON.stringify(characters, null, 4)', t('characterRecords')],
+    ["characters.find(c => c.id === 'keeper')?.prompt", t('characterContent')],
+    ['JSON.stringify(lorebook.entries.map(e => e.prompt))', t('activeLorebook')],
+    ["lorebook.entries.find(e => e.id === 'ferry')?.prompt", t('loreById')],
+    ['JSON.stringify(state.global, null, 4)', t('globalStateReadOnly')],
+    ['JSON.stringify(state.session, null, 4)', t('sessionStateReadOnly')],
+    ['JSON.stringify(state.message, null, 4)', t('messageState')],
+  ] as const;
   const [value, setValue] = useState(initialValue);
   const [discard, setDiscard] = useState(false);
   const [error, setError] = useState<Error|string>('');
@@ -49,12 +47,9 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
   const dirty = JSON.stringify(value) !== JSON.stringify(initialValue);
   const variables: ReadonlyArray<readonly [string, string]> = [
     ...textVariables,
-    ['context.messages', t('contextMessages')],
-    ['context.messages[0]', t('latestContextMessage')],
-    ['context.messages.assistant[0].content', t('latestAssistantContent')],
-    ['context.messages.user[0].content', t('latestUserContent')],
     ...(replyAssist ? [['session.reply.assist.goal', t('sessions:assistGoal')] as const] : []),
-    ...(!replyAssist ? [['user.input', t('currentTurnInput')] as const] : []),
+    ...(!replyAssist ? [['user.input', t('currentTurnInput')] as const,
+      ["JSON.stringify(resources.filter(r => r.type === 'sprite' && r.characterId === 'keeper'))", t('characterSprites')] as const, ['JSON.stringify(resources, null, 2)', t('worldResources')] as const] : []),
   ];
   useEffect(() => {alive.current = true; return () => {alive.current = false;};}, []);
   useEffect(() => {
@@ -83,7 +78,7 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
   function insertVariable(name: string) {
     const input = inputRef.current;
     if (!input) return;
-    const start = input.selectionStart, end = input.selectionEnd, token = '{{' + name + '}}';
+    const start = input.selectionStart, end = input.selectionEnd, token = '<%- ' + name + ' %>';
     setValue(current => ({...current, prompt: current.prompt.slice(0, start) + token + current.prompt.slice(end)}));
     setDiscard(false); setError('');
     requestAnimationFrame(() => {input.focus(); input.setSelectionRange(start + token.length, start + token.length);});
@@ -117,11 +112,10 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
         <label className={styles.field}>{t('nodeName')}<Input aria-label={t('nodeName')} required maxLength={80} value={value.name}
             onChange={event => {setValue({...value, name: event.target.value}); setDiscard(false); setError('');}}/>
         </label>
-        <label className={styles.field}>{t('messageRole')}<Select aria-label={t('messageRole')} value={value.role}
+        <SelectField fieldClassName={styles.field} label={t('messageRole')} value={value.role}
             onChange={event => setValue({...value, role: event.target.value as PresetRole})}>
             <option value="system">System</option><option value="user">User</option><option value="assistant">Assistant</option>
-          </Select>
-        </label>
+          </SelectField>
       </div>}
       <label className={styles.field}>{t('promptText')}<Textarea ref={inputRef} className={styles.promptInput} aria-label={t('promptText')} rows={14} disabled={restoring}
           placeholder={t('writeYourPromptHere')} value={value.prompt}
@@ -135,10 +129,10 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
       <div className={styles.promptMeta}><span>{t('lineBreaksAndFormattingArePreserved')}</span><span>{t('presets:characterCount',{count:Array.from(value.prompt).length,value:Array.from(value.prompt).length.toLocaleString(i18n.resolvedLanguage)})}</span></div>
       {nodeId && <details className={styles.variableHelp}>
         <summary>{t('systemVariablesAndStateFields')}</summary>
-        <div className={styles.variableList}>{variables.map(([name, label]) => <button key={name} type="button" disabled={restoring} onClick={() => insertVariable(name)} aria-label={t('presets:insertVariable',{name})}>
-          <span>{label}</span><code>{'{{' + name + '}}'}</code>
-        </button>)}</div>
-        <p>{t('stateGroupsIncludeFieldDescriptionsToUse')}<code>{"{{state.session['人设'].value.姓名}}"}</code>{t('supportsGlobalSessionAndMessageMissingOr')}</p>
+        <div className={styles.variableList}>{variables.map(([name, label]) => <RowButton key={name} type="button" disabled={restoring} onClick={() => insertVariable(name)} aria-label={t('presets:insertVariable',{name})}>
+          <span>{label}</span><code>{'<%- ' + name + ' %>'}</code>
+        </RowButton>)}</div>
+        <p>{t('stateGroupsIncludeFieldDescriptionsToUse')}<code>{"<%- state.session.find(r => r.id === '人设')?.value?.姓名 %>"}</code>{t('supportsGlobalSessionAndMessageMissingOr')}</p>
         <p>{t('contextOrderHelp')}</p>
         <p>{t('presets:languageVariableHelp')}</p>
         <p>{t('clickAVariableToInsertItAt')}</p>

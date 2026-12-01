@@ -1,3 +1,4 @@
+import { prepareStateMaterial, type PreparedState } from './stages/materials/state-material.js';
 import { requireNarrativeModelId } from '../../lib/narrative-model.js';
 import { DEFAULT_LOCALE, type AppLocale } from '@sillyrealms/sdk/locale';
 import type { SettingsReader } from '../../modules/settings/service.js';
@@ -8,9 +9,8 @@ import { AppError } from '../../errors.js';
 import type { ModelConfig, ModelService } from '../../modules/models/service.js';
 import type { Preset, PresetService } from '../../modules/presets/service.js';
 import type { Session, SessionService } from '../../modules/sessions/service.js';
-import type { StateService, StateViews } from '../../modules/state/service.js';
+import type { StateService } from '../../modules/state/service.js';
 import type { CharacterSpriteCatalogItem, World, WorldService } from '../../modules/worlds/service.js';
-import { selectNarrativeMaterials, type NarrativeMaterials } from './stages/materials/index.js';
 
 export type ContextSources = {
   settings: Pick<SettingsReader, 'getOptional'>;
@@ -29,10 +29,9 @@ export type ContextSnapshot = {
   modelConfig: ModelConfig;
   history: NarrativeHistoryMessage[];
   historyEntries: NoteEntry[];
-  views: StateViews;
   inputText: string;
   inputEntryId: string | null;
-  materials: NarrativeMaterials;
+  state: PreparedState;
 };
 
 /** Capture the current session once, independently of the caller's operation. */
@@ -53,10 +52,7 @@ export function captureContext(services: ContextSources, sessionId: string): Con
   const views = services.state.getViews({
     worldId: session.worldId, sessionId: session.id, entryId: session.tipEntryId,
   });
-  const captured = structuredClone({ locale, session, world, preset, modelConfig, historyEntries, views, characterSpriteCatalog, ...projection });
-  const materials = selectNarrativeMaterials({
-    locale: captured.locale, world: captured.world, views: captured.views, history: captured.history,
-    userCharacterId: captured.session.userCharacterId, inputText: captured.inputText,
-  }, services.state);
-  return { ...captured, materials };
+  const captured = structuredClone({ locale, session, world, preset, modelConfig, historyEntries, characterSpriteCatalog, ...projection });
+  const state = prepareStateMaterial(captured.world, views, captured.session.userCharacterId);
+  return { ...captured, state };
 }

@@ -4,10 +4,11 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stageExports, stagePackage } from '../../../../../packages/sr-ui-compiler/src/stage-package.js';
 
-const bundled = fileURLToPath(new URL('../../../../../data/components/' + stagePackage, import.meta.url));
+const defaultRoot = fileURLToPath(new URL('../../../../../data/components/', import.meta.url));
 
 /** Only the published TSX exports are served. The component catalog is independent of worlds. */
-export function createComponentCatalog(dataRoot: string) {
+export function createComponentCatalog(dataRoot: string, bundledRoot = defaultRoot) {
+  const bundled = resolve(bundledRoot, stagePackage);
   const directory = resolve(dataRoot, 'components', stagePackage);
 
   async function read(directory: string) {

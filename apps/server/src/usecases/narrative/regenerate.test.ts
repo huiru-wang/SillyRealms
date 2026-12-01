@@ -49,7 +49,7 @@ beforeEach(async () => {
   services.models.create({ id: 'model', name: 'Model', providerId: model.providerId, modelId: model.modelId, credentialRef });
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
-    id: 'world', name: 'World', specVersion: '0.3', publication: worldPublication(), state: { day: 1 },
+    id: 'world', name: 'World', specVersion: '0.4', publication: worldPublication(), state: { day: 1 },
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
     openings: [{ id: 'start', name: 'Start', content: 'An unused opening' }],
   });
@@ -107,7 +107,7 @@ describe('regeneration of the latest user round', () => {
   it('deletes before creation, reuses the user and round, and replaces recorded usage', async () => {
     const first = submit(); await first.finished;
     const originalUsage = narrative.usage('session');
-    services.worlds.update('world', { lorebook: { entries: [{ id: 'added', content: 'New lore' }] } });
+    services.worlds.update('world', { lorebook: { entries: [{ id: 'added', prompt: 'New lore' }] } });
     seen.length = 0;
     const next = regenerate(first.accepted.runId, first.accepted.assistantEntryId);
     expect(next.accepted).toMatchObject({runId:first.accepted.runId,userEntryId:first.accepted.userEntryId,

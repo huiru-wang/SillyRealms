@@ -39,7 +39,7 @@ export type ContextModelRequest = Omit<CompiledNarrativeContext, 'diagnostics' |
 };
 export type ContextFailure = {
   code: ErrorCode | 'SUMMARY_FAILED';
-  /** Author/preset template source diagnostics for the outer run log; never a state value or SSE payload. */
+  /** Template or state definition diagnostics for the outer run log; never a state value or SSE payload. */
   detail?: string;
 };
 export type SummaryReceipt = { entryId: string; metrics: RequestMetrics | null };

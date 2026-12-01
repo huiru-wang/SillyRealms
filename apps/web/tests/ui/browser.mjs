@@ -14,7 +14,31 @@ async function evaluate(expression){const r=await call('Runtime.evaluate',{expre
 async function until(expression){for(let i=0;i<100;i++){if(await evaluate(expression))return;await pause(100);}throw Error('Timeout: '+expression);}
 const assert=(v,message)=>{if(!v)throw Error(message);};
 async function shot(name){await pause(250);const r=await call('Page.captureScreenshot',{format:'png'});await writeFile(join(out,name+'.png'),Buffer.from(r.data,'base64'));}
-async function click(label){await evaluate(`(()=>{const e=[...document.querySelectorAll('button,a')].find(e=>e.getAttribute('aria-label')===${JSON.stringify(label)}||e.textContent.trim()===${JSON.stringify(label)});if(!e)throw Error('Missing control');e.click()})()`);}
+async function click(label){await evaluate(`(()=>{const e=[...document.querySelectorAll('button,a')].filter(e=>e.getClientRects().length&&!e.closest('[inert]')).find(e=>e.getAttribute('aria-label')===${JSON.stringify(label)}||e.textContent.trim()===${JSON.stringify(label)});if(!e)throw Error('Missing control');e.click()})()`);}
+async function checkSelectField(selector){
+ const trigger='document.querySelector('+JSON.stringify(selector)+')';
+ await until(trigger+' && !'+trigger+'.disabled');
+ const caption='document.getElementById('+trigger+'.getAttribute("aria-labelledby"))';
+ assert(await evaluate(caption+'?.textContent.trim().length > 0'),'Select must reference a visible field name');
+ await evaluate(caption+'.click()');
+ assert(await evaluate(trigger+'.getAttribute("aria-expanded")==="false"'),'Field name opened the list');
+ await evaluate(trigger+'.closest("[data-select-root]").parentElement.click()');
+ assert(await evaluate(trigger+'.getAttribute("aria-expanded")==="false"'),'Field row opened the list');
+ const point=await evaluate(`(()=>{const button=${trigger};button.scrollIntoView({block:'center'});const r=button.querySelector('span').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+ await call('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point});
+ await call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point});
+ await until(trigger+'.getAttribute("aria-expanded")==="true" && !!document.querySelector("[role=listbox]")');
+ await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
+ await until(trigger+'.getAttribute("aria-expanded")==="false"');
+}
+async function checkTitleToggle(selector){
+ const result=await evaluate(`(()=>{const title=document.querySelector(${JSON.stringify(selector)}),buttons=[...document.querySelectorAll('main [data-sidebar-toggle]')].filter(b=>b.getClientRects().length);
+  if(buttons.length!==1||!title)return false;
+  const button=buttons[0],b=button.getBoundingClientRect(),t=title.getBoundingClientRect();
+  return button.getAttribute('aria-expanded')==='false'&&b.right<=t.left&&b.top<t.bottom&&b.bottom>t.top;
+ })()`);
+ assert(result,'Sidebar toggle missing or misaligned with '+selector);
+}
 try{
  let port;for(let i=0;i<60;i++){try{port=Number((await readFile(join(dir,'chrome/DevToolsActivePort'),'utf8')).split('\n')[0]);break;}catch{await pause(100);}}
  const tab=(await(await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(t=>t.type==='page');ws=new WebSocket(tab.webSocketDebuggerUrl);await new Promise(r=>ws.addEventListener('open',r,{once:true}));
@@ -26,9 +50,10 @@ try{
    await call('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:width<=760});
    let anchor;
    for(const kind of ['worlds','presets','sessions','models','settings']){
-    await call('Page.navigate',{url:origin+'/'+kind});await until('!!document.querySelector("[data-page-header] h1")');
+    await call('Page.navigate',{url:origin+'/'+kind+(mode==='dark'?'?sidebar=collapsed':'')});await until('!!document.querySelector("[data-page-header] h1")');
     await evaluate(`import('/src/styles/theme.ts').then(m=>m.setTheme(m.builtinTheme('${mode}')))`);await pause(100);
     const geometry=await evaluate(`(()=>{const title=document.querySelector('[data-page-header] h1'),r=title.getBoundingClientRect(),style=getComputedStyle(title);return {x:r.x,y:r.y,size:style.fontSize,line:style.lineHeight,overflow:document.documentElement.scrollWidth>innerWidth,buttons:[...document.querySelectorAll('.sr-page-actions .sr-button')].map(b=>({height:b.getBoundingClientRect().height,bottom:b.getBoundingClientRect().bottom,right:b.getBoundingClientRect().right,compact:b.dataset.size==='compact'||b.classList.contains('sr-icon-button')}))}})()`);
+    if(mode==='dark'||width<=760)await checkTitleToggle('[data-page-header] h1');
     assert(!geometry.overflow,'Main page overflows: '+kind+' '+width);
     if(!anchor)anchor=geometry;
     assert(Math.abs(geometry.x-anchor.x)<1&&Math.abs(geometry.y-anchor.y)<1&&geometry.size===anchor.size&&geometry.line===anchor.line,'Title anchor mismatch: '+kind+' '+width+' '+JSON.stringify({anchor,geometry}));
@@ -39,13 +64,39 @@ try{
   }
  }
  // Select keyboard dismissal and dialog focus restoration, without saving.
- await call('Page.navigate',{url:origin+'/settings'});await until('!!document.querySelector("[role=combobox][aria-label=主题]")');
- await evaluate(`document.querySelector('[role=combobox][aria-label=主题]').focus()`);
+ const themeIds=await evaluate("import('/src/styles/theme.ts').then(m=>m.themeOptions.map(({definition})=>definition.id))");
+ for(const [index,id] of themeIds.entries()){
+  await call('Page.navigate',{url:origin+'/settings'});await until('!!document.querySelector("#settings-theme")');
+  await evaluate('document.querySelector("#settings-theme").click()');
+  await until('document.querySelectorAll("#settings-theme-list [role=option]").length==='+themeIds.length);
+  await evaluate('document.querySelectorAll("#settings-theme-list [role=option]")['+index+'].click()');
+  assert(await evaluate('document.documentElement.dataset.themeId')===id,'Scheme selection '+id);
+  await call('Page.navigate',{url:origin+'/worlds/'+encodeURIComponent(world.id)});
+  await until('!!document.querySelector("[data-world-overview] button[aria-haspopup=menu]")');
+  await evaluate('document.querySelector("[data-world-overview] button[aria-haspopup=menu]").dispatchEvent(new MouseEvent("click",{bubbles:true,detail:1}))');
+  await until('!!document.querySelector("[role=menu]")');
+  assert(await evaluate('document.activeElement.matches("[role=menu]")'),'Unexpected pointer highlight '+id);
+  await click('编辑名称与标签');await until('!!document.querySelector("[role=dialog]")');
+  const covers=await evaluate('(()=>{const r=document.querySelector("[role=dialog]").parentElement.getBoundingClientRect();return r.left===0&&r.top===0&&r.right>=innerWidth&&r.bottom>=innerHeight})()');
+  assert(covers,'Incomplete modal shade '+id);await shot('modal-'+id);
+  await click('关闭弹窗');await until('!document.querySelector("[role=dialog]")');
+ }
+ await call('Page.navigate',{url:origin+'/settings'});await until('document.documentElement.dataset.themeId==='+JSON.stringify(themeIds.at(-1)));
+ const separator='document.querySelector("aside [role=separator]")';
+ await evaluate(separator+'.focus()');
+ for(const [key,edge] of [['End','max'],['Home','min']]){
+  await call('Input.dispatchKeyEvent',{type:'keyDown',key,code:key});
+  await until(separator+'.getAttribute("aria-valuenow")==='+separator+'.getAttribute("aria-value'+edge+'")');
+ }
+ await call('Page.reload');await until(separator+'?.getAttribute("aria-valuenow")==="208"');
+ await checkSelectField('.settings-row [data-select-root] > button');
+ await until('!!document.querySelector("[role=combobox]")');await evaluate('document.querySelector("[role=combobox]").focus()');
  await call('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowDown',code:'ArrowDown'});await until('!!document.querySelector("[role=listbox]")');
  await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});await until('!document.querySelector("[role=listbox]")');
- assert(await evaluate(`document.activeElement.getAttribute('aria-label')==='主题'`),'Select lost focus');
+ assert(await evaluate('document.activeElement.matches("[role=combobox]")'),'Select lost focus');
  await call('Page.navigate',{url:origin+'/models'});await until('!!document.querySelector("[data-page-header] button")');
  await evaluate(`document.querySelector('[data-page-header] button').focus()`);await click('添加模型');await until('!!document.querySelector("[role=dialog]")');await shot('model-dialog');
+ await checkSelectField('[role=dialog] [data-select-root] > button');
  assert(await evaluate(`document.querySelector('[role=dialog]').contains(document.activeElement)`),'Dialog has no focused child');
  await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});await until('!document.querySelector("[role=dialog]")');
  assert(await evaluate(`document.activeElement.textContent.includes('添加模型')`),'Dialog did not restore focus');
@@ -54,35 +105,30 @@ try{
   await call('Emulation.setDeviceMetricsOverride',{width,height:width===320?600:850,deviceScaleFactor:1,mobile:width<=760});
   for(const [kind,id,ready] of [['worlds',world.id,'!!document.querySelector("[data-world-viewport]")'],['presets',preset.id,'!!document.querySelector("[aria-label=预设名称]")'],['models',model.id,'!!document.querySelector("[aria-label=模型配置详情] h2")']]){
    await call('Page.navigate',{url:origin+'/'+kind+'/'+encodeURIComponent(id)});await until(ready);await pause(350);
-   const nav=await evaluate(`(()=>{const n=document.querySelector('nav[aria-label=手机主导航]');return {visible:!!n&&getComputedStyle(n).display!=='none',active:n?.querySelector('[aria-current=page]')?.getAttribute('href'),top:n?.getBoundingClientRect().top}})()`);
-   assert(nav.visible===(width<=760),'Navigation visibility '+kind+' '+width);
+   assert(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'Detail overflow '+kind+' '+width);
    if(width<=760){
-    assert(nav.active==='/'+kind,'Selected section '+kind);
-    const fits=await evaluate(`(()=>{const selector=${JSON.stringify(kind==='worlds'?'[data-world-viewport]':kind==='presets'?'[data-preset-workspace]':'[data-model-workspace]')};const r=document.querySelector(selector).getBoundingClientRect();return r.bottom>${nav.top}&&Math.abs(r.bottom-innerHeight)<2&&document.documentElement.scrollWidth<=innerWidth})()`);assert(fits,'Detail viewport no longer extends behind navigation '+kind+' '+width);
-    assert(await evaluate(`![...document.querySelectorAll('button,a')].some(e=>['返回世界卡列表','返回预设列表'].includes(e.getAttribute('aria-label'))&&e.getBoundingClientRect().width>0||e.textContent.trim()==='返回模型列表'&&e.getBoundingClientRect().width>0)`),'Back button remains '+kind);
+    await checkTitleToggle(kind==='presets'?'[data-preset-workspace] h2':kind==='worlds'?'[data-world-overview] h1':'[data-page-header] h1');
+    await click('打开导航');await until('!!document.querySelector("aside[aria-modal=true]")');
+    assert(await evaluate('document.querySelector("aside nav a[aria-current=page]").pathname')==='/'+kind,'Incorrect drawer section');
+    await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});await until('!document.querySelector("aside[aria-modal=true]")');
+    await until('document.activeElement.matches("[data-sidebar-toggle]")');
    }
    if(kind==='worlds'){
-    assert(await evaluate(`(()=>{const cover=document.querySelector('[data-world-overview] h1').parentElement.parentElement.firstElementChild.getBoundingClientRect(),more=document.querySelector('[aria-label=世界卡更多操作]').getBoundingClientRect(),title=document.querySelector('[data-world-overview] h1').getBoundingClientRect();return Math.abs(cover.top-more.top)<2&&title.right<=more.left-4})()`),'Expanded header misaligned or overlaps');
-    await shot('world-expanded-'+width);
-    await click('开局');await pause(250);
-    assert(await evaluate(`(()=>{const prev=document.querySelector('[aria-label="上一个开局"]'),next=document.querySelector('[aria-label="下一个开局"]'),state=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='查看初始状态'),start=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='创建会话');if(!prev)return true;const controls=[prev,next,state,start].filter(Boolean).map(b=>b.getBoundingClientRect());return controls.every(r=>r.width>=32&&Math.abs(r.height-32)<1&&Math.abs((r.top+r.height/2)-(controls[0].top+controls[0].height/2))<2&&r.right<=Math.min(innerWidth,prev.parentElement.parentElement.getBoundingClientRect().right)+1)})()`),'Opening toolbar wrap or undersized targets '+width);
-    await shot('world-opening-'+width);
-    if(await evaluate(`!!document.querySelector('[aria-label=收起世界概览]')`))await click('收起世界概览');await until('Number(document.querySelector("[data-collapse-progress]").dataset.collapseProgress)>.99');await click('运行配置');await until('document.querySelectorAll("[data-world-content] [role=combobox]").length===2');
-    assert(await evaluate(`(()=>{const e=document.querySelector('[data-world-content]');return !e.querySelector('h3')&&!e.querySelector('a')&&!e.textContent.includes('用于此世界')})()`),'Redundant world configuration content');
-    if(width<=760)assert(await evaluate(`Math.abs(document.querySelector('[data-world-viewport]').getBoundingClientRect().bottom-innerHeight)<2`),'Collapsed world viewport overlaps navigation');
-   }
-   if(kind==='models'&&width===820)assert(await evaluate(`getComputedStyle([...document.querySelectorAll('a')].find(e=>e.textContent.trim()==='返回模型列表')).display!=='none'`),'Tablet return path lost');
-   if(width<=760){
-    const paneSelector=kind==='worlds'?'[data-world-content]':kind==='presets'?'[data-preset-content]':'[aria-label=模型配置详情]>div';
-    assert(await evaluate(`(()=>{const p=document.querySelector(${JSON.stringify(paneSelector)}),r=p.getBoundingClientRect();return r.bottom>${nav.top}&&parseFloat(getComputedStyle(p).paddingBottom)>=100})()`),'Scroll pane is clipped or lacks tail: '+kind);
-    if(kind==='worlds'){await click('世界状态');await pause(350);}
-    await shot(kind+'-behind-nav-'+width);
-    await evaluate(`document.querySelector(${JSON.stringify(paneSelector)}).scrollTo({top:1000000,behavior:'instant'})`);await pause(150);
-    const end=await evaluate(`(()=>{const p=document.querySelector(${JSON.stringify(paneSelector)}),last=p.lastElementChild,r=last.getBoundingClientRect();return {bottom:r.bottom,navTop:document.querySelector('nav[aria-label=手机主导航]').getBoundingClientRect().top,scroll:p.scrollTop,max:p.scrollHeight-p.clientHeight}})()`);
-    assert(end.bottom<=end.navTop-8,'Last content cannot clear navigation: '+kind+' '+JSON.stringify(end));
+    assert(await evaluate('document.querySelectorAll("[data-world-section]").length===6'),'Unexpected detail sections');
+    await evaluate('document.querySelector("[aria-haspopup=menu]").dispatchEvent(new MouseEvent("click",{bubbles:true,detail:1}))');
+    await until('!!document.querySelector("[role=menu]")');
+    assert(await evaluate('document.activeElement.matches("[role=menu]")'),'Pointer opened menu with highlighted action');
+    await call('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowDown',code:'ArrowDown'});
+    assert(await evaluate('document.activeElement.matches("[role=menuitem]")'),'Menu keyboard focus');
+    await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
+    await click('角色');await click('世界书');await click('世界状态');await click('开局');
+    await until('!!document.querySelector("[data-world-section=openings][aria-current=page]")');
+    await shot('opening-'+width);await click('初始状态');await until('!!document.querySelector("[role=dialog]")');await click('关闭弹窗');
+    await until('!document.querySelector("[role=dialog]")');await click('开始会话');await until('!!document.querySelector("[role=dialog]")');
+    await click('关闭弹窗');await until('!document.querySelector("[role=dialog]")');
+    await click('世界配置');await until('document.querySelectorAll("[data-world-content] [role=combobox]").length>=2');
    }
    await shot(kind+'-'+width);
-   if(width<=760){await evaluate(`document.querySelector('nav[aria-label=手机主导航] a[href="/${kind}"]').click()`);await until('location.pathname==='+JSON.stringify('/'+kind));}
   }
  }
  // Same-mode custom themes must reach an existing renderer without reloading it.
@@ -103,8 +149,34 @@ try{
   await evaluate(`document.querySelector('[data-session-actions] button').focus();document.querySelector('[data-session-actions] button').click()`);await until('!!document.querySelector("[role=dialog]")');
   assert(await evaluate(`document.querySelector('[role=dialog]').textContent.includes('确认删除')`),'Delete confirmation missing');
   await click('取消');await until('!document.querySelector("[role=dialog]")');
-  await call('Page.navigate',{url:origin+'/sessions/'+encodeURIComponent(session.id)});await until('!!document.querySelector("iframe[title=会话页面]")');await pause(1000);
+  await call('Page.navigate',{url:origin+'/sessions/'+encodeURIComponent(session.id)});await until('!!document.querySelector("iframe[src*=frame]")');await pause(1000);
+  const sessionTitleOpener='document.querySelector("[data-session-detail] [data-sidebar-toggle]")';
+  const sidebarCloser='document.querySelector("#sr-sidebar:not([inert]) header button")';
+  await until(sidebarCloser+' && !'+sessionTitleOpener);
+  await evaluate(sidebarCloser+'.click()');
+  await until('document.activeElement.matches("[data-sidebar-toggle][aria-expanded=false]")');
+  await checkTitleToggle('[data-session-detail] h1');
+  assert(await evaluate(`!document.querySelector('[data-session-detail] header a[href="/sessions"]')`),'Session header still has a back link');
+  await evaluate(sessionTitleOpener+'.click()');
+  await until(sidebarCloser+' && !'+sessionTitleOpener);
+  for(const button of [0,1]){
+   const trigger="document.querySelectorAll('.host-usage-toggle')["+button+"]";
+   const point=async element=>evaluate(`(()=>{const r=(${element}).getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+   await call('Input.dispatchMouseEvent',{type:'mouseMoved',...await point(trigger)});
+   await until(trigger+'.ariaExpanded==="true"');
+   const panel='document.getElementById('+trigger+'.getAttribute("aria-controls"))';
+   await call('Input.dispatchMouseEvent',{type:'mouseMoved',...await point(panel)});
+   await pause(220);assert(await evaluate(trigger+'.ariaExpanded==="true"'),'Hover panel closed while reading');
+   await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});
+   await until(trigger+'.ariaExpanded==="false"');
+  }
   await call('Emulation.setDeviceMetricsOverride',{width:375,height:800,deviceScaleFactor:2,mobile:true});
+  await until(sessionTitleOpener+' && !'+sidebarCloser);
+  await checkTitleToggle('[data-session-detail] h1');
+  await evaluate(sessionTitleOpener+'.click()');
+  await until('document.querySelector("aside[aria-modal=true]") && '+sidebarCloser+' && !'+sessionTitleOpener);
+  await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
+  await until('document.activeElement.matches("[data-sidebar-toggle]")');
   await call('Emulation.setTouchEmulationEnabled',{enabled:true});
   for(const label of ['上下文激活','用量']){
    const button=`[...document.querySelectorAll('.host-usage-toggle')].find(b=>b.textContent.trim()===${JSON.stringify(label)})`;
@@ -130,6 +202,6 @@ try{
   }
  }
  assert(errors.length===0,'Browser exceptions: '+errors.join('\n'));
- console.log('PASS: five main headers in both themes at 320/375/820/1280; Select/dialog keyboard focus; opening toolbar; all three detail overlay/tail layouts; preview and available session stage theme bridges.');console.log('Screenshots: '+out);
+ console.log('PASS: five main headers in both themes at 320/375/820/1280; file-backed scheme choices, menu/Select/dialog keyboard focus; opening toolbar; all three responsive detail layouts and shared drawer; preview and available session stage theme bridges.');console.log('Screenshots: '+out);
 }catch(error){await shot('failure').catch(()=>{});console.error(error);console.log('Screenshots: '+out);process.exitCode=1;}
 finally{ws?.close();chrome.kill('SIGTERM');await pause(400);await rm(join(dir,'chrome'),{recursive:true,force:true});}

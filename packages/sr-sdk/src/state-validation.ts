@@ -9,13 +9,6 @@ export type StateDefinition = {
   rules?: Record<string, string>;
   min?: number;
   max?: number;
-  load?: {
-    mode?: 'always' | 'on_mention' | 'never';
-    keywords?: string[];
-    keyword_logic?: 'any' | 'all';
-    exclude_keywords?: string[];
-    when?: string;
-  };
 };
 export type StateSchema = Partial<Record<StateScope, StateDefinition[]>>;
 export type StateItem = { id: string; value: Json };
@@ -24,7 +17,7 @@ export type StateValidationCode =
   | 'STATE_VALUE_REQUIRED' | 'INVALID_STATE_RANGE' | 'INVALID_STATE_VALUE'
   | 'STATE_OUT_OF_RANGE' | 'STATE_VALUE_TOO_LARGE' | 'STATE_VALUE_TOO_DEEP'
   | 'STATE_SCHEMA_MISMATCH' | 'INVALID_STATE_PATH' | 'STATE_NOT_FOUND'
-  | 'STATE_ROOT_NOT_ACTIVE' | 'STATE_RULE_MISSING' | 'INVALID_STATE_RULE_PATH';
+  | 'STATE_ROOT_NOT_WRITABLE' | 'STATE_RULE_MISSING' | 'INVALID_STATE_RULE_PATH';
 export type StateDiagnostic = {
   code: StateValidationCode;
   scope: StateScope;
@@ -149,27 +142,11 @@ export function validateStateValue(definition: StateDefinition, value: unknown, 
   checkSize(value, scope, root);
 }
 
-function checkLoad(value: unknown, root: string, scope: StateScope): void {
-  const path = root + '.load';
-  if (!isRecord(value)) fail('INVALID_STATE', scope, path);
-  strictKeys(value, ['mode', 'keywords', 'keyword_logic', 'exclude_keywords', 'when'], scope, path);
-  if (value.mode !== undefined && !['always', 'on_mention', 'never'].includes(value.mode as string)) fail('INVALID_STATE', scope, path + '.mode');
-  if (value.keyword_logic !== undefined && !['any', 'all'].includes(value.keyword_logic as string)) fail('INVALID_STATE', scope, path + '.keyword_logic');
-  for (const key of ['keywords', 'exclude_keywords'] as const) {
-    const keywords = value[key];
-    if (keywords !== undefined && (!Array.isArray(keywords) || keywords.some(keyword => typeof keyword !== 'string' || !keyword.trim())))
-      fail('INVALID_STATE', scope, path + '.' + key);
-  }
-  if (value.mode === 'on_mention' && !(value.keywords as string[] | undefined)?.length) fail('INVALID_STATE', scope, path + '.keywords');
-  // The server additionally validates this expression with its existing when parser.
-  if (value.when !== undefined && typeof value.when !== 'string') fail('INVALID_STATE', scope, path + '.when');
-}
-
 export function validateStateDefinition(root: string, definition: unknown, scope: StateScope = 'message',
   source: 'author' | 'stored' = 'author'): asserts definition is StateDefinition {
   if (!isSafeStateKey(root)) fail('INVALID_STATE_KEY', scope, root);
   if (!isRecord(definition) || definition.id !== root) fail('INVALID_STATE', scope, root);
-  strictKeys(definition, ['id', 'type', 'value', 'description', 'rules', 'min', 'max', 'load'], scope, root);
+  strictKeys(definition, ['id', 'type', 'value', 'description', 'rules', 'min', 'max'], scope, root);
   if (!['string', 'number', 'boolean', 'json'].includes(definition.type as string)) fail('INVALID_STATE_TYPE', scope, root + '.type');
   if (!Object.hasOwn(definition, 'value')) fail('STATE_VALUE_REQUIRED', scope, root);
   if (typeof definition.description !== 'string' || !definition.description.trim()) fail('INVALID_STATE', scope, root + '.description');
@@ -181,7 +158,6 @@ export function validateStateDefinition(root: string, definition: unknown, scope
   }
   if (typeof definition.min === 'number' && typeof definition.max === 'number' && definition.min > definition.max)
     fail('INVALID_STATE_RANGE', scope, root);
-  if (definition.load !== undefined) checkLoad(definition.load, root, scope);
   validateStateValue(definition as StateDefinition, definition.value, root, scope);
   checkSize(definition, scope, root);
 }

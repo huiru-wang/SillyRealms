@@ -39,6 +39,7 @@ test(
       promptCache: null,
       supportsMidConversationSystemMessages: false,
     };
+    const vn = '<vn version="1"><narration>门开了。</narration></vn>';
     let attempt = 0;
     const usecases = createUsecases({
       services,
@@ -57,7 +58,7 @@ test(
             usage: null,
             snapshot: {
               role: 'assistant',
-              content: '门后传来脚步声',
+              content: '门后传来脚步声' + (attempt === 1 ? '' : vn),
               reasoning_content: '脚步声',
               tool_calls: [],
             },
@@ -92,7 +93,7 @@ test(
       }
       const stage = await request('v1/components/sillyrealms/stage-components');
       assert.deepEqual(stage.items.map(item => item.id).sort(),
-        ['ActionSuggestions', 'CharacterSprites', 'ReadingPane', 'Stage', 'WorldStory']);
+        ['ActionSuggestions', 'CharacterSprites', 'ReadingPane', 'Stage', 'VisualNovel', 'WorldStory']);
       const { item, opening } = await request('v1/sessions', {
         method: 'POST',
         body: JSON.stringify({
@@ -164,6 +165,8 @@ test(
         assert.notEqual(current.assistantEntryId, run.assistantEntryId);
         assert.deepEqual(await runtime.runs.get(run.id), current);
         assert.equal(current.stopReason, null);
+        assert.deepEqual(current.capabilities.vn, {status:'success', rawXml:vn});
+        assert.equal(current.messages.at(-1)?.content, '门后传来脚步声');
         assert.equal(current.messages.at(-1)?.status, 'complete');
       } finally {
         runtime.close();

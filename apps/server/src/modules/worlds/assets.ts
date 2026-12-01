@@ -26,6 +26,7 @@ function resourceReferences(card:WorldCard):ResourceReference[] {
   const add=(value:string|undefined,location:string,literal?:boolean)=>{
     if(value && /^sr-asset:/i.test(value.trim()))references.push({uri:value,location,literal});
   };
+  card.data.resources?.forEach((item, i) => add(item.asset, '$.data.resources[' + i + '].asset', true));
   add(card.data.cover,'$.data.cover');
   const prose=(value:string|undefined,location:string)=>{
     if(!value)return;
@@ -41,14 +42,13 @@ function resourceReferences(card:WorldCard):ResourceReference[] {
   presentation(card.data.presentation,'$.data.presentation');
   card.data.characters.forEach((item,index)=>{
     add(item.avatar,'$.data.characters['+index+'].avatar');
-    item.sprites?.forEach((sprite, spriteIndex) => add(sprite.asset, '$.data.characters[' + index + '].sprites[' + spriteIndex + '].asset', true));
     presentation(item.presentation,'$.data.characters['+index+'].presentation');
   });
   card.data.openings.forEach((item,index)=>{
     prose(item.content,'$.data.openings['+index+'].content');
     presentation(item.presentation,'$.data.openings['+index+'].presentation');
   });
-  card.data.lorebook?.entries.forEach((item,index)=>prose(item.content,'$.data.lorebook.entries['+index+'].content'));
+  card.data.lorebook?.entries.forEach((item,index)=>prose(item.prompt,'$.data.lorebook.entries['+index+'].prompt'));
   card.data.message_render?.rules?.forEach((item,index)=>{
     if(item.replacement.type!=='component')prose(item.replacement.text,'$.data.message_render.rules['+index+'].replacement.text');
   });

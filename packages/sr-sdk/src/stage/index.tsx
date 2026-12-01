@@ -6,6 +6,7 @@ export {
   useSRState,
   useSRStateAPI,
   useSRComposerButtons,
+  useSRJumpToLatest,
   useSRCharacterSprites,
   useSRActionSuggestions,
 } from './context.js';
@@ -39,4 +40,5 @@ export type {
   Write,
   WriteResult,
 } from '../stage-contract.js';
+export { compileVN, type VNScene, type VNPlayerElement, type VNPlayerOptions } from '../vn/index.js';
 export const SR = Object.freeze({ MessageBody: MessageContent, Document: WorldDocumentRenderer });

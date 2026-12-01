@@ -14,7 +14,7 @@ let worlds: WorldService;
 let services: ReturnType<typeof createServices>;
 let dataRoot: string;
 const content = () => ({
-  specVersion: '0.3', publication: worldPublication(), name: '雾港',
+  specVersion: '0.4', publication: worldPublication(), name: '雾港',
   characters: [{ id: 'traveler', name: '旅人', user_selectable: true }],
   openings: [{ id: 'start', name: '抵达', content: '船靠岸了。' }],
 });
@@ -42,21 +42,21 @@ function model() {
 describe('world definitions and tags', () => {
   it('reads the complete ordered sprite catalog without prompts, load rules or preset gating', () => {
     const sprites = [
-      { id: 'smile', asset: 'https://images.example/alice/smile.webp', description: '微笑' },
-      { id: 'default', asset: 'https://images.example/alice/default.webp', description: '平静' },
+      { id: 'smile', asset: 'https://images.example/alice/smile.webp', type: 'sprite' as const, characterId: 'alice', prompt: '微笑' },
+      { id: 'default', asset: 'https://images.example/alice/default.webp', type: 'sprite' as const, characterId: 'alice', prompt: '平静' },
     ];
     const original = worlds.create({ ...content(), id: 'sprite-world', characters: [
-      { id: 'alice', name: 'Alice', content: 'private narrative prompt', load: { mode: 'never' }, sprites },
+      { id: 'alice', name: 'Alice', prompt: 'private narrative prompt', load: { mode: 'never' } },
       { id: 'traveler', name: 'Traveler', user_selectable: true },
-      { id: 'bob', name: 'Bob', sprites: [{ id: 'default', asset: 'https://images.example/bob.webp', description: '严肃' }] },
-    ] });
+      { id: 'bob', name: 'Bob' },
+    ], resources: [...sprites, { type: 'sprite' as const, characterId: 'bob', id: 'bob-serious', asset: 'https://images.example/bob.webp', prompt: '严肃' }] });
     expect(worlds.require(original.id).characters).toEqual(original.characters);
     expect(worlds.getCharacterSpriteCatalog(original.id)).toEqual({
       worldId: original.id,
       items: [
         { characterId: 'alice', characterName: 'Alice', spriteId: 'smile', description: '微笑', asset: sprites[0]!.asset },
         { characterId: 'alice', characterName: 'Alice', spriteId: 'default', description: '平静', asset: sprites[1]!.asset },
-        { characterId: 'bob', characterName: 'Bob', spriteId: 'default', description: '严肃', asset: 'https://images.example/bob.webp' },
+        { characterId: 'bob', characterName: 'Bob', spriteId: 'bob-serious', description: '严肃', asset: 'https://images.example/bob.webp' },
       ],
     });
     const empty = worlds.create({ ...content(), id: 'empty-world' });
@@ -91,13 +91,13 @@ describe('world definitions and tags', () => {
     const component = { type: 'component' as const, component: 'world-introduction' };
     const world = worlds.create({
       ...content(), id: 'presentation', presentation: component,
-      characters: [{ id: 'traveler', name: '旅人', user_selectable: true, content: 'Model-only character facts',
+      characters: [{ id: 'traveler', name: '旅人', user_selectable: true, prompt: 'Model-only character facts',
         presentation: { type: 'markdown', text: 'Public character introduction' } }],
       components: [{ id: 'world-introduction', component: 'export default function Intro(){ return null; }' }],
       openings: [{ id: 'start', name: '抵达', content: 'Begin', presentation: component }],
     });
     expect(world.presentation).toEqual(component);
-    expect(world.characters[0]).toMatchObject({ content: 'Model-only character facts',
+    expect(world.characters[0]).toMatchObject({ prompt: 'Model-only character facts',
       presentation: { type: 'markdown', text: 'Public character introduction' } });
     expect(world.openings[0]).toMatchObject({ content: 'Begin', presentation: component });
     expect(world).not.toHaveProperty('description');

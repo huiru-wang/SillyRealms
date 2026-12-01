@@ -1,7 +1,7 @@
 import { sourceHash } from './stages/compact/saved-summary.js';
 import { prepareReplyAssistContext } from './prepare-reply-assist.js';
 import { seedMessage } from '../../testing/run-fixtures.js';
-import { worldPublication } from '../../testing/fixtures.js';
+import { promptNode, worldPublication } from '../../testing/fixtures.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,12 +31,12 @@ beforeEach(() => {
   db = openDatabase(':memory:'); dataRoot = mkdtempSync(join(tmpdir(), 'sr-context-api-'));
   services = createServices(db, dataRoot, memoryCredentials());
   const preset = narrativePreset();
-  preset.config.nodes.find(node => node.id === 'characterInfo')!.prompt = '{{characters["traveler"].content}}';
+  promptNode(preset.config.nodes, 'characterInfo').prompt = '<%- characters.find(r => r.id === "traveler").prompt %>';
   services.presets.create({ ...preset, id: 'preset' });
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'original-reference' });
   services.worlds.create({
-    id: 'world', name: 'World', specVersion: '0.3', publication: worldPublication(),
-    characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, content: 'Original persona' }],
+    id: 'world', name: 'World', specVersion: '0.4', publication: worldPublication(),
+    characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, prompt: 'Original persona' }],
     openings: [{ id: 'start', name: 'Start', content: 'Opening' }],
   });
   services.sessions.create({ id: 'session', worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler' });
@@ -77,7 +77,7 @@ describe('public context preparation', () => {
   it.each([['en', 'English'], ['ja', '日本語']] as const)('captures %s before waiting and retains it through summary and candidate rebuilds', async (locale, language) => {
     seedCompaction();
     const preset = services.presets.require('preset');
-    preset.config.nodes.find(node => node.id === 'main')!.prompt = 'Reply in {{system.language}}.';
+    promptNode(preset.config.nodes, 'main').prompt = 'Reply in <%- system.language %>.';
     services.presets.update('preset', { config: preset.config });
     services.settings.ensure({ locale, defaultPresetId: null, defaultApiModelConfigId: null });
 
@@ -89,7 +89,7 @@ describe('public context preparation', () => {
     if (!prepared.ok) throw new Error(prepared.failure.code);
     expect(summarize).toHaveBeenCalledOnce();
     expect(prepared.request.messages[0]?.content).toBe('Reply in ' + language + '.');
-    expect(prepared.request.messages.map(message => message.content).join('\n')).not.toContain('{{system.language}}');
+    expect(prepared.request.messages.map(message => message.content).join('\n')).not.toContain('<%- system.language %>');
 
     const next = await prepareContext(dependencies, request);
     expect(next.ok).toBe(true);
@@ -98,7 +98,7 @@ describe('public context preparation', () => {
     expect(summarize).toHaveBeenCalledOnce();
   });
 
-  it('sends the saved summary before retained turns and the unsent draft in the standard preset', () => {
+  it('sends the saved summary before retained turns and the unsent draft in the standard preset', async () => {
     services.presets.ensureBuiltins();
     const presetId = services.presets.defaultReplyAssistId!;
     services.presets.update(presetId, { apiModelConfigId: 'model' });
@@ -110,9 +110,9 @@ describe('public context preparation', () => {
     add('turn', 'assistant', 'A retained answer');
     seedMessage(services, 'session', { type: 'compaction', role: null, runId: 'turn', payload: { summary: 'Earlier events' },
       extData: { summary: { coveredThroughEntryId: opening.id, sourceHash: sourceHash(covered) } } });
-    const { messages } = prepareReplyAssistContext({ ...services, modelClient: dependencies.modelClient }, {
+    const { messages } = (await prepareReplyAssistContext({ ...services, modelClient: dependencies.modelClient }, {
       sessionId: 'session', presetId, draftText: 'An unsent draft', signal: new AbortController().signal,
-    });
+    }));
     expect(messages.slice(-4)).toMatchObject([
       { role: 'system', content: 'Earlier events' },
       { role: 'user', content: 'A retained question' },
@@ -123,12 +123,12 @@ describe('public context preparation', () => {
     expect(messages.some(item => item.content.includes('Covered opening'))).toBe(false);
   });
   it('renders author conditions from one captured state and switches on the next preparation only', async () => {
-    const content = "{% if state.message['affinity'].value >= 60 %}Trusted {{user.name}}/{{state.message[\"affinity\"].value}}{% else %}Guarded {{user.name}}/{{state.message[\"affinity\"].value}}{% endif %}";
+    const content = "<% if (state.message.find(r => r.id === 'affinity').value >= 60) { %>Trusted <%- user.name %>/<%- state.message.find(r => r.id === \"affinity\").value %><% } else { %>Guarded <%- user.name %>/<%- state.message.find(r => r.id === \"affinity\").value %><% } %>";
     services.worlds.update('world', {
-      characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, content }],
+      characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, prompt: content }],
       stateDefinition: { message: [{ id: "affinity", type: 'number', value: 0, description: 'Affinity', min: 0, max: 100 }] },
     });
-    const history = '{% if false %}historical literal{% endif %}';
+    const history = '<% if (false) { %>historical literal<% } %>';
     appendHistory('old', history);
     const request = input();
     services.sessions.setEntryState('session', 'current', [{ id: 'affinity', value: 70 }]);
@@ -147,45 +147,45 @@ describe('public context preparation', () => {
     expect(second.ok).toBe(true);
     if (!second.ok) throw new Error(second.failure.code);
     expect(second.request.messages.map(message => message.content)).toContain('Guarded Traveler/40');
-    expect(services.worlds.require('world').characters[0]).toMatchObject({ content });
+    expect(services.worlds.require('world').characters[0]).toMatchObject({ prompt: content });
     expect(summarize).not.toHaveBeenCalled();
   });
 
   it('retains author condition source diagnostics and does not prepare a model request after a failure', async () => {
-    const content = "Role\n{% if state.message['missing'].value > 0 %}yes{% else %}wrong fallback{% endif %}";
+    const content = "Role\n<% if (state.message.find(r => r.id === 'missing').value > 0) { %>yes<% } else { %>wrong fallback<% } %>";
     services.worlds.update('world', {
-      characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, content }],
+      characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, prompt: content }],
     });
     const prepared = await prepareContext(dependencies, input());
     expect(prepared).toMatchObject({ ok: false, parentEntryId: 'current', failure: { code: 'INVALID_NARRATIVE_TEMPLATE' } });
     if (prepared.ok) throw new Error('Expected author template failure');
-    expect(prepared.failure.detail).toContain('characters[0].content (id: "traveler")');
+    expect(prepared.failure.detail).toContain('characters[0].prompt (id: "traveler")');
     expect(prepared.failure.detail).toMatch(/line 2|第 2 行/);
     expect(prepared.failure.detail).not.toContain('wrong fallback');
     expect(dependencies.modelClient.resolve).toHaveBeenCalledExactlyOnceWith('provider', 'model');
     expect(summarize).not.toHaveBeenCalled();
     expect(services.sessions.getHistory('session')).toHaveLength(1);
-    expect(services.worlds.require('world').characters[0]).toMatchObject({ content });
+    expect(services.worlds.require('world').characters[0]).toMatchObject({ prompt: content });
   });
 
   it.each([
-    ['characters["traveler"].content', 'characterInfo', 'characters[0].content'],
-    ['characters["alice"].content', 'characterInfo', 'characters[1].content'],
-    ['lorebook.entries[*].content', 'worldInfo', 'lorebook.entries[0].content'],
+    ['characters.find(r => r.id === "traveler").prompt', 'characterInfo', 'characters[0].prompt'],
+    ['characters.find(r => r.id === "alice").prompt', 'characterInfo', 'characters[1].prompt'],
+    ['lorebook.entries.map(e => e.prompt)', 'worldInfo', 'lorebook.entries[0].prompt'],
   ] as const)('evaluates %s only when an enabled preset node actually references it', async (variable, builtinId, path) => {
-    const source = "Role\n{% if state.message['missing'].value > 0 %}unreachable facts{% endif %}";
+    const source = "Role\n<% if (state.message.find(r => r.id === 'missing').value > 0) { %>unreachable facts<% } %>";
     services.worlds.update('world', {
       characters: [
-        { id: 'traveler', name: 'Traveler', user_selectable: true, content: variable === 'characters["traveler"].content' ? source : 'Traveler facts' },
-        { id: 'alice', name: 'Alice', content: variable === 'characters["alice"].content' ? source : 'Alice facts' },
+        { id: 'traveler', name: 'Traveler', user_selectable: true, prompt: variable === 'characters.find(r => r.id === "traveler").prompt' ? source : 'Traveler facts' },
+        { id: 'alice', name: 'Alice', prompt: variable === 'characters.find(r => r.id === "alice").prompt' ? source : 'Alice facts' },
       ],
-      lorebook: { entries: [{ id: 'facts', content: variable === 'lorebook.entries[*].content' ? source : 'World facts' }] },
+      lorebook: { entries: [{ id: 'facts', prompt: variable === 'lorebook.entries.map(e => e.prompt)' ? source : 'World facts' }] },
     });
     const preset = services.presets.require('preset');
     // Narrative system nodes stay enabled; removing their variable reference is supported.
-    preset.config.nodes.find(node => node.id === builtinId)!.prompt = 'No author material in this node.';
+    promptNode(preset.config.nodes, builtinId).prompt = 'No author material in this node.';
     preset.config.nodes.push({ id: 'optionalAuthorMaterial', name: 'Optional author material',
-      kind: 'text', role: 'system', enabled: false, prompt: 'Custom {{' + variable + '}}' });
+      kind: 'custom', role: 'system', enabled: false, prompt: 'Custom <%- ' + variable + ' %>' });
     services.presets.update('preset', { config: preset.config });
     const request = input();
 
@@ -194,7 +194,7 @@ describe('public context preparation', () => {
     if (!unused.ok) throw new Error(unused.failure.code);
     expect(unused.request.messages.map(message => message.content).join('\n')).not.toContain('unreachable facts');
 
-    preset.config.nodes.find(node => node.id === 'optionalAuthorMaterial')!.enabled = true;
+    promptNode(preset.config.nodes, 'optionalAuthorMaterial').enabled = true;
     services.presets.update('preset', { config: preset.config });
     const consumed = await prepareContext(dependencies, request);
     expect(consumed).toMatchObject({ ok: false, parentEntryId: 'current', failure: { code: 'INVALID_NARRATIVE_TEMPLATE' } });
@@ -207,7 +207,7 @@ describe('public context preparation', () => {
 
   it('builds an empty session without saving a user or inventing an input turn', async () => {
     const preset = services.presets.require('preset');
-    preset.config.nodes.find(node => node.id === 'userInput')!.prompt = 'User says: {{user.input}}';
+    promptNode(preset.config.nodes, 'userInput').prompt = 'User says: <%- user.input %>';
     services.presets.update('preset', { config: preset.config });
     const prepared = await prepareContext(dependencies, { sessionId: 'session', signal: new AbortController().signal });
     expect(prepared).toMatchObject({ ok: true, parentEntryId: null });
@@ -225,7 +225,7 @@ describe('public context preparation', () => {
       payload: { message: { role: 'assistant', content, reasoning_content: 'Hidden reasoning', timestamp: 3 } },
     });
     const preset = services.presets.require('preset');
-    preset.config.nodes.find(node => node.id === 'userInput')!.prompt = 'User says: {{user.input}}';
+    promptNode(preset.config.nodes, 'userInput').prompt = 'User says: <%- user.input %>';
     services.presets.update('preset', { config: preset.config });
     const prepared = await prepareContext(dependencies, { sessionId: 'session', signal: new AbortController().signal });
     expect(prepared).toMatchObject({ ok: true, parentEntryId: 'answer' });
@@ -266,7 +266,7 @@ describe('public context preparation', () => {
     const pending = prepareContext(dependencies, request);
     expect(readWorld).toHaveBeenCalledWith('world');
     expect(dependencies.modelClient.resolve).not.toHaveBeenCalled();
-    world.characters = [{ id: 'traveler', name: 'Traveler', user_selectable: true, content: 'Changed persona' }];
+    world.characters = [{ id: 'traveler', name: 'Traveler', user_selectable: true, prompt: 'Changed persona' }];
     preset.config.modelParameters.temperature = 0.2;
     configuredModel.providerId = 'changed-provider';
     configuredModel.credentialRef = 'changed-reference';
@@ -337,8 +337,8 @@ describe('public context preparation', () => {
   it('returns only final-candidate diagnostics after compaction and keeps them outside the model request', async () => {
     seedCompaction();
     services.worlds.update('world', { lorebook: { entries: [
-      { id: 'summary-topic', content: 'Selected by summary', load: { mode: 'on_mention', keywords: ['Short'] } },
-      { id: 'old-topic', title: 'Old topic', content: 'PRIVATE_LORE_CONTENT', load: { mode: 'on_mention', keywords: ['Old story'] } },
+      { id: 'summary-topic', prompt: 'Selected by summary', load: { mode: 'on_mention', keywords: ['Short'] } },
+      { id: 'old-topic', title: 'Old topic', prompt: 'PRIVATE_LORE_CONTENT', load: { mode: 'on_mention', keywords: ['Old story'] } },
     ] } });
     const prepared = await prepareContext(dependencies, input());
     expect(prepared.ok).toBe(true);
@@ -423,18 +423,16 @@ describe('public context preparation', () => {
 describe('captured character sprite catalog', () => {
   it.each([true, false])('retains the synchronous catalog across async preparation when enabled=%s', enabled => {
     services.worlds.update('world', { characters: [
-      { id: 'traveler', name: 'Traveler', user_selectable: true, content: 'Original persona',
-        sprites: [{ id: 'default', description: 'captured-description', asset: 'https://example.com/original.png' }] },
-    ] });
+      { id: 'traveler', name: 'Traveler', user_selectable: true, prompt: 'Original persona' },
+    ], resources: [{ id: 'default', type: 'sprite', characterId: 'traveler', prompt: 'captured-description', asset: 'https://example.com/original.png' }] });
     const config = services.presets.require('preset').config;
-    config.nodes.find(node => node.id === 'characterSprite')!.enabled = enabled;
-    config.nodes.find(node => node.id === 'characterInfo')!.prompt = "{{characters['traveler'].sprites['default'].description}}";
+    promptNode(config.nodes, 'characterSprite').enabled = enabled;
+    promptNode(config.nodes, 'characterInfo').prompt = "<%- resources.find(s => s.id === 'default')?.prompt %>";
     services.presets.update('preset', { config });
     const pending = prepareContext(dependencies, input());
     services.worlds.update('world', { characters: [
-      { id: 'traveler', name: 'Traveler', user_selectable: true, content: 'Original persona',
-        sprites: [{ id: 'default', description: 'later-description', asset: 'https://example.com/later.png' }] },
-    ] });
+      { id: 'traveler', name: 'Traveler', user_selectable: true, prompt: 'Original persona' },
+    ], resources: [{ id: 'default', type: 'sprite', characterId: 'traveler', prompt: 'later-description', asset: 'https://example.com/later.png' }] });
     return pending.then(prepared => {
       expect(prepared.ok).toBe(true);
       if (!prepared.ok) throw new Error(prepared.failure.code);

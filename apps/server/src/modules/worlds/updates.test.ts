@@ -24,7 +24,7 @@ const publication = (version = '1.0.0'): WorldPublication => ({
 });
 const card = (version = '1.0.0') => {
   const value = worldCardFixture();
-  return { ...value, spec_version: '0.3', data: { ...value.data, publication: publication(version) } };
+  return { ...value, spec_version: '0.4', data: { ...value.data, publication: publication(version) } };
 };
 const bytes = (value: unknown) => Buffer.from(JSON.stringify(value));
 const rawIndex = '{\n  "package_id": "' + packageId + '", "schema_version": 1, "versions": []\n}\n';
@@ -129,16 +129,16 @@ describe('in-place world replacement', () => {
     const world = await install();
     const original = await services.worlds.readOriginal(world.id);
     const characterPatch = {
-      characters: [{ id: 'traveler', name: '旅人', user_selectable: true, content: 'First line\n{% else %}' }],
+      characters: [{ id: 'traveler', name: '旅人', user_selectable: true, prompt: 'First line\n<% } else { %>' }],
     };
     const lorePatch = {
-      lorebook: { entries: [{ id: 'broken', content: "First line\n{% if process.exit() %}x{% endif %}" }] },
+      lorebook: { entries: [{ id: 'broken', prompt: "First line\n<% if () { %>x<% } %>" }] },
     };
-    expect(() => services.worlds.update(world.id, characterPatch)).toThrow('$.data.characters[0].content');
-    expect(() => services.worlds.update(world.id, lorePatch)).toThrow('$.data.lorebook.entries[0].content');
+    expect(() => services.worlds.update(world.id, characterPatch)).toThrow('$.data.characters[0].prompt');
+    expect(() => services.worlds.update(world.id, lorePatch)).toThrow('$.data.lorebook.entries[0].prompt');
     const release = card('1.1.0');
     await expect(replacement(world, { ...release, data: { ...release.data, ...lorePatch } }))
-      .rejects.toThrow('$.data.lorebook.entries[0].content');
+      .rejects.toThrow('$.data.lorebook.entries[0].prompt');
     expect(services.worlds.require(world.id)).toEqual(world);
     expect(await services.worlds.readOriginal(world.id)).toEqual(original);
   });
@@ -147,8 +147,8 @@ describe('in-place world replacement', () => {
     const world = await install();
     const source = "{% if state.message['future_affinity'].value >= 60 %}Trust {{user.name}}{% else %}Wait {{custom.note}}{% endif %}";
     const patch = {
-      characters: [{ id: 'traveler', name: '旅人', user_selectable: true, content: source }],
-      lorebook: { entries: [{ id: 'relationship', content: source }] },
+      characters: [{ id: 'traveler', name: '旅人', user_selectable: true, prompt: source }],
+      lorebook: { entries: [{ id: 'relationship', prompt: source }] },
     };
     const edited = services.worlds.update(world.id, patch)!;
     expect(edited.characters).toEqual(patch.characters);
@@ -284,7 +284,7 @@ describe('in-place world replacement', () => {
 
 describe('retained-state compatibility', () => {
   const definition = () => ({
-    specVersion: '0.3', publication: publication(),
+    specVersion: '0.4', publication: publication(),
     characters: card().data.characters,
     stateDefinition: {
       global: [{ id: "coins", type: 'number', value: 3, description: 'coins', min: 0, max: 100 }],

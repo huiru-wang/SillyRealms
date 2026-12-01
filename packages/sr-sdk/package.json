@@ -5,11 +5,9 @@
   "type": "module",
   "exports": {
     ".": "./src/stage/index.tsx",
+    "./preset-nodes": "./src/preset-nodes.ts",
     "./assets": "./src/asset-url.ts",
     "./id-selector": "./src/id-selector.ts",
-    "./context-reference": "./src/context-reference.ts",
-    "./lorebook-reference": "./src/lorebook-reference.ts",
-    "./character-reference": "./src/character-reference.ts",
     "./state-reference": "./src/state-reference.ts",
     "./state-validation": "./src/state-validation.ts",
     "./when-expression": "./src/when-expression.ts",

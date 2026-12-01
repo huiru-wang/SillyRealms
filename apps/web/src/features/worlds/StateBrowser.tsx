@@ -21,7 +21,7 @@ export function StateHelp({label, children}: {label: string; children: ReactNode
   }, [open]);
   return <div className={styles.help} ref={root}>
     <IconButton ref={button} aria-label={label} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}><Info size={18}/></IconButton>
-    <div id={id} className={styles.helpText} hidden={!open}>{children}</div>
+    <div id={id} className={styles.helpText+' sr-flyout'} hidden={!open}>{children}</div>
   </div>;
 }
 

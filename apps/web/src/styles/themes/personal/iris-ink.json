@@ -1,0 +1,22 @@
+{
+  "id": "iris-ink",
+  "names": {
+    "zh-CN": "墨紫",
+    "en": "Ink Violet",
+    "ja": "墨紫"
+  },
+  "baseMode": "dark",
+  "colors": {
+    "canvas": "#29262E",
+    "rail": "#211F25",
+    "surface": "#302D36",
+    "ink": "#EAE6EB",
+    "muted": "#BEB7C0",
+    "line": "#45404A",
+    "edge": "#69616D",
+    "selected": "#484052",
+    "popup": "#37323C",
+    "hover": "#3B353F",
+    "accent": "#C7AED0"
+  }
+}

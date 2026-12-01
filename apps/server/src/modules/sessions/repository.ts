@@ -5,7 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { identifier, metricsSchema, runtimeConfigSchema, validateMessagePayload } from './schema.js';
 import { AppError } from '../../errors.js';
 import { encodeJson, type JsonObject, type JsonValue } from '../../infrastructure/database/connection.js';
-import type { CreateSessionInput, SessionRuntimeConfig, RequestMetrics, SessionListOptions, UpdateSessionInput, NarrativeStopReason } from './types.js';
+import type { CreateSessionInput, SessionRuntimeConfig, RequestMetrics, SessionGroupOptions, SessionListOptions, UpdateSessionInput, NarrativeStopReason } from './types.js';
 import { aggregateUsage, decodeCapabilities, decodeMetrics, decodeRun, type MessageInput, type RunOptions, type SummaryInput, type Capabilities } from './run.js';
 
 function encodeEntryState(value: JsonValue[] | null) {
@@ -81,6 +81,10 @@ export class SessionRepository {
 
   constructor(db: DatabaseSync) { this.#db = db; }
 
+  exists(id: string): boolean {
+    return this.#db.prepare('SELECT 1 FROM sessions WHERE id=?').get(id) !== undefined;
+  }
+
   get(id: string): SessionRow | null {
     const row = this.#db.prepare('SELECT ' + sessionColumns + ' FROM sessions WHERE id=?').get(id);
     return row ? decodeSession(row) : null;
@@ -121,6 +125,29 @@ export class SessionRepository {
   listPage(options: SessionListOptions & { limit: number }): { items: SessionRow[]; hasMore: boolean } {
     const rows = this.list({ ...options, limit: options.limit + 1 });
     return { items: rows.slice(0, options.limit), hasMore: rows.length > options.limit };
+  }
+
+  listIds(): string[] {
+    return this.#db.prepare('SELECT id FROM sessions').all().map(row => String(row.id));
+  }
+
+  listWorldGroups({ limit, before }: SessionGroupOptions, visibleIds?: readonly string[]) {
+    const access = visibleIds === undefined ? '' : 'id IN (SELECT value FROM json_each(?))';
+    const ids = visibleIds === undefined ? [] : [JSON.stringify(visibleIds)];
+    return transaction(this.#db, () => {
+      const groups = this.#db.prepare(
+        'SELECT world_id, MAX(updated_at) AS latest FROM sessions ' +
+        (access ? 'WHERE ' + access + ' ' : '') + 'GROUP BY world_id ' +
+        (before ? 'HAVING (MAX(updated_at), world_id) < (?, ?) ' : '') +
+        'ORDER BY latest DESC, world_id DESC LIMIT ?'
+      ).all(...ids, ...(before ? [before.lastSessionUpdatedAt, before.worldId] : []), limit + 1);
+      const worldIds = groups.slice(0, limit).map(row => String(row.world_id));
+      const rows = worldIds.length ? this.#db.prepare(
+        'SELECT world_id, id, title, updated_at FROM sessions WHERE world_id IN (SELECT value FROM json_each(?)) ' +
+        (access ? 'AND ' + access + ' ' : '') + 'ORDER BY world_id DESC, updated_at DESC, id DESC'
+      ).all(JSON.stringify(worldIds), ...ids) : [];
+      return { worldIds, rows, hasMore: groups.length > limit };
+    });
   }
 
   listUsingPreset(presetId: string, type: 'narrative' | 'reply_assist') {

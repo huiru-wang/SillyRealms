@@ -1,9 +1,15 @@
-import {useEffect,useState} from 'react';
-import {builtinTheme,setTheme,type ThemeMode} from '../styles/theme';
-export type Theme=ThemeMode;
+import {useSyncExternalStore} from 'react';
+import {themeOptions,setTheme} from '../styles/theme';
+
+function subscribe(notify:()=>void){
+ document.addEventListener('sr:appearance-changed',notify);
+ return ()=>document.removeEventListener('sr:appearance-changed',notify);
+}
 export function useTheme(){
- const read=():Theme=>document.documentElement.dataset.theme==='light'?'light':'dark';
- const [theme,update]=useState<Theme>(read);
- useEffect(()=>{const sync=()=>update(read());document.addEventListener('sr:appearance-changed',sync);return()=>document.removeEventListener('sr:appearance-changed',sync);},[]);
- return {theme,toggleTheme:()=>setTheme(builtinTheme(read()==='dark'?'light':'dark'))};
+ const theme=useSyncExternalStore(subscribe,()=>document.documentElement.dataset.themeId);
+ function chooseTheme(id:string){
+  const definition=themeOptions.find(item=>item.definition.id===id)?.definition;
+  if(definition)setTheme(definition);
+ }
+ return {theme,chooseTheme};
 }

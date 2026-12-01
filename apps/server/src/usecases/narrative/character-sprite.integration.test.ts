@@ -23,9 +23,9 @@ const model: ModelInfo = {
 };
 const body = '三人走进大厅。';
 const rows = [
-  { position: 'left', characterId: 'alice', spriteId: 'default' },
-  { position: 'center', characterId: 'bob', spriteId: 'default' },
-  { position: 'right', characterId: 'carol', spriteId: 'default' },
+  { position: 'left', characterId: 'alice', spriteId: 'alice-pose' },
+  { position: 'center', characterId: 'bob', spriteId: 'bob-pose' },
+  { position: 'right', characterId: 'carol', spriteId: 'carol-pose' },
 ] as const;
 const assets = { alice: 'sr-asset://assets/alice.webp', bob: 'https://example.com/bob.webp', carol: 'https://example.com/carol.webp' };
 const eventItems = rows.map(item => ({ ...item, asset: assets[item.characterId] }));
@@ -43,15 +43,15 @@ beforeEach(async () => {
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef });
   const preset = narrativePreset();
   const nodes = preset.config.nodes.map(node => node.id === 'characterSprite'
-    ? { ...node, prompt: '根据当前场景选择完整立绘快照。\n{{characters[*]}}' } : node);
+    ? { ...node, prompt: '根据当前场景选择完整立绘快照。\n<%- JSON.stringify(resources, null, 4) %>' } : node);
   services.presets.create({ ...preset, id: 'preset', config: { ...preset.config, nodes } });
   services.worlds.create({
-    id: 'world', specVersion: '0.3', publication: worldPublication(), name: 'World',
+    id: 'world', specVersion: '0.4', publication: worldPublication(), name: 'World',
     characters: [
       { id: 'traveler', name: 'Traveler', user_selectable: true },
-      ...Object.entries(assets).map(([id, asset]) => ({ id, name: id,
-        sprites: [{ id: 'default', description: '日常站姿', asset }] })),
+      ...Object.keys(assets).map(id => ({ id, name: id })),
     ],
+    resources: Object.entries(assets).map(([id, asset]) => ({ id: id + '-pose', type: 'sprite', characterId: id, prompt: '日常站姿', asset })),
     openings: [{ id: 'opening', name: 'Opening', content: 'Opening' }],
   });
   services.sessions.create({ id: 'session', worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' },
@@ -137,7 +137,7 @@ describe('character sprite narrative integration', () => {
     seen = [];
     script(body + '<character_sprite>\n'
       + '{"position":"left","characterId":"alice","spriteId":"missing"}\n'
-      + JSON.stringify(rows[1]) + '\n{"position":"center","characterId":"carol","spriteId":"default"}\n</character_sprite>');
+      + JSON.stringify(rows[1]) + '\n{"position":"center","characterId":"carol","spriteId":"carol-pose"}\n</character_sprite>');
     const second = submit();
     await second.finished;
     expect(spriteResult(second.accepted)).toEqual({

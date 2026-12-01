@@ -21,16 +21,16 @@ const packageId = '49e876ea-152b-4d13-a75d-6d342211a127';
 const updateUrl = 'https://publisher.example/releases.json';
 function card(version: string) {
   const value = worldCardFixture();
-  return { ...value, spec_version: '0.3', data: { ...value.data,
+  return { ...value, spec_version: '0.4', data: { ...value.data,
     publication: { package_id: packageId, authors: [{ name: '作者' }], creator_notes: '作者说明',
       release: { version, published_at: '2026-11-26T00:00:00Z', notes: 'Release ' + version }, update_url: updateUrl },
-    characters: value.data.characters.map(character => ({ ...character, content: 'Prompt ' + version })),
+    characters: value.data.characters.map(character => ({ ...character, prompt: 'Prompt ' + version })),
   } };
 }
 function artifact(version: string): WorldImportInput { return { format: 'json', bytes: Buffer.from(JSON.stringify(card(version))) }; }
 function record(version: string): WorldReleaseRecord {
   const input = artifact(version);
-  return { version, published_at: '2026-11-26T00:00:00Z', notes: 'Release ' + version, spec_version: '0.3',
+  return { version, published_at: '2026-11-26T00:00:00Z', notes: 'Release ' + version, spec_version: '0.4',
     artifact: { format: 'json', url: 'https://cdn.example/' + version + '.json', sha256: createHash('sha256').update(input.bytes).digest('hex'), size_bytes: input.bytes.length } };
 }
 function indexText(versions = ['1.0.0', '2.0.0']) {
@@ -210,7 +210,7 @@ describe('world update orchestration', () => {
     const upgraded = await apply();
     expect(upgraded).toMatchObject({ id: world.id, revision: world.revision + 1, name: '本地名称', tags: ['本地标签'], coverMosaicEnabled: true,
       defaultPresetId: preset.id, defaultApiModelConfigId: model.id, state: { coins: 99, extra: true }, publication: { release: { version: '2.0.0' }, update_url: updateUrl } });
-    expect(upgraded.characters[0]).toMatchObject({ content: 'Prompt 2.0.0' });
+    expect(upgraded.characters[0]).toMatchObject({ prompt: 'Prompt 2.0.0' });
     expect(services.sessions.require(session.id)).toEqual(originalSession);
     expect(services.sessions.getRun(session.id,entry.runId)).toEqual(originalRun);
     expect(services.sessions.getEntry(session.id, entry.id)).toEqual(entry);

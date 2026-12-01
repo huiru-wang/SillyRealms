@@ -7,7 +7,7 @@ import {errorMessage} from '../src/i18n/errors.ts';
 
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
 const release=(version='1.10.0')=>({
-  version,published_at:'2026-11-26T00:00:00Z',notes:'Release notes',spec_version:'0.3',supported:true,
+  version,published_at:'2026-11-26T00:00:00Z',notes:'Release notes',spec_version:'0.4',supported:true,
   artifact:{format:'zip',url:'https://example.org/world.zip',sha256:'a'.repeat(64),size_bytes:123},
 });
 const versions=(patch={})=>({

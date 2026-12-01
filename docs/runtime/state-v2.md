@@ -1,6 +1,6 @@
 # 世界状态与消息快照
 
-世界卡 0.3 用 `data.state.global`、`session`、`message` 三个数组声明状态。每项必填 `id`、`type`、`value`、`description`，可选 `rules`、`load`，数值根还可声明 `min` 和 `max`。作用域来自数组位置。同域 ID 唯一，跨域可以同名。省略域等价于空域。卡上的 value 用于初始化，导出世界卡时仍保留作者值。[卡格式](../reference/world-card.md#状态定义)
+世界卡 0.4 用 `data.state.global`、`session`、`message` 三个数组声明状态。每项必填 `id`、`type`、`value`、`description`，可选 `rules`，数值根还可声明 `min` 和 `max`。作用域来自数组位置。同域 ID 唯一，跨域可以同名。省略域等价于空域。卡上的 value 用于初始化，导出世界卡时仍保留作者值。[卡格式](../reference/world-card.md#状态定义)
 
 ## 值的归属
 
@@ -15,22 +15,19 @@
 
 ## 模板如何读取
 
-上下文准备先捕获会话实际末端的有效值和卡定义，再为每个上下文候选计算加载条件。条件读取完整快照；正文插值与预设只读取该候选的可见根。「世界状态」依次引用三个整域变量。每条记录公开 id、type、有效 value、description 与作者提供的 rules。无当前值时省略 value，未声明规则时省略 rules。当前值不会从卡上默认值回填。
+每次构建在首个异步等待前捕获一次三域已声明根及有效值。message 沿当前实际会话末端继承。每个域都是按卡上声明顺序排列的记录数组。缺少快照值时省略 value，缺少规则时省略 rules。各候选和作者正文复用同一份状态数据。标准状态节点输出 `<%- JSON.stringify(state.message, null, 4) %>`。
 
-| 读取目的 | 表达式 | 输出 |
-| --- | --- | --- |
-| 全部可见消息根 | `{{state.message}}` | 按定义顺序的 JSON 数组 |
-| 一项完整记录 | `{{state.message['时日与场景']}}` | JSON 对象 |
-| 读取字段或数组元素 | `{{state.message['饭馆营业'].value.客单[0].菜品[1]}}` | 所选值 |
-| 读取单条规则 | `{{state.message['盘缠'].rules['盘缠.银币']}}` | 规则文本 |
-| 读取多个根 | `{{state.message['天气','盘缠'].value}}` | 按给定 ID 顺序的数组 |
-| 投影所有规则 | `{{state.message[*].rules}}` | 每个可见根占一个位置，缺规则对应 null |
-| 在条件内比较 | `(state.message['盘缠'].value.银币 ?? 0) >= 3` | 布尔值 |
+| 所需数据 | JavaScript 表达式 |
+| --- | --- |
+| 单个根 | `state.message.find(r => r.id === '时日与场景')` |
+| 第二道菜 | `state.message.find(r => r.id === '饭馆营业')?.value?.客单?.[0]?.菜品?.[1]` |
+| 带点的规则键 | `state.message.find(r => r.id === '盘缠')?.rules?.['盘缠.银币']` |
+| 有规则的记录 | `state.message.filter(r => r.rules)` |
 
-字符串按原文插入，其他值按 JSON 序列化。单选缺失或未加载时输出空文本，多选忽略不存在或未加载的 ID。根 ID 禁止包含点和方括号，多级业务字段从 .value 继续访问。条件使用单个 ID 的 value，可继续访问对象键与数组下标。
+`load.when` 继续使用加载条件的受限表达式与原有状态路径。
 
 ## 更新授权与外部接口
 
-标准预设的「状态更新」节点默认只写协议。作者可以在此引用叙事变量。该节点开启后，模型可更新本轮可见且有当前值的 message 根。rules 描述剧情更新依据，作者可只写需要的路径；程序按已有业务路径、类型、范围与授权校验写入。模型 JSONL 继续使用 `{"path":"盘缠.银币","value":4}`。数组按完整字段替换。
+标准预设的「状态更新」节点默认只写协议。作者可以在此引用叙事变量。该节点开启后，模型可更新已声明且有当前值的 message 根。rules 描述剧情更新依据，作者可只写需要的路径；程序按已有业务路径、类型、范围与授权校验写入。仅在 session 或 global 声明的根，模型提交时返回 STATE_ROOT_NOT_WRITABLE。模型 JSONL 使用 `{"path":"盘缠.银币","value":4}`。数组按完整字段替换。
 
 HTTP 与 SDK 使用 scope 和业务 path 读写。省略查询 paths 返回全部根，指定 paths 保持请求顺序。SSE 沿用 {scope,path,value}。[状态 HTTP](server-http.md#状态接口) · [舞台 SDK](../sdk/04-state.md)

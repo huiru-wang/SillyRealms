@@ -22,12 +22,12 @@ pnpm world:check my-first-world
 
 ## 2. 改三个位置
 
-在 `data.name` 中给作品起一个新名字，例如“雾港来信 · 我的第一版”。保持 `spec_version: "0.3"`、数组结构和角色/开局引用 ID；修改名称不需要修改这些引用。创建自己的作品时还应生成独立的 `publication.package_id`，填写实际作者署名、版本与说明，不能沿用示例作品身份；移除格式文档中的示意网址，没有远端更新源时省略 update_url。详见[作者发行](world-publishing.md)。
+在 `data.name` 中给作品起一个新名字，例如“雾港来信 · 我的第一版”。保持 `spec_version: "0.4"`、数组结构和角色/开局引用 ID；修改名称不需要修改这些引用。创建自己的作品时还应生成独立的 `publication.package_id`，填写实际作者署名、版本与说明，不能沿用示例作品身份；移除格式文档中的示意网址，没有远端更新源时省略 update_url。详见[作者发行](world-publishing.md)。
 
-在 `characters` 中找到 `id: "traveler"`。它的 `user_selectable: true` 表示玩家可扮演这一身份。把 `content` 改为：
+在 `characters` 中找到 `id: "traveler"`。它的 `user_selectable: true` 表示玩家可扮演这一身份。把 `prompt` 改为：
 
 ~~~text
-{{user.name}}是一名第一次到雾港的年轻送信人，手里只有一封未署名的信。
+<%- user.name %>是一名第一次到雾港的年轻送信人，手里只有一封未署名的信。
 玩家决定自己的行动和对白。人物不知道信的收件人，也没有预先调查过灯塔。
 ~~~
 
@@ -40,7 +40,7 @@ pnpm world:check my-first-world
 
 **预期结果：**世界详情出现新名称；创建会话后显示你写的开场。这里的开场由卡片提供，创建会话本身不会向模型请求一段新开场。玩家随后发送行动，才开始模型续写。
 
-`{{user.name}}` 指本次选中的角色名称，不是任意自定义变量。更详细的角色、世界书和变量用法见[组织世界内容](world-content.md)。
+`<%- user.name %>` 指本次选中的角色名称，不是任意自定义变量。更详细的角色、世界书和变量用法见[组织世界内容](world-content.md)。
 
 ## 3. 再检查并打包
 

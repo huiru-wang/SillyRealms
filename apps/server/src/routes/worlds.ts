@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Hono } from 'hono';
-import { getMimeType } from 'hono/utils/mime';
+import { mediaType } from '../lib/media-type.js';
 import { AppError } from '../errors.js';
 import { decodeCursor, encodeCursor } from '../http/pagination.js';
 import { numberQuery, readJson, success } from '../http/response.js';
@@ -14,14 +14,6 @@ import type { ExportWorld } from '../usecases/export-world.js';
 import type { RuntimeCache } from '../infrastructure/cache/index.js';
 import type { ApplyWorldVersionInput, WorldUpdates } from '../usecases/world-updates/index.js';
 
-const mediaTypes: Record<string, string> = {
-  ts: 'text/plain', tsx: 'text/plain', jsx: 'text/plain',
-  wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac',
-  m4a: 'audio/mp4', aac: 'audio/aac', mp3: 'audio/mpeg', mp4: 'video/mp4', m4v: 'video/mp4',
-  mov: 'video/quicktime', ogv: 'video/ogg', webm: 'video/webm',
-  woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', eot: 'application/vnd.ms-fontobject',
-};
-
 function downloadDisposition(filename: string): string {
   const fallback = /^[\x20-\x7e]+$/.test(filename) ? filename.replace(/["\\\\]/g, '_') : 'world.zip';
   const base = 'attachment; filename="' + fallback + '"';
@@ -31,8 +23,7 @@ function downloadDisposition(filename: string): string {
 }
 
 async function fileResponse(file: WorldDownload, head: boolean, attachment = false): Promise<Response> {
-  const extension = file.filename.split('.').at(-1)!.toLowerCase();
-  const type = mediaTypes[extension] ?? getMimeType(file.filename) ?? 'application/octet-stream';
+  const type = mediaType(file.filename);
   const headers = new Headers({
     'Content-Type': type,
     'Content-Length': String(file.size),
@@ -53,7 +44,7 @@ function worldDetail(world: World) {
   return {
     id: world.id, revision: world.revision, specVersion: world.specVersion, publication: world.publication, name: world.name,
     presentation: world.presentation, cover: world.cover, coverMosaicEnabled: world.coverMosaicEnabled, tags: world.tags, characters: world.characters,
-    openings: world.openings, lorebook: world.lorebook, stateDefinition: world.stateDefinition,
+    openings: world.openings, resources: world.resources, lorebook: world.lorebook, stateDefinition: world.stateDefinition,
     messageRender: world.messageRender, components: world.components, stageComponent: world.stageComponent,
     extensions: world.extensions, defaultPresetId: world.defaultPresetId, defaultReplyAssistPresetId: world.defaultReplyAssistPresetId,
     defaultApiModelConfigId: world.defaultApiModelConfigId, createdAt: world.createdAt, updatedAt: world.updatedAt,

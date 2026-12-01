@@ -1,5 +1,5 @@
 import { seedMessage, storedMetrics } from '../../testing/run-fixtures.js';
-import { worldPublication } from '../../testing/fixtures.js';
+import { promptNode, worldPublication } from '../../testing/fixtures.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,14 +47,14 @@ beforeEach(async () => {
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef });
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
-    id: 'world', name: 'World', specVersion: '0.3', publication: worldPublication(),
+    id: 'world', name: 'World', specVersion: '0.4', publication: worldPublication(),
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
     openings: [{ id: 'start', name: 'Start', content: 'Opening' }],
     stateDefinition: {
       message: [
         { id: "coins", type: 'number', value: 10, description: 'Coins', rules: { coins: 'Track spending' }, min: 0 },
         { id: "energy", type: 'number', value: 5, description: 'Energy', rules: { energy: 'Track energy' }, min: 0 },
-        { id: "secret", type: 'number', value: 99, description: 'Unrelated', rules: { secret: 'Retain' }, load: { mode: 'never' } },
+        { id: "secret", type: 'number', value: 99, description: 'Unrelated', rules: { secret: 'Retain' } },
       ],
     },
   });
@@ -107,6 +107,22 @@ function visible() {
 }
 
 describe('narrative postprocessing integration', () => {
+  it('keeps a VN envelope on its own run while streaming only the narrative', async () => {
+    const xml = '<vn version="1" title="风 > 雨"><narration>起风了。</narration></vn>';
+    script('正文'+xml+actions(), ['正文<v', xml.slice(2), actions()]);
+    const {accepted,finished} = submit();
+    await finished;
+    expect(visible().map(message => message.delta.content ?? '').join('')).toBe('正文');
+    expect(saved(accepted).payload.message).toMatchObject({content:'正文'});
+    expect(output(accepted).vn).toEqual({status:'success', rawXml:xml});
+    expect(output(accepted).actionSuggestions.status).toBe('success');
+    script('次轮<vn version="1"><narration>坏幕'+actions());
+    const next = submit();
+    await next.finished;
+    expect(output(next.accepted).vn).toEqual({status:'invalid_tag'});
+    expect(output(next.accepted).actionSuggestions.status).toBe('success');
+  });
+
   it('hides split tags, commits valid JSONL rows and suggestions independently, then notifies before usage and terminal', async () => {
     const raw = body + '<STATE_UPDATE>\n{"path":"coins","value":8}\n{"broken":\n'
       + '{"path":"missing","value":1}\n{"path":"energy","value":7}\n</STATE_UPDATE>'
@@ -321,7 +337,7 @@ describe('narrative postprocessing integration', () => {
 
     const enabled = mode === 'enabled';
     if (mode === 'absent') config.nodes = config.nodes.filter(node => node.id !== 'stateUpdate');
-    else config.nodes.find(node => node.id === 'stateUpdate')!.enabled = enabled;
+    else promptNode(config.nodes, 'stateUpdate').enabled = enabled;
     services.presets.update('preset', { config });
     seen = [];
     const tick = { path: '世界.当前时刻', value: '23:15', reason: '等待十五分钟' };
@@ -347,7 +363,7 @@ describe('narrative postprocessing integration', () => {
     expect(seen.some(event => event.event === 'state.changed')).toBe(enabled);
     expect(output(turn.accepted).stateUpdate).toMatchObject(enabled
       ? { status: 'success', updates: [{ status: 'success', ...tick }] }
-      : { status: 'invalid_updates', updates: [{ status: 'invalid_path', errorCode: 'STATE_ROOT_NOT_ACTIVE' }] });
+      : { status: 'invalid_updates', updates: [{ status: 'invalid_path', errorCode: 'STATE_ROOT_NOT_WRITABLE' }] });
     expect(saved(turn.accepted).payload.message).toMatchObject({ content: story });
 
     script('她看了一眼钟。');

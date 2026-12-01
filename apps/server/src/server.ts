@@ -1,6 +1,7 @@
 import { getRequestListener } from '@hono/node-server';
 import { once } from 'node:events';
-import { createServer } from 'node:http';
+import { createServer, type RequestListener } from 'node:http';
+import { loadInitialData } from './infrastructure/initial-data/catalog.js';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createApp, type AppOptions } from './app.js';
@@ -15,13 +16,15 @@ export type ServerOptions = Partial<Pick<AppOptions, 'events' | 'canAccessSessio
   port?: number;
   dataRoot?: string;
   databasePath?: string;
+  bundledDataRoot?: string;
+  wrapHttpListener?: (api: RequestListener) => RequestListener;
   credentialStore?: CredentialStore;
 };
 
 export async function startServer({
   port = 3001,
   dataRoot = fileURLToPath(new URL('../../../data/', import.meta.url)),
-  databasePath,
+  databasePath, bundledDataRoot, wrapHttpListener,
   events = new EventHub(),
   canAccessSession,
   credentialStore,
@@ -32,12 +35,15 @@ export async function startServer({
   const root = resolve(dataRoot);
   const database = openDatabase(databasePath ?? join(root, 'database.sqlite'));
   try {
-    const services = createServices(database, root, credentialStore);
+    const services = createServices(database, root, credentialStore,
+      loadInitialData(bundledDataRoot && join(bundledDataRoot, 'initial')),
+      bundledDataRoot && join(bundledDataRoot, 'components'));
     const usecases = createUsecases({ services, transaction: bindTransaction(database), events });
     services.sessions.recoverInterruptedRuns();
     await usecases.initialize();
     const app = createApp({ events, services, usecases, canAccessSession, webOrigin, stageOrigin, debug });
-    const server = createServer(getRequestListener(app.fetch, { overrideGlobalObjects: false }));
+    const api = getRequestListener(app.fetch, { overrideGlobalObjects: false });
+    const server = createServer(wrapHttpListener ? wrapHttpListener(api) : api);
     const listening = once(server, 'listening');
     try {
       server.listen(port, '127.0.0.1');

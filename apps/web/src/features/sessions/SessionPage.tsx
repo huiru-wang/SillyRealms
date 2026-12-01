@@ -1,9 +1,13 @@
+import {useManagement} from '../../app/ManagementData';
+import {Loading} from '../../components/ui/Loading';
+import {useNotify} from '../../components/ui/Notifications';
+import {Button,IconButton} from '../../components/ui/Button';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api';
 import type { RunPage } from '../../../../../packages/sr-sdk/src/stage-contract';
-import { ArrowLeft, Settings2 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Settings2 } from 'lucide-react';
+import { SidebarToggle } from '../../components/ui/SidebarToggle';
 import { readSession, readRuntimeConfig, type RuntimeConfig } from './client';
 import { contextActivationEvent, SessionChannel } from '../../transport/session-events';
 import { StageHost } from '../../stage-host/StageHost';
@@ -11,6 +15,7 @@ import { loadStageRender } from '../worlds/stage-world';
 import { SessionConfiguration } from './SessionConfiguration';
 import { SessionContextActivation } from './SessionContextActivation';
 import { SessionTokenUsage } from './SessionTokenUsage';
+import { sessionStopNotices } from './session-error-notices';
 import type { Session } from './types';
 import styles from './Sessions.module.css';
 
@@ -19,6 +24,8 @@ export function SessionPage({ id }: { id: string }) {
 }
 function SessionScreen({ id }: { id: string }) {
   const { t } = useTranslation('sessions');
+  const {refreshSessions} = useManagement();
+  const notify = useNotify();
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -33,6 +40,7 @@ function SessionScreen({ id }: { id: string }) {
     [config, setConfig] = useState<RuntimeConfig>();
   const sources = useRef<Awaited<ReturnType<typeof loadStageRender>>['sources']>(undefined);
   const [content, setContent] = useState<Awaited<ReturnType<typeof loadStageRender>>>();
+  const [stageReady, setStageReady] = useState(false);
   const [attempt, retry] = useState(0),
     [revision, refresh] = useState(0),
     [activationRevision, refreshActivation] = useState(0),
@@ -45,6 +53,8 @@ function SessionScreen({ id }: { id: string }) {
     [font, setFont] = useState<number | null>(null);
   useEffect(() => {
     const stream = new SessionChannel(id);
+    const reportStop = sessionStopNotices(notify);
+    stream.subscribe(reportStop);
     let execution: string | null = null;
     let calibration: AbortController | undefined;
     function alignToolbar() {
@@ -58,6 +68,10 @@ function SessionScreen({ id }: { id: string }) {
       })
         .then((page) => {
           if (read.signal.aborted) return;
+          const latest = page.items[0];
+          if (latest?.status === 'stopped' && latest.assistantEntryId === execution) {
+            reportStop({ event: 'run.stopped', data: { assistantEntryId: execution, stop_reason: latest.stopReason } });
+          }
           execution = page.activeRunId ? (page.items[0]?.assistantEntryId ?? null) : null;
           setLabel(execution ? 'generating' : 'connected');
         })
@@ -90,6 +104,7 @@ function SessionScreen({ id }: { id: string }) {
       ) {
         execution = null;
         setLabel('connected');
+        refreshSessions();
       }
     });
     setChannel(stream);
@@ -98,7 +113,7 @@ function SessionScreen({ id }: { id: string }) {
       calibration?.abort();
       stream.close();
     };
-  }, [id]);
+  }, [id, refreshSessions, notify]);
   useEffect(() => {
     const ac = new AbortController();
     void Promise.all([readSession(id, ac.signal), readRuntimeConfig(id, ac.signal)])
@@ -120,7 +135,10 @@ function SessionScreen({ id }: { id: string }) {
         }
       })
       .catch((reason) => {
-        if (!ac.signal.aborted) setError(String(reason));
+        if (!ac.signal.aborted) {
+          setStageReady(false);
+          setError(String(reason));
+        }
       });
     return () => ac.abort();
   }, [id, rescue, attempt, revision]);
@@ -129,15 +147,15 @@ function SessionScreen({ id }: { id: string }) {
   function reload(useDefault: boolean) {
     setError('');
     setRootError('');
+    setStageReady(false);
+    setContent(undefined);
     setRescue(useDefault);
     retry((n) => n + 1);
   }
   return (
     <section ref={section} className={styles.detail} data-session-detail={id}>
       <header className={styles.topbar}>
-        <Link to="/sessions" aria-label={t('backToList')}>
-          <ArrowLeft size={20} />
-        </Link>
+        <SidebarToggle />
         <div className={styles.identity}>
           <h1 title={[session?.title, session?.worldName].filter(Boolean).join(' · ')}>
             {session?.title || session?.worldName}
@@ -150,24 +168,24 @@ function SessionScreen({ id }: { id: string }) {
             <i aria-hidden />
             {t(label)}
           </span>
-          <button
-            className={styles.iconButton}
+          <IconButton
             disabled={!session}
             onClick={() => showSettings(true)}
             aria-label={t('settings')}
           >
             <Settings2 size={18} />
-          </button>
+          </IconButton>
         </div>
       </header>
       {(error || rootError) && (
         <div role="alert">
-          {error || rootError} <button onClick={() => reload(false)}>重试</button>{' '}
-          <button onClick={() => reload(true)}>使用默认舞台</button>
+          {error || rootError} <Button onClick={() => reload(false)}>{t('common:retry')}</Button>{' '}
+          <Button onClick={() => reload(true)}>使用默认舞台</Button>
         </div>
       )}
       <div className={styles.stageSlot}>
-        {!error && channel && config && content && capabilities ? (
+        {!error && !rootError && !stageReady && <Loading fill text={t('preparingStage')} />}
+        {!error && !rootError && channel && config && content && capabilities && (
           <StageHost
             key={content.key + ':' + attempt}
             sessionId={id}
@@ -176,10 +194,10 @@ function SessionScreen({ id }: { id: string }) {
             render={content.render}
             capabilities={capabilities}
             fontSize={font ?? cfg!.fontSize}
+            ready={stageReady}
+            onReadyChange={setStageReady}
             onFailure={setRootError}
           />
-        ) : (
-          !error && <p role="status">准备舞台…</p>
         )}
       </div>
       {settings && session && (

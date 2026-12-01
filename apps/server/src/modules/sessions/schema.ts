@@ -3,6 +3,14 @@ import { AppError } from '../../errors.js';
 import type { JsonObject } from '../../infrastructure/database/connection.js';
 
 export const identifier = z.string().min(1).refine(value => value === value.trim(), 'Identifiers cannot have surrounding whitespace');
+export const sessionGroupPosition = z.object({
+  lastSessionUpdatedAt: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  worldId: identifier,
+}).strict();
+export const sessionGroupPageSchema = z.object({
+  limit: z.number().int().min(1).max(200),
+  before: sessionGroupPosition.optional(),
+}).strict();
 const jsonObject = z.custom<JsonObject>(value => value !== null && typeof value === 'object' && !Array.isArray(value));
 
 const tokenCount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);

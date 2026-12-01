@@ -25,7 +25,7 @@ function archive(path:string):Promise<InputZip> {
 function entryStream(zip:InputZip,entry:Entry):Promise<Readable> {
   return new Promise((resolve,reject)=>zip.openReadStream(entry,(error,value)=>error?reject(error):resolve(value!)));
 }
-async function extract(archivePath:string, directory:string):Promise<void> {
+export async function extractWorldArchive(archivePath:string, directory:string):Promise<void> {
   const zip=await archive(archivePath);
   let count=0,total=0,manifest=false;
   const seen=new Set<string>(),names=new Map<string,string>(),files=new Set<string>(),directories=new Set<string>();
@@ -99,7 +99,7 @@ export async function readImportPackage(stage: ImportFileStage): Promise<WorldCa
   }
   const root = join(stage.root, 'package');
   try {
-    await extract(source, root);
+    await extractWorldArchive(source, root);
     const manifest = await resolvePackagePath(root, 'world.json');
     const card = parseCardBytes(await readFile(manifest.path));
     await validateAssets(card, path => resolvePackagePath(root, path));

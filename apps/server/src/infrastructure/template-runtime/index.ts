@@ -1,0 +1,101 @@
+import { maxOutputBytes } from './compiler.mjs';
+import { Worker } from 'node:worker_threads';
+import { AppError } from '../../errors.js';
+
+export type TextNode = { id: string; prompt: string };
+export type MaterialBody = TextNode & { group: 'characters' | 'lore'; position: number };
+type RenderInput = { nodes: TextNode[]; data: Record<string, unknown>; bodies: MaterialBody[] };
+
+const workerURL = new URL('./worker.mjs', import.meta.url);
+const pending = new Set<() => void>();
+const maxActive = 4;
+let active = 0;
+let idle: Worker | undefined;
+
+// Bound concurrent WASM instances across sessions. A released slot passes directly
+// to the oldest waiter. Cancellation removes queued jobs before cloning any data.
+function acquire(signal?: AbortSignal): Promise<void> {
+  if (active < maxActive) {
+    active++;
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const start = () => {
+      signal?.removeEventListener('abort', stop);
+      resolve();
+    };
+    const stop = () => {
+      pending.delete(start);
+      reject(new AppError('RUN_STOPPED'));
+    };
+    pending.add(start);
+    signal?.addEventListener('abort', stop, { once: true });
+  });
+}
+
+function release() {
+  const next = pending.values().next().value;
+  if (next) {
+    pending.delete(next);
+    next();
+  } else active--;
+}
+
+function createWorker() {
+  const worker = new Worker(workerURL, { execArgv: [], resourceLimits: { maxOldGenerationSizeMb: 128 } });
+  const forget = () => { if (idle === worker) idle = undefined; };
+  worker.on('error', forget).once('exit', forget);
+  return worker;
+}
+
+async function dispatch(input: RenderInput, signal?: AbortSignal): Promise<string[]> {
+  const worker = idle ?? createWorker();
+  idle = undefined;
+  worker.ref();
+  return new Promise((resolve, reject) => {
+    function finish(reuse: boolean) {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
+      worker.off('error', fail).off('exit', exit).off('message', receive);
+      if (reuse && !idle) {
+        idle = worker;
+        worker.unref();
+      } else void worker.terminate();
+    }
+    function fail(error: Error) {
+      finish(false);
+      reject(new AppError('INVALID_NARRATIVE_TEMPLATE', error.message));
+    }
+    function exit(code: number) { fail(new Error('模板执行器退出 ' + code)); }
+    function stop() {
+      finish(false);
+      reject(new AppError('RUN_STOPPED'));
+    }
+    function receive(message: { error?: string; output?: string[] }) {
+      if (!message.output || message.output.length !== input.nodes.length) {
+        fail(new Error(message.error ?? '模板节点输出数量无效'));
+        return;
+      }
+      finish(true);
+      resolve(message.output);
+    }
+    const timer = setTimeout(() => fail(new Error('模板执行超时')), 5000);
+    worker.once('error', fail).once('exit', exit).once('message', receive);
+    signal?.addEventListener('abort', stop, { once: true });
+    try { worker.postMessage(input); } catch (error) { fail(error as Error); }
+  });
+}
+
+export async function renderTemplates(input: RenderInput, signal?: AbortSignal): Promise<string[]> {
+  if (signal?.aborted) throw new AppError('RUN_STOPPED');
+  if (input.nodes.every(node => !node.prompt.includes('<%'))) {
+    const bytes = input.nodes.reduce((sum, node) => sum + Buffer.byteLength(node.prompt), 0);
+    if (bytes > maxOutputBytes) throw new AppError('INVALID_NARRATIVE_TEMPLATE', '模板输出过大');
+    return input.nodes.map(node => node.prompt);
+  }
+  await acquire(signal);
+  try {
+    if (signal?.aborted) throw new AppError('RUN_STOPPED');
+    return await dispatch(input, signal);
+  } finally { release(); }
+}

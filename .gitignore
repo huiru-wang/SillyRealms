@@ -41,3 +41,5 @@ coverage/
 .taste-skill/
 log/
 resources/
+.codex*/
+plan/demos/

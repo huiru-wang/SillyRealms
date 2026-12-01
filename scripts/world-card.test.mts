@@ -22,7 +22,7 @@ async function fixture(t: TestContext) {
   const directory = join(temporary, 'world');
   await mkdir(directory);
   const card = {
-    spec_version: '0.3',
+    spec_version: '0.4',
     data: {
       name: '测试旅店',
       publication: {
@@ -92,7 +92,7 @@ test('packs current presentation fields, character content and display replaceme
   await writeFile(join(f.directory, 'assets', 'inn.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
   const card = { ...f.card, data: { ...f.card.data,
     presentation: { type: 'markdown', text: '![旅店](sr-asset://assets/inn.svg)' },
-    characters: [{ ...f.card.data.characters[0], content: '{{user.name}}正在寻找失落的信件。',
+    characters: [{ ...f.card.data.characters[0], prompt: '{{user.name}}正在寻找失落的信件。',
       presentation: { type: 'component', component: 'CharacterIntro' } }],
     openings: [{ ...f.card.data.openings[0],
       presentation: { type: 'markdown', text: '一个适合初次探索的起点。' } }],
@@ -115,12 +115,12 @@ test('packs current presentation fields, character content and display replaceme
 test('rejects retired author fields instead of silently dropping model content', async t => {
   const f = await fixture(t);
   await f.save({ ...f.card, data: { ...f.card.data,
-    characters: [{ ...f.card.data.characters[0], prompt: '不得静默丢失的角色设定。' }],
+    characters: [{ ...f.card.data.characters[0], content: '不得静默丢失的角色设定。' }],
   } });
   const result = run(['check', f.directory], f.temporary);
   assert.equal(result.status, 1);
   assert.equal(result.report.code, 'INVALID_WORLD_CARD');
-  assert.match(result.report.message, /characters.*prompt/);
+  assert.match(result.report.message, /characters.*content/);
 });
 
 test('default ZIP is beside the directory and an existing output is never replaced', async t => {

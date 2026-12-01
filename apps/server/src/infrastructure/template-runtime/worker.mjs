@@ -1,0 +1,102 @@
+import { parentPort } from 'node:worker_threads';
+import { getQuickJS } from 'quickjs-emscripten';
+import ejs from 'ejs';
+import { compileTemplate, maxOutputBytes } from './compiler.mjs';
+
+const engine = await getQuickJS();
+const bootstrap = `
+  const __deepFreeze = value => {
+    if (value && typeof value === 'object') {
+      for (const d of Object.values(Object.getOwnPropertyDescriptors(value))) {
+        if ('value' in d) __deepFreeze(d.value);
+      }
+      Object.freeze(value);
+    }
+    return value;
+  };
+  const escapeFn = ${ejs.escapeXML.toString()};
+  let __line = 1, __output = '';
+  const __append = value => {
+    if (value != null) __output += value;
+    if (__output.length > ${maxOutputBytes}) throw Error('模板输出过大');
+  };
+`;
+
+function evaluate(vm, source, label) {
+  const result = vm.evalCode(source, label, { type: 'global' });
+  if (!result.error) return result.value;
+  const error = result.error;
+  try {
+    const message = vm.typeof(error) === 'object' ? vm.getProp(error, 'message') : error.dup();
+    try {
+      const line = vm.getProp(vm.global, '__srLine');
+      try {
+        throw Error(label + ' line ' + (vm.typeof(line) === 'number' ? vm.getNumber(line) : 1)
+          + ': ' + (vm.typeof(message) === 'string' ? vm.getString(message).slice(0, 500) : '模板执行失败'));
+      } finally { line.dispose(); }
+    } finally { message.dispose(); }
+  } finally { error.dispose(); }
+}
+
+function renderJob({ nodes, data, bodies }) {
+  const deadline = Date.now() + 1500;
+  let total = 0;
+  const cached = new Map();
+  let materialFailure;
+  const authorData = { user: { id: data.user.id, name: data.user.name }, state: data.state };
+  function render(segments, locals, withMaterials) {
+    const vm = engine.newContext();
+    try {
+      vm.runtime.setMemoryLimit(48 * 1024 * 1024);
+      vm.runtime.setMaxStackSize(512 * 1024);
+      vm.runtime.setInterruptHandler(() => Date.now() >= deadline);
+      evaluate(vm, bootstrap, 'EJS').dispose();
+      const keys = Object.keys(locals);
+      // Only platform-owned root names enter the declaration. Card data is JSON.
+      evaluate(vm, 'const {' + keys.join(',') + '} = JSON.parse('
+        + JSON.stringify(JSON.stringify(locals)) + '); Object.defineProperty(globalThis,"__srLine",{get:()=>__line});', 'EJS').dispose();
+      if (withMaterials) {
+        const getBody = vm.newFunction('material', key => {
+          const index = vm.getNumber(key);
+          const item = bodies[index];
+          if (!item) throw Error('无效素材');
+          try {
+            if (!cached.has(index)) {
+              const value = item.prompt.includes('<%') ? render([item], authorData, false)[0] : item.prompt;
+              cached.set(index, value.replaceAll('<', '&lt;').replaceAll('>', '&gt;'));
+            }
+            return vm.newString(cached.get(index));
+          } catch (error) { materialFailure = error; throw error; }
+        });
+        try { vm.setProp(vm.global, '__material', getBody); } finally { getBody.dispose(); }
+        const slots = bodies.map(({ group, position }) => [group, position]);
+        evaluate(vm, `((get, slots) => {
+          delete globalThis.__material;
+          slots.forEach(([group, pos], i) => Object.defineProperty(
+            (group === 'characters' ? characters : lorebook.entries)[pos], 'prompt',
+            {enumerable:true, get: () => get(i)}));
+        })(__material, ${JSON.stringify(slots)})`, 'EJS').dispose();
+      }
+      evaluate(vm, '__deepFreeze([' + keys.join(',') + ']);', 'EJS').dispose();
+      return segments.map(({ id, prompt }) => {
+        if (Date.now() >= deadline) throw Error(id + ': 模板执行超时');
+        let code;
+        try { code = compileTemplate(prompt); } catch (error) { throw Error(id + ': ' + error.message); }
+        const value = evaluate(vm, '"use strict"; __line = 1; __output = "";\n' + code + '\n;__output', id);
+        try {
+          if (materialFailure) throw materialFailure;
+          if (vm.typeof(value) !== 'string') throw Error(id + ': 无效模板输出');
+          const text = vm.getString(value);
+          total += Buffer.byteLength(text);
+          if (total > maxOutputBytes) throw Error(id + ': 模板输出过大');
+          return text;
+        } finally { value.dispose(); }
+      });
+    } catch (error) { throw materialFailure ?? error; } finally { vm.dispose(); }
+  }
+  return render(nodes, data, true);
+}
+parentPort.on('message', job => {
+  try { parentPort.postMessage({ output: renderJob(job) }); }
+  catch (error) { parentPort.postMessage({ error: String(error.message).slice(0, 1000) }); }
+});

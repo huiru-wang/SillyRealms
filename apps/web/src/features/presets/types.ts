@@ -1,15 +1,16 @@
 import type { SamplingDraft, SamplingKey } from './sampling';
 export type PresetThinkingLevel = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type ContextStrategy = 'rolling_summary' | 'sliding_window';
-export type PresetRole = 'system' | 'user' | 'assistant' | 'auto';
-export type PresetNode = {
+export type PresetRole = 'system' | 'user' | 'assistant';
+export type PromptNode = {
   id: string;
   name: string;
-  kind: 'system' | 'postprocess' | 'text';
+  kind: 'system' | 'postprocess' | 'custom';
   role: PresetRole;
   prompt: string;
   enabled: boolean;
 };
+export type PresetNode = PromptNode | { id: 'context'; kind: 'context' };
 export type PresetType = 'narrative' | 'reply_assist';
 export type WebPreset = SamplingDraft & {
   id: string;
@@ -32,6 +33,6 @@ export type PresetSummary=PresetMetadata & {apiModelConfigId:string|null;apiMode
 export type PresetInput={
   apiModelConfigId?:string|null;
   type:PresetType;name:string;description:string|null;
-  config:{schemaVersion:3;nodes:PresetNode[];contextStrategy:{strategy:ContextStrategy;maxContextTokens?:number;maxOutputTokens:number;summaryPrompt:string};modelParameters:Partial<Record<SamplingKey, number>> & {thinkingEnabled:boolean;thinkingLevel?:PresetThinkingLevel}};
+  config:{schemaVersion:4;nodes:PresetNode[];contextStrategy:{strategy:ContextStrategy;maxContextTokens?:number;maxOutputTokens:number;summaryPrompt:string};modelParameters:Partial<Record<SamplingKey, number>> & {thinkingEnabled:boolean;thinkingLevel?:PresetThinkingLevel}};
 };
 export type PresetDetail=PresetMetadata & PresetInput;

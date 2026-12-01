@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Eye, EyeClosed, Send, Square, ToggleLeft, ToggleRight } from 'lucide-react';
+import { ArrowDown, ChevronDown, ChevronUp, Eye, EyeClosed, Send, Square, ToggleLeft, ToggleRight } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RoleplayComposer } from '../features/sessions/composer/RoleplayComposer';
@@ -95,7 +95,8 @@ export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
     if (r.assistId) return r.command('assist.stop', { requestId: r.assistId });
     return r.active ? r.command('composer.stop', r.active) : Promise.resolve();
   }
-  const buttons = [...r.buttons.values()].flat();
+  const buttons = expanded ? [...r.buttons.values()].flat() : [];
+  const jumpToLatest = [...r.jumpToLatestActions].at(-1);
   return (
     <div ref={overlay} className="frame-composer">
       {error && (
@@ -103,25 +104,34 @@ export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
           {t(i18n.exists('errors:codes.' + error) ? 'errors:codes.' + error : error, { defaultValue: error })} <button onClick={() => setError('')}>×</button>
         </div>
       )}
-      {expanded && buttons.length > 0 && (
-        <div className="frame-capsules">
-          <div>
-            {buttons.map((b, i) => (
-              <button
-                key={i}
-                title={b.label}
-                aria-pressed={b.pressed}
-                onClick={() => {
-                  void Promise.resolve()
-                    .then(() => b.onClick())
-                    .catch((e) => setError(String(e)));
-                }}
-              >
-                <CapsuleIcon pressed={b.pressed} toggleIcon={b.toggleIcon} />
-                <span>{b.label}</span>
-              </button>
-            ))}
-          </div>
+      {(buttons.length > 0 || jumpToLatest) && (
+        <div className="frame-composer-toolbar">
+          {buttons.length > 0 && (
+            <div className="frame-capsules">
+              <div>
+                {buttons.map((b, i) => (
+                  <button
+                    key={i}
+                    title={b.label}
+                    aria-pressed={b.pressed}
+                    onClick={() => {
+                      void Promise.resolve()
+                        .then(() => b.onClick())
+                        .catch((e) => setError(String(e)));
+                    }}
+                  >
+                    <CapsuleIcon pressed={b.pressed} toggleIcon={b.toggleIcon} />
+                    <span>{b.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {jumpToLatest && (
+            <button type="button" className="frame-jump" title={t('stage:story.latest')} aria-label={t('stage:story.latest')} onClick={jumpToLatest}>
+              <ArrowDown size={18} aria-hidden="true" />
+            </button>
+          )}
         </div>
       )}
       <div className={expanded ? styles.composer : styles.collapsedActions}>
@@ -147,28 +157,26 @@ export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
             <div ref={editor} className={styles.editor}>
               <RoleplayComposer value={r.draft} disabled={!!r.assistId} onChange={r.edit} onSubmit={submit} />
             </div>
+            {r.active || r.assistId ? (
+              <button
+                className={styles.send}
+                aria-label="停止生成"
+                disabled={pending}
+                onClick={() => void act(stop)}
+              >
+                <Square size={16} />
+              </button>
+            ) : (
+              <button
+                className={styles.send}
+                aria-label="发送"
+                disabled={pending || r.status !== 'idle' || !r.draft.trim() || r.draft.length > 100000}
+                onClick={() => submit(r.draft)}
+              >
+                <Send size={18} />
+              </button>
+            )}
           </>
-        )}
-        {r.active || r.assistId ? (
-          <button
-            className={expanded ? styles.send : styles.stopCollapsed}
-            aria-label="停止生成"
-            disabled={pending}
-            onClick={() => void act(stop)}
-          >
-            <Square size={16} />
-          </button>
-        ) : (
-          expanded && (
-            <button
-              className={styles.send}
-              aria-label="发送"
-              disabled={pending || r.status !== 'idle' || !r.draft.trim() || r.draft.length > 100000}
-              onClick={() => submit(r.draft)}
-            >
-              <Send size={18} />
-            </button>
-          )
         )}
       </div>
     </div>

@@ -20,7 +20,7 @@ export default function WorldTitle() {
 | `useSRState` | 显式传入 `{ scope: 'global' }`，只读 | 三种作用域，支持读写 |
 | `useSRStateAPI` | — | 批量查询和更新 |
 | `useSRSession` | — | 会话状态、轮次、订阅、发送、草稿 |
-| `useSRComposerButtons` | — | 向本 frame 的平台输入区登记按钮 |
+| `useSRComposerButtons`、`useSRJumpToLatest` | — | 向本 frame 的平台输入区登记胶囊及回到最新的回调 |
 | `useSRActionSuggestions`、`useSRCharacterSprites` | — | 最新行动建议和立绘 |
 | `SR.MessageBody` | — | 使用世界卡消息规则渲染正文 |
 

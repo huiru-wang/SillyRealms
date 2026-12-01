@@ -4,6 +4,7 @@ import {Children,isValidElement,useId,useEffect,useLayoutEffect,useMemo,useRef,u
 import {Check,ChevronDown,X} from 'lucide-react';
 import {IconButton} from './Button';
 import {Input} from './Field';
+import {menuPlacement} from './menu-placement';
 import {matchingOptionIndices} from './select-options';
 import styles from './Select.module.css';
 
@@ -11,17 +12,20 @@ type Props=Omit<SelectHTMLAttributes<HTMLSelectElement>,'multiple'|'size'|'defau
 const text=(node:ReactNode):string=>Children.toArray(node).map(child=>isValidElement<{children?:ReactNode}>(child)?text(child.props.children):String(child)).join('');
 
 /** Themed picker with optional catalog search. The native control retains form/change semantics only. */
-export function Select({children,value,disabled,searchable=false,clearLabel,id:providedId,className,'aria-label':label,'aria-describedby':description,...props}:Props){
+export function Select({children,value,disabled,searchable=false,clearLabel,id:providedId,className,'aria-label':label,'aria-labelledby':labelledBy,'aria-describedby':description,...props}:Props){
   useTranslation();
  const generated=useId(),id=providedId??generated;
  const wrapper=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null),native=useRef<HTMLSelectElement>(null),menu=useRef<HTMLDivElement>(null);
  const [open,setOpen]=useState(false),[active,setActive]=useState(-1);
+ const [keyboard,setKeyboard]=useState(false);
  const input=useRef<HTMLInputElement>(null);
  const [query,setQuery]=useState('');
  const search=useRef({text:'',time:0});
  const options=useMemo(()=>Children.toArray(children).flatMap(child=>{
-  if(!isValidElement<{value?:string|number;disabled?:boolean;children?:ReactNode}>(child)||child.type!=='option')return [];
-  const label=text(child.props.children);return [{value:String(child.props.value??label),label,disabled:!!child.props.disabled}];
+  if(!isValidElement<{value?:string|number;disabled?:boolean;children?:ReactNode;'data-swatch'?:string;'data-swatches'?:readonly (string|undefined)[]}>(child)||child.type!=='option')return [];
+  const label=text(child.props.children);
+  const swatches=(child.props['data-swatches']??[child.props['data-swatch']]).filter((color):color is string=>!!color);
+  return [{value:String(child.props.value??label),label,swatches,disabled:!!child.props.disabled}];
  }),[children]);
  const selected=options.findIndex(option=>option.value===String(value));
  const emptyOption=clearLabel ? options.findIndex(option=>option.value===''&&!option.disabled) : -1;
@@ -31,11 +35,11 @@ export function Select({children,value,disabled,searchable=false,clearLabel,id:p
  const visible=useMemo(()=>matchingOptionIndices(options,filter),[options,filter]);
  const available=visible.filter(index=>!options[index].disabled);
  const highlighted=available.includes(active)?active:available[0]??-1;
- const activeId=expanded&&highlighted>=0?id+'-option-'+highlighted:undefined;
+ const activeId=expanded&&keyboard&&highlighted>=0?id+'-option-'+highlighted:undefined;
  useEffect(()=>{if(disabled)setOpen(false);},[disabled]);
- function show(index=selected,initialQuery=''){
+ function show(index=selected,initialQuery='',fromKeyboard=true){
   if(disabled)return;
-  setQuery(initialQuery);setActive(index);setOpen(true);
+  setKeyboard(fromKeyboard);setQuery(initialQuery);setActive(index);setOpen(true);
  }
  function dismiss(){
   setOpen(false);trigger.current?.focus({preventScroll:true});
@@ -56,10 +60,11 @@ export function Select({children,value,disabled,searchable=false,clearLabel,id:p
   if(event.key==='Enter'||(!editing&&event.key===' ')){event.preventDefault();expanded?choose(highlighted):show();return;}
   if(editing&&(event.key==='Home'||event.key==='End'))return;
   if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){
-   event.preventDefault();
+   event.preventDefault();setKeyboard(true);
    if(event.key==='Home'){show(available[0]);return;}if(event.key==='End'){show(available.at(-1));return;}
    if(!expanded){show(selected<0&&event.key==='ArrowUp'?available.at(-1):selected);return;}
-   const position=available.indexOf(highlighted),next=Math.max(0,Math.min(available.length-1,position+(event.key==='ArrowDown'?1:-1)));
+   const position=available.indexOf(keyboard?highlighted:active);
+   const next=event.key==='ArrowDown'?Math.min(position+1,available.length-1):position<0?available.length-1:Math.max(0,position-1);
    setActive(available[next]??-1);return;
   }
   if(editing)return;
@@ -82,15 +87,20 @@ export function Select({children,value,disabled,searchable=false,clearLabel,id:p
    if(!panel||!button)return;
    const rect=button.getBoundingClientRect(),viewport=window.visualViewport;
    const x=viewport?.offsetLeft??0,y=viewport?.offsetTop??0,w=viewport?.width??innerWidth,h=viewport?.height??innerHeight;
-   const width=Math.min(rect.width,w-16),below=y+h-rect.bottom-14,above=rect.top-y-14;
+   const width=Math.min(Math.max(168,rect.width),w-20);
+   panel.style.width=width+'px';
    const list=panel.querySelector('[role="listbox"]');
    const contentHeight=panel.scrollHeight+(list?list.scrollHeight-list.clientHeight:0);
-   const upwards=below<Math.min(240,contentHeight)&&above>below;
-   panel.style.width=width+'px';panel.style.maxHeight=Math.max(40,Math.min(288,upwards?above:below))+'px';
-   panel.style.left=Math.max(x+8,Math.min(rect.left,x+w-width-8))+'px';
-   panel.style.top=(upwards?rect.top-6-panel.getBoundingClientRect().height:rect.bottom+6)+'px';
+   const limit=Math.min(320,h*.6),bounds={top:y,bottom:y+h};
+   const placement=menuPlacement(rect,bounds,bounds,Math.min(limit,contentHeight));
+   if(!placement){setOpen(false);return;}
+   panel.style.maxHeight=Math.min(limit,placement.maxHeight)+'px';
+   panel.style.left=Math.max(x+10,Math.min(rect.left,x+w-width-10))+'px';
+   panel.style.top=(placement.above?rect.top-4-panel.offsetHeight:rect.bottom+4)+'px';
   }
-  panel.showPopover();place();input.current?.focus({preventScroll:true});
+  panel.showPopover();place();
+  panel.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({block:'nearest'});
+  input.current?.focus({preventScroll:true});
   const outside=(event:PointerEvent)=>{if(!wrapper.current?.contains(event.target as Node))setOpen(false);};
   const scroll=(event:Event)=>{if(!panel.contains(event.target as Node))place();};
   const observer=new ResizeObserver(place);observer.observe(button);observer.observe(panel);
@@ -98,23 +108,30 @@ export function Select({children,value,disabled,searchable=false,clearLabel,id:p
   window.visualViewport?.addEventListener('resize',place);window.visualViewport?.addEventListener('scroll',place);
   return()=>{observer.disconnect();document.removeEventListener('pointerdown',outside,true);window.removeEventListener('resize',place);window.removeEventListener('scroll',scroll,true);window.visualViewport?.removeEventListener('resize',place);window.visualViewport?.removeEventListener('scroll',place);if(panel.matches(':popover-open'))panel.hidePopover();};
  },[expanded]);
- useLayoutEffect(()=>{if(expanded)menu.current?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView({block:'nearest'});},[expanded,highlighted,query]);
+ useLayoutEffect(()=>{if(expanded&&keyboard)menu.current?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView({block:'nearest'});},[expanded,keyboard,highlighted,query]);
  return <div ref={wrapper} className={[styles.root,className].filter(Boolean).join(' ')} data-select-root onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setOpen(false);}}>
-  <button ref={trigger} id={id} type="button" role={searchable?undefined:"combobox"} aria-label={label} aria-describedby={description} aria-required={props.required} aria-invalid={props['aria-invalid']} aria-expanded={expanded} aria-controls={expanded?id+'-list':undefined} aria-haspopup="listbox" aria-activedescendant={searchable?undefined:activeId} disabled={disabled}
-   className={styles.trigger} data-clearable={canClear||undefined} onClick={()=>expanded?setOpen(false):show()} onKeyDown={key}>
+  <button ref={trigger} id={id} type="button" role={searchable?undefined:"combobox"} aria-label={label} aria-labelledby={labelledBy} aria-describedby={description} aria-required={props.required} aria-invalid={props['aria-invalid']} aria-expanded={expanded} aria-controls={expanded?id+'-list':undefined} aria-haspopup="listbox" aria-activedescendant={searchable?undefined:activeId} disabled={disabled}
+   className={styles.trigger} data-clearable={canClear||undefined} onClick={event=>expanded?setOpen(false):show(selected,'',event.detail===0)} onKeyDown={key}>
    <span className={styles.value} data-placeholder={selected<0||options[selected]?.value===''}>{options[selected]?.label??i18n.t("common:select")}</span><ChevronDown size={16} className={styles.arrow} aria-hidden="true"/>
   </button>
   {canClear&&<IconButton className={styles.clear} size="compact" inset disabled={disabled} aria-label={clearLabel!}
    onClick={event=>{event.preventDefault();choose(emptyOption);}}><X size={16} aria-hidden="true"/></IconButton>}
   <select {...props} ref={native} id={id+'-native'} value={value} disabled={disabled} aria-hidden="true" tabIndex={-1} hidden style={{display:'none'}}>{children}</select>
-  {expanded&&<div ref={menu} popover="manual" className={styles.menu} data-searchable={searchable||undefined}>
-   {searchable&&<Input ref={input} role="combobox" aria-label={label} aria-autocomplete="list" aria-expanded={expanded} aria-controls={id+'-list'} aria-activedescendant={activeId}
-    autoComplete="off" placeholder={i18n.t('common:searchNameOrId')} value={query} onChange={event=>{setQuery(event.target.value);setActive(-1);}} onKeyDown={key}/>}
-   <div id={id+'-list'} role="listbox" aria-label={label} className={styles.list} onMouseDown={event=>event.preventDefault()} onClick={event=>{event.preventDefault();event.stopPropagation();}}>
+  {expanded&&<div ref={menu} popover="manual" className={styles.menu+' sr-flyout'} data-searchable={searchable||undefined} data-keyboard={keyboard}
+   onPointerMove={event=>{if(event.pointerType!=='touch')setKeyboard(false);}}>
+   {searchable&&<Input ref={input} role="combobox" aria-label={label} aria-labelledby={labelledBy} aria-autocomplete="list" aria-expanded={expanded} aria-controls={id+'-list'} aria-activedescendant={activeId}
+    autoComplete="off" placeholder={i18n.t('common:searchNameOrId')} value={query} onChange={event=>{setKeyboard(true);setQuery(event.target.value);setActive(-1);}} onKeyDown={key}/>}
+   <div id={id+'-list'} role="listbox" aria-label={label} aria-labelledby={labelledBy} className={styles.list} onPointerLeave={()=>{if(!keyboard)setActive(selected);}} onMouseDown={event=>event.preventDefault()} onClick={event=>{event.preventDefault();event.stopPropagation();}}>
     {visible.map(index=>{
      const option=options[index];
-     return <div key={option.value} id={id+'-option-'+index} role="option" aria-selected={index===selected} aria-disabled={option.disabled||undefined} data-active={index===highlighted} className={styles.option}
-      onPointerMove={()=>{if(!option.disabled)setActive(index);}} onClick={()=>choose(index)}><span>{option.label}</span>{index===selected&&<Check size={16} aria-hidden="true"/>}</div>;
+     return <div key={option.value} id={id+'-option-'+index} role="option" aria-selected={index===selected} aria-disabled={option.disabled||undefined} data-active={keyboard&&index===highlighted} className={styles.option}
+      onPointerMove={event=>{if(event.pointerType!=='touch'&&!option.disabled)setActive(index);}} onClick={()=>choose(index)}>
+       <span className={styles.optionLabel}>{option.label}</span>
+       {index===selected&&<Check size={14} aria-hidden="true"/>}
+       {option.swatches.length>0&&<span aria-hidden="true" className={styles.swatches}>
+        {option.swatches.map((color,slot)=><span key={slot} className={styles.swatch} style={{backgroundColor:color}}/>)}
+       </span>}
+      </div>;
     })}
    </div>
    {!visible.length&&<div className={styles.empty} role="status">{i18n.t(filter.trim()?'common:noMatches':'common:noOptions')}</div>}

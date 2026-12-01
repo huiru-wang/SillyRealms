@@ -8,7 +8,7 @@ Server 在现有会话上提供按预设整理上下文、可选一次摘要调�
 
 会话创建由独立 create-session 用例完成开局选择、{{user.name}} 替换、session/message 初始状态和首条 assistant 消息的一次事务保存，只发 session.created。首条消息是普通 run 分组的一部分，不分类；其正文参与后续历史，状态被后继继承。服务端按应用开局覆盖后的 message 快照逐根写入 Run.capabilities.stateUpdate.updates，每行保存成功状态、根路径及完整值。有更新时状态为 success，空快照为 no_updates。行动建议保存为 no_suggestions 和空数组，模型请求计数为零。开局不自动创建持久立绘结果。
 
-状态 HTTP 通过 POST /state/query 和 POST /state/update 按正文定位目标。叙事后处理只更新本轮激活且已存在的 message 路径，不向模型开放 global/session 写入；公共字段更新的缺失路径忽略语义保持不变。state.changed 保持 `{path,scope,value}` 契约，在成功提交实际变化后发布；message 事件表示当前 tip 的有效继承视图。叙事有变化时保存完整助手状态快照，无变化时继续 null 继承；内部 getViews/evaluateWhen 服务于叙事上下文。具体写入与读取语义见 [状态接口](server-http.md#状态接口)。调用方通过查询和已提交事件同步有效值。
+状态 HTTP 通过 POST /state/query 和 POST /state/update 按正文定位目标。叙事后处理只更新已声明消息根下已有的 message 路径，不向模型开放 global/session 写入；公共字段更新的缺失路径忽略语义保持不变。state.changed 保持 `{path,scope,value}` 契约，在成功提交实际变化后发布；message 事件表示当前 tip 的有效继承视图。叙事有变化时保存完整助手状态快照，无变化时继续 null 继承；内部 getViews/evaluateWhen 服务于叙事上下文。具体写入与读取语义见 [状态接口](server-http.md#状态接口)。调用方通过查询和已提交事件同步有效值。
 
 | 位置 | 职责 |
 | --- | --- |
@@ -86,27 +86,33 @@ SQLite v16 使用 runs 和 entries。每次发送先预留 assistantEntryId。Ru
 
 角色与世界书保留 load.mode、keywords、keyword_logic、exclude_keywords、when 及 order 语义。角色通过 load.mode=never 禁用；世界书条目还支持 enabled=false。角色卡协议没有角色 enabled 字段，导入不会保留该字段。匹配区分大小写，扫描本次保留的历史叙事、有效摘要与当前输入；每个裁剪候选重新激活材料，不假定 token 估算随裁剪单调递减。用户系统指令块不用于触发关键词。when 通过 StateService 对已捕获的 global/session/message 视图进行受限 AST 求值，不执行任意 JavaScript，也不写状态。
 
-预设按节点顺序编译。两类预设的「上下文」默认在 auto 节点展开 {{context.messages}}。先投递候选采用的摘要（system），再按时间正序投递普通消息。明确角色的节点在正文内插入 JSON，公开记录只含 role 和 content。模板的 [0] 刻意表示最新普通消息，后续下标向过去回查。assistant 和 user 可单独筛选及索引。只有整组可读取摘要。叙事将待回应的尾部普通 user 移至 user.input，尾部 compaction 不影响这项判定。尾部为 assistant 或会话为空时跳过 userInput 节点。帮答保留已提交用户消息并独立发送草稿任务。
+预设按节点顺序编译。两类预设遍历到唯一的 context 节点时先插入采用的摘要（system），再按时间正序插入原角色消息。空窗口不生成消息。叙事将待回应的尾部普通 user 移至 user.input，尾部 compaction 不影响这项判定。尾部为 assistant 或会话为空时跳过 userInput 节点。帮答保留已提交用户消息并独立发送草稿任务。
 
-预设节点和已选中的玩家/NPC content、世界书 content 支持 `{{state.<global|session|message>.<路径>}}`：从本轮捕获视图逐段读对象自有属性，只能读取当前裁剪候选按 load 激活的根，不增加写授权。字符串原样填入（作者素材保留原有正文转义），其余值输出紧凑 JSON；缺值或不可见根留空。世界卡导入不检查变量；作者素材中非法的闭合 state 路径留空，不支持的自定义变量和未闭合正文原样保留。只扫描源字段，输入、历史、替换结果和最终消息均不再扫描；状态规则、开局、摘要提示不新增插值。
+叙事与帮答都把本候选的已启用 prompt 交给同一 EJS 渲染器。每个候选在工作线程中的独立 QuickJS 环境运行；顶层声明按执行顺序共享，每个节点独立收集输出。选中角色、条目的 prompt 在首次读取时用独立环境执行，只能访问身份及三域只读快照，每条在候选内缓存一次。模板同步执行，每次候选共用 1.5 秒执行时限，工作线程有 5 秒终止时限；每个 JS 环境限制为 48 MiB 堆与 512 KiB 栈，候选累计模板输出最多 4 MiB。并发最多占用四个工作线程。失败返回可用的节点或材料位置并结束准备。历史、输入和插值结果按文本处理。预算按最终消息估算。
 
-stateUpdate、actionSuggestions、characterSprite 与自定义节点均按 config.nodes 顺序渲染。各节点独立生成消息，读取上下文时遵循节点角色，auto 在引用位置展开原生对话，明确角色在本节点文本中插入投影。运行时按已保存节点的启停状态确定历史旁注与写授权。可见输出协议写在各能力节点的提示词中，空提示词不产生消息；模板编译失败明确报错，无默认回退。默认正文来自发行模板或用户显式恢复默认。main 使用遵守本轮实际构建能力的通用措辞。
+stateUpdate、actionSuggestions、characterSprite 与自定义节点均按 config.nodes 顺序渲染。各提示词节点按指定角色独立生成消息。运行时按已保存节点的启停状态确定历史旁注与写授权。可见输出协议写在各能力节点的提示词中，空提示词不产生消息；模板编译失败明确报错，无默认回退。默认正文来自发行模板或用户显式恢复默认。main 使用遵守本轮实际构建能力的通用措辞。
 
-worldState 是 chatHistory 前的固定 system 节点。三域状态依本轮候选的加载条件选择一次，任一域有适用根就渲染事实；缺失快照值时记录省略 value。stateUpdate 开启且有适用事实时，最近两条可见助手消息沿用历史状态更新旁注。最终候选中有当前值的激活 message 根决定本轮后处理的写权限。三域材料包含 id、type、当前 value、description 与已提供的 rules；标准状态更新节点默认只写协议，作者可引用叙事预设变量。缺失或关闭更新节点时写授权为空，模型自行输出的更新仍逐行解析并记录校验结果。
+worldState 位于 context 前，按预设提示词渲染。标准预设默认输出全部 message 记录和可选规则，空域输出 []。每次请求按卡上顺序构建三域记录，缺失快照值时省略 value。启用 stateUpdate 后，模型可更新有当前值的已声明 message 根，与提示词实际展示哪些状态无关。卡中任一域有声明且开启状态更新时，最近两条可见助手消息保留历史更新旁注。关闭或移除更新节点时，写授权为空，模型自行输出的更新仍逐行记录拒写结果。
 
-两类预设从捕获的世界卡构造同一份角色名册。每个裁剪候选按自己的输入、历史、摘要计算 load。角色按 order 排序，同值按卡顺序排列。模型读取整项或 content 时才求值该角色正文，同候选复用结果。立绘路径只在所选角色下读取 id、description，独立于正文激活和能力启停。叙事在首次异步等待前另行捕获含 asset 的完整素材目录，用于校验实际输出、保存当时资源。历史立绘旁注只随启用的立绘能力及可用素材加载，使用原消息的已结算结果。两个预设的读取示例见[预设创作](../creator/presets-and-models.md)。
+两类预设从捕获的世界卡构造同一份角色名册。每个裁剪候选按自己的输入、历史、摘要计算 load。角色按 order 排序，同值按卡顺序排列。模型读取整项或 prompt 时才求值该角色正文，同候选复用结果。叙事从 resources 按 type 与 characterId 选择立绘的 id 和 prompt，独立于正文激活和能力启停。叙事在首次异步等待前另行捕获含 asset 的完整素材目录，用于校验实际输出、保存当时资源。历史立绘旁注只随启用的立绘能力及可用素材加载，只发送原消息已结算且与捕获目录的角色、资源 ID 和 asset 完全一致的条目。两个预设的读取示例见[预设创作](../creator/presets-and-models.md)。
+
+### 资源目录与 VN 原文
+
+内置 worldResources 系统节点支持关闭。EJS 从捕获的世界目录投影 id/type/prompt，默认模板遇到空目录时省略整条消息。系统、能力和自定义节点按保存的相对顺序共享一次候选作用域，原生上下文在标记处插入。
+
+开启 vn 后，其提示词以独立 system 消息发送。流式和最终响应使用相同的 VN 边界分离规则。正常结算时，实际响应中的单个完整外层块存于 run.capabilities.vn，形如 `{status:"success",rawXml:"…"}`；外层损坏或重复记录为 invalid_tag。success 仅表示已捕获原文。读取损坏的存档返回 processing_error。官方阅读区的 VN 模式读取已保存的剧本。
 
 ### 叙事输出语言
 
 应用设置保存 `locale: "zh-CN" | "en" | "ja"`，默认简体中文。context 通过 SettingsReader 在首次异步等待前捕获 locale，与本轮领域快照一起固定；裁剪、摘要完成后的候选重建都使用该值。运行过程中切换语言只影响下一次上下文准备，发送和重新生成共用此行为。语言不写入会话、消息或世界状态，不翻译已有历史及摘要。
 
-预设节点可插入 `{{system.language}}`，分别替换为 `简体中文`、`English` 或 `日本語`。新的标准叙事 main 已包含叙事正文和面向用户自然语言的语言要求，已有预设保持原文与 revision，需要时在编辑器插入变量或恢复该节点默认内容。世界作者素材按作者语法使用 `{{user.name}}` 和可见状态字段，历史和替换结果不再次解析此变量。摘要提示词仍按原方式直接使用，不新增变量展开。
+预设通过 `<%- system.language %>` 读取简体中文、English 或日本語。新标准叙事的 main 含语言要求。摘要提示词按保存的文本发送。
 
 自然语言输出可以切换；协议标签、JSON 字段名、状态路径、约定状态取值保持原义。语言切换本身不产生状态更新，状态值仍依据事实与作者规则处理。
 
 ### 唯一上下文入口
 
-调用方只使用 context/index.ts 的 prepareContext(dependencies, input) 和显式公开类型，不读取内部 capture、candidate、lib 或 stages。业务输入只有 sessionId；signal、可选 writePermit/onProgress 属于执行控制。入口不接收 kind、runId、userEntryId、previousTipEntryId 或 inputText，不判断调用来源，也不保存用户消息。准备结果包含最终模型请求、最终激活状态根、后续 parentEntryId、已提交摘要回执和准备失败信息；摘要草稿不会交给外层叙事保存。context 编排器经公开 Service 完成摘要持久化，外层负责主调用、run 事件及终态。
+调用方只使用 context/index.ts 的 prepareContext(dependencies, input) 和显式公开类型，不读取内部 capture、candidate、lib 或 stages。业务输入只有 sessionId；signal、可选 writePermit/onProgress 属于执行控制。入口不接收 kind、runId、userEntryId、previousTipEntryId 或 inputText，不判断调用来源，也不保存用户消息。准备结果包含最终模型请求、获准更新的消息状态根、后续 parentEntryId、已提交摘要回执和准备失败信息；摘要草稿不会交给外层叙事保存。context 编排器经公开 Service 完成摘要持久化，外层负责主调用、run 事件及终态。
 
 compact 阶段通过候选评估函数重复选择材料、组装最终消息和估算，不把阶段固定为各执行一次的流水线。每个候选都从捕获的干净输入重建；真实摘要复核失败时仍返回成功摘要草稿，保存后将摘要回执与失败一起交还，避免丢失已成功摘要的父链和计量。摘要端口不依赖叙事模型调用适配、正文分离或 SSE。
 
@@ -195,7 +201,7 @@ maxOutputTokens 交给 pi 既有预算映射，供应商实际输出参数可能
 
 ### 状态更新
 
-state_update 为 JSONL，每个非空物理行一个完整对象，兼容单行标签包单对象。不接受外围数组，一条更新不能跨物理行。每行独立解析、校验、规范化并接受候选；失败不改变该行前的候选，保留其他成功行和非目标状态。仅 message scope、最终激活根及已有路径；value 完整替换，同值也成功，实际未变不发布事件。
+state_update 为 JSONL，每个非空物理行一个完整对象，兼容单行标签包单对象。不接受外围数组，一条更新不能跨物理行。每行独立解析、校验、规范化并接受候选；失败不改变该行前的候选，保留其他成功行和非目标状态。仅 message scope、获准更新的根及已有路径；value 完整替换，同值也成功，实际未变不发布事件。
 
 | 整体 status | 含义 |
 | --- | --- |
@@ -221,7 +227,7 @@ action_suggestions 保持 JSON 数组。每项 trim、验证字符串及 50 个 
 ```text
 <character_sprite>
 {"position":"left","characterId":"alice","spriteId":"smile"}
-{"position":"center","characterId":"bob","spriteId":"default"}
+{"position":"center","characterId":"bob","spriteId":"bob-neutral"}
 {"position":"right","characterId":"carol","spriteId":"serious"}
 </character_sprite>
 ```
@@ -292,7 +298,7 @@ POST 或 SSE 断开不取消叙事；只有显式 stop 或服务正常关闭触�
 | 事件 | 数据 |
 | --- | --- |
 | `run.created` | 已保存的用户消息全文和标识、provider/model；受理后立即记录，先于同步停止请求 |
-| `context.completed` | 最终选用候选的所有节点名称、启用/加入结果、来源及最终消息位置；角色和世界书名称、配置条件、实际关键词/排除词/when 结果及原因；激活根、消息数、估算输入与预算 |
+| `context.completed` | 最终选用候选的所有节点名称、启用/加入结果、来源及最终消息位置；角色和世界书名称、配置条件、实际关键词/排除词/when 结果及原因；allowedStateUpdateRoots、消息数、估算输入与预算 |
 | `context.failed` | 实际准备失败代码、当前父 entry 和已保存摘要 ID，不宣称构建完成 |
 | `run.summarizing` / `run.summarized` | 摘要开始及真正保存后的回执 |
 | `model.request` | `purpose:summary\|narrative`、实际 provider/model、`source:provider_payload` 与 SDK 发送前钩子取得的真实请求体 `raw` |

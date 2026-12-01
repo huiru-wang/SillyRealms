@@ -17,7 +17,7 @@ type Active = { requestId: string; controller: AbortController; completion: Prom
 export function createReplyAssist(deps: Dependencies) {
   const active = new Map<string, Active>();
   let closing = false;
-  function submit(sessionId: string, body: unknown) {
+  async function submit(sessionId: string, body: unknown) {
     const { requestId, draftText } = submission.parse(body);
     if (closing) throw new AppError('SERVER_SHUTTING_DOWN');
     const session = deps.sessions.require(sessionId);
@@ -35,9 +35,9 @@ export function createReplyAssist(deps: Dependencies) {
     try {
       const presetId = session.runtimeConfig.replyAssistPresetId ?? deps.settings.getOptional()?.defaultReplyAssistPresetId;
       if (!presetId) throw new AppError('REPLY_ASSIST_NOT_CONFIGURED');
-      const request = prepareReplyAssistContext(deps, { sessionId, presetId, draftText, signal });
+      const preparing = prepareReplyAssistContext(deps, { sessionId, presetId, draftText, signal });
       const started = performance.now();
-      run.completion = Promise.resolve().then(async () => {
+      run.completion = preparing.then(async request => {
         let content = '', reason: string | undefined;
         try {
           signal.throwIfAborted();
@@ -63,7 +63,8 @@ export function createReplyAssist(deps: Dependencies) {
             durationMs: Math.round(performance.now() - started), outcome: reason ?? 'completed' }));
         } catch { /* A diagnostic sink cannot interrupt terminal delivery. */ }
         publish(reason ? 'stopped' : 'completed', { snapshot: { content }, ...(reason ? { stop_reason: reason } : {}) });
-      }).finally(release);
+      }, release).finally(release);
+      await preparing;
       return { accepted: true, sessionId, requestId };
     } catch (error) { release(); throw error; }
   }

@@ -32,14 +32,8 @@ export class PresetRepository {
   constructor(private readonly db: DatabaseSync) {}
 
   firstLegacyPresetId(): string | undefined {
-    const row = this.db.prepare("SELECT id FROM presets WHERE json_extract(config_json, '$.schemaVersion') IN (1,2) LIMIT 1").get();
+    const row = this.db.prepare("SELECT id FROM presets WHERE json_extract(config_json, '$.schemaVersion') IS NOT 4 LIMIT 1").get();
     return row ? String(row.id) : undefined;
-  }
-
-  removeReplyAssistInputLimits(): void {
-    this.db.prepare(`UPDATE presets SET config_json=json_remove(config_json, '$.contextStrategy.maxContextTokens'),
-      revision=revision+1, updated_at=?
-      WHERE type='reply_assist' AND json_type(config_json, '$.contextStrategy.maxContextTokens') IS NOT NULL`).run(Date.now());
   }
 
   get(id: string): StoredPreset | null {

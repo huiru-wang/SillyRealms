@@ -1,4 +1,4 @@
-import { worldPublication } from '../testing/fixtures.js';
+import { promptNode, worldPublication } from '../testing/fixtures.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -48,7 +48,7 @@ describe('preset HTTP operations', () => {
     services.settings.update({ defaultPresetId: preset.id });
     services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'm', credentialRef: 'ref' });
     const world = services.worlds.create({
-      id: 'world', name: '小饭馆', specVersion: '0.3', publication: worldPublication(), defaultPresetId: preset.id,
+      id: 'world', name: '小饭馆', specVersion: '0.4', publication: worldPublication(), defaultPresetId: preset.id,
       characters: [{ id: 'traveler', name: '掌柜', user_selectable: true }],
       openings: [{ id: 'opening', name: '开局', content: '开门' }],
     });
@@ -78,7 +78,7 @@ describe('preset HTTP operations', () => {
   it('reports world reply-assist references before allowing preset deletion', async () => {
     const reply = services.presets.create({ ...services.presets.getDefault('reply_assist'), name: 'World reply' });
     const world = services.worlds.create({
-      name: '小饭馆', specVersion: '0.3', publication: worldPublication(), defaultReplyAssistPresetId: reply.id,
+      name: '小饭馆', specVersion: '0.4', publication: worldPublication(), defaultReplyAssistPresetId: reply.id,
       characters: [{ id: 'traveler', name: '掌柜', user_selectable: true }],
       openings: [{ id: 'opening', name: '开局', content: '开门' }],
     });
@@ -95,7 +95,7 @@ describe('preset HTTP operations', () => {
 
   it('accepts Web create/edit payloads and projects the detail shape it consumes', async () => {
     const input = { ...webPreset(), id: 'story' };
-    input.config.nodes[0]!.prompt = 'author_key stays unchanged {{lorebook.entries[*].content}}';
+    promptNode(input.config.nodes, 'main').prompt = 'author_key stays unchanged {{lorebook.entries[*].content}}';
     const created = await app.request(base, write('POST', input));
     expect(created.status).toBe(201);
     expect(await created.json()).toEqual({
@@ -103,7 +103,7 @@ describe('preset HTTP operations', () => {
       data: { item: { ...input, apiModelConfigId: null, revision: 1, createdAt: expect.any(Number), updatedAt: expect.any(Number) } },
     });
     expect(services.presets.require('story').config).toMatchObject({
-      schemaVersion: 3, nodes: input.config.nodes,
+      schemaVersion: 4, nodes: input.config.nodes,
       contextStrategy: { maxContextTokens: input.config.contextStrategy.maxContextTokens },
       modelParameters: { thinkingEnabled: input.config.modelParameters.thinkingEnabled },
     });
@@ -156,7 +156,7 @@ describe('preset HTTP operations', () => {
       ...webPreset(), config: { ...webPreset().config, extra: true },
     })), 400);
     await expectFailure(await app.request(base, write('POST', {
-      ...webPreset(), config: { ...webPreset().config, schemaVersion: 4 },
+      ...webPreset(), config: { ...webPreset().config, schemaVersion: 3 },
     })), 400);
 
     const invalid = webPreset();
@@ -196,10 +196,10 @@ describe('preset HTTP operations', () => {
     const body = await response.json();
     expect(body).toMatchObject({
       success: true, errorCode: null, errorMessage: '',
-      data: { item: { name: '标准叙事', config: { schemaVersion: 3 } } },
+      data: { item: { name: '标准叙事', config: { schemaVersion: 4 } } },
     });
     expect(body.data.item.config.nodes.map((node: { id: string }) => node.id)).toEqual([
-      'main', 'characterInfo', 'worldInfo', 'worldState', 'chatHistory', 'userInput', 'stateUpdate', 'actionSuggestions', 'characterSprite',
+      'main', 'characterInfo', 'worldInfo', 'worldResources', 'worldState', 'context', 'userInput', 'stateUpdate', 'actionSuggestions', 'vn', 'characterSprite',
     ]);
     expect(body.data.item).not.toHaveProperty('id');
     expect(services.presets.list()).toEqual([]);

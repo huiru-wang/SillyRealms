@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>视觉小说 · 组件演示</title>
+<style>
+  :root { color-scheme:light dark; font:16px/1.55 system-ui,sans-serif; }
+  body { margin:0; background:color-mix(in srgb,Canvas 96%,CanvasText); color:CanvasText }
+  main { width:min(980px,calc(100% - 32px)); margin:clamp(12px,3vw,36px) auto }
+  nav { display:flex; align-items:center; justify-content:space-between; gap:1rem; margin-bottom:12px }
+  nav {flex-wrap:wrap} .selectors {display:flex;gap:.4rem;flex-wrap:wrap}
+  nav strong { font-size:.85rem; font-weight:600 } select { font:inherit; font-size:.85rem;
+    padding:.35rem .6rem; min-height:36px; border-radius:6px; color:CanvasText; background:Canvas; border:1px solid GrayText }
+  #result { overflow-wrap:anywhere; margin:.65rem 0; font-size:.9rem }
+  @media(max-width:480px){main{width:calc(100% - 16px);margin:8px auto}}
+</style>
+</head>
+<body>
+<main>
+  <nav aria-label="演示场景"><strong>视觉小说 · 组件演示</strong>
+    <span class="selectors"><select aria-label="播放器" id="renderer"><option value="sr-galgame">舞台播放器</option><option value="storyboard-player">分镜播放器</option></select>
+    <select aria-label="切换示例" id="example"><option value="art">图文演出</option><option value="text">纯文字演出</option></select></span>
+  </nav>
+  <div id="mount"></div>
+  <p id="result" role="status"></p>
+</main>
+<script src="../../../packages/sr-sdk/src/vn/protocol.js"></script>
+<script src="../../../packages/sr-sdk/src/vn/player.js"></script>
+<script src="./storyboard-player.js"></script>
+<script id="scripted-scene" type="application/xml">
+<vn version="1" title="一文买春风">
+  <background id="hall-morning" transition="fade"/>
+  <music id="lively-banter"/>
+  <show char="li-niaoer" sprite="li-niaoer-news" position="right" idle="sway"/>
+  <char id="li-niaoer">掌柜的，有人要买咱家的香味。您说，这东西按斤称，还是按两称？</char>
+
+  <show char="li-yuer" sprite="li-yuer-counting" position="left" enter="from-left"/>
+  <char id="li-yuer">你先把手摊开。<sound id="coin"/>……还真收了人家一文钱？</char>
+
+  <char id="li-niaoer">我哪儿敢收！那小丫头把钱一搁，<fx char="li-niaoer" name="hop"/>跑得比我报菜名还快。</char>
+
+  <char id="li-yuer" sprite="li-yuer-concern">她说买回去做什么？</char>
+
+  <char id="li-niaoer">她婆婆病着，喝了三天白粥。昨儿闻着咱家炸葱油，说那粥忽然就有滋味了。</char>
+
+  <hide char="li-niaoer" exit="to-right"/>
+  <narration>鸟儿一溜烟钻进后厨。鱼儿把那一文单独搁在砚台边，没往账上记。</narration>
+
+  <hide char="li-yuer"/>
+  <background id="kitchen-prep" transition="iris"/>
+  <show char="li-niaoer" sprite="li-niaoer-salty" position="center" idle="breathe"/>
+  <char id="li-niaoer">要不拿个大碗扣住？<fx char="li-niaoer" name="tilt"/>……坏了，揭盖交货的时候，不就全跑了？</char>
+
+  <sound id="lid"/>
+  <narration>锅盖边的小葱被热气一烘，香味一下钻进袖口。鸟儿低头闻了闻，又闻了闻。</narration>
+
+  <hide char="li-niaoer"/>
+  <background id="hall-closing" transition="dissolve"/>
+  <music id="quiet-company"/>
+  <show char="li-yuer" sprite="li-yuer-calligraphy" position="left" idle="breathe"/>
+  <narration>到了打烊的时候，柜台上多了个洗净的小瓷罐。鱼儿把纸签压平，提笔写了一个「春」字。</narration>
+
+  <show char="li-niaoer" sprite="li-niaoer-serving" position="right" enter="from-right" idle="sway"/>
+  <char id="li-niaoer">罐子是我的，签是姐姐写的。<fx char="li-yuer" name="nod"/>就差您那一勺葱油了。</char>
+
+  <char id="li-yuer">这一文，若算买卖，我就给她开张凭据。若算咱家请的……明早让她把罐子带回来，再添一勺。</char>
+
+  <narration>门外响了两下轻叩。<sound id="knock"/>一只小手从门缝里递进来，手心里还攥着一截系罐口的红线。</narration>
+</vn>
+</script>
+<script>
+  // The host owns story data, asset resolution and the action submitted at the end.
+  const root = '../../../data/initial/worlds/xiaofanguan/';
+  const characters = [{id:'li-niaoer',name:'李鸟儿'}, {id:'li-yuer',name:'李鱼儿'}];
+  const resource = (type,id,path) => ({type,id,asset:'sr-asset://assets/' + path});
+  const resources = [
+    ...['hall-morning','kitchen-prep','hall-closing'].map(id => resource('background',id,'backgrounds/' + id + '.webp')),
+    ...['lively-banter','quiet-company'].map(id => resource('music',id,'music/' + id + '.ogg')),
+    ...[['li-niaoer','news'],['li-niaoer','salty'],['li-niaoer','serving'],['li-yuer','counting'],
+      ['li-yuer','concern'],['li-yuer','calligraphy']].map(([characterId,pose]) => ({
+        ...resource('sprite',characterId + '-' + pose,'sprites/' + characterId + '/' + pose + '.webp'), characterId
+      }))
+  ];
+  // The original example synthesizes its short sounds. Supply those as ordinary WAV resources.
+  function tone(notes) {
+    const hz = 22050, count = Math.ceil(hz * Math.max(...notes.map(([,start,duration]) => start + duration)));
+    const bytes = new ArrayBuffer(44 + count * 2), view = new DataView(bytes);
+    const str = (at,s) => [...s].forEach((c,i) => view.setUint8(at+i,c.charCodeAt(0)));
+    str(0,'RIFF'); view.setUint32(4,bytes.byteLength-8,true); str(8,'WAVE'); str(12,'fmt ');
+    view.setUint32(16,16,true); view.setUint16(20,1,true); view.setUint16(22,1,true);
+    view.setUint32(24,hz,true); view.setUint32(28,hz*2,true); view.setUint16(32,2,true); view.setUint16(34,16,true);
+    str(36,'data'); view.setUint32(40,count*2,true);
+    for (let i=0; i<count; i++) {
+      let v=0;
+      for (const [pitch,start,duration] of notes) {
+        const t=i/hz-start;
+        if (t>=0 && t<duration) v+=.16*Math.sin(2*Math.PI*pitch*t)*Math.min(1,t/.004)*Math.exp(-6*t/duration);
+      }
+      view.setInt16(44+i*2,Math.round(v*32767),true);
+    }
+    return URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}));
+  }
+  for (const [id,notes] of Object.entries({coin:[[1865,0,.12],[2637,.035,.16]],lid:[[780,0,.09],[1110,.02,.11]],knock:[[130,0,.08],[138,.19,.08]]})) {
+    resources.push({id,type:'sound',asset:tone(notes)});
+  }
+  const scenes = {
+    art:{characters,resources,xml:document.querySelector('#scripted-scene').textContent.trim(),suggestions:["舀一勺葱油装罐，再用那一文开张「春风」凭据。","把铜钱系回红线上，邀她明早来学炸葱油。","先问问婆婆爱吃浓香的，还是清淡的。"]},
+    text:{characters:[{id:'operator',name:'值班员'}],xml:`<vn version="1" title="末班车">
+      <narration>站台上的时钟停在十一点五十九分。最后一班车已经关上车门。</narration>
+      <char id="operator">等一下。有人在失物招领处给你留了一封信。</char>
+      <narration>信封上只有日期。是明天。</narration></vn>`,suggestions:['打开信封。','问问送信人的模样。']}
+  };
+  const mount = document.querySelector('#mount'), result = document.querySelector('#result');
+  const renderer = document.querySelector('#renderer'), example = document.querySelector('#example');
+  function display(key, preservePage = false) {
+    result.textContent = '';
+    const previous = mount.firstElementChild;
+    const player = document.createElement(renderer.value);
+    player.id = 'player';
+    mount.replaceChildren(player);
+    player.load(scenes[key], {resolveAsset:ref => ref.startsWith('sr-asset://') ? root + ref.slice('sr-asset://'.length) : ref});
+    if (preservePage && previous) {
+      player.motion = previous.motion; player.syncMotion();
+      player.audioOn = previous.audioOn; player.seek(previous.index);
+    }
+  }
+  example.addEventListener('change', () => display(example.value));
+  renderer.addEventListener('change', () => display(example.value, true));
+  mount.addEventListener('vn-action', e => { result.textContent = '本地演示收到行动：' + e.detail.text; });
+  display('art');
+</script>
+</body>
+</html>

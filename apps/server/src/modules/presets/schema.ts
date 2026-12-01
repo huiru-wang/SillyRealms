@@ -1,25 +1,25 @@
 import { z } from 'zod';
-import { parsePromptTemplate } from '../../lib/prompt-template.js';
+import { compileTemplate } from '../../infrastructure/template-runtime/compiler.mjs';
 
-export const systemNodeIds = ['main', 'characterInfo', 'worldInfo', 'worldState', 'chatHistory', 'userInput'] as const;
-export const postprocessNodeIds = ['stateUpdate', 'actionSuggestions', 'characterSprite'] as const;
-const builtinIds: readonly string[] = [...systemNodeIds, ...postprocessNodeIds];
-export const systemVariableNames = [
-  'system.language', 'user.name', 'user.id',
-  'user.input', 'state.message', 'state.session', 'state.global',
-] as const;
+import { postprocessNodeIds, expectedPromptKind, replySystemOrder as replyNodeIds, expectedSystemOrder, systemNodeCanDisable } from '@sillyrealms/sdk/preset-nodes';
+export { postprocessNodeIds };
 
-export const presetNodeSchema = z.object({
-  id: z.string().trim().min(1).refine(id => id !== 'personaInfo', '用户信息已合并至角色信息'),
+const promptNodeSchema = z.object({
+  id: z.string().trim().min(1).refine(id => !['context', 'chatHistory', 'personaInfo'].includes(id), '保留的节点 ID'),
   name: z.string().trim().min(1),
-  kind: z.enum(['system', 'postprocess', 'text']),
-  role: z.enum(['system', 'user', 'assistant', 'auto']),
+  kind: z.enum(['system', 'postprocess', 'custom']),
+  role: z.enum(['system', 'user', 'assistant']),
   enabled: z.boolean(),
   prompt: z.string(),
 }).strict();
 
+export const presetNodeSchema = z.union([
+  z.object({ id: z.literal('context'), kind: z.literal('context') }).strict(),
+  promptNodeSchema,
+]);
+
 const configShape = z.object({
-  schemaVersion: z.literal(3),
+  schemaVersion: z.literal(4),
   nodes: z.array(presetNodeSchema),
   contextStrategy: z.object({
     strategy: z.enum(['rolling_summary', 'sliding_window']),
@@ -46,46 +46,41 @@ export const narrativeConfigSchema = configShape.superRefine(({ nodes, contextSt
     context.addIssue({ code: 'custom', message, path });
 
   if (new Set(ids).size !== ids.length) invalid('节点 ID 不能重复');
-  for (const id of systemNodeIds) {
-    const node = nodes.find(item => item.id === id);
-    if (!node || node.kind !== 'system' || !node.enabled) invalid('缺少必须启用的系统节点：' + id);
-  }
   for (const [index, node] of nodes.entries()) {
-    const reserved = builtinIds.includes(node.id);
-    const expectedKind = (systemNodeIds as readonly string[]).includes(node.id) ? 'system' : 'postprocess';
-    const expectedRole = node.id === 'chatHistory' ? 'auto' : node.id === 'userInput' ? 'user' : 'system';
-    if (reserved && (node.kind !== expectedKind || node.role !== expectedRole))
+    if (node.kind === 'context') continue;
+    if (node.kind === 'system' && !node.enabled && !systemNodeCanDisable('narrative', node.id)) invalid('必须启用系统节点：' + node.id);
+    const expectedKind = expectedPromptKind('narrative', node.id, node.kind);
+    const expectedRole = node.id === 'userInput' ? 'user' : 'system';
+    if (expectedKind !== 'custom' && (node.kind !== expectedKind || node.role !== expectedRole))
       invalid('系统节点的类型和消息角色不可改变：' + node.id, ['nodes', index]);
-    if (!reserved && (node.kind !== 'text' || node.role === 'auto'))
-      invalid('自定义节点必须使用 text 类型及 system/user/assistant 消息角色', ['nodes', index]);
+    if (expectedKind === 'custom' && node.kind !== 'custom')
+      invalid('自定义节点必须使用 custom 类型及 system/user/assistant 消息角色', ['nodes', index]);
 
-    try { parsePromptTemplate(node.prompt, systemVariableNames); }
+    try { compileTemplate(node.prompt); }
     catch (error) {
       invalid(error instanceof Error ? error.message : '提示词模板无效', ['nodes', index, 'prompt']);
     }
   }
 
-  const actual = nodes.filter(node => node.kind === 'system').map(node => node.id);
-  if (JSON.stringify(actual) !== JSON.stringify(systemNodeIds))
+  const actual = nodes.filter(node => node.kind === 'system' || node.kind === 'context').map(node => node.id);
+  if (JSON.stringify(actual) !== JSON.stringify(expectedSystemOrder('narrative', nodes)))
     invalid('系统节点必须保持既定相对顺序；能力节点和自定义节点可以插入任意位置');
 });
 
-const replyNodeIds = ['main', 'sessionGoal', 'characterInfo', 'worldInfo', 'currentState', 'chatHistory'];
-export const replyVariableNames = ['system.language', 'user.name', 'user.id',
-  'state.message', 'state.session', 'state.global', 'session.reply.assist.goal'] as const;
 
 const replyConfigSchema = configShape.extend({
   contextStrategy: configShape.shape.contextStrategy.omit({ maxContextTokens: true }).extend({ strategy: z.literal('sliding_window'), summaryPrompt: z.literal('').default('') }),
 }).superRefine(({ nodes }, context) => {
   const invalid = (message: string, path: (string | number)[] = ['nodes']) => context.addIssue({ code: 'custom', message, path });
   if (new Set(nodes.map(node => node.id)).size !== nodes.length) invalid('节点 ID 不能重复');
-  if (nodes.filter(node => node.kind === 'system').map(node => node.id).join(',') !== replyNodeIds.join(',')) invalid('帮答系统节点顺序无效');
+  if (nodes.filter(node => node.kind === 'system' || node.kind === 'context').map(node => node.id).join(',') !== replyNodeIds.join(',')) invalid('帮答系统节点顺序无效');
   for (const [index, node] of nodes.entries()) {
+    if (node.kind === 'context') continue;
     if (replyNodeIds.includes(node.id)) {
-      if (node.kind !== 'system' || node.role !== (node.id === 'chatHistory' ? 'auto' : 'system')) invalid('帮答系统节点角色无效');
-    } else if (builtinIds.includes(node.id) || node.kind !== 'text' || node.role === 'auto') invalid('帮答自定义节点无效');
+      if (node.kind !== 'system' || node.role !== 'system') invalid('帮答系统节点角色无效');
+    } else if (node.kind !== 'custom' || expectedPromptKind('reply_assist', node.id, node.kind) !== 'custom') invalid('帮答自定义节点无效');
     if (node.id === 'main' && !node.enabled) invalid('帮答主提示词必须启用');
-    try { parsePromptTemplate(node.prompt, replyVariableNames); } catch (error) { invalid(error instanceof Error ? error.message : '提示词模板无效', ['nodes', index, 'prompt']); }
+    try { compileTemplate(node.prompt); } catch (error) { invalid(error instanceof Error ? error.message : '提示词模板无效', ['nodes', index, 'prompt']); }
   }
 });
 

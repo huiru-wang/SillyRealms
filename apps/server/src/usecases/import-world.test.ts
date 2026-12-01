@@ -38,15 +38,27 @@ async function names(directory: string) {
 }
 
 describe('import world use case', () => {
+  it('rejects obsolete state load in JSON, ZIP and definition edits', async () => {
+    const card = worldCardFixture();
+    const world = await importWorld({ format: 'json', bytes: json(card) });
+    Object.assign(card.data.state.global[0]!, { load: {} });
+    const bytes = json(card);
+    const zip = await zipBytes([{ name: 'world.json', data: bytes }]);
+    await expect(importWorld({ format: 'json', bytes })).rejects.toThrow('global.coins.load');
+    await expect(importWorld({ format: 'zip', bytes: zip })).rejects.toThrow('global.coins.load');
+    expect(() => services.worlds.update(world.id, { stateDefinition: card.data.state })).toThrow('global.coins.load');
+    expect(services.worlds.require(world.id).stateDefinition).toEqual(world.stateDefinition);
+  });
+
   it('validates state selectors while preserving author source and ordinary placeholders', async () => {
     const card = worldCardFixture();
     const prompt = '{{state.session[\"人设\"].value.姓名}} {{ weather.today }} {{unfinished';
-    Object.assign(card.data.characters[0]!, { content: prompt });
+    Object.assign(card.data.characters[0]!, { prompt: prompt });
     const invalid = structuredClone(card);
-    Object.assign(invalid.data.characters[0]!, { content: "{{state.message['场景.故事日']}}" });
-    await expect(importWorld({ format: 'json', bytes: json(invalid) })).rejects.toThrow('状态变量路径无效');
+    Object.assign(invalid.data.characters[0]!, { prompt: "<%- state..message %>" });
+    await expect(importWorld({ format: 'json', bytes: json(invalid) })).rejects.toThrow('Invalid EJS template');
     const world = await importWorld({ format: 'json', bytes: json(card) });
-    expect(services.worlds.require(world.id).characters[0]).toMatchObject({ content: prompt });
+    expect(services.worlds.require(world.id).characters[0]).toMatchObject({ prompt: prompt });
   });
 
   it('imports a no-spec JSON card, retains exact source bytes and applies current settings defaults', async () => {

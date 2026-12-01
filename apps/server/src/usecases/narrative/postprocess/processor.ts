@@ -2,6 +2,7 @@ import type { NarrativeOutput, ActionSuggestionsOutput, CharacterSpriteOutput } 
 import type { StateService } from '../../../modules/state/service.js';
 import type { CharacterSpriteCatalogItem } from '../../../modules/worlds/service.js';
 import { extractCapability, type CapabilityExtraction } from './parser.js';
+import { captureVisualNovel } from './vn.js';
 import { processActionSuggestions } from './action-suggestions.js';
 import { failedCharacterSpriteOutput, processCharacterSprite } from './character-sprite.js';
 import { failedStateOutput, processStateUpdates, type StatePostprocessResult } from './state-update.js';
@@ -53,7 +54,10 @@ export function processNarrativeOutput(text: string, state: Pick<StateService, '
   catch { characterSprite = failedCharacterSpriteOutput(); }
   if (characterSprite) report('character_sprite.result', { phase: 'prepared', ...characterSprite });
 
+  const vn = captureVisualNovel(text);
+  if (vn) report('vn.result', { phase: 'prepared', ...vn });
   const output: NarrativeOutput = {
+    ...(vn ? { vn } : {}),
     stateUpdate: stateResult.output, actionSuggestions: suggestions,
     ...(characterSprite ? { characterSprite } : {}),
   };

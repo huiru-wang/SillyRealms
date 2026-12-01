@@ -17,8 +17,8 @@ export function checkPage<T>(value:Page<T>):Page<T> {
   }
   return value;
 }
-export function mergeItems<T extends {id:string}>(previous:T[], next:T[]) {
-  return [...new Map([...previous,...next].map(item=>[item.id,item])).values()];
+function mergeItems<T>(previous:T[], next:T[], keyOf:(item:T)=>string) {
+  return [...new Map([...previous,...next].map(item=>[keyOf(item),item])).values()];
 }
 
 export function useResource<T>(path:string|null, revision=0) {
@@ -39,8 +39,14 @@ export function useResource<T>(path:string|null, revision=0) {
   return {value:loadedPath===path?value:null,error:loadedPath===path?errorMessage(error,'errors:loadFailed'):'',loading:loadedPath!==path||loading,reload,replace};
 }
 
+const itemId = (item:{id:string}) => item.id;
+
 /** One page for workspaces, all summary pages for selectors; never fetch every detail. */
 export function usePagedResource<T extends {id:string}>(path:string, revision=0, allPages=false) {
+  return usePagedResourceByKey<T>(path, revision, itemId, allPages);
+}
+
+export function usePagedResourceByKey<T>(path:string, revision:number, keyOf:(item:T)=>string, allPages=false) {
   useTranslation();
   const [page,setPage]=useState<Page<T>|null>(null),[error,setError]=useState<unknown>(null),[loading,setLoading]=useState(true);
   const [attempt,setAttempt]=useState(0),[loadedPath,setLoadedPath]=useState(path);
@@ -56,13 +62,13 @@ export function usePagedResource<T extends {id:string}>(path:string, revision=0,
         if(pages.current.has(cursor))throw new ApiError('INVALID_RESPONSE','分页游标重复');
         pages.current.add(cursor);
         const next=checkPage(await api<Page<T>>(withCursor(path,cursor),{signal:abort.signal}));
-        result={...next,items:mergeItems(result.items,next.items)};
+        result={...next,items:mergeItems(result.items,next.items,keyOf)};
       }
       if(!abort.signal.aborted)setPage(result);
     })().catch(reason=>{if(!abort.signal.aborted)setError(reason);})
       .finally(()=>{if(!abort.signal.aborted){busy.current=false;setLoading(false);}});
     return()=>{abort.abort();};
-  },[path,revision,allPages,attempt]);
+  },[path,revision,allPages,attempt,keyOf]);
   const more=async()=>{
     const abort=controller.current,cursor=page?.nextCursor;
     if(busy.current||!cursor||!abort||abort.signal.aborted)return;
@@ -70,7 +76,7 @@ export function usePagedResource<T extends {id:string}>(path:string, revision=0,
     try{
       if(pages.current.has(cursor))throw new ApiError('INVALID_RESPONSE','分页游标重复');
       const result=checkPage(await api<Page<T>>(withCursor(path,cursor),{signal:abort.signal}));
-      if(!abort.signal.aborted){pages.current.add(cursor);setPage(previous=>({...result,items:mergeItems(previous?.items??[],result.items)}));}
+      if(!abort.signal.aborted){pages.current.add(cursor);setPage(previous=>({...result,items:mergeItems(previous?.items??[],result.items,keyOf)}));}
     }catch(reason){if(!abort.signal.aborted)setError(reason);}
     finally{if(!abort.signal.aborted){busy.current=false;setLoading(false);}}
   };

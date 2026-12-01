@@ -1,0 +1,22 @@
+{
+  "id": "rock-gray",
+  "names": {
+    "zh-CN": "岩灰",
+    "en": "Rock Gray",
+    "ja": "岩灰"
+  },
+  "baseMode": "dark",
+  "colors": {
+    "canvas": "#292A2C",
+    "rail": "#232426",
+    "surface": "#323439",
+    "ink": "#E7E7E3",
+    "muted": "#B7B9BD",
+    "line": "#404348",
+    "edge": "#656A70",
+    "selected": "#3B4756",
+    "popup": "#36383B",
+    "hover": "#353B42",
+    "accent": "#DFC28D"
+  }
+}

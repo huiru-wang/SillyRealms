@@ -9,16 +9,16 @@ import type { PresetReader } from '../presets/service.js';
 import type { WorldReader } from '../worlds/service.js';
 import { SessionRepository, type EntryRow, type SessionRow } from './repository.js';
 import { narrativeOutputSchema, type NarrativeOutput } from './output.js';
-import { createSessionSchema, identifier, sessionListSchema, updateSessionSchema, narrativeStopReasonSchema } from './schema.js';
-import type { CreateSessionInput, RequestMetrics, SessionEntry, SessionListOptions, SessionPage, Session, UpdateSessionInput, NarrativeStopReason } from './types.js';
+import { createSessionSchema, identifier, sessionGroupPageSchema, sessionListSchema, updateSessionSchema, narrativeStopReasonSchema } from './schema.js';
+import type { CreateSessionInput, RequestMetrics, SessionEntry, SessionListOptions, SessionGroupOptions, WorldSessionGroup, SessionPage, Session, UpdateSessionInput, NarrativeStopReason } from './types.js';
 import { aggregateUsage, publicMessage, runOptionsSchema, type MessageInput, type RunOptions, type SummaryInput } from './run.js';
 
-export type { CreateSessionInput, RequestMetrics, SessionEntry, SessionListOptions, SessionPage, Session, UpdateSessionInput, NarrativeStopReason } from './types.js';
+export type { CreateSessionInput, RequestMetrics, SessionEntry, SessionListOptions, SessionGroupOptions, WorldSessionGroup, SessionPage, Session, UpdateSessionInput, NarrativeStopReason } from './types.js';
 export type { RunUsage, RunOptions, MessageInput, RunMessage, Capabilities } from './run.js';
 
 export type { ContextActivation } from './context-activation.js';
 import type { ContextActivation } from './context-activation.js';
-export { createSessionSchema } from './schema.js';
+export { createSessionSchema, sessionGroupPosition } from './schema.js';
 
 export type {
   NarrativeOutput, StateUpdateOutput, ActionSuggestionsOutput,
@@ -58,6 +58,10 @@ export class SessionService {
   constructor(db: DatabaseSync, dependencies: Dependencies) {
     this.#repository = new SessionRepository(db);
     this.#dependencies = dependencies;
+  }
+
+  exists(id: string): boolean {
+    return this.#repository.exists(identifier.parse(id));
   }
 
   get(id: string): Session | null {
@@ -102,6 +106,26 @@ export class SessionService {
   listPage(options: SessionListOptions = {}): SessionPage {
     const page = this.#repository.listPage(sessionListSchema.parse(options));
     return { items: page.items.map(toSession), hasMore: page.hasMore };
+  }
+
+  listIds(): string[] {
+    return this.#repository.listIds();
+  }
+
+  listWorldGroups(options: SessionGroupOptions, visibleIds?: readonly string[]) {
+    const page = this.#repository.listWorldGroups(sessionGroupPageSchema.parse(options), visibleIds);
+    const byWorld = new Map<string, WorldSessionGroup['sessions']>(
+      page.worldIds.map(id => [id, []])
+    );
+    for (const row of page.rows) {
+      byWorld.get(String(row.world_id))!.push({
+        id: String(row.id), title: row.title === null ? null : String(row.title), updatedAt: Number(row.updated_at),
+      });
+    }
+    const items = Array.from(byWorld, ([worldId, sessions]) => ({
+      worldId, lastSessionUpdatedAt: sessions[0]!.updatedAt, sessionCount: sessions.length, sessions,
+    }));
+    return { items, hasMore: page.hasMore };
   }
 
   countByWorldIds(worldIds: readonly string[]): Record<string, number> {

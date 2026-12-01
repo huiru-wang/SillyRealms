@@ -18,7 +18,7 @@ export function assertWorldReplacementCompatible(
   userCharacterIds: readonly string[],
 ): void {
   const fail = (detail: string): never => { throw new AppError('WORLD_UPDATE_INCOMPATIBLE', detail); };
-  if (next.specVersion !== '0.3' ||
+  if (next.specVersion !== '0.4' ||
     current.publication.package_id !== next.publication.package_id) fail('publication.package_id 或卡片协议不匹配');
   const selectableCharacterIds = new Set(validateCharacters(next.characters).filter(character => character.user_selectable === true).map(character => character.id));
   for (const id of userCharacterIds) if (!selectableCharacterIds.has(id)) fail('会话玩家角色不可用：' + id);

@@ -9,18 +9,18 @@ export function assertAccepting(shutdownSignal?: AbortSignal) {
 
 /** HTTP access checks never replace the session service's existence check. */
 export async function requireSessionAccess(
-  sessions: SessionService,
+  sessions: Pick<SessionService, 'exists'>,
   sessionId: string,
   request: Request,
   canAccessSession?: SessionAccessCheck,
   shutdownSignal?: AbortSignal,
 ): Promise<void> {
   assertAccepting(shutdownSignal);
-  if (!sessionId.trim() || sessionId !== sessionId.trim() || !sessions.get(sessionId)) {
+  if (!sessionId.trim() || sessionId !== sessionId.trim() || !sessions.exists(sessionId)) {
     throw new AppError('SESSION_NOT_FOUND');
   }
   const allowed = canAccessSession ? await canAccessSession(sessionId, request) : true;
   // The connection may have been closed while the access adapter was awaiting.
   assertAccepting(shutdownSignal);
-  if (!allowed || !sessions.get(sessionId)) throw new AppError('SESSION_NOT_FOUND');
+  if (!allowed || !sessions.exists(sessionId)) throw new AppError('SESSION_NOT_FOUND');
 }

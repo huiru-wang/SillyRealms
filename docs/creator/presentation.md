@@ -26,7 +26,7 @@
 {"presentation": {"type": "component", "component": "InnIntroduction"}}
 ~~~
 
-组件需要先登记在 components；普通文字无需写 React。presentation 不自动进入模型，角色设定正文仍写 content。角色缺少 presentation 时不展示 content；开局缺少 presentation 时预览公开的 content，创建会话仍始终保存 content 作为首条助手消息。配置的组件加载失败时显示错误，不偷偷替换为角色正文。
+组件需要先登记在 components；普通文字无需写 React。presentation 不自动进入模型，角色设定写 prompt。角色缺少 presentation 时不展示 prompt；开局缺少 presentation 时预览公开的 content，创建会话仍始终保存 content 作为首条助手消息。配置的组件加载失败时显示错误，不偷偷替换为角色正文。
 
 ## 1. 在官方正文旁边显示银币
 

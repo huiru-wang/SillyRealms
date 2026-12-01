@@ -8,6 +8,11 @@ describe('world card protocol', () => {
     const root = { id: '天气', type: 'json', value: { key: 0, initial: false }, description: '天气' };
     const withState = (state: unknown) => ({ ...raw, data: { ...raw.data, state } });
     expect(parseCard(withState({ global: [root], message: [root] })).data.state?.message).toEqual([root]);
+    for (const scope of ['global', 'session', 'message']) {
+      for (const load of [{}, { mode: 'always' }, { mode: 'never' }, { when: 'true' }]) {
+        expect(() => parseCard(withState({ [scope]: [{ ...root, load }] }))).toThrow(scope + '.天气.load');
+      }
+    }
     for (const state of [
       { schema_version: 2, scopes: {} }, { message: { 天气: root } },
       { message: [root, root] }, { message: [{ ...root, scope: 'message' }] },
@@ -36,12 +41,9 @@ describe('world card protocol', () => {
 
   it.each(['{{user}}', '{{ user }}'])('rejects %s in world template sources with the field path', token => {
     const { data, spec_version } = worldCardFixture();
-    const content = '{% if false %}' + token + '{% endif %}';
     const field = data.state.global[0]!;
     const withField = (changes: Partial<typeof field>) => ({ ...data.state, global: [{ ...field, ...changes }] });
     const cases = [
-      ['characters[0].content', { characters: [{ ...data.characters[0], content }] }],
-      ['lorebook.entries[0].content', { lorebook: { entries: [{ id: 'dock', content }] } }],
       ['openings[0].content', { openings: [{ ...data.openings[0], content: token }] }],
       ['state.global[0].description', { state: withField({ description: token }) }],
       ['state.global[0].rules["coins"]', { state: withField({ rules: { coins: token } }) }],
@@ -73,47 +75,19 @@ describe('world card protocol', () => {
     }
   });
 
-  it('preserves optional sprite metadata and permits the same sprite ID in different characters', () => {
+  it('validates globally unique sprite resources, their owner and image reference', () => {
     const raw = worldCardFixture();
-    const sprites = [
-      { id: 'default', asset: 'https://images.example/alice/default.webp', description: '平静站立' },
-      { id: 'smile', asset: 'sr-asset://assets/alice/smile.webp', description: '微笑' },
-    ];
-    const card = parseCard({ ...raw, data: { ...raw.data, characters: [
-      { ...raw.data.characters[0], sprites },
-      { id: 'bob', name: 'Bob', sprites: [{ ...sprites[0], asset: 'http://images.example/bob.webp' }] },
-      { id: 'carol', name: 'Carol', sprites: [] },
-      { id: 'dave', name: 'Dave' },
-    ] } });
-    expect(card.data.characters[0]?.sprites).toEqual(sprites);
-    expect(cardToWorld(card).characters).toEqual(card.data.characters);
-    expect(card.data.characters[2]?.sprites).toEqual([]);
-    expect(card.data.characters[3]).not.toHaveProperty('sprites');
-  });
-
-  it('rejects invalid sprite declarations at their character field', () => {
-    const raw = worldCardFixture();
-    const sprite = { id: 'default', asset: 'https://images.example/alice.webp', description: '平静' };
-    const invalid = [
-      [{ ...sprite, id: 'smile' }],
-      [sprite, { ...sprite }],
-      [{ ...sprite, id: ' ' }],
-      [{ ...sprite, description: ' ' }],
-      [{ ...sprite, asset: '' }],
-      [{ ...sprite, asset: 'file:///private/picture.webp' }],
-      [{ ...sprite, asset: 'data:image/png;base64,AQ==' }],
-      [{ ...sprite, asset: 'assets/picture.webp' }],
-      [{ ...sprite, asset: 'sr-asset://components/picture.webp' }],
-      [{ ...sprite, asset: 'sr-asset://assets/../secret' }],
-      [{ ...sprite, asset: 'https://' }],
-      [{ ...sprite, position: 'left' }],
-      null,
-    ];
-    for (const sprites of invalid) {
-      expect(() => parseCard({ ...raw, data: { ...raw.data,
-        characters: [{ ...raw.data.characters[0], sprites }],
-      } })).toThrow('$.data.characters[0].sprites');
+    const sprite = { type: 'sprite', characterId: 'traveler', id: 'smile', asset: 'sr-asset://assets/smile.webp', prompt: '微笑' };
+    const parse = (resources: unknown) => parseCard({ ...raw, data: { ...raw.data, resources } });
+    for (const id of ['smile', 'default']) {
+      expect(parse([{ ...sprite, id }]).data.resources).toEqual([{ ...sprite, id }]);
     }
+    for (const resources of [[sprite, sprite], [{ ...sprite, characterId: 'missing' }], [{ ...sprite, type: 'background' }],
+      [{ ...sprite, characterId: undefined }], [{ ...sprite, prompt: ' ' }], [{ ...sprite, asset: 'sr-asset://assets/smile.ogg' }],
+      [{ ...sprite, asset: 'file:///private/smile.webp' }], [{ ...sprite, position: 'left' }]]) {
+      expect(() => parse(resources)).toThrow('$.data.resources');
+    }
+    expect(() => parseCard({ ...raw, data: { ...raw.data, characters: [{ ...raw.data.characters[0], sprites: [] }] } })).toThrow();
   });
 
   it('accepts optional and partial rule maps and rejects malformed entries at import', () => {
@@ -137,7 +111,7 @@ describe('world card protocol', () => {
     expect(card).toEqual(raw);
     expect(card).not.toHaveProperty('spec');
     const content = cardToWorld(card);
-    expect(content.specVersion).toBe('0.3');
+    expect(content.specVersion).toBe('0.4');
     expect(content.characters).toEqual(raw.data.characters);
     expect(content.state).toEqual({ coins: 3 });
     expect(content.stateDefinition).toEqual(raw.data.state);
@@ -180,29 +154,29 @@ describe('author conditional template import', () => {
       '{% else %}Stranger{% endif %}',
     ].join('\n');
     const card = parseCard({ ...raw, data: { ...raw.data,
-      characters: [{ ...raw.data.characters[0], content: source }],
-      lorebook: { entries: [{ id: 'relationship', content: source }] },
+      characters: [{ ...raw.data.characters[0], prompt: source }],
+      lorebook: { entries: [{ id: 'relationship', prompt: source }] },
     } });
-    expect(card.data.characters[0]?.content).toBe(source);
-    expect(card.data.lorebook?.entries[0]?.content).toBe(source);
+    expect(card.data.characters[0]?.prompt).toBe(source);
+    expect(card.data.lorebook?.entries[0]?.prompt).toBe(source);
     const world = cardToWorld(card);
     expect(worldToCard({ ...world, tags: world.tags ?? [] } as Parameters<typeof worldToCard>[0])).toEqual(card);
   });
 
   it.each([
-    ['character', '$.data.characters[0].content'],
-    ['lore', '$.data.lorebook.entries[0].content'],
+    ['character', '$.data.characters[0].prompt'],
+    ['lore', '$.data.lorebook.entries[0].prompt'],
   ] as const)('reports the %s content field and template line for invalid syntax', (target, path) => {
     const raw = worldCardFixture();
-    for (const directive of ['{% else %}', '{% if process.exit() %}x{% endif %}']) {
+    for (const directive of ['<% } else { %>', '<% if () { %>x<% } %>']) {
       const content = 'First line\n' + directive;
       const parse = () => parseCard({ ...raw, data: { ...raw.data,
         ...(target === 'character'
-          ? { characters: [{ ...raw.data.characters[0], content }] }
-          : { lorebook: { entries: [{ id: 'broken', content }] } }),
+          ? { characters: [{ ...raw.data.characters[0], prompt: content }] }
+          : { lorebook: { entries: [{ id: 'broken', prompt: content }] } }),
       } });
       expect(parse).toThrow(path);
-      expect(parse).toThrow('line 2, column 1');
+      expect(parse).toThrow('line 2');
     }
   });
 
@@ -227,15 +201,15 @@ describe('world content and presentation contract', () => {
     const presentation = { type: 'component' as const, component: 'Intro' };
     const card = parseCard({ ...raw, data: { ...raw.data,
       presentation: { type: 'markdown', text: '# World introduction' },
-      characters: [{ ...raw.data.characters[0], content: 'Model facts {{user.name}}', presentation }],
+      characters: [{ ...raw.data.characters[0], prompt: 'Model facts {{user.name}}', presentation }],
       openings: [{ ...raw.data.openings[0], presentation }],
       components: [{ id: 'Intro', component: 'export default ()=>null' }],
       message_render: { rules: [{ id: 'display', roles: ['assistant'], pattern: 'BEGIN', replacement: { type: 'markdown', text: '**Start**' } }] },
     } });
     const world = cardToWorld(card);
     expect(worldToCard({ ...world, tags: world.tags ?? [] } as Parameters<typeof worldToCard>[0])).toEqual(card);
-    expect(card.data.characters[0]).toMatchObject({ content: 'Model facts {{user.name}}', presentation });
-    expect(card.data.characters[0]).not.toHaveProperty('prompt');
+    expect(card.data.characters[0]).toMatchObject({ prompt: 'Model facts {{user.name}}', presentation });
+    expect(card.data.characters[0]).not.toHaveProperty('content');
     expect(card.data).not.toHaveProperty('description');
   });
 
@@ -244,11 +218,11 @@ describe('world content and presentation contract', () => {
     const base = raw.data;
     const invalidData = [
       { ...base, lorebook: { entries: [], oldEntries: [] } },
-      { ...base, lorebook: { entries: [{ id: 'lore', content: 'Story', keywords: ['lost'] }] } },
-      { ...base, lorebook: { entries: [{ id: 'lore', content: 'Story', load: { keyword: 'lost' } }] } },
+      { ...base, lorebook: { entries: [{ id: 'lore', prompt: 'Story', keywords: ['lost'] }] } },
+      { ...base, lorebook: { entries: [{ id: 'lore', prompt: 'Story', load: { keyword: 'lost' } }] } },
       { ...base, characters: [{ ...base.characters[0], load: { keyword: 'lost' } }] },
       { ...base, description: { type: 'component', component: 'Intro' } },
-      { ...base, characters: [{ ...base.characters[0], prompt: 'Would be silently lost' }] },
+      { ...base, characters: [{ ...base.characters[0], content: 'Would be silently lost' }] },
       { ...base, characters: [{ ...base.characters[0], description: 'Old introduction' }] },
       { ...base, openings: [{ ...base.openings[0], type: 'component', component: 'Intro' }] },
       { ...base, presentation: 'Old shorthand' },
