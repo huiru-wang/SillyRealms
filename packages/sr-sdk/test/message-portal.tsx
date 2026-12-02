@@ -36,7 +36,7 @@ async function run(){
   check('matcher failure falls back with original text and warning',!!document.querySelector('[role="status"]')&&!!document.querySelector('#root')?.textContent?.includes('FAIL')&&!document.querySelector('#dice'));
   const missing:StoryConfiguration={...config,components:{}};
   show('开始 DICE',missing);await wait();
-  check('missing component keeps original text and reports warning',!!document.querySelector('#root')?.textContent?.includes('DICE')&&!!document.querySelector('#root')?.textContent?.includes('组件不可用'));
+  check('missing component keeps original text and reports warning',!!document.querySelector('#root')?.textContent?.includes('DICE')&&document.querySelector('[role=status]')?.textContent==='组件缺失');
   root.unmount();document.querySelector('#results')!.textContent=JSON.stringify(checks,null,2);document.title=checks.every(x=>x.pass)?'PASS':'FAIL';
 }
 void run().catch(error=>{document.title='FAIL';document.querySelector('#results')!.textContent=String(error)});

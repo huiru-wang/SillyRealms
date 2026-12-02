@@ -52,7 +52,6 @@ const styles = `.sr-loading-text { position: relative; display: inline-block; ma
   --_story-accent: var(--sr-story-accent, #73629b);
   --_story-focus: var(--sr-story-focus, #8b76b6);
   --_story-danger: var(--sr-story-danger, #a33e52);
-  --_story-speech: var(--sr-story-speech, #a65b00);
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -73,7 +72,6 @@ const styles = `.sr-loading-text { position: relative; display: inline-block; ma
   --_story-accent: var(--sr-story-accent, #b4a1d8);
   --_story-focus: var(--sr-story-focus, #b7a0e7);
   --_story-danger: var(--sr-story-danger, #e99aab);
-  --_story-speech: var(--sr-story-speech, #efb05d);
 }
 .sr-story .sr-chat-messages {
   min-width: 0; padding: 18px 24px 0; display: flex; flex-direction: column; align-items: center; gap: 32px;

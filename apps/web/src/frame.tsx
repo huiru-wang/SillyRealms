@@ -1,3 +1,5 @@
+import {receiveReadingStyle} from '@sillyrealms/sdk/reading-style-dom';
+import '../../../packages/sr-sdk/src/markdown/default.css';
 import { FrameReady } from './frame/FrameReady';
 import { FrameStartup } from './frame-startup';
 import { localOrigin } from './local-origin';
@@ -205,6 +207,7 @@ window.addEventListener('message', (event) => {
   matcher = new MessageMatcher();
   channel.onmessage = ({ data }) => {
     if (port !== channel || !data || typeof data !== 'object' || bridge.receive(data)) return;
+    if (data.type === 'reading-style') { receiveReadingStyle(data); return; }
     if (data.type === 'appearance') {
       appearance(data);
       return;

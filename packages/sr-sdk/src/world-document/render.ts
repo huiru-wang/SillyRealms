@@ -1,23 +1,9 @@
+import {publicationLink} from './publication-link.js';
 import DOMPurify from 'dompurify';
-import {Marked} from 'marked';
+import {markdown} from '../markdown/parser.js';
 import {parseSRAssetBaseUrl, resolveSRAssetUrl, validatePackagePath} from '../asset-url.js';
 
-// Preserve Marked's existing entities so HTML parsing decodes them exactly once.
-// Literal angle brackets and quotes are still escaped before creating attributes.
-const escapeAttribute=(value:string)=>value.replace(/[<>"']|&(?!(#\d{1,7}|#[Xx][a-fA-F0-9]{1,6}|\w+);)/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]!));
-// GFM tasks are static content, never live form controls. Keep input forbidden.
-const markdown=new Marked({gfm:true,breaks:true,renderer:{
-  checkbox:({checked})=>`<span class="sr-task-marker" role="img" aria-label="${checked?'已完成':'未完成'}">${checked?'☑':'☐'}</span> `,
-  image({href,title,text,tokens}){
-    if(!/^sr-asset:/i.test(href))return false;
-    // Package paths are raw Unicode text. Marked's default encodeURI would turn
-    // these into percent escapes before our shared package parser sees them.
-    const alt=tokens?this.parser.parseInline(tokens,this.parser.textRenderer):text;
-    return `<img src="${escapeAttribute(href)}" alt="${escapeAttribute(alt)}"${title?` title="${escapeAttribute(title)}"`:''}>`;
-  },
-}});
-
-type Profile='document'|'message';
+type Profile='document'|'message'|'releaseNotes';
 const properties=new Set(['color','background-color','font-size','font-family','font-weight','font-style','line-height','text-align','text-decoration','letter-spacing','white-space','word-break','overflow-wrap','display','margin','margin-top','margin-bottom','margin-left','margin-right','padding','padding-top','padding-bottom','padding-left','padding-right','border','border-color','border-width','border-style','border-radius','max-width','min-width','width','height','opacity','box-sizing','vertical-align','list-style-type','text-indent']);
 const forbidden=['script','iframe','object','embed','form','input','button','select','textarea','link','meta','base','svg','math','video','audio','source'];
 // Keep the one package scheme through sanitization so the attribute pass can resolve it.
@@ -68,6 +54,21 @@ function safeUrl(value:string,kind:'link'|'image',assetBaseUrl?:string|null):boo
 export function renderWorldDocument(source:string,options:{profile:Profile;slots?:ReadonlySet<string>;assetBaseUrl?:string|null}):{html:string;head:string;full:boolean;removedStyles:boolean;assetErrors:string[]} {
   const full=/^\s*(?:<!doctype\s+html\b|<html(?:\s|>))/i.test(source);
   const parsed=full?source:String(markdown.parse(source,{async:false,breaks:true}));
+  if (options.profile === 'releaseNotes') {
+    const fragment = DOMPurify.sanitize(parsed, {
+      RETURN_DOM_FRAGMENT: true,
+      ALLOWED_TAGS: ['p','br','strong','em','del','ul','ol','li','code','pre','blockquote','h1','h2','h3','h4','a','hr'],
+      ALLOWED_ATTR: ['href','title'], ALLOW_DATA_ATTR: false,
+    });
+    for (const link of fragment.querySelectorAll('a')) {
+      const href = publicationLink(link.getAttribute('href') ?? undefined);
+      if (href) { link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer'; }
+      else link.removeAttribute('href');
+    }
+    const container = document.createElement('div');
+    container.append(fragment);
+    return {html:container.innerHTML, head:'', full:false, removedStyles:false, assetErrors:[]};
+  }
   // Keep style only long enough to parse it with CSSOM. Author metadata and executable content never survive.
   const purified=DOMPurify.sanitize(parsed,{WHOLE_DOCUMENT:full,ADD_TAGS:options.profile==='document'?['style']:[],FORBID_TAGS:options.profile==='document'?forbidden:[...forbidden,'style'],FORBID_ATTR:['srcdoc','srcset'],ALLOWED_URI_REGEXP:allowedURI});
   const doc=new DOMParser().parseFromString(purified,'text/html');

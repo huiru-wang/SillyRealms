@@ -1,3 +1,4 @@
+import {connectReadingStyle} from '../styles/reading-style';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { currentLocale, i18n } from '../i18n/instance';
 import { readAppearance } from '../styles/theme';
@@ -62,7 +63,9 @@ export function StageHost(props: Props) {
     let ready = false,
       timer: ReturnType<typeof setTimeout>;
     const pending = new Map<number, AbortController>();
+    let disconnectStyle: (() => void) | undefined;
     const close = () => {
+      disconnectStyle?.();
       ready = false;
       current.current?.close();
       current.current = null;
@@ -90,6 +93,7 @@ export function StageHost(props: Props) {
         if (current.current !== port1 || !data || typeof data !== 'object') return;
         if (data.type === 'ready-ack' && !ready) {
           ready = true;
+          disconnectStyle = connectReadingStyle(port1);
           appearance();
           port1.postMessage({
             type: 'init',

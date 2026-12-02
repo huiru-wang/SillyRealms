@@ -43,3 +43,10 @@ log/
 resources/
 .codex*/
 plan/demos/
+# Android local toolchain, credentials and generated intermediates
+/apps/android/.gradle/
+/apps/android/.kotlin/
+/apps/android/local.properties
+/apps/android/app/.cxx/
+*.jks
+*.keystore

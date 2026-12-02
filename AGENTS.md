@@ -125,3 +125,13 @@
 
 - Windows x64 and macOS arm64/x64 ship the same Web management, isolated stage, SDK, Pi adapter and Server as the source distribution. Electron owns native lifecycle, private credentials transport and loopback request admission. Reuse the Web entry policy and stage CSP. Keep Electron imports outside shared application code.
 - Desktop explicitly passes its platform data directory and packaged read-only resources to Server. Keep its workspace independent of source checkout data and SERVER_DATA_ROOT. Package only manifest-listed initial resources and exported stage components. See [desktop operations](docs/runtime/desktop.md).
+
+## Android distribution
+
+- Android arm64 packages the shared Web management UI, isolated stage, Server, Pi, worker and manifest-listed resources with Node.js 24 Full. Kotlin owns the private runtime process, Keystore, file picker and Activity lifecycle. Keep the management capability scoped to the current main document and the resource read exception scoped to world files. Use the shared runtime packaging and loopback surface for desktop and Android.
+- Build and verification commands, signing behavior and the distinction between host checks and device tests are documented in [Android operations](docs/runtime/android.md).
+
+## Markdown reading styles
+
+- Use the SDK Markdown parser and shared `.sr-markdown` typography for platform-rendered prose. `SR.MessageBody` owns message rules, component slots and user instructions. Dialogue is ordinary text and quotes retain Markdown semantics.
+- Imported styles live under the writable data root in `themes/markdown/`. Selection is client-local. Only the management host accesses the style catalog; validated reading-style updates use the existing frame channels. See [reading styles](docs/sdk/06-rendering.md#阅读样式).

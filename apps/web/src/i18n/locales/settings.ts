@@ -1,4 +1,8 @@
 export const settingsZh = {
+  "readingStyle": "阅读样式",
+  "defaultReadingStyle": "默认样式",
+  "importCss": "导入 CSS",
+  "readingStyleImported": "已导入并应用阅读样式",
   "title": "设置",
   "description": "管理界面语言、外观与新世界卡的默认配置。",
   "appearance": "语言与外观",
@@ -19,6 +23,10 @@ export const settingsZh = {
 };
 
 export const settingsEn = {
+  "readingStyle": "Reading style",
+  "defaultReadingStyle": "Default style",
+  "importCss": "Import CSS",
+  "readingStyleImported": "Reading style imported and applied",
   "title": "Settings",
   "description": "Manage language, appearance, and defaults for newly imported worlds.",
   "appearance": "Language and appearance",
@@ -39,6 +47,10 @@ export const settingsEn = {
 };
 
 export const settingsJa = {
+  "readingStyle": "閲覧スタイル",
+  "defaultReadingStyle": "既定のスタイル",
+  "importCss": "CSS をインポート",
+  "readingStyleImported": "閲覧スタイルをインポートして適用しました",
   "title": "設定",
   "description": "表示言語、外観、新しくインポートするワールドの既定値を管理します。",
   "appearance": "言語と外観",

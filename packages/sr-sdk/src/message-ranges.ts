@@ -1,4 +1,4 @@
-import {marked} from 'marked';
+import {markdown} from './markdown/parser.js';
 import type {MessageComponent,MessageMatch,MessageRule} from './story-types.js';
 
 type Span={start:number;end:number;type:'code'|'html'|'destination'|'syntax'|'inline-container';containerStart?:number;containerEnd?:number};
@@ -40,7 +40,7 @@ export function protectedRanges(text:string):Span[]{
       if(token.type==='table')walk([...(token.header??[]),...(token.rows??[]).flat()].flatMap(cell=>cell.tokens),token.raw,start);
     }
   }
-  walk(marked.lexer(text,{breaks:true}),text,0);
+  walk(markdown.lexer(text),text,0);
   const open:Array<{name:string;span:Span}>=[];
   const voidElements=new Set(['area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr']);
   for(const span of spans.filter(item=>item.type==='html').sort((a,b)=>a.start-b.start)){

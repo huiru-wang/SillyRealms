@@ -19,7 +19,7 @@
     "test:scripts": "node --test scripts/start.test.mjs scripts/stop.test.mjs",
     "test:web": "pnpm --filter @sillyrealms/web test",
     "test:browser": "pnpm --filter @sillyrealms/web test:theme && pnpm --filter @sillyrealms/web test:visual",
-    "typecheck": "pnpm --filter @sillyrealms/server typecheck && pnpm --filter @sillyrealms/web typecheck && pnpm --filter @sillyrealms/desktop typecheck",
+    "typecheck": "pnpm --filter @sillyrealms/server typecheck && pnpm --filter @sillyrealms/web typecheck && pnpm --filter @sillyrealms/desktop typecheck && pnpm --filter @sillyrealms/android typecheck",
     "lint": "pnpm --filter @sillyrealms/server lint",
     "world:check": "pnpm --filter @sillyrealms/server exec tsx ../../scripts/world-card.mts check",
     "world:pack": "pnpm --filter @sillyrealms/server exec tsx ../../scripts/world-card.mts pack",
@@ -28,6 +28,12 @@
     "desktop:build": "pnpm --filter @sillyrealms/desktop build",
     "desktop:dev": "pnpm desktop:build && pnpm --filter @sillyrealms/desktop start",
     "desktop:package": "pnpm --filter @sillyrealms/desktop package",
-    "test:desktop": "pnpm --filter @sillyrealms/desktop test"
+    "test:desktop": "pnpm --filter @sillyrealms/desktop test",
+    "android:build": "cd apps/android && ./gradlew :app:assembleInternal",
+    "android:assets": "node --experimental-strip-types apps/android/scripts/build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "js-yaml": "4.3.2"
   }
 }

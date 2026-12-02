@@ -1,3 +1,4 @@
+import {ReadingStyleField} from './ReadingStyleField';
 import {useNotify} from '../../components/ui/Notifications';
 import {useEffect,useRef,useState} from 'react';
 import {useTranslation} from 'react-i18next';
@@ -65,6 +66,7 @@ export function SettingsPage(){
       {theme&&!themeOptions.some(({definition})=>definition.id===theme)&&<option value={theme} data-swatches={['var(--canvas)','var(--selection-bg)','var(--accent)']} disabled>{theme}</option>}
       {themeOptions.map(({definition,names})=><option key={definition.id} value={definition.id} data-swatches={[definition.colors?.canvas,definition.colors?.['selection-bg'],definition.colors?.accent]}>{names[themeLocale]}</option>)}
     </SelectField>
+    <ReadingStyleField/>
     <div className="settings-row">
      <label className="settings-row-label" htmlFor="settings-mosaic-density"><strong>{t('mosaicDensity')}</strong></label>
      <div className={styles.mosaicControl} aria-busy={coverMosaicSaving}>

@@ -49,6 +49,8 @@ SillyRealms（SR）是面向多角色故事的 AI 叙事创作与游玩平台。
 
 ## 开始体验
 
+Android 内测版可构建为独立 arm64 APK，手机端的安装和验收见 [Android 客户端](docs/runtime/android.md)。
+
 需要 **Node.js 22.19+** 和 **pnpm 10.12.1**。在仓库根目录执行：
 
 ```sh

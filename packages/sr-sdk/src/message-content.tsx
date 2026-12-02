@@ -1,7 +1,6 @@
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {parseRoleplay} from '@sillyrealms/roleplay';
-import {applyRoleplayMarkers,roleplayMarkers} from './world-story-roleplay.js';
 import {localizeDocumentTasks,renderWorldDocument} from './world-document/render.js';
 import {useStoryConfiguration,type MessageComponentProps,type MessageMatch} from './story-context.js';
 import type {Message as StageMessage} from './stage-contract.js';
@@ -54,7 +53,6 @@ export const MessageContent = React.memo(function MessageContent({message,runId}
     // Markdown escapes are left to marked, and code/HTML regions stay literal.
     const htmlContainers=spans.filter(span=>span.type==='syntax'&&span.containerStart!==undefined&&span.containerEnd!==undefined&&message.content[span.start]==='<').map(span=>({start:span.containerStart!,end:span.containerEnd!}));
     const displayEscapes:Array<{at:number;end:number;text:string}>=[];
-    const composerQuotes=new Set<number>();
     if(message.role==='user'){
       for(let index=0;index<message.content.length;index++){
         if(message.content[index]!=='\\')continue;
@@ -64,15 +62,12 @@ export const MessageContent = React.memo(function MessageContent({message,runId}
         if(count===1&&(index===0||message.content[index-1]==='\n')&&(end===message.content.length||next==='\n')&&unprotected(end))displayEscapes.push({at:index,end,text:''});
         else if(count%2===1&&(next==='“'||next==='”')&&unprotected(end+1)){
           displayEscapes.push({at:end-1,end:end+1,text:next==='“'?'&#8220;':'&#8221;'});
-          // The Composer doubles typed backslashes before adding its quote escape.
-          if(count%4===1)composerQuotes.add(end);
         }
         index=end-1;
       }
     }
-    const markers=failed?[]:roleplayMarkers(message.content,blocked,nonce.current,composerQuotes);
     const plain=(start:number,end:number)=>{
-      const changes=[...displayEscapes.filter(item=>item.at>=start&&item.end<=end),...markers.filter(item=>item.at>=start&&(item.at<end||(end===message.content.length&&item.at===end))).map(item=>({at:item.at,end:item.at,text:item.text})),...literalTags.filter(item=>item.index!>=start&&item.index!+item[0].length<=end).map(item=>({at:item.index!,end:item.index!+item[0].length,text:escapeHtml(item[0])}))].sort((a,b)=>a.at-b.at||a.end-b.end);
+      const changes=[...displayEscapes.filter(item=>item.at>=start&&item.end<=end),...literalTags.filter(item=>item.index!>=start&&item.index!+item[0].length<=end).map(item=>({at:item.index!,end:item.index!+item[0].length,text:escapeHtml(item[0])}))].sort((a,b)=>a.at-b.at||a.end-b.end);
       let result='',position=start;for(const change of changes){if(change.at<position)continue;result+=message.content.slice(position,change.at)+change.text;position=change.end;}return result+message.content.slice(position,end);
     };
     const parts=[...selected.map(item=>({start:item.start,end:item.end,item,literal:false,instruction:false})),...fallback.map(item=>({start:item.start,end:item.end,item,literal:true,instruction:false})),...instructions.map(range=>({start:range.start,end:range.end,item:undefined,literal:false,instruction:true}))].sort((a,b)=>a.start-b.start);
@@ -99,12 +94,11 @@ export const MessageContent = React.memo(function MessageContent({message,runId}
   useLayoutEffect(()=>{
     const container=ref.current;if(!container)return;
     const template=document.createElement('template');template.innerHTML=rendered.html;
-    applyRoleplayMarkers(template.content,nonce.current);
     updateMessageDOM(container,template.content);
     setTargets(Array.from(container.querySelectorAll('[data-sr-slot]')));
   },[rendered]);
   useLayoutEffect(()=>{if(ref.current)localizeDocumentTasks(ref.current,'已完成','未完成');},[rendered]);
-  return <div className="sr-rich"><div className="sr-message-markdown" ref={ref}/>{rendered.assetErrors.length>0&&<small role="status" title={rendered.assetErrors.join('; ')}>{'资源无效'}</small>}{rendered.instructions.length>0&&<div className="sr-rp-instruction-panel"><span>{'指令'}</span>{rendered.instructions.map((text,index)=><p key={index}>{text}</p>)}</div>}{failed&&<small role="status">{'匹配失败'}</small>}{(warning||rendered.structuralWarning)&&<small role="status">{'规则无效'}</small>}{rendered.missingComponent&&<small role="status">{'组件缺失'}</small>}{rendered.portals.map(portal=>{
+  return <div className="sr-rich"><div className="sr-markdown sr-message-markdown" ref={ref}/>{rendered.assetErrors.length>0&&<small role="status" title={rendered.assetErrors.join('; ')}>{'资源无效'}</small>}{rendered.instructions.length>0&&<div className="sr-rp-instruction-panel"><span>{'指令'}</span>{rendered.instructions.map((text,index)=><p key={index}>{text}</p>)}</div>}{failed&&<small role="status">{'匹配失败'}</small>}{(warning||rendered.structuralWarning)&&<small role="status">{'规则无效'}</small>}{rendered.missingComponent&&<small role="status">{'组件缺失'}</small>}{rendered.portals.map(portal=>{
     const target=targets.find(node=>node.getAttribute('data-sr-slot')===portal.key);if(!target)return null;
     const Component=portal.component;return createPortal(<ComponentBoundary fallback={portal.props.match} notice={'组件错误'}><Component {...portal.props}/></ComponentBoundary>,target,portal.key);
   })}</div>;

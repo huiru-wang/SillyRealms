@@ -1,3 +1,4 @@
+import { createMarkdownStyleRoutes } from './routes/markdown-styles.js';
 import { Hono } from 'hono';
 import { localWebOrigins } from '../../../scripts/local-network.mjs';
 import { runtimeConfig } from './http/runtime-config.js';
@@ -77,6 +78,7 @@ export function createApp({ events, services, usecases, canAccessSession, webOri
   app.route('/api/v1/sessions', createNarrativeRoutes({
     sessions: services.sessions, narrative: usecases.narrative, canAccessSession, shutdownSignal: shutdown.signal,
   }));
+  app.route('/api/v1/markdown-styles', createMarkdownStyleRoutes(services.markdownStyles));
   app.route('/api/v1/app-settings', createSettingsRoutes(services.settings));
   app.route('/api/v1/worlds', createWorldRoutes({
     worlds: services.worlds, sessions: services.sessions, cache: services.cache, worldUpdates: usecases.worldUpdates,

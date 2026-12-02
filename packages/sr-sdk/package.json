@@ -14,7 +14,11 @@
     "./world-document": "./src/world-document/WorldDocumentRenderer.tsx",
     "./locale": "./src/locale.ts",
     "./release-version": "./src/release-version.ts",
-    "./presentation": "./src/presentation.ts"
+    "./presentation": "./src/presentation.ts",
+    "./reading-style": "./src/markdown/reading-style.ts",
+    "./reading-style-dom": "./src/markdown/reading-style-dom.ts",
+    "./markdown-render": "./src/world-document/render.ts",
+    "./publication-link": "./src/world-document/publication-link.ts"
   },
   "peerDependencies": {
     "react": "19.2.0",
@@ -26,7 +30,8 @@
     "@sillyrealms/roleplay": "workspace:*",
     "acorn": "8.19.0",
     "dompurify": "3.2.6",
-    "marked": "15.0.12"
+    "marked": "15.0.12",
+    "postcss": "8.5.32"
   },
   "devDependencies": {
     "@types/react": "19.2.7",

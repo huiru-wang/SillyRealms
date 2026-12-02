@@ -1,3 +1,4 @@
+import { hostFetch, saveAndroidWorld } from '../../transport/android.ts';
 import {i18n} from '../../i18n/instance.ts';
 
 export async function readWorldDownload(response:Response,fallback:string){
@@ -13,7 +14,8 @@ export async function readWorldDownload(response:Response,fallback:string){
  return {blob:await response.blob(),filename:name.replace(/[\\/\x00-\x1f]/g,'_')};
 }
 export async function downloadWorld(id:string,kind:'export'|'original'){
- const result=await readWorldDownload(await fetch('/api/v1/worlds/'+encodeURIComponent(id)+'/'+kind),kind==='export'?'world.zip':'original.json');
+ if(import.meta.env?.VITE_SR_ANDROID==='true')return saveAndroidWorld(id,kind);
+ const result=await readWorldDownload(await hostFetch('/api/v1/worlds/'+encodeURIComponent(id)+'/'+kind),kind==='export'?'world.zip':'original.json');
  const url=URL.createObjectURL(result.blob),link=document.createElement('a');link.href=url;link.download=result.filename;
  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }

@@ -1,3 +1,4 @@
+import { hostFetch } from './android.ts';
 import type { WireEvent } from '../../../../packages/sr-sdk/src/stage-contract.ts';
 
 export const contextActivationEvent = 'session.context_activation.updated';
@@ -83,7 +84,7 @@ export class SessionChannel {
   async open() {
     const { signal } = this.controller;
     try {
-      const response = await fetch('/api/v1/sessions/' + encodeURIComponent(this.sessionId) + '/events', {
+      const response = await hostFetch('/api/v1/sessions/' + encodeURIComponent(this.sessionId) + '/events', {
         signal,
         cache: 'no-store',
         headers: { Accept: 'text/event-stream' },

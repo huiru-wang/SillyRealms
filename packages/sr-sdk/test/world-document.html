@@ -50,6 +50,8 @@ r=withAssets('<a href="sr-asset://assets/x">link</a><img src="custom://x"><img s
 check('package support does not enable unknown links protocols or document media',!dom(r.html).querySelector('a[href],img[src],video'));
 r=withAssets('示例 sr-asset://assets/images/harbor.webp\n\n`sr-asset://assets/images/harbor.webp`\n\n```html\n<img src="sr-asset://assets/images/harbor.webp">\n```');
 check('resource URLs in text and code remain literal',!dom(r.html).querySelector('img')&&r.html.includes('sr-asset://assets/images/harbor.webp')&&!r.html.includes(assetBaseUrl));
+const notes=dom(render('> > nested\n\n![](https://example.com/a.png) [link](https://example.com) [mail](mailto:a@example.com) <em style="color:red">hi</em>','releaseNotes').html);
+check('release notes share quote syntax and retain restricted links and markup',notes.querySelector('blockquote blockquote') && !notes.querySelector('img,[style]') && notes.querySelectorAll('a[href]').length===1 && notes.querySelector('a[href]').rel==='noopener noreferrer');
 document.querySelector('#results').textContent=JSON.stringify(checks,null,2);
 document.title=checks.every(c=>c.pass)?'PASS':'FAIL';
 </script>

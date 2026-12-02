@@ -578,3 +578,7 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 
 - 世界书项返回 `{id,title,condition}`。title 可为 null。condition 包含 mode，可携带 enabled（已关闭时为 false）、keywords、keywordLogic、excludeKeywords 和 when。
 - 角色项返回 `{id,name,avatar}`，缺省头像为 null。任一类别中，当前世界卡已缺失的项只返回原始 id。
+
+## Markdown 阅读样式
+
+管理端通过 `GET /api/v1/markdown-styles` 枚举数据根中的 UTF-8 样式文件。响应数据含 `items: [{id,name,version}]` 与 `invalid: [{file,reason}]`。内置默认项由客户端提供。通过 `POST /api/v1/markdown-styles/import` 上传 multipart 字段 `file`，每份 CSS 上限 256 KiB。同名同内容复用，同名不同内容返回 409。导入成功与 `GET /api/v1/markdown-styles/:id` 均返回 `{id,name,version,source}`。文件名按 Unicode 归一化、不区分大小写识别，版本为文件内容 SHA-256。舞台通过现有宿主桥接接收样式。

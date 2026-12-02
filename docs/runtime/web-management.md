@@ -113,3 +113,5 @@ Web 通过 HTTP 和 SSE 对接 Server。当前挂载五个管理入口：
 Server 的 `/api/v1/runtime/config` 使用 `{stage:{origin,entryPath},debug}`，不再传单独 port。Web stageURL 按完整 origin 构造 frame.html，校验隔离与 HTTPS，并保留 hostOrigin/nonce。Vite 的 world-preview 模式开放 frame.html/world-component.html 并一同打入 dist-preview，禁止 API 代理；管理模式拒绝这两个 HTML 入口。会话页现已通过独立 features 与受限桥接入叙事、state 和查询契约；源码/函数验证不替代真实模型与浏览器验收。
 
 预设库可切换叙事与 AI 帮答。帮答模板单独选择本机模型、采样参数与最大输出长度。输入预算由绑定模型的上下文窗口自动确定；应用设置通过 defaultReplyAssistPresetId 选择默认帮答预设。创建会话时和舞台会话设置中都可以为当前会话单独选择帮答预设。新安装选中内置标准帮答，升级安装保留 null。模型未绑定时仍可编辑和分享预设。
+
+设置 → 外观可从默认和已导入的 Markdown 阅读样式中选择，或直接导入 CSS。当前数据根的样式目录在 Web、桌面与 Android 上均为 `themes/markdown/`。同一工作区共享文件，选择按客户端的本机外观偏好保存，并同步同源标签页。文件失效回退到默认；重新进入设置可查看无效文件的原因。

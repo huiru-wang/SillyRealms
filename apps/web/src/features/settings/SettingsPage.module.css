@@ -1,3 +1,4 @@
 .mosaicControl{display:grid;grid-template-columns:minmax(0,1fr) 3ch;align-items:center;gap:var(--space-2);min-width:0}
 .mosaicValue{text-align:right;font-variant-numeric:tabular-nums;color:var(--text-secondary);font-size:var(--font-13)}
 .mosaicNotice{grid-column:1/-1;min-width:0}
+.readingLabel{display:flex;align-items:center;flex-wrap:wrap;gap:var(--control-gap)}

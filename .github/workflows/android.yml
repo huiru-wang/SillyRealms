@@ -1,0 +1,50 @@
+name: Android
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'apps/android/**'
+      - 'apps/server/**'
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'scripts/**'
+      - 'data/initial/**'
+      - 'data/components/**'
+      - 'pnpm-*'
+      - 'package.json'
+      - '.github/workflows/android.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22.23.2
+      - run: npm install --global pnpm@10.12.1
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @sillyrealms/android typecheck
+      - run: pnpm android:build
+      - run: node --experimental-strip-types apps/android/scripts/verify-runtime.mjs
+      - name: Verify APK and calculate checksum
+        run: |
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          cp apps/android/app/build/outputs/apk/internal/app-internal.apk SillyRealms-android-arm64-ci.apk
+          "$tools/apksigner" verify SillyRealms-android-arm64-ci.apk
+          "$tools/zipalign" -c -P 16 4 SillyRealms-android-arm64-ci.apk
+          sha256sum SillyRealms-android-arm64-ci.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        with:
+          name: SillyRealms-android-arm64-ci
+          path: |
+            SillyRealms-android-arm64-ci.apk
+            SHA256SUMS

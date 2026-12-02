@@ -1,3 +1,4 @@
+import {setReadingStyle} from '../src/markdown/reading-style-dom';
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {WorldDocumentRenderer} from '../src/world-document/WorldDocumentRenderer';
@@ -30,6 +31,12 @@ async function run(){
   document.documentElement.dataset.theme='dark';await wait();
   plain=read('plain');
   checks.push({name:'Web text token keeps isolated prose readable',pass:plain?.color==='rgb(243, 238, 247)'});
+  const frame=document.querySelector<HTMLIFrameElement>('iframe[title=plain]')!;
+  const original=frame.contentDocument!;
+  setReadingStyle('@media(prefers-color-scheme:dark){p{color:rgb(178, 230, 215)}}');
+  checks.push({name:'reading CSS updates the active dark iframe in place',pass:frame.contentDocument===original&&getComputedStyle(original.querySelector('p')!).color==='rgb(178, 230, 215)'});
+  setReadingStyle('');
+  checks.push({name:'default reading style restored in place',pass:frame.contentDocument===original&&getComputedStyle(original.querySelector('p')!).color===plain?.color});
   root.unmount();document.querySelector('#results')!.textContent=JSON.stringify(checks,null,2);document.title=checks.every(c=>c.pass)?'PASS':'FAIL';
 }
 void run();

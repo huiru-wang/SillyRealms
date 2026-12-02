@@ -1,57 +1,7 @@
-.sr-rich {
-  --_story-text:var(--sr-story-text,var(--reading-text));
-  --_story-surface:var(--sr-story-surface,var(--reading-surface));
-  --_story-muted:var(--sr-story-muted,var(--reading-muted));
-  --_story-accent:var(--sr-story-accent,var(--accent));
-  --_story-line:var(--sr-story-line,var(--reading-border));
-  --_story-speech:var(--sr-story-speech,var(--reading-speech));
-}
-.sr-rich { font-size: var(--sr-story-font-size, 16px); font-weight: 400; line-height: 1.85; color: inherit; overflow-wrap: anywhere; }
-.sr-rich > :first-child { margin-top: 0; }
-.sr-rich > :last-child { margin-bottom: 0; }
-/* Markdown lives inside its own DOM patch target; reset the actual block edges. */
-.sr-message-markdown { display: flow-root; }
-.sr-rich .sr-message-markdown > :first-child,
-.sr-rich .sr-message-markdown :where(blockquote, ul, ol, li) > :first-child { margin-top: 0; }
-.sr-rich .sr-message-markdown > :last-child,
-.sr-rich .sr-message-markdown :where(blockquote, ul, ol, li) > :last-child { margin-bottom: 0; }
-.sr-rich p { margin: 0 0 .9em; }
-.sr-rich h1,
-.sr-rich h2,
-.sr-rich h3,
-.sr-rich h4,
-.sr-rich h5,
-.sr-rich h6 { margin: 1.25em 0 .55em; font-weight: 600; line-height: 1.45; color: inherit; }
-.sr-rich h1 { font-size: 1.4em; }
-.sr-rich h2 { font-size: 1.25em; }
-.sr-rich h3 { font-size: 1.12em; }
-.sr-rich h4 { font-size: 1em; }
-.sr-rich h5 { font-size: .95em; }
-.sr-rich h6 { font-size: .9em; }
-.sr-rich .sr-task-marker { display: inline-block; margin-inline-end: .45em; color: var(--_story-accent); }
-.sr-rich ul,
-.sr-rich ol { padding-inline-start: 1.5em; margin: .75em 0 1em; }
-/* The creator iframe includes a reset; restore Markdown list markers explicitly. */
-.sr-rich ul { list-style-type: disc; }
-.sr-rich ol { list-style-type: decimal; }
-.sr-rich ul ul { list-style-type: circle; }
-.sr-rich ul ul ul { list-style-type: square; }
-.sr-rich li:has(> .sr-task-marker),
-.sr-rich li:has(> p > .sr-task-marker) { list-style-type: none; }
-.sr-rich li { padding-inline-start: .15em; margin-block: .25em; }
-.sr-rich a { color: var(--_story-accent); text-decoration: underline; text-underline-offset: .2em; }
-.sr-rich blockquote { margin: 1em 0; padding-inline-start: 1em; border-inline-start: 2px solid var(--_story-line); color: var(--_story-muted); }
-.sr-rich img { display: block; max-width: 100%; height: auto; margin-block: 1em; border-radius: 10px; }
-.sr-rich table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin-block: 1em; font-size: .9em; }
-.sr-rich th,
-.sr-rich td { border: 1px solid var(--_story-line); padding: 8px 12px; text-align: start; vertical-align: top; }
-.sr-rich th { font-weight: 550; background: var(--_story-surface); }
-.sr-rich pre { max-width: 100%; overflow-x: auto; padding: 16px; border: 1px solid var(--_story-line); border-radius: 10px; background: var(--_story-surface); margin-block: 1em; line-height: 1.65; }
-.sr-rich code { font-size: .9em; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
-.sr-rich pre code { white-space: pre; overflow-wrap: normal; }
-.sr-rich hr { border: 0; border-top: 1px solid var(--_story-line); margin: 1.5em 0; }
-.sr-rp-speech { font-weight: 550; color: var(--_story-speech); }
-.sr-rp-thought { margin-block: 1em; color: var(--_story-muted); font-style: italic; }
-.sr-rp-instruction-panel { margin-top: 18px; color: var(--_story-muted); white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9em; }
+.sr-rich { color: inherit; }
+.sr-rp-instruction-panel { margin-top: 18px; color: var(--sr-story-muted,var(--reading-muted)); white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9em; }
 .sr-rp-instruction-panel > span { display: block; margin-bottom: 5px; font-size: 11px; font-weight: 550; }
 .sr-rp-instruction-panel p { margin: 0; }
+
+/* Embedded components keep their stage typography when the reader changes styles. */
+.sr-markdown [data-sr-slot] { font: var(--sr-story-font-size,16px)/1.85 system-ui,sans-serif; color:var(--reading-text); letter-spacing:normal; word-spacing:normal; text-align:start; text-indent:0; text-transform:none; white-space:normal; }

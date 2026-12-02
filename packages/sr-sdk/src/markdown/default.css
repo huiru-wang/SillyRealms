@@ -1,0 +1,63 @@
+/* Public reading tokens also work in views outside the session frame. */
+:root {
+  --sr-story-text: var(--reading-text);
+  --sr-story-muted: var(--reading-muted);
+  --sr-story-line: var(--reading-border);
+  --sr-story-accent: var(--accent);
+  --sr-story-surface: var(--reading-surface);
+  --sr-story-font-size: 16px;
+}
+.sr-markdown {
+  --_story-surface: var(--sr-story-surface, var(--reading-surface, Canvas));
+  --_story-muted: var(--sr-story-muted, var(--reading-muted, GrayText));
+  --_story-accent: var(--sr-story-accent, var(--accent, LinkText));
+  --_story-line: var(--sr-story-line, var(--reading-border, GrayText));
+  display: flow-root;
+  min-width: 0;
+  color: inherit;
+  font-size: var(--sr-story-font-size, 16px);
+  font-weight: 400;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+}
+.sr-markdown > :first-child,
+.sr-markdown :where(blockquote, ul, ol, li) > :first-child { margin-top: 0; }
+.sr-markdown > :last-child,
+.sr-markdown :where(blockquote, ul, ol, li) > :last-child { margin-bottom: 0; }
+.sr-markdown p { margin: 0 0 .9em; }
+.sr-markdown em { font-style: italic; }
+.sr-markdown strong { font-weight: bolder; }
+.sr-markdown h1,
+.sr-markdown h2,
+.sr-markdown h3,
+.sr-markdown h4,
+.sr-markdown h5,
+.sr-markdown h6 { margin: 1.25em 0 .55em; font-weight: 600; line-height: 1.45; color: inherit; }
+.sr-markdown h1 { font-size: 1.4em; }
+.sr-markdown h2 { font-size: 1.25em; }
+.sr-markdown h3 { font-size: 1.12em; }
+.sr-markdown h4 { font-size: 1em; }
+.sr-markdown h5 { font-size: .95em; }
+.sr-markdown h6 { font-size: .9em; }
+.sr-markdown .sr-task-marker { display: inline-block; margin-inline-end: .45em; color: var(--_story-accent); }
+.sr-markdown ul,
+.sr-markdown ol { padding-inline-start: 1.5em; margin: .75em 0 1em; }
+/* The creator iframe includes a reset; restore Markdown list markers explicitly. */
+.sr-markdown ul { list-style-type: disc; }
+.sr-markdown ol { list-style-type: decimal; }
+.sr-markdown ul ul { list-style-type: circle; }
+.sr-markdown ul ul ul { list-style-type: square; }
+.sr-markdown li:has(> .sr-task-marker),
+.sr-markdown li:has(> p > .sr-task-marker) { list-style-type: none; }
+.sr-markdown li { padding-inline-start: .15em; margin-block: .25em; }
+.sr-markdown a { color: var(--_story-accent); text-decoration: underline; text-underline-offset: .2em; }
+.sr-markdown blockquote { margin: 1em 0; padding-inline-start: 1em; border-inline-start: 2px solid var(--_story-line); color: var(--_story-muted); }
+.sr-markdown img { display: block; max-width: 100%; height: auto; margin-block: 1em; border-radius: 10px; }
+.sr-markdown table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin-block: 1em; font-size: .9em; }
+.sr-markdown th,
+.sr-markdown td { border: 1px solid var(--_story-line); padding: 8px 12px; text-align: start; vertical-align: top; }
+.sr-markdown th { font-weight: 550; background: var(--_story-surface); }
+.sr-markdown pre { max-width: 100%; overflow-x: auto; padding: 16px; border: 1px solid var(--_story-line); border-radius: 10px; background: var(--_story-surface); margin-block: 1em; line-height: 1.65; }
+.sr-markdown code { font-size: .9em; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+.sr-markdown pre code { white-space: pre; overflow-wrap: normal; }
+.sr-markdown hr { border: 0; border-top: 1px solid var(--_story-line); margin: 1.5em 0; }

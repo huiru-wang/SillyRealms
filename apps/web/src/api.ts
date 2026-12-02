@@ -1,3 +1,4 @@
+import { hostFetch } from './transport/android.ts';
 export class ApiError extends Error {
   readonly errorCode: string;
   readonly errorMessage: string;
@@ -25,7 +26,7 @@ function isApiEnvelope(value: unknown): value is ApiEnvelope<unknown> {
 
 /** Preserve business payloads, hiding only the four-field HTTP envelope. */
 export async function api<T = any>(path: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch('/api/' + path, {
+  const response = await hostFetch('/api/' + path, {
     ...options,
     headers: {
       ...(options.body && !(options.body instanceof FormData)

@@ -1,8 +1,7 @@
 import {useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import {useTranslation} from 'react-i18next';
 import {History,RefreshCw,ExternalLink} from 'lucide-react';
-import DOMPurify from 'dompurify';
-import {marked} from 'marked';
+import {renderWorldDocument} from '@sillyrealms/sdk/markdown-render';
 import {Button,IconButton,ActionLink} from '../../components/ui/Button';
 import {Modal} from '../../components/ui/Modal';
 import {ErrorNotice} from '../../app/ui';
@@ -21,20 +20,8 @@ export function WorldUpdateDot({version}:{version:string}){
 
 /** Author notes allow basic document markup, never styles, embeds or executable HTML. */
 function ReleaseNotes({text}:{text:string}){
-  const html=useMemo(()=>{
-    const safe=DOMPurify.sanitize(marked.parse(text,{async:false}),{
-      ALLOWED_TAGS:['p','br','strong','em','del','ul','ol','li','code','pre','blockquote','h1','h2','h3','h4','a','hr'],
-      ALLOWED_ATTR:['href','title'],ALLOW_DATA_ATTR:false,
-    });
-    const template=document.createElement('template');template.innerHTML=safe;
-    for(const link of template.content.querySelectorAll('a')){
-      const href=publicationLink(link.getAttribute('href')??undefined);
-      if(href){link.href=href;link.target='_blank';link.rel='noopener noreferrer';}
-      else link.removeAttribute('href');
-    }
-    return template.innerHTML;
-  },[text]);
-  return <div className={styles.notes} dangerouslySetInnerHTML={{__html:html}}/>;
+  const {html} = useMemo(() => renderWorldDocument(text, {profile:'releaseNotes'}), [text]);
+  return <div className="sr-markdown" dangerouslySetInnerHTML={{__html:html}}/>;
 }
 function packageSize(bytes:number){
   const unit=bytes>=1_000_000?'MB':bytes>=1_000?'KB':'B';

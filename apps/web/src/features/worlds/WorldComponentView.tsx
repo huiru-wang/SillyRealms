@@ -1,3 +1,4 @@
+import {connectReadingStyle} from '../../styles/reading-style';
 import type { WorldInfo } from '../../../../../packages/sr-sdk/src/stage/context';
 import { errorKey } from '../../i18n/errors';
 import { useTranslation } from 'react-i18next';
@@ -105,6 +106,7 @@ function MountedWorldComponent({
       },
     });
     requestDialogFocus.current = dialogKeyboard.focus;
+    let disconnectStyle: (() => void) | undefined;
     const fail = (reason?: unknown) => {
       if (gone) return;
       setError(errorKey(reason, 'stage:preview.loadFailed'));
@@ -112,6 +114,7 @@ function MountedWorldComponent({
       clearTimeout(timer);
       cancelReads();
       dialogKeyboard.dispose();
+      disconnectStyle?.();
       port?.close();
     };
     const timer = setTimeout(fail, 20000);
@@ -165,7 +168,8 @@ function MountedWorldComponent({
       port.onmessage = async ({ data }) => {
         if (gone || !data || typeof data !== 'object') return;
         if (dialogKeyboard.receive(data)) return;
-        if (data.type === 'ready') {
+        if (data.type === 'ready' && !ready) {
+          disconnectStyle = connectReadingStyle(channel.port1);
           ready = true;
           notifyVisibility.current?.();
           render();
@@ -250,6 +254,7 @@ function MountedWorldComponent({
       cancelReads();
       theme.disconnect();
       dialogKeyboard.dispose();
+      disconnectStyle?.();
       port?.close();
       requestDialogFocus.current = undefined;
       onFrameLoad.current = undefined;

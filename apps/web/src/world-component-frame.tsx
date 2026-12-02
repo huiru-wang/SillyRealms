@@ -1,3 +1,5 @@
+import {receiveReadingStyle} from '@sillyrealms/sdk/reading-style-dom';
+import '../../../packages/sr-sdk/src/markdown/default.css';
 import { FrameReady } from './frame/FrameReady';
 import { FrameStartup } from './frame-startup';
 import { localOrigin } from './local-origin';
@@ -99,6 +101,7 @@ window.addEventListener('message', (event) => {
     if (!data || typeof data !== 'object') return;
     if (dialogKeyboard.receive(data)) return;
     if (bridge.receive(data)) return;
+    if (data.type === 'reading-style') { receiveReadingStyle(data); return; }
     if (data.type === 'appearance') {
       applyAppearance(data);
       void currentLocale.receive(data.locale).catch((error) => {

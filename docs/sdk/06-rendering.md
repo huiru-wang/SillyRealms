@@ -14,7 +14,7 @@
 
 ## SR.MessageBody
 
-会话内自定义阅读器可直接渲染已查询的消息，也可以传入本次执行累计的流式正文。必填 props 为 `message: Pick<Message, 'id' | 'role' | 'content'>` 和所属轮次的 `runId: string`。组件按角色处理正文、Markdown、角色扮演标记和世界卡声明的消息规则。思考文本可由外层单独呈现。
+会话内自定义阅读器可直接渲染已查询的消息，也可以传入本次执行累计的流式正文。必填 props 为 `message: Pick<Message, 'id' | 'role' | 'content'>` 和所属轮次的 `runId: string`。组件按角色处理正文、Markdown、用户指令和世界卡声明的消息规则。思考文本可由外层单独呈现。
 
 ```tsx
 import React from 'react';
@@ -56,3 +56,22 @@ Place.srDisplay = 'inline' as const;
 ```
 
 [正文渲染实现](../../packages/sr-sdk/src/message-content.tsx) · 下一章：[07 能力输出与舞台组件](07-components.md)
+
+## 阅读样式
+
+官方 Markdown 入口共用 GFM 解析和默认排版。中英文引号照原文显示，行首 `>` 渲染为引用，支持嵌套列表、标题和引用。会话中的世界卡替换规则、用户指令与组件插槽由 SR.MessageBody 处理。
+
+样式文件使用 UTF-8 CSS，最大 256 KiB。在设置中导入，或将普通 CSS 文件放入可写数据目录的 `themes/markdown/`。文件名用作显示名称。重开设置可发现手工添加的文件。默认排版位于 [default.css](../../packages/sr-sdk/src/markdown/default.css)。
+
+规则作用于 `.sr-markdown`、正文标签和任务标记 `.sr-task-marker`。支持逗号分组、后代、直接子元素和 `:first-child`、`:last-child`、`:only-child`、`:hover`。可设置字体、文字颜色、行高、间距、边框、背景色、列表和表格间距。颜色可以引用阅读主题变量，如 `--reading-text`、`--reading-muted`、`--reading-border` 和 `--accent`。宽度条件支持单个 min-width 或 max-width；明暗条件跟随当前 SR 主题。超出支持范围的规则会在导入时指出位置。阅读样式仅使用本地排版声明；其他软件的主题需将选择器调整为 SR 的正文结构。
+
+```css
+p { line-height: 1.9; }
+blockquote {
+  border-inline-start: 3px solid var(--accent);
+  padding-inline-start: 1em;
+}
+@media (prefers-color-scheme: dark) {
+  blockquote { color: var(--reading-text); }
+}
+```

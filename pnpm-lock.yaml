@@ -6,7 +6,23 @@ settings:
 
 importers:
 
-  .: {}
+  .:
+    devDependencies:
+      esbuild:
+        specifier: 0.25.12
+        version: 0.25.12
+      js-yaml:
+        specifier: 4.3.2
+        version: 4.3.2
+
+  apps/android:
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.6
+        version: 26.6.6
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
 
   apps/desktop:
     devDependencies:
@@ -113,9 +129,6 @@ importers:
       '@tailwindcss/browser':
         specifier: 4.1.17
         version: 4.1.17
-      dompurify:
-        specifier: 3.2.6
-        version: 3.2.6
       i18next:
         specifier: 27.2.6
         version: 27.2.6(typescript@6.0.3)
@@ -125,9 +138,6 @@ importers:
       lucide-react:
         specifier: 0.468.0
         version: 0.468.0(react@19.2.0)
-      marked:
-        specifier: 15.0.12
-        version: 15.0.12
       react:
         specifier: 19.2.0
         version: 19.2.0
@@ -176,6 +186,9 @@ importers:
       marked:
         specifier: 15.0.12
         version: 15.0.12
+      postcss:
+        specifier: 8.5.32
+        version: 8.5.32
       react:
         specifier: 19.2.0
         version: 19.2.0
