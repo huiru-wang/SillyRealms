@@ -1,4 +1,5 @@
 import {useEffect,useState,useSyncExternalStore} from 'react';
+import {Upload} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import {SelectField} from '../../components/ui/SelectField';
 import {UploadButton} from '../../components/ui/Button';
@@ -33,12 +34,12 @@ export function ReadingStyleField() {
     } finally { setBusy(false); }
   }
   return <>
-    <SelectField label={t('readingStyle')} fieldClassName="settings-row" labelClassName={'settings-select-label '+styles.readingLabel}
+    <SelectField label={t('readingStyle')} fieldClassName={'settings-row '+styles.readingRow} labelClassName={'settings-select-label '+styles.readingLabel}
       value={selected} disabled={busy} onChange={event=>void change(()=>chooseReadingStyle(event.target.value))}
-      labelAction={<UploadButton accept=".css,text/css" disabled={busy} onChange={event=>{
+      labelAction={<UploadButton icon={<Upload size={16}/>} aria-label={t('importCss')} title={t('importCss')} accept=".css,text/css" disabled={busy} onChange={event=>{
         const file=event.currentTarget.files?.[0];
         if (file) void change(()=>importReadingStyle(file),true);
-      }}>{t('importCss')}</UploadButton>}>
+      }}/>}>
       <option value="default">{t('defaultReadingStyle')}</option>
       {selected !== 'default' && !catalog.items.some(item=>item.id===selected) && <option value={selected}>{selected}</option>}
       {catalog.items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}

@@ -19,11 +19,15 @@ export function ActionLink({children,variant='secondary',intent='neutral',size='
 export function UploadButton({children,accept,onChange,disabled,loading,...props}:Omit<Props,'onChange'>&Pick<InputHTMLAttributes<HTMLInputElement>,'accept'|'onChange'>){
   useTranslation();
  const input=useRef<HTMLInputElement>(null);
- return <><Button {...props} disabled={disabled} loading={loading} onClick={event=>{
+ const openPicker:ButtonHTMLAttributes<HTMLButtonElement>['onClick']=event=>{
   if(import.meta.env?.VITE_SR_ANDROID==='true' && event.nativeEvent.isTrusted)
     document.documentElement.dataset.srFilePicker=String(performance.now());
   input.current?.click();
- }}>{children}</Button>
+ };
+ const trigger={...props,disabled,loading,onClick:openPicker};
+ return <>{children==null && props.icon
+  ? <IconButton {...trigger} aria-label={props['aria-label']??i18n.t("common:chooseImportFile")}/>
+  : <Button {...trigger}>{children}</Button>}
  <input ref={input} type="file" hidden disabled={disabled||loading} accept={accept} aria-label={props['aria-label']??i18n.t("common:chooseImportFile")} onChange={event=>{onChange?.(event);event.currentTarget.value='';}}/></>;
 }
 

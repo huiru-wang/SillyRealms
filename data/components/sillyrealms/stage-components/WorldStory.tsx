@@ -84,9 +84,7 @@ const styles = `.sr-loading-text { position: relative; display: inline-block; ma
 .sr-story .sr-message.user {
   width: fit-content; max-width: min(82%, 580px); align-self: flex-end;
   /* Align to the reading column's right edge, including on very wide stages. */
-  margin-inline-end: max(0px, calc((100% - 740px) / 2)); padding: 8px 16px;
-  border-radius: 24px;
-  background: color-mix(in srgb, var(--_story-accent) 14%, var(--_story-surface));
+  margin-inline-end: max(0px, calc((100% - 740px) / 2));
 }
 .sr-story .sr-reasoning { margin: 0 0 12px; min-width: 0; }
 .sr-story .sr-reasoning summary {
@@ -347,11 +345,7 @@ export default function WorldStory() {
         ))}
         {live && !page.items.some((r) => r.messages.some((m) => m.id === live.id)) && (
           <>
-            {live.missing ? (
-              <small>已接入正在生成的回复，等待完整正文。</small>
-            ) : (
-              !live.content && !live.thought && waitingText('生成中')
-            )}
+            {!live.missing && !live.content && !live.thought && waitingText('生成中')}
             {message({ id: live.id, role: 'assistant', content: live.content }, live.runId, live.thought)}
           </>
         )}
