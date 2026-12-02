@@ -186,6 +186,11 @@ describe('application initialization', () => {
     const read = vi.spyOn(entry, 'readBytes');
     await init();
     const world = services.worlds.require('sr-world-xiaofanguan');
+    const lian = services.worlds.require('sr-world-lian');
+    expect(lian).toMatchObject({
+      stageComponent: 'JianghuStage', publication: { package_id: 'ec30e941-0eae-412a-a5b1-70da13301b04' },
+    });
+    expect((await services.worlds.getComponents(lian.id)).errors).toEqual({});
     expect(world).toMatchObject({
       name: '小饭馆', tags: ['古风日常', '市井', '美食'], state: {}, cover: 'sr-asset://assets/cover.png',
       defaultPresetId: 'sr-default-preset', defaultApiModelConfigId: null,
@@ -214,6 +219,7 @@ describe('application initialization', () => {
     await reopened();
     expect(readOnRestart).not.toHaveBeenCalled();
     expect(services.worlds.require(world.id)).toEqual(edited);
+    expect(services.worlds.require(lian.id)).toEqual(lian);
     expect((await services.components.readStagePackage()).map(item => item.id)).toContain('Stage');
     expect(readFileSync(cover, 'utf8')).toBe('user asset');
 
@@ -307,7 +313,7 @@ describe('application initialization', () => {
     expect(services.worlds.require('sr-world-xiaofanguan')).toMatchObject({ name: manual.name, ...defaults });
     expect(services.worlds.require(manual.id)).toEqual(manual);
     expect(services.sessions.get(session.id)).toEqual(session);
-    expect(services.worlds.list()).toHaveLength(2);
+    expect(services.worlds.list().map(item => item.id).sort()).toEqual([manual.id, ...services.initialWorlds.map(item => item.id)].sort());
   });
 
   it('retries only missing resources after a later world fails to import', async () => {
@@ -316,16 +322,18 @@ describe('application initialization', () => {
     catalog.presets.push({ ...first, id: 'extra-template' });
     const world = catalog.worlds[0]!;
     const readFirst = vi.spyOn(world, 'readBytes');
-    catalog.worlds.push({ id: 'extra-world', file: 'extra.zip', readBytes: () => Promise.resolve(Buffer.from('invalid')) });
+    const broken: typeof world = { id: 'extra-world', file: 'extra.zip', readBytes: () => Promise.resolve(Buffer.from('invalid')) };
+    const installedIds = catalog.worlds.map(item => item.id).sort();
+    catalog.worlds.push(broken);
     services = createServices(database, dataRoot, memoryCredentials(), catalog);
     const init = createUsecases({ services, events: new EventHub(), transaction: bindTransaction(database) }).initialize;
     await expect(init()).rejects.toThrow(/worlds\/extra.zip.*extra-world.*INVALID_WORLD_PACKAGE/);
     expect(services.presets.require('extra-template').name).toBe('标准叙事(1)');
-    expect(services.worlds.list().map(item => item.id).sort()).toEqual([world.id]);
-    catalog.worlds[1]!.readBytes = loadInitialData().worlds[0]!.readBytes;
+    expect(services.worlds.list().map(item => item.id).sort()).toEqual(installedIds);
+    broken.readBytes = loadInitialData().worlds[0]!.readBytes;
     await init();
     expect(readFirst).toHaveBeenCalledOnce();
-    expect(services.worlds.list()).toHaveLength(2);
+    expect(services.worlds.list().map(item => item.id).sort()).toEqual([...installedIds, broken.id].sort());
   });
 
   it('reports the install target and retains existing files when the database record is absent', async () => {

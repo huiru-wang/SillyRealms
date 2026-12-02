@@ -1,5 +1,5 @@
-import React, {useRef, useState} from 'react';
-import {useSRSession, useSRState, useSRStateAPI} from '@sillyrealms/sdk';
+import React, {useEffect, useRef, useState} from 'react';
+import {useSRComposerButtons, useSRSession, useSRState, useSRStateAPI} from '@sillyrealms/sdk';
 import type {Value} from '@sillyrealms/sdk';
 import Gazetteer from './Gazetteer';
 
@@ -44,9 +44,15 @@ export default function Handbook() {
   const [open,setOpen] = useState(false);
   const [tab,setTab] = useState('状态'), [person,choosePerson] = useState('黎安');
   const trigger = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useSRComposerButtons([{label:'江湖手札', pressed:open, onClick() {
+    if (!open) trigger.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
+    setOpen(value => !value);
+  }}]);
+  useEffect(() => { if (open) closeButton.current?.focus({preventScroll:true}); }, [open]);
   function closePanel() {
     setOpen(false);
-    trigger.current?.focus();
+    trigger.current?.focus({preventScroll:true});
   }
   const target = {scope:'session'} as const;
   const lianState = useSRState('黎安'), playerState = useSRState('user'), timeState = useSRState('时间');
@@ -88,13 +94,11 @@ export default function Handbook() {
   const autoNames=clock.公历===time.公历&&clock.农历===time.农历?Object.keys(record(clock.命中)).filter(k=>record(clock.命中)[k]):[];
   const setAgeStage=()=>{const next=ageStage(Number(lian.年龄));if(next)change('游玩设置.阶段',next);else notify('年龄超出阶段范围，请手动选择。');};
   const button=(field:string,v:string)=><button key={v} disabled={busy} aria-pressed={settings[field]===v} onClick={()=>toggle(field,v)}>{v}</button>;
-  return <aside className="jh" aria-label="江湖侧栏" onKeyDown={e=>{
+  return <aside className="jh" aria-label="江湖手札" hidden={!open} onKeyDown={e=>{
     if (e.key==='Escape' && open && !e.defaultPrevented) { e.stopPropagation(); closePanel(); }
   }}>
-    <div className="jh-rail"><button type="button" ref={trigger} aria-expanded={open} aria-controls="jh-pane"
-      onClick={()=>setOpen(!open)}>江湖手札</button></div>
-    <section id="jh-pane" className="jh-pane" aria-label="江湖手札" hidden={!open}>
-      {open && <><header><h2>江湖手札</h2><button onClick={closePanel}>收起</button></header>
+    <section className="jh-pane">
+      {open && <><header><h2>江湖手札</h2><button ref={closeButton} onClick={closePanel}>收起</button></header>
       <nav aria-label="手札栏目">{sections.map(s=><button key={s} aria-pressed={tab===s} onClick={()=>{setTab(s);notify('');setConfirmFuture(false);}}>{s}</button>)}</nav>
       <div key={tab} className="jh-body">
       <div role="status">{notice}</div>
@@ -137,22 +141,19 @@ export default function Handbook() {
         </>}
       </div></>}</section>
     <style>{`
-.jh-stage {--jh-rail:46px;height:100%;min-height:0;position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;overflow:hidden}
-.jh-reading {min-width:0;min-height:0;display:flex;flex-direction:column}
-.jh-reading>.sr-story {flex:1}
-.jh {font:15px/1.6 "Songti SC",serif;color:#322c23;display:flex;flex-direction:row-reverse;min-height:0;min-width:0}
-.jh-rail {width:var(--jh-rail);background:#e9e4d5;border-inline-start:1px solid #b4ab97;display:flex;flex-direction:column;align-items:stretch;padding-top:10px}
-.jh .jh-rail button {writing-mode:vertical-rl;align-self:center;min-width:40px;min-height:102px;letter-spacing:.12em;border:0;margin:0;border-radius:0;background:transparent;color:#504638;display:grid;place-items:center}
-.jh .jh-rail button[aria-expanded=true] {background:#40564c;color:#fff}
-.jh .jh-rail button:focus-visible,.jh-pane button:focus-visible {outline:2px solid #a05b37;outline-offset:-3px}
-.jh-pane {min-width:0;width:clamp(340px,33vw,460px);background:#faf5ea;border-inline-start:1px solid #b4ab97;display:flex;flex-direction:column;overflow:hidden;padding-bottom:var(--sr-story-bottom-inset,0px);box-sizing:border-box}
-.jh-pane[hidden] {display:none}
+.jh-stage {height:100%;min-height:0;position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr);overflow:hidden}
+.jh-reading {min-width:0;min-height:0}
+.jh {font:15px/1.6 "Songti SC",serif;color:#322c23;display:flex;min-height:0;min-width:0}
+.jh[hidden] {display:none}
+.jh-pane button:focus-visible {outline:2px solid #a05b37;outline-offset:-3px}
+.jh-pane {min-width:0;width:clamp(340px,33vw,460px);background:#faf5ea;border-inline-start:1px solid #b4ab97;display:flex;flex-direction:column;overflow:hidden;padding-bottom:var(--sr-composer-inset,0px);box-sizing:border-box}
 .jh-pane>header,.jh-pane>nav {padding:8px 14px}
 .jh-body {min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px 14px 20px;scrollbar-gutter:stable}
 .jh-body fieldset {min-inline-size:0}
 @media(max-width:719px){
-  .jh-pane {position:absolute;inset:0 var(--jh-rail) 0 0;width:auto;z-index:2}
-  .jh-stage:has(.jh-pane:not([hidden])) .jh-reading {visibility:hidden}
+  .jh {position:absolute;inset:0;z-index:2}
+  .jh-pane {width:100%;border-inline-start:0}
+  .jh-stage:has(>.jh:not([hidden])) .jh-reading {visibility:hidden}
 }
 @media(max-height:500px){
   .jh-pane>header,.jh-pane>nav {padding-block:2px}

@@ -49,6 +49,12 @@ export default function ActionSuggestions() {
           <button
             className="sr-action-suggestion"
             key={i}
+            onPointerDown={event => {
+              const focused = event.currentTarget.ownerDocument.activeElement;
+              if (event.button === 0 && focused instanceof HTMLElement && focused.isContentEditable) {
+                event.preventDefault();
+              }
+            }}
             onClick={async () => {
               const result = await session.setDraft(text);
               setError(result.ok ? '' : result.reason);

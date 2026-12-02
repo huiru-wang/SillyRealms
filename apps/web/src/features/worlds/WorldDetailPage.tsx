@@ -157,6 +157,7 @@ function WorldDetailView({world,onSaved,onSummary}:{world:WorldDetail;onSaved:(w
   const assetBaseUrl=useSRAssetBaseUrl();
   const [inspected,setInspected]=useState<string>();
   const [chosen,setChosen]=useState<string>();
+  const [versionsOpen,setVersionsOpen]=useState(false);
   const inspectedCharacter=world.characters.find(item=>item.id===inspected)??world.characters[0];
   const selectable=world.characters.filter(item=>item.user_selectable);
   const characterId=(selectable.find(item=>item.id===chosen)??selectable[0])?.id;
@@ -168,12 +169,13 @@ function WorldDetailView({world,onSaved,onSummary}:{world:WorldDetail;onSaved:(w
   return <div className={styles.page} data-world-viewport>
    <header className={styles.overview} data-world-overview>
     {cover?<img className={styles.cover} src={cover} alt=""/>:<span className={styles.cover} aria-hidden="true"/>}
-    <div className={styles.metadata}><div className={styles.titleRow}><SidebarToggle/><h1>{world.name}</h1></div>
-     {world.tags.length>0&&<p>{world.tags.join(' · ')}</p>}
-     <WorldPublication world={world} onSummary={onSummary} onApplied={onSaved}/>
+    <div className={styles.titleRow}><SidebarToggle/><h1 title={world.name}>{world.name}</h1></div>
+    <div className={styles.metadata}>
+     {world.tags.length>0&&<p title={world.tags.join(' · ')}>{world.tags.join(' · ')}</p>}
+     <WorldPublication world={world} onSummary={onSummary} onApplied={onSaved} open={versionsOpen} setOpen={setVersionsOpen}/>
      <small>{t('worlds:characterCount',{count:world.characters.length})}</small>
     </div>
-    <WorldActions world={world} onSaved={onSaved}/>
+    <WorldActions world={world} onSaved={onSaved} onShowVersions={()=>setVersionsOpen(true)}/>
    </header>
    <nav className={styles.tabs} aria-label={t('worldSections')}>{sections.map(name=><Button variant="tab" key={name} data-world-section={name} aria-current={section===name?'page':undefined}
     onClick={()=>{const next=new URLSearchParams(query);next.set('tab',name);setQuery(next,{replace:true});}}>{t('worlds:tab.'+name)}</Button>)}</nav>

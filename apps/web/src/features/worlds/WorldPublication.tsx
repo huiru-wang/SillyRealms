@@ -50,7 +50,8 @@ function VersionError({reason}:{reason:unknown}){
   </div>;
 }
 
-type Props={world:WorldDetail;onSummary:(view:WorldVersionsView)=>void;onApplied:(world:WorldDetail)=>void};
+type DialogProps={open:boolean;setOpen:(open:boolean)=>void};
+type Props=DialogProps & {world:WorldDetail;onSummary:(view:WorldVersionsView)=>void;onApplied:(world:WorldDetail)=>void};
 export function WorldPublication(props:Props){
   const callbacks=useRef(props);callbacks.current=props;
   const [controller,setController]=useState<ReturnType<typeof createWorldVersionsController>|null>(null);
@@ -60,18 +61,18 @@ export function WorldPublication(props:Props){
     });
     setController(current);return()=>current.dispose();
   },[props.world.id]);
-  return controller?<PublicationContent world={props.world} controller={controller}/>:null;
+  return controller?<PublicationContent world={props.world} controller={controller} open={props.open} setOpen={props.setOpen}/>:null;
 }
-function PublicationContent({world,controller}:{world:WorldDetail;controller:ReturnType<typeof createWorldVersionsController>}){
+function PublicationContent({world,controller,open,setOpen}:DialogProps & {world:WorldDetail;controller:ReturnType<typeof createWorldVersionsController>}){
   const {t}=useTranslation('worlds');
   const state=useSyncExternalStore(controller.subscribe,controller.getSnapshot,controller.getSnapshot);
-  const [open,setOpen]=useState(false);
+  useEffect(()=>{if(open)void controller.load();},[open,controller]);
   const [selected,setSelected]=useState<{release:WorldRelease;revision:number;from:string}|null>(null);
   const publication=world.publication,view=state.view,summary=view??world;
   const hasSource=!!publication.update_url;
   const refreshing=state.refreshing,applying=!!state.applying,busy=state.loading||refreshing||applying;
   const refreshLabel=t(view?.lastSuccessAt?'publication.refreshVersions':'publication.getVersions');
-  const showVersions=()=>{setSelected(null);setOpen(true);void controller.load();};
+  const showVersions=()=>{setSelected(null);setOpen(true);};
   const refresh=()=>{setOpen(true);setSelected(null);void controller.refresh();};
   const close=()=>{setOpen(false);setSelected(null);};
   const apply=async()=>{

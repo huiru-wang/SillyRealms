@@ -3,6 +3,7 @@
 .authors a{color:var(--text-secondary);text-decoration:none}
 .authors a:hover{text-decoration:underline}
 .summary>button{flex:none}
+@media(max-width:760px){.summary>button{display:none}}
 .updateDot{display:inline-block;width:7px;height:7px;flex:none;margin-inline-start:var(--space-2);vertical-align:middle;border-radius:50%;background:var(--danger)}
 .dialog{display:flex;flex-direction:column;gap:var(--space-3);min-width:0;font-size:var(--font-14)}
 .dialog p{margin:0}

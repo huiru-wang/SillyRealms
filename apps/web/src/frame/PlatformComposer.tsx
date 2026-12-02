@@ -24,6 +24,8 @@ export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
   const lock = useRef(false),
     editor = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
+  const draft = r.draft;
+  useLayoutEffect(() => { expand(true); }, [draft]);
   const assistRequest = useRef<string | null>(null);
   useEffect(() => r.events.subscribe(['reply_assist.stopped', 'reply_assist.completed'], event => {
     if (event.data.requestId !== assistRequest.current) return;
@@ -155,7 +157,7 @@ export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
               onRegenerate={() => void act(r.regenerate)}
             />
             <div ref={editor} className={styles.editor}>
-              <RoleplayComposer value={r.draft} disabled={!!r.assistId} onChange={r.edit} onSubmit={submit} />
+              <RoleplayComposer value={draft} disabled={!!r.assistId} onChange={r.edit} onSubmit={submit} />
             </div>
             {r.active || r.assistId ? (
               <button

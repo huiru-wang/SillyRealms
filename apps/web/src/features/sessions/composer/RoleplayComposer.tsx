@@ -15,6 +15,7 @@ import {
   $getSelection,
   $isElementNode,
   $isRangeSelection,
+  $setSelection,
   COMMAND_PRIORITY_HIGH,
   KEY_BACKSPACE_COMMAND,
   KEY_ENTER_COMMAND,
@@ -46,7 +47,7 @@ function $blocks(): RoleplayBlock[] {
   return blocks;
 }
 
-function $replaceDraft(value: string) {
+function $replaceDraft(value: string, editing: boolean) {
   const root = $getRoot();
   const projection = parseRoleplayForComposer(value, 'user');
   root.clear();
@@ -78,9 +79,10 @@ function $replaceDraft(value: string) {
     root.append(paragraph);
   });
   if (root.isEmpty()) root.append($createParagraphNode());
-  // External drafts replace the tree; restore a valid selection for the next edit.
+  // A Lexical selection can focus the DOM editor when the replacement is committed.
   const last = root.getLastChild();
-  if ($isElementNode(last)) last.selectEnd();
+  if (editing && $isElementNode(last)) last.selectEnd();
+  else $setSelection(null);
 }
 
 function Controls({value, disabled, onChange, onSubmit}: {
@@ -105,7 +107,10 @@ function Controls({value, disabled, onChange, onSubmit}: {
   useEffect(() => {
     if (value === current.current) return;
     current.current = value;
-    editor.update(() => $replaceDraft(value), {tag: 'external-draft'});
+    editor.update(() => {
+      const element = editor.getRootElement();
+      $replaceDraft(value, element !== null && element === element.ownerDocument.activeElement);
+    }, {tag: 'external-draft'});
   }, [editor, value]);
 
   useEffect(() => mergeRegister(
@@ -183,7 +188,7 @@ export function RoleplayComposer({value, disabled, onChange, onSubmit}: {
     nodes: [RoleplayBlockNode],
     editable: !disabled,
     onError: error => {throw error;},
-    editorState: () => $replaceDraft(initial.current),
+    editorState: () => $replaceDraft(initial.current, false),
   }}>
     <div className="sr-roleplay-composer">
       <Controls value={value} disabled={disabled} onChange={onChange} onSubmit={onSubmit}/>

@@ -1,6 +1,6 @@
 import {useNotify} from '../../components/ui/Notifications';
 import {useTranslation} from 'react-i18next';
-import {Download,FileOutput,Pencil,Trash2} from 'lucide-react';
+import {Download,FileOutput,History,Pencil,Trash2} from 'lucide-react';
 import {Menu} from '../../components/ui/Menu';
 import {WorldMetadataForm} from './WorldForms';
 import {useEffect,useRef,useState} from 'react';
@@ -13,7 +13,7 @@ import {api,ApiError} from '../../api';
 import {downloadWorld} from './download';
 import type {WorldDetail} from './api/worlds';
 
-export function WorldActions({world,onSaved}:{world:WorldDetail;onSaved:(world:WorldDetail)=>void}){
+export function WorldActions({world,onSaved,onShowVersions}:{world:WorldDetail;onSaved:(world:WorldDetail)=>void;onShowVersions:()=>void}){
  const notify=useNotify();
   const {t} = useTranslation('worlds');
  const [confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false);
@@ -41,6 +41,7 @@ export function WorldActions({world,onSaved}:{world:WorldDetail;onSaved:(world:W
  };
  return <><Menu label={t('moreWorldActions')} disabled={busy} items={[
    {label:t('editNameAndTags'),icon:<Pencil size={15}/>,onSelect:()=>setEditing(true)},
+   {label:t('publication.versions'),icon:<History size={15}/>,onSelect:onShowVersions},
    {label:t('exportWorld'),icon:<FileOutput size={15}/>,onSelect:()=>void download('export')},
    {label:t('downloadOriginalFile'),icon:<Download size={15}/>,onSelect:()=>void download('original')},
    {label:t('deleteWorld'),icon:<Trash2 size={15}/>,danger:true,separatorBefore:true,onSelect:()=>{setDeleteWarning(null);setConfirm(true);}}
