@@ -16,6 +16,22 @@ adb install -r apps/android/app/build/outputs/apk/internal/app-internal.apk
 
 内测变体关闭调试，默认使用本机 Android 调试证书签名。需要让多台构建机产出可相互覆盖安装的内测包时，设置 SR_ANDROID_STORE_FILE、SR_ANDROID_STORE_PASSWORD、SR_ANDROID_KEY_ALIAS 和 SR_ANDROID_KEY_PASSWORD，并保管同一证书。applicationId 为 com.sillyrealms.android。版本升级时递增 app/build.gradle.kts 中的 versionCode。Android 工作流可手动生成 CI Artifact；临时 runner 的调试签名只适合验证本次运行。面向测试者长期分发使用固定签名构建，并记录真机验证结果。
 
+## GitHub Release
+
+| 触发方式 | 结果 |
+| --- | --- |
+| 推送普通分支（含 `main`）或创建、更新 PR | 跳过 Android 工作流 |
+| Actions → Android → Run workflow | 生成本次运行的测试 APK 和 SHA-256 校验文件，供 Actions Artifacts 下载 |
+| 推送 `android-v0.1.0-beta.2` 这类标签 | 使用固定签名打包，创建 Android 预发布草稿 |
+| 推送 `android-v0.1.0` 这类标签 | 使用固定签名打包，创建 Android 正式版草稿 |
+
+首次使用标签构建前，在仓库 Settings → Secrets and variables → Actions 中配置以下 Repository secrets：
+
+- `SR_ANDROID_KEYSTORE_BASE64` 为内测或发布 keystore 文件的 Base64 编码。
+- `SR_ANDROID_STORE_PASSWORD`、`SR_ANDROID_KEY_ALIAS`、`SR_ANDROID_KEY_PASSWORD` 为该 keystore 的密码、签名别名和密钥密码。
+
+要覆盖安装本机发出的 Build 2，选择与该包相同的签名密钥。先在目标提交更新版本，标签的主版本、次版本和补丁版本必须与 APK 的 `versionName` 一致。向 GitHub 推送标签后，工作流验证签名、16 KB 对齐及随包运行资源，再把 APK、`SHA256SUMS` 和自动生成的更新说明放入草稿。维护者在 Releases 核对真机结果和说明后点击 **Publish release**。同标签重跑可补传草稿附件，已发布版本保留原附件。
+
 ## 运行边界
 
 Android 11 及以上由 Activity 的根容器统一避让系统栏、屏幕缺口和停靠键盘。键盘展开或收起时，容器重新测量 WebView，管理页和会话舞台随实际可用高度布局。Android 9 和 10 使用系统窗口布局和 `adjustResize`。

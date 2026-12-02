@@ -1,27 +1,36 @@
 name: Android
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - 'apps/android/**'
-      - 'apps/server/**'
-      - 'apps/web/**'
-      - 'packages/**'
-      - 'scripts/**'
-      - 'data/initial/**'
-      - 'data/components/**'
-      - 'pnpm-*'
-      - 'package.json'
-      - '.github/workflows/android.yml'
+  push:
+    tags: ['android-v*']
+
 permissions:
   contents: read
+
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || !github.event.deleted
     runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.version.outputs.commit }}
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Identify Android version
+        id: version
+        shell: bash
+        run: |
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            if [[ ! "$GITHUB_REF_NAME" =~ ^android-v([0-9]+\.[0-9]+\.[0-9]+)(-beta\.[1-9][0-9]*)?$ ]]; then
+              echo "::error::Expected android-vX.Y.Z or android-vX.Y.Z-beta.N"
+              exit 1
+            fi
+            echo "app_version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@v6
         with:
           node-version: 22.23.2
@@ -33,18 +42,91 @@ jobs:
       - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @sillyrealms/android typecheck
-      - run: pnpm android:build
+      - name: Build manual CI package
+        if: github.event_name == 'workflow_dispatch'
+        run: pnpm android:build
+      - name: Build signed release package
+        if: github.event_name == 'push'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SR_ANDROID_KEYSTORE_BASE64 }}
+          SR_ANDROID_STORE_PASSWORD: ${{ secrets.SR_ANDROID_STORE_PASSWORD }}
+          SR_ANDROID_KEY_ALIAS: ${{ secrets.SR_ANDROID_KEY_ALIAS }}
+          SR_ANDROID_KEY_PASSWORD: ${{ secrets.SR_ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_BASE64:?Missing SR_ANDROID_KEYSTORE_BASE64}" "${SR_ANDROID_STORE_PASSWORD:?}" "${SR_ANDROID_KEY_ALIAS:?}" "${SR_ANDROID_KEY_PASSWORD:?}"
+          umask 077
+          export SR_ANDROID_STORE_FILE="$RUNNER_TEMP/sr-android.keystore"
+          trap 'rm -f -- "$SR_ANDROID_STORE_FILE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$SR_ANDROID_STORE_FILE"
+          unset KEYSTORE_BASE64
+          pnpm android:build
       - run: node --experimental-strip-types apps/android/scripts/verify-runtime.mjs
       - name: Verify APK and calculate checksum
+        env:
+          TAG_VERSION: ${{ steps.version.outputs.app_version }}
+        shell: bash
         run: |
+          set -euo pipefail
           tools="$ANDROID_HOME/build-tools/35.0.0"
-          cp apps/android/app/build/outputs/apk/internal/app-internal.apk SillyRealms-android-arm64-ci.apk
-          "$tools/apksigner" verify SillyRealms-android-arm64-ci.apk
-          "$tools/zipalign" -c -P 16 4 SillyRealms-android-arm64-ci.apk
-          sha256sum SillyRealms-android-arm64-ci.apk > SHA256SUMS
+          source=apps/android/app/build/outputs/apk/internal/app-internal.apk
+          filename=SillyRealms-android-arm64-ci.apk
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            actual=$("$tools/aapt" dump badging "$source" | sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p")
+            [[ "$actual" == "$TAG_VERSION" ]] || { echo "::error::Tag version $TAG_VERSION differs from APK version $actual"; exit 1; }
+            filename="SillyRealms-${GITHUB_REF_NAME#android-v}-android-arm64.apk"
+          fi
+          "$tools/apksigner" verify --verbose --print-certs "$source"
+          "$tools/zipalign" -c -P 16 4 "$source"
+          mkdir -p dist-android
+          cp "$source" "dist-android/$filename"
+          (cd dist-android && sha256sum "$filename" > SHA256SUMS)
       - uses: actions/upload-artifact@v6
         with:
           name: SillyRealms-android-arm64-ci
-          path: |
-            SillyRealms-android-arm64-ci.apk
-            SHA256SUMS
+          path: dist-android/
+          if-no-files-found: error
+          overwrite: true
+
+  release:
+    name: Prepare Android release draft
+    if: github.event_name == 'push' && !github.event.deleted
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: SillyRealms-android-arm64-ci
+          path: assets
+      - name: Create or update draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD_COMMIT: ${{ needs.build.outputs.commit }}
+        shell: bash
+        working-directory: assets
+        run: |
+          set -euo pipefail
+          tag=$GITHUB_REF_NAME
+          version=${tag#android-v}
+          apk="SillyRealms-$version-android-arm64.apk"
+          test -s "$apk"
+          sha256sum --check SHA256SUMS
+          test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$BUILD_COMMIT"
+          status=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
+            jq -rs --arg tag "$tag" 'add | map(select(.tag_name == $tag)) | first | if . == null then "new" elif .draft then "draft" else "published" end')
+          case "$status" in
+            new)
+              flags=(--draft --verify-tag --generate-notes)
+              if [[ "$version" == *-beta.* ]]; then flags+=(--prerelease); fi
+              gh release create "$tag" "$apk" SHA256SUMS --title "SillyRealms Android $version" "${flags[@]}"
+              ;;
+            draft) gh release upload "$tag" "$apk" SHA256SUMS --clobber ;;
+            published) echo "Release $tag is already published." ;;
+          esac
