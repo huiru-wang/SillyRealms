@@ -1,71 +1,56 @@
 # SR 全局可编程插件系统技术方案
 
-设计稿，基线为当前工作树（SQLite v23、预设 v4、世界卡 0.4，含正在开发的 Android 分发）。[配套实施任务](SR全局可编程插件系统实施任务.md)
+设计稿，尚未实施。配套[实施任务与验收](SR全局可编程插件系统实施任务.md)。首期接入叙事发送和重新生成，覆盖现有四项官方叙事功能及官方组件包。
 
-## 1. 架构判断
+## 1. 插件作者面对的接口
 
-建议建设工作区级插件系统。先把原生叙事中的「准备结果」与「提交结果」分开，再用行动建议和一个独立示例插件跑通真实入口，最后迁移其余官方包并开放第三方安装。第一项工程改动应发生在叙事结算边界。仅添加目录扫描会让作者能注册代码，却无法安全地参与保存、停止和重新生成。
-
-**首版建议只公开一个可编程生命周期 Hook：`context.afterPresetRender`。** 它在每个叙事候选渲染预设之后、组装模型消息之前运行。预设节点提供业务提示词，节点处理函数接收模型提交的数据，提交后事件供组件刷新。公开协议无需独立的 `capability` 对象；旧存档里的能力键继续按现有契约读取。
-
-“全局”指一次安装、统一发现和管理。具体某次调用能看什么，取决于启用范围、操作种类、用户授权和宿主实际提供的数据。首期叙事插件通过预设节点接入发送及重新生成，公开 hook 仅用于组装上下文里的助手消息。帮答、开局、手工编辑、导入世界各有自己的写入语义，不能因底层共用 Repository 而意外触发。以后增加入口需增加有名字的协议点和对应测试。
-
-| 现状和证据 | 可复用的边界 | 实施前需要解决 |
+| 入口 | 作者可以做什么 | 宿主保证什么 |
 | --- | --- | --- |
-| [叙事准入](../apps/server/src/usecases/narrative/index.ts) 同步获锁、写用户消息、返回受理结果。[路由](../apps/server/src/routes/narrative.ts) 当前直接返回 submit 的值 | 保留会话锁、expectedTip、runId 与 assistantEntryId 的身份检查和 user-first | 固定本轮插件与预设版本；沿用现有准入、用户消息及 202 语义 |
-| [执行与结算](../apps/server/src/usecases/narrative/execute.ts) 在 SQLite 同步事务里处理原始模型输出，再调用 settleRun。[启动与通知](../apps/server/src/usecases/narrative/start.ts) 持有凭据引用，结算后释放锁再通知 | 保留凭据属主、单次结算、部分输出和提交后事件顺序 | 插件计算移到事务外。数据库和状态服务留在宿主。等待插件时仍须支持 stop 与 shutdown |
-| [上下文捕获](../apps/server/src/usecases/context/capture.ts) 在首次 await 前读配置、历史和当前 tip。[候选](../apps/server/src/usecases/context/candidate.ts) 会随预算重算 | 可按捕获的最近 assistant 条目准备历史旁注，沿用原预算、材料选择和摘要覆盖判定 | 引入窄的只读投影依赖，捕获时批读已授权的消息附属数据，渲染后按候选提供只读输入；输入相同时可复用纯计算结果 |
-| [输出处理](../apps/server/src/usecases/narrative/postprocess/processor.ts)、[流分离](../apps/server/src/usecases/narrative/postprocess/stream-splitter.ts)、[存储 schema](../apps/server/src/modules/sessions/output.ts)、[预设节点](../packages/sr-sdk/src/preset-nodes.ts) 各自列举能力 | 可复用现有解析语义、模型输出隔离、逐键历史降级和 typed SDK | 需要统一声明、流标签归属、宿主效果校验和第三方结果命名空间 |
-| [组件目录](../apps/server/src/modules/components/service.ts) 同步官方六个导出。[编译器](../packages/sr-ui-compiler/src/stage-package.ts) 固定限定名。[舞台策略](../apps/web/entry-policy.ts) 允许 HTTPS 图片和媒体 | 保留已有官方导入、救援舞台、只读预览和详情缓存 | 同一 JS realm 内的包共享可见信息。第三方交互组件需要独立的渲染入口和数据契约 |
-| [模板执行器](../apps/server/src/infrastructure/template-runtime/index.ts) 已有 QuickJS/WASM Worker、取消和容量控制。[分发打包](../scripts/bundle-runtime.mjs) 显式复制 worker、预置资源和官方组件 | 可复用锁定依赖、计时与预算经验、资源打包路径 | EJS 材料加载接口专用于模板。插件 runner 要拥有独立队列、协议和故障域。Android 的嵌入式 libnode 需单独验证 |
+| 预设节点 | 声明适用的预设类型、初始位置、角色和默认 prompt | 编辑器展示、编辑、移动和启停节点，保存作者配置 |
+| `context.afterPresetRender` | 直接修改当前候选的全部 prompt 和消息，增删、替换、移动任意节点或消息 | 依序传递修改，按修改后的内容计入预算，原会话和已保存预设保持各自的存储语义 |
+| `output.afterGenerate` | 注册时省略正则可接收全部输出；提供正则可接收匹配、捕获组和位置 | 正文流到第一个固定协议头为止。生成结束后，宿主把同一原文或其中各自命中的协议块交给监听器 |
+| 消息数据与事件 | 按消息 ID 读本插件的数据，组件在提交后刷新 | 助手消息、消息附属数据、有效状态和 run 结算保持一致 |
 
-旧的[叙事能力基础层方案](叙事能力插件基础层方案.md)提出了逐键能力与提交语义，可继续采用。它把 Server 实现限定为编译期注册，且使用较早的数据库基线。本案把服务端外部代码、授权、跨端运行和卸载后的历史兼容纳入设计。当前 VN 成功值是 `success`，旧稿的 `captured` 限于迁移输入。
+平台统一模型输出的协议头，插件定义自己的协议标签和内容格式。公开 SDK 无需独立的 capability 对象或专用历史附文操作。插件可以更改 system prompt、删掉别的节点、加入任意格式的文本。沙箱负责凭据、文件、KV 和网络的边界；接受插件的用户决定其对叙事的影响。调度、模型协议形状、资源回收和数据库一致性是宿主的实现责任。
 
-## 2. 运行位置与信任边界
+## 2. 当前项目的上下文生命周期
 
-| 方案 | 成本与故障范围 | 建议用途 |
+下表描述**现行叙事 prepareContext**。目前代码中没有上述两个插件 Hook。下文的“候选”指为了满足输入预算而尝试的一组历史条目和摘要。
+
+| 阶段 | 现行代码实际持有的数据与行为 | 小饭馆示例 |
 | --- | --- | --- |
-| 主进程直接 import JS | 调用快，脚本与 Server 共用进程能力、环境和事件循环。删除几个全局变量无法建立安全边界 | 只用于宿主自身代码和迁移期已有实现 |
-| Worker + QuickJS/WASM | 可复用现有依赖，支持引擎中断和堆限额。Worker 与 Server 共享 OS 进程及其崩溃范围 | 迁移期随发行版校验过的官方包、性能对照基线 |
-| 独立 runner + RPC + QuickJS/WASM | 多一次序列化和启动开销，挂死可整进程回收。单独 fork 同一用户的 Node 仍有文件和进程权限 | **第三方 Server JS 的目标后端**。受信 runner 把包源码当作 guest 文本执行，插件只获得白名单数据和操作 |
-| 每包常驻容器或服务 | 进程数、常驻内存和部署门槛随包数上升，移动端不易复用 | 有独立部署需要时单独评估 |
+| ① 准入与输入 | 发送先加会话写锁并保存用户消息。上下文用例的业务入参只有 sessionId，从当前 tip 读取。重新生成按会话重放最新可再生 run，保留原输入和输出前摘要，预留新助手 ID | 已有 m1–m4，玩家发送 m5「来碗牛肉面」。m5 已入库 |
+| ② 同步捕获 | 在首次 await 前复制会话、世界领域对象、完整历史条目、预设和模型配置、立绘目录、tip 上的三域状态等。按最近两条可见助手消息批读既有输出。此时世界中未激活的角色和世界书条目也在源数据里 | 能看到「牛肉面」「后厨」两份原始世界书条目。尚未决定本次用哪份 |
+| ③ 选择历史候选 | 分离可复用摘要及其覆盖区间，从剩余历史投影可见正文，排除摘要条目、推理和工具调用。只有末尾普通用户消息单列为 user.input。助手结尾或空会话无本轮输入 | 候选为 m1–m4 和单独的 m5 输入；m5 不会在历史里出现两次 |
+| ④ 激活和排序 | 用摘要、候选对话和本轮输入做关键词扫描，用捕获的状态判断 load.when；处理启用位、排除词、角色和世界书顺序。得到角色名册、选中素材源、三域记录、资源和激活诊断。此步尚未执行提示词模板 | 「牛肉面」命中；「后厨」未命中；角色名册仍可包含本轮没有 prompt 的角色 |
+| ⑤ 渲染预设 | 按保存顺序执行参与的 EJS 节点，共享该候选的顶层声明。选中的角色和世界书 prompt 在被访问时各自惰性渲染。产物是 JS 的 Map，键为节点 ID、值为渲染后的字符串。context 是宿主展开标记，Map 中无此键 | userInput 的模板引用 user.input 后得到「来碗牛肉面」；worldState 可用 yaml(state.message) 输出状态。未引用的素材不会仅因激活就单列为模型消息 |
+| ⑥ 组装模型消息 | 按预设顺序将非空渲染文本转为消息；在 context 位置放入采纳的摘要（system）和按时间排列的历史。当前原生逻辑给保留的近期助手消息附上启用的状态、建议、立绘旁注。模型消息含 role、content、timestamp；节点 ID 和消息下标的关联保留在旁路 diagnostics | m4 的副本可带旧建议，数据库中的 m4 仍是原正文 |
+| ⑦ 预算与重算 | 估算实际组装内容。滑窗按完整 run 裁剪，保护未答复用户所在 run。滚动摘要保护该 run 另加五个历史 run，用占位文本评估候选，至多调用一次摘要模型，再用真实摘要重新评估。候选变化会重新执行③–⑥ | 含关键词的历史消息可能被裁掉，激活集合、节点文本和预算随之改变；占位摘要也可能出现在内部预算候选中 |
+| ⑧ 返回与调用 | 新摘要成功时复核 tip/source，将摘要及计量存入所属 run；即使随后容量失败，已提交摘要仍有收据。检查最终模型消息顺序，返回请求、父条目、摘要收据、所选候选的激活与无正文诊断。凭证在模型调用侧解析 | 模型只收到最终采用的一份上下文 |
+| ⑨ 输出与结算 | 当前硬编码流分离和四项后处理从原始输出中提取结果。宿主按既有停止策略保留部分正文，结算后解锁并发送事件。最终匹配的激活 ID 随叙事结算保存 | 新版将在这一段接入通用输出分发并移除原生后处理 |
 
-Node 官方明确说明 `node:vm` 和 Node Permission Model 对恶意代码的限制。QuickJS 绑定提供独立 runtime、内存/栈限额和中断回调。选择「受约束的进程 + guest 引擎」是本方案的工程判断，跨端强度和延迟需实测。[Node VM](https://nodejs.org/api/vm.html#vm-executing-javascript) · [Node 权限模型](https://nodejs.org/api/permissions.html#permission-model) · [QuickJS 绑定](https://github.com/justjake/quickjs-emscripten#runtime)
+实现依据见[捕获](../apps/server/src/usecases/context/capture.ts)、[历史投影](../apps/server/src/usecases/context/stages/history/index.ts)、[素材筛选](../apps/server/src/usecases/context/stages/materials/index.ts)、[预设渲染](../apps/server/src/usecases/context/lib/preset-prompts.ts)、[组装](../apps/server/src/usecases/context/stages/assemble/index.ts)、[预算规划](../apps/server/src/usecases/context/stages/compact/plan.ts)、[准备入口](../apps/server/src/usecases/context/prepare.ts)和[叙事结算](../apps/server/src/usecases/narrative/execute.ts)。
+
+新设计在⑤与⑥之间构造可写对象。为使插件能直接编辑历史，宿主先将 context 标记对应的摘要和历史放进该节点的 messages，再交给插件；这时仍保留节点分组，最终扁平化在 Hook 链结束后进行。原有旁注随官方插件迁移，避免同一份建议被追加两次。
 
 ```mermaid
-flowchart LR
-  P[清单 / 已安装的不可变包] --> R[宿主注册表与授权]
-  H[叙事 / 上下文 usecase] --> R
-  R -->|授权后的快照| G[独立 runner 内的 QuickJS]
-  G -->|受限 JSON 结果或意图| H
-  H -->|同步校验与事务| DB[(SQLite)]
-  DB -->|提交收据| H
-  H -->|提交后| E[会话 SSE / 插件通知]
-  R -->|已声明的组件导出| W[Web Host]
-  W -->|按环境裁剪的数据| F[隔离 iframe]
-  M[模型适配器与凭据服务] -->|模型输出经宿主分流| H
+flowchart TD
+  A[捕获本轮快照] --> B[选择候选和激活素材]
+  B --> C[渲染预设并生成有序节点和消息]
+  C --> D[context.afterPresetRender 逐插件修改]
+  D --> E[扁平化并计算实际预算]
+  E -->|裁剪或摘要后重算| B
+  E -->|选中| F[调用模型]
+  F --> S[流式推正文，遇协议头后隐藏整个尾部]
+  S --> G[冻结助手原文并复核分界]
+  G --> H[output.afterGenerate 从同一原文匹配并分发]
+  H --> I[提交协议头之前的正文与节点草稿]
+  I --> J[释放锁后发布事件]
 ```
 
-- Server 固定 runner 程序路径，传入已校验字节，独立控制通道只支持协议白名单。去除继承环境、调试参数、文件描述符、桌面/移动凭据管道及管理令牌。runner 仅需只读引擎资源、控制管道和工作内存。发布时分别验证 OS 层对数据根、外网、回环及再启动进程的限制。无需给插件安装 Node 依赖或执行安装脚本。
-- 逻辑上一份调用一个新 QuickJS runtime/context。可预热引擎进程和缓存按摘要验证的源码。进程在同一时间只服务一个调用，取消或超时直接销毁。按工作区限制并发、公平排队，空闲回收。guest 入口是发布时已打包的单文件，关闭宿主模块解析、宿主回调对象共享和运行时下载。
-- Linux 验证受限子进程，Windows/macOS 验证受限 helper 及包内可执行位置，Android 对独立隔离 Service 承载 QuickJS 和窄 IPC 做真机验证。已有 runtime Service 可访问私有工作区，只把 guest 放进该 Service 不能视为额外的 OS 隔离。某端若缺可信执行后端，能力发现报告 `externalRunnerUnavailable`，仍可运行经发行版校验的官方插件和适配的组件。不同平台共用一份包和 hook 协议。
+## 3. 包、预设节点和执行顺序
 
-## 3. 包规范、接入与启用
-
-拟定 `specVersion: 1`，包名用稳定的 ASCII 小写 `owner/name`，版本为精确 SemVer。每个版本目录只读。运行所需文件、可公开导出和权限在清单中声明，消息附属数据和安装记录由宿主存储。纯组件包可省略 main。
-
-```text
-<dataRoot>/plugins/<owner>/<name>/<version>/
-├── plugin.json         清单，与目录身份逐段一致
-├── main.js             可选，注册生命周期 Hook，按需导出节点处理函数
-├── components/         可选，声明的 TSX 导出及包内依赖
-├── locales/            可选，静态翻译字典
-└── assets/             可选，只按已登记资源 ID 和媒体类型提供
-```
-
-### 行动建议的节点声明
-
-节点是预设作者可选择的一项功能。节点的完整 ID 为 `插件 ID#节点本地 ID`。示例拟定一份输入 schema，裸模型的结构化记录和 Agent tool 参数都引用它。两种入口可复用一个按业务命名的具名导出。仅需保存合规 JSON 的节点可以省略处理函数，由宿主直接校验并暂存。仅提供 UI 的插件连预设节点都可以省略。
+安装目录为 `data/plugins/<owner>/<name>/<version>/`，含 plugin.json、可选 main.js、components/、locales/ 和 assets/。包目录按安装版本只读，可写文件另放在应用数据根内。纯组件包可省略 main.js。示例清单如下。
 
 ```json
 {
@@ -73,182 +58,167 @@ flowchart LR
   "id": "sillyrealms/action-suggestions",
   "version": "1.0.0",
   "main": "main.js",
-  "permissions": ["messageData.own", "context.appendOwnMessageData"],
   "contributes": {
     "presetNodes": [{
       "id": "actions",
       "presetType": "narrative",
-      "defaultPlacement": { "after": "userInput" },
-      "defaultPrompt": "根据本轮正文结束时的情境，为玩家提供三个不同的可选行动。不要替玩家做决定。",
-      "inputSchema": {
-        "type": "object",
-        "properties": { "items": { "type": "array", "items": { "type": "string" } } },
-        "required": ["items"], "additionalProperties": false
-      },
-      "messageData": { "version": 1 },
-      "modelOutput": { "protocol": "sr-jsonl-v1" },
-      "agentTool": {
-        "name": "suggest_actions",
-        "description": "为当前助手回复提交下一步行动建议。正文局面改变时可修订。"
-      }
+      "placement": { "after": "userInput" },
+      "role": "system",
+      "prompt": "先写完整正文，再追加 <sr_extensions><actions>行动建议字符串 JSON 数组</actions>。"
     }]
   }
 }
 ```
 
-省略 messageData.schema 时沿用 inputSchema；处理后形状不同的节点须声明独立的存储 schema。清单只接受有资源上限的声明式 schema 子集。外部记录的协议、Agent tool 的名字和说明分别声明。宿主从同一个 inputSchema 生成记录说明及 tool 的 parameters。处理函数返回宿主待存的 data 与处理状态，宿主再用有效的存储 schema 校验 data。例中声明新协议的严格输入形状。旧官方标签的数组解码另有兼容适配，保留逐项容错、缺失、坏标签和部分成功的原义。
+安装将节点列入相应类型预设的可添加项，预设管理展示来源、实际位置和启用状态；发行默认预设直接包含相应官方节点。作者添加时按 before/after 锚点定位，一次同锚点按完整节点 ID 排序；随后以保存的 nodes 顺序为准。锚点缺失时编辑器提示选择位置。正式预设记录含 `kind: "plugin"`、完整 id、name、enabled、role、prompt。更新包保留作者编辑；缺包保留记录并显示缺失。注册绑定本包节点本地 ID，随该节点在当前预设生效；同一预设中完整 ID 唯一。v1 先接入 narrative；reply_assist 具有独立草稿生命周期，编辑器应标明各类别的运行时支持。
 
-### 插入与保存
+以下两个 Hook 均通过 main.js 的默认导出 `register(sr, { mode })` 注册，mode 为 model 或 agent；无需区分模式的插件可以省略第二个形参。注册在取得本轮模式后、构建候选之前完成，本轮冻结包版本、启用节点、处理器及顺序。先按作者保存的预设顺序，再按节点内部注册顺序。插件在工作上下文中增删或移动节点只改变模型请求，启停配置、注册表和本轮调度次序归预设管理。全局安装、按所用预设执行。
 
-`presetType` 决定编辑器可在哪类预设列出节点，`narrative` 和 `reply_assist` 是预设类别；裸模型与 Agent 是同一叙事预设可能采用的执行模式。第一版先开放 narrative 的消息附属数据节点。reply_assist 当前产出本地草稿，没有相同的助手消息结算点；编辑器和导入器须提示该绑定不受支持。未来增加某类预设前，需确定该类预设的可用锚点、模式和数据归属。
+## 4. 两个 Hook 的完整契约
 
-`defaultPlacement` 必须恰有一个 `before` 或 `after`；v1 锚点限目标预设必有的宿主节点（例如 narrative 的 context、userInput）。包校验拒绝其他类别、可选或不存在的锚点。安装包只登记候选项。作者首次添加时，编辑器按锚点插入并将 prompt 默认文本复制进预设；同一批新节点同锚点按完整 ID 排序。手动排序后以保存的 nodes 数组为准，升级包或重新打开时不再次应用锚点。一个预设中每个完整 ID 最多出现一次。唯一 context marker 以及原系统节点的相对顺序仍由宿主校验。
+以下 TypeScript 是拟议的 SDK 边界。回调在隔离运行时执行。上下文桥仅回传序列化成功的工作副本，宿主通过 RPC 应用修改。模型配置中的凭据引用、供应商原始包和写入许可均不进入回调。
 
-拟议可移植预设 v5 新增判别分支 `kind: "plugin"`。以下是 nodes 中一个已添加的元素；所属预设的 type 由外层携带。id 同时是稳定引用，避免再存可能相互矛盾的 pluginId 与 localId。
+```ts
+type Role = "system" | "user" | "assistant"
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
+type Message = { role: Role; content: string; timestamp?: number; messageId?: string }
+type Node = { id: string; kind: "system" | "custom" | "context" | "plugin"; messages: Message[] }
+type Candidate = { nodes: Node[] }
+type RunInfo = {
+  sessionId: string; runId: string; assistantMessageId: string
+  mode: "model" | "agent"; input: { messageId: string; text: string } | null
+}
+type Match = {
+  text: string; start: number; end: number
+  captures: (string | null)[]; groups: Record<string, string | null>
+}
+type Output = { kind: "text"; text: string } | { kind: "matches"; matches: Match[] }
+type OutputDraft = { data?: Json; stateUpdates?: { path: string; value: Json; reason?: string }[] }
+type Awaitable<T> = T | Promise<T>
 
-```json
-{
-  "kind": "plugin",
-  "id": "sillyrealms/action-suggestions#actions",
-  "name": "行动建议",
-  "enabled": true,
-  "prompt": "根据当前局面给出三个选项，其中至少一个让玩家有机会离开。"
+interface Plugin {
+  on(name: "context.afterPresetRender", options: { node: string },
+     handler: (ctx: Candidate, run: Readonly<RunInfo>, api: Bridge) => Awaitable<void>): void
+  on(name: "output.afterGenerate", options: { node: string; match?: { tag: string; body: RegExp } },
+     handler: (output: Output, run: Readonly<RunInfo>, api: Bridge) => Awaitable<void | OutputDraft>): void
 }
 ```
 
-按节点实际位置渲染一次业务 prompt。v1 新节点使用宿主管理的 system 角色，沿用作者预设模板、预算及消息顺序校验。第三方包提供的默认 prompt 限静态文本；作者保存的模板按既有作者权限执行。缺包时保留节点源文、启用位与位置，编辑器标出依赖，运行跳过该节点并报告原因。v4 继续原样读写，实际添加 plugin 节点时才导出 v5。原官方 postprocess 节点按其 kind 和既有 ID 走兼容绑定，保留作者文本、位置和开关；与同一功能的新节点互斥。旧 custom 同名节点仍是作者自定义文本。
+**上下文 Hook。** ctx.nodes 是按模型顺序排列的所有参与节点。保留已渲染为空的节点（messages 为空），展开后的 context 分组内依次为摘要、历史条目；历史条目携带原 messageId，本轮输入的渲染消息也可携带 m5 等来源 ID。原始输入摘要在 run.input，唯一决定发给模型内容的是 ctx.nodes。插件可用普通 JS 原地修改任意字段或数组，清空、添加、删除、移动整组或某条消息，包括 context 和 system。旧预设文件仍按配置规则保存唯一 context 标记，运行时工作副本可删除该组。新增消息可省略 messageId；来源 ID 仅作引用，不能作为改写数据库条目的命令。
 
-1. **发现与安装。** 实现本地包检查与安装。包先进入 staging，校验包大小、解压总量、文件数、路径正规化、链接/特殊文件、入口与静态导入、未知协议和声明冲突。计算规范文件列表及内容摘要，原子迁入版本目录，再以事务登记身份。相同摘要幂等，已有同名同版本但内容不同则拒绝。中断安装产生的孤立目录不执行，重启时可回收。启动扫描目录只发现，执行必须匹配安装记录、摘要与授权。官方命名空间仅由随发行版的受信资源清单赋予。
-2. **管理主体。** 源码/Linux 首版以工作区管理者本机 CLI 安装、检查权限、启停和回退；可在设置页查看状态。Desktop/Android 用受信管理窗口的文件选择和私有管理通道实现相同操作。现有 Origin 检查、可访问某个 session、已导入世界，均不足以授予安装全局代码的权限。远端管理若要开放，先提供明确的管理员身份与授权端点。
-3. **选择与冻结。** 已装版本可并存，一个工作区对同一服务端插件只激活一个精确版本。授权记录绑定插件身份、摘要、权限和适用世界/会话范围；「所有会话」需显式选择。预设只决定提示、顺序与适用投影，世界依赖只声明所需组件/能力。run 开始时固定启用清单、顺序、包摘要和授权代次，升级只影响后续调用。撤权、紧急停用或删除会话时立即使旧令牌失效，取消在途处理并丢弃未提交的对应提案。单纯升级先排空旧调用。
-4. **版本与依赖。** 插件协议、插件发布版本、能力结果版本分别协商。首版组件仅依赖本包、宿主 externals 和已声明的公开官方导出。世界在 `data.extensions["sillyrealms.plugin_dependencies"]` 中声明精确包版本；安装与更新时报告缺包/冲突，保留已安装可用的世界版本与救援入口，禁止世界 ZIP 携带可自动激活的 Server 代码。无第三方依赖的旧卡隐式获得官方组件。插件间任意调用、依赖求解和在线商城可以等到实际需求出现。
+每个处理器从前一个成功处理器的工作副本开始，返回 void 后宿主采纳修改。异常、超时或数据无法序列化时丢弃该次修改并继续。最终按节点和消息顺序扁平化，移除空正文，按适配器检查可发送的角色和顺序，再估算预算。非法最终请求或无法满足输入预算，沿用准备失败路径，不悄悄恢复旧 prompt。节点 ID 用于诊断，新增组需有唯一 ID。激活收据仍表示材料筛选的结果；诊断的最终消息下标须按编辑后的输出重新计算。
 
-## 4. 模型输出、Agent tool 与上下文 hook
+每次候选评估从干净源数据开始，预算候选及真实摘要候选都可能触发回调；不能假设每个 run 只调用一次。摘要模型本身不派发这两个叙事 Hook。上下文用例通过注入的执行接口接入插件；sessionId 仍是唯一业务入参。运行编号和预留助手 ID 由外层调度器绑定，context 模块不依赖叙事用例或 EventHub。run 绑定的精确历史数据由宿主从一致视图读取。需要跨候选复用的外部读取可按本轮自行缓存；显式文件、网络和 KV 操作可能重复或已生效，宿主不承诺为这类外部副作用回滚。停止时终止等待并丢弃迟到的工作副本。未来 Agent 复用已经组装的上下文时不额外触发，实际重建上下文时遵循相同契约。
 
-| 时机 | 裸模型调用 | Agent 模式（未来执行器契约） |
-| --- | --- | --- |
-| 编译启用的插件节点 | 在保存的位置渲染业务 prompt；依据 modelOutput.protocol 与输入 schema，宿主另生成一份本轮共用的尾部协议说明 | 在相同位置渲染业务 prompt；宿主按 agentTool 向提供方注册带 description、parameters 的真实 tool。工具定义进入 tools 列表及请求预算 |
-| 接收模型选择 | 宿主分离最终输出并按节点 ID 派送合法记录 | **模型主动发出 tool call**。宿主用本轮工具映射解析 wire name，校验参数后实际调用插件 handler；向模型回传关联 call ID 的 tool 回执或校验错误，模型可据此续写、修订 |
-| 节点处理函数 | 示例中的行动建议由宿主按 schema 校验并暂存。需要加工的节点可声明具名函数，返回如 `{status:"success",data:{items:["上楼查看"]}}` | 同一函数可处理相同参数。宿主绑定 executionId、assistantEntryId 与草稿修订；成功回执表示本次草稿已接受，可再次调用替换 |
-| 对外可见 | 校验最终消息数据后进入结算 | 正文冻结、最终草稿核对通过才进入结算；中途工具回执和草稿只在本轮可见 |
+### 模型输出协议与流式分流
 
-包可仅声明支持的一种执行模式；至少声明一种。执行预检在受理写入前指出启用节点缺少哪种绑定、或所选模型/路由不支持 tools，用户可调整模式或停用该节点。关闭的节点不注入业务 prompt、tool 或上下文附文。原四个官方标签另保留根据真实输出独立解析的兼容语义，状态写入仍受宿主授权。宿主给工具分配符合提供方要求、按完整节点 ID 唯一的名称，冲突在预检解决或报错，模型输入不能指定会话、存储键或写入许可。
-
-**裸模型线格式。** sr-jsonl-v1 在可见正文后使用一行固定保留标记，标记后直到输出结束为插件区。每个完整 JSON 行包含 node 和 arguments。以行动建议为例：
+v1 选用现有分离器已经识别的 ASCII 字面量 `<sr_extensions>` 作为固定协议头。每个插件记录都写成 **固定头 + 插件开标签 + 内容 + 插件闭标签**，开标签紧跟固定头。每条记录重复固定头。固定头自身是分隔符，无需闭标签。模型先写完所有叙事正文，再写零或多条记录。例如：
 
 ```text
-门里响起椅脚划过地板的声音。
-<sr_plugin_results_v1>
-{"node":"sillyrealms/action-suggestions#actions","arguments":{"items":["说明来意","退到楼梯口观察"]}}
+老板端来一碗面。<sr_extensions><actions>["尝一口","问价钱"]</actions>
+<sr_extensions><wallet>{"coins":12}</wallet>
 ```
 
-流式阶段缓冲可能的标记前缀，最终以 provider 权威快照重新分离。宿主按本轮节点清单路由；坏行和未知节点仅产生诊断，同一节点重复的有效提交按该项协议错误处理。未标记的任意 JSON 按正文处理；协议明确保留行及正文转义写法（例如展示保留行时使用 HTML 实体）。新尾部必须排在旧官方块之后，旧解析器只处理新尾部之前的片段；行内 JSON 即使含有旧标签字面量也不能触发其他处理器。卸载插件仍识别保留标记并遮蔽尾部。Agent 模式收到误写进正文的标记时只做隐藏；业务数据仅取实际 tool call。多次工具调用去重、过期回执、终审核对及总预算沿用[Agent 叙事设计](Agent叙事模式技术方案.md)。v1 可通过构造工具调用验证适配契约，实际 Agent 运行取决于对应执行器的交付。
+流式分离器只查找固定头，不运行插件正则。对每个 chunk，先释放确定属于正文的字符，仅暂存末尾仍可能组成协议头的最长前缀。例如收到 `老板端来一碗面。<sr_ex`，立即推送句子，暂存 `<sr_ex`；下一片是 `tensions>` 即永久进入隐藏尾部，若为 `ample>` 则释放已排除的普通文字。协议头前的空格和换行原样保留。沿用现有跨分片和 Unicode 代理对处理。新版要求完整、区分大小写的字面量，单独的闭标签、大小写变体或近似名称均不是新协议头。
 
-### 上下文生命周期与注册方式
+从第一个完整头的第一个字符开始，到该助手输出结束，所有后续文本都只进入原文收集通道；插件标签闭合后亦不恢复正文推送。空插件列表、停用、未知标签、缺闭标签、正则不匹配或处理器异常都不会改变分界。输出结束时，尚不能排除的半个协议头沿用现行 finish 语义，作为隐藏残片，不进入可见快照。正常结束取供应商权威快照重新按同一规则切分；没有权威快照时使用累计原文。停止、失败或长度限制时沿用部分正文保存语义，不提交未完成的插件数据。字面协议头在正文、代码块和数据中均保留协议意义，要展示示例可写成 `&lt;sr_extensions&gt;`；JSON 字符串可把左尖括号编码为 `\u003c`。协议头识别不依赖换行。
 
-| 宿主阶段 | 此时可用的数据与操作 |
+### output.afterGenerate 的输入输出
+
+一次正常成功的叙事生成在最终原文冻结后、保存前调用。原文仅为 assistant.content，排除 reasoning、工具参数、摘要模型和内部 Agent 轮次。裸模型的 length 终止按 output_limit_reached 处理。无正则时返回完整原文（含所有隐藏记录），注册者可以自行读取；返回值不改写公开正文。
+
+有正则时注册 `match: { tag, body }`。宿主逐个完整头划分记录，当前记录止于下一个固定头或输出结尾。先按字面量匹配紧随其后的插件标签，再对该标签内的完整载荷运行 body 正则。有效匹配恒从固定头开始；SDK 把固定头和标签作为字面量拼接，插件无需自行拼接或转义正则源码。具体规则如下。
+
+| 情形 | 给处理器的数据 |
 | --- | --- |
-| 接受输入、捕获快照 | 用户消息先保存。首次异步等待前固定会话、历史、预设、世界与状态，按本轮有效授权批读相应消息的自有记录 |
-| 选择候选与激活素材 | 从快照选取候选历史、摘要与末尾用户输入，按该候选筛选角色和世界书 |
-| 渲染预设 | 在候选范围内按预设顺序执行启用的模板、替换变量。文本节点有独立的渲染文本；结构标记 `context` 留待组装 |
-| **`context.afterPresetRender`** | 按注册选择器交付当前候选的只读数据。只接受对已选助手消息的附文 |
-| 组装、估算与裁剪 | 在 `context` 位置展开摘要和历史，按条目合并附文，估算完整请求。超预算时更换候选，重新选择、激活和渲染 |
-| 调用模型、结算与通知 | 只发送通过预算的候选。裸模型尾部记录或 Agent 工具调用进入节点处理；事务成功且释放锁后通知组件 |
+| 省略 match | 调用一次，传入 `{ kind: "text", text }`，text 为完整权威原文 |
+| 提供 match | 调用一次，传入 `{ kind: "matches", matches }`，按原文顺序枚举所有完整匹配。没有匹配时数组为空 |
+| 命中一条 | Match.text 从固定头到插件闭标签（含两端）；start/end 为完整原文 UTF-16 半开偏移。captures/groups 来自 body 的编号/具名分组，未参与的组为 null |
+| 两个监听器匹配同一标签 | 都从同一原文独立取数。处理顺序不影响分界、原文和匹配位置 |
+| 记录损坏或混有散文 | 坏记录可记诊断，不能吞并下一条有独立固定头的记录。闭标签之后的自由文字仍隐藏；不交给该记录处理器 |
+| 正则执行失败或处理器超时 | 丢弃该监听器未完成的结果并记诊断，其他监听器继续；UI 和存档正文仍以固定头分界 |
 
-插件作者在 `main.js` 注册时写一次节点归属和数据选择条件。`plugin.json` 声明可安装的贡献、权限上限及可选输出处理函数。宿主在隔离环境初始化入口时收集注册描述，校验本包节点、授权及重复注册；每个新 guest 用同一包恢复该注册。注册阶段不提供会话数据。行动建议的最小示例沿用 SR 最近两条助手消息的深度：
+tag 取小写 ASCII 字母开头，后续可用小写字母、数字、点、下划线和连字符；三方包可用带 owner 前缀的标签避免重名。v1 外层标签采用精确的 `<tag>…</tag>`，不带属性；例如含属性的 VN XML 可放在插件自定的外层标签内。外层同名标签不嵌套，以第一个精确闭标签为界；载荷若需要字面闭标签或平台头，按自身协议转义。body 以完整载荷为输入，要求匹配覆盖整个载荷，接受 i、m、s、u，标志仅影响载荷。重复记录由宿主枚举，不要求插件加 g。在可中断的隔离执行器运行正则。直接注册任意全文 RegExp 的旧草案写法在注册时报错。
+
+处理器可返回消息数据或状态提议。data 暂存键为本包、本节点和预留助手消息；同节点多个监听器的最后一份显式 data 生效，void 保留前值。按注册顺序收集 stateUpdates，由宿主逐行终裁。只有隐藏记录且有有效插件数据时，允许保存可按 ID 寻址的空正文助手条目。正常成功以有效原始输出判断，避免误把已分流的空正文视为供应商无输出。公开最终快照与落库正文使用同一分离结果。
+
+**Agent。** 未来工具调用由节点另行声明工具名、说明和参数 schema，模型工具参数经函数调用进入本轮草稿；不算第三个生命周期 Hook。输出 Hook 的原文是整轮冻结的叙事正文，多次工具响应不会触发重复落库。一个业务插件在 Agent 模式可只注册工具数据入口（注册表按 mode 构建），保留所需的全文或协议块监听；同时使用时应明确单一数据生产者，例如协议块回调只返回 void，草稿由工具维护。用户可用同一预设在裸模型与 Agent 之间切换。第一版验收函数级适配，真实 Agent 执行器另行交付。
+
+## 5. 行动建议执行示例
+
+示例仅注册叙事节点 actions。api.messageData.get 默认绑定当前节点和会话，返回已提交的 JSON 或 null。插件自由选择历史深度，下面只取当前候选的最后一条助手历史；迁移发行版时，官方包应复现现行“捕获时最近两条、与候选取交集、缺数据不补选”的显示行为。为此桥另提供 api.messages.recentAssistantIds(limit)，在该 run 的原始快照上读取 ID。
 
 ```js
 export default function register(sr) {
-  sr.on("context.afterPresetRender", {
+  sr.on("context.afterPresetRender", { node: "actions" }, async (ctx, run, api) => {
+    const dialogue = ctx.nodes.find(node => node.id === "context")
+    const last = dialogue?.messages.findLast(m => m.role === "assistant" && m.messageId)
+    if (!last) return
+    const saved = await api.messageData.get(last.messageId)
+    if (Array.isArray(saved?.items)) {
+      last.content += "\n\n上次可选行动：" + JSON.stringify(saved.items)
+    }
+  })
+
+  sr.on("output.afterGenerate", {
     node: "actions",
-    select: { messages: { role: "assistant", maxDepth: 2 } }
-  }, (ctx) => ({
-    messageAppends: ctx.messages.map(({ messageId, data }) => {
-      const items = Array.isArray(data?.items) ? data.items : []
-      const json = JSON.stringify(items).replaceAll("<", "\\u003c")
-      return { messageId, text: `<action_suggestions>${json}</action_suggestions>` }
-    })
-  }))
+    match: { tag: "actions", body: /([\s\S]*)/ }
+  }, ({ matches }) => {
+    const items = []
+    for (const hit of matches) {
+      const values = JSON.parse(hit.captures[0])
+      if (Array.isArray(values)) items.push(...values.filter(x => typeof x === "string" && x.trim()))
+    }
+    return { data: { items } }
+  })
 }
 ```
 
-**读取契约。** 可选选择项为 `input: true`、`presetNodes: ["worldState"]`、`messages: { role: "assistant", maxDepth: 1 | 2 }`。普通行动建议只需第三项。若某节点确需前两项，须在权限上限中分别声明本轮输入读取和指定系统文本节点的读取范围，并获得相应授权。宿主拒绝超出授权的选择器。读权允许读取该节点**完整渲染文本**，其中可能含模板引用的敏感会话内容。注册、捕获和执行时均由宿主落实授权，诊断只记录节点 ID 与结果。
+1. **输入。** m1 用户「进店」，m2 助手「老板递来菜单」，m3 用户「今天有什么」，m4 助手「牛肉面，八文」。m4 上的 actions 数据是 `{"items":["点牛肉面","再看看"]}`。玩家发送 m5「来碗牛肉面」，本轮预留 m6。
+2. **候选。** 假设预设顺序为 main、worldState、context、userInput、actions。宿主完成激活和渲染。Hook 读到 m4 的稳定 ID 和消息内容，取出建议，直接修改 m4.content。另一个插件这时可以把 worldState.messages 清空，也可以在 main 前插入自己的 system 消息。后续插件看到累计结果；m4 存档、实际余额、用户保存的预设继续来自各自的持久化记录。
+3. **模型请求。** 组装后的角色顺序为 main(system)、worldState(system，如被清空则省略)、m1–m4、m5(user)、actions(system)。m4 的本轮副本含「上次可选行动」，actions 节点指导模型生成约定标签。发送前仍校验选用模型的角色顺序并计入整个候选预算。
+4. **输出。** 完整原文为 `老板端来一碗面。<sr_extensions><actions>["尝一口","问价钱"]</actions>`。句子实时显示。宿主识别固定头后停止发正文；结束时 actions 回调收到一条匹配，text 包含固定头与完整标签，captures 为含 JSON 数组文本的单元素数组，groups 为 {}。无 match 的观察者仍收到完整原文。
+5. **存储与 UI。** 宿主同一事务写入 m6 正文「老板端来一碗面。」、actions 的 `{"items":["尝一口","问价钱"]}`、计量和终态。提交并解锁后发布 `plugin.messageData.committed`，含 sessionId、runId、messageId、pluginId、nodeId。组件按事件的 m6 查询，不去猜“最新消息”；挂载或重连按当前展示 ID 补查。重新生成预留另一条助手 ID，旧回包不能覆盖新结果。
 
-小饭馆已有 m1–m4，m4 是店主的回复。玩家再发 m5「来一碗面」。假设读取三项均获授权，消息深度为 1，且作者的 worldState 模板渲染出下列文本，则传入回调的完整普通 JS 数据可序列化为：
+## 6. 运行时、存储和状态
 
-```json
-{
-  "input": { "messageId": "m5", "text": "来一碗面" },
-  "presetNodes": {
-    "worldState": { "role": "system", "text": "玩家还有 20 枚铜钱。" }
-  },
-  "messages": [
-    { "messageId": "m4", "role": "assistant", "data": { "items": ["问今天的招牌菜", "找个靠窗的位置"] } }
-  ]
-}
-```
+**四条沙箱边界。** 安装时绑定包身份、owner 与版本摘要。第三方 server JS 在独立 runner 内的隔离 JS 引擎执行，通过 RPC 取得数据或调用桥；不直接 import 到 Server。Web 组件在隔离 iframe 使用同一身份的受限桥。桌面、Linux、Android 按各自宿主验证进程/Service 和网络约束。进程隔离要配合文件、套接字和环境隔离才能构成边界。
 
-未选择的顶层字段省略。已选 `input` 在没有末尾用户输入时为 null。`presetNodes` 按节点 ID 取值，启用但渲染为空时保留空字符串，缺失或停用的键省略。`context` 是展开标记，不在可选文本节点之列。`messages` 按时间排列，只含消息 ID、角色与该节点自有数据，无记录时 data 为 null。先从捕获的可见助手条目选最近 N 条，再与候选保留 ID 取交集；无交集返回空数组，缺数据或被裁剪都不向前补选。无需向插件暴露查询整段历史的句柄。
+| 边界 | 宿主实施方式 |
+| --- | --- |
+| 凭证不过桥 | 模型服务和受信宿主持有密钥、凭据引用、管理令牌和 DB 句柄。插件只获得业务数据；转发请求时不返回宿主注入的鉴权头。此保证针对平台持有的秘密，用户自行写进 prompt 的文本属于上下文 |
+| 文件限自有空间 | api.files 在插件专属可写根解析相对路径，包资源只读；用实际文件句柄限制逃逸、链接和竞态。iframe 用资源桥读取。各包文件相互隔离，升级复用该插件工作目录 |
+| KV 按 owner 隔离 | api.kv.get/set/delete 的 owner 由已安装身份绑定，不接受调用者指定 owner。同一经验证 owner 的包共享此 KV，可按包名分键；不同 owner 互不可读写。同名自报 owner 不能取得已有身份。消息数据独立按会话、消息、插件和节点定位 |
+| 网络出口受控 | api.net.fetch 经宿主代理，按工作区配置的目的地、协议、超时和大小控制；重定向重新检查目标，覆盖 DNS 解析与实际连接；默认排除回环、私网与宿主管理面。组件文档与资源加载执行相应出口策略，不能绕过代理直连 |
 
-**写入契约。** 唯一有效返回形状为 `{ messageAppends: [{ messageId, text }] }`，空数组表示无贡献。每个目标必须来自本次交付的助手消息，每个节点对同一 ID 最多追加一段有界文本。未知操作（含清空、删除节点、替换 messages）、越界 ID 或超限使该处理器的本次返回整体失效。宿主从原正文组装新的候选投影，多次求值不会累积重复附文。沿用状态、行动建议、立绘的既有顺序，随后按预设保存顺序合并第三方附文。附文计入模型预算，存档、UI、关键词激活和摘要使用原正文。
+Bridge 提供 run 内只读的 api.messageData.get(messageId)、api.messages.recentAssistantIds(limit)、自有文件、owner KV 和网络代理。组件的数据查询由宿主通道绑定当前会话与插件，可指定同包节点；独立组件包使用显式绑定的公开导出。工作区安装记录验证 owner 身份，同 owner 扩展共享 KV 的语义在安装页可见。消息数据保存带 schemaVersion 的节点记录；删消息或会话级联，再生把新数据关联新助手 ID，卸载保留存档。KV/文件是通用持久数据，与 run 同生共灭的数据应通过 OutputDraft 提交。网络通知一旦发出，事务不能撤销。
 
-**候选重算与失败。** 一轮可评估多个候选。渲染文本、选中消息或其他已读输入变化时必须重新求值；同一快照内仅当节点、包摘要、有效授权和完整只读输入都相同时可复用成功结果。缓存仅在本次准备有效；再生使用新快照。复用已组装请求或流式分片本身不触发 Hook。回调是纯计算，运行时不给予存储写入、网络、事件或模型调用入口。超时和无效返回仅丢弃本节点附文并记诊断；取消或撤权丢弃迟到结果。上下文用例只依赖窄的执行接口，事件由外层用例发布。
+**状态更新插件。** 插件自由决定 prompt、匹配规则和解码逻辑，通过 stateUpdates 提交提议。宿主继续拥有状态域、当前运行允许的 message 根、已有路径、值类型、逐行接受/拒绝、继承和最终事务。允许修改提示词不会改变已声明的存储类型或状态归属。该提议通道复用同一套领域校验，无需识别“官方插件 ID”才能调用。多个提议按稳定顺序在同一暂存状态上应用，宿主记录逐行结果，仅在提交后发布实际变化。关掉叙事状态更新插件仍可开局初始化和读取世界状态。
 
-**本例的后半程。** 假设新的助手条目为 m6。模型按照插件预设节点的说明生成正文并提交新建议。裸模型走上文的尾部协议，Agent 走具名工具，均校验同一输入 schema。宿主将正文和 m6 的建议一次提交。获准展示的组件在提交后收到 m6 的通知，按这个确切 ID 查询并刷新。取消时沿用部分正文保存规则，丢弃本轮未提交建议。首版只对上述候选阶段开放编程 Hook；发送、流式、任意正文改写和事务提交继续由宿主负责。
+**提交顺序。** 冻结输出 → 隔离匹配/插件回调 → 准备正文和各节点草稿 → 复核 run、tip、预留 assistant ID、写许可和取消状态 → 单次同步 SQLite 事务 → 释放锁 → SSE。事务内没有插件 RPC。新存档以消息归属保存插件输出，已有 runs.capabilities_json 可通过只读映射回放；不得同时维护两份权威数据。stdout、诊断和 SSE 避免意外记录整个 prompt、模型原文或实际凭证。
 
-## 5. 消息数据、提交与受限 API
+## 7. 迁移、发布与目录
 
-- **正式数据。** 工作区由数据根确定，逻辑键为 (sessionId, assistantEntryId, pluginId, nodeLocalId)。v1 一个插件节点为一条助手消息拥有一份独立、带 version、status、data 的有界记录。一个插件的多个节点各有命名空间。宿主维护逐项诊断，区分没有记录、成功的空值和处理错误。官方旧键映射 runs.capabilities_json；新第三方数据建议存于受宿主管理的 plugin_message_data 表，精确外键和唯一键约束消息归属，避免双写。与安装/授权表一起走显式数据库迁移，版本合并时确定。
-- **执行中草稿。** 独立存于与本轮执行及预留 assistant ID 绑定的内存中。宿主核对 signal、tip、写许可、执行身份、授权代次，复用领域服务验证状态，单次同步事务提交助手正文、各项消息数据、有效状态、metrics、activation 和终态。事务内无 RPC。取消、再生和过期回包不能留下孤立数据。再生删换旧助手时一并清理关联行；故障或停止沿用已有部分正文路径。v1 不开放任意可写 KV。
-- **查询与通知。** 发布的 UI 接口为 `messageData.get(messageId, nodeLocalId)`。插件和会话由调用通道绑定，独立组件包可获某个节点的明确只读授权。缺包时宿主仍可解码外层记录，数据版本不兼容时跳过附文。按 schema 限制可展示字段。提交成功并释放锁后，宿主通过已有会话 SSE 就可公开的记录发布 `plugin.messageData.committed`（sessionId、runId、messageId、完整节点 ID）。组件按事件确切 ID 查询；挂载、重连、再生和终态时主动核对当前显示的助手 ID，清掉失效按钮。发送端先过滤可见性；仅授权单个组件的数据走 Host 受限读桥，不上舞台公共 SSE。
-- **授权。** messageData.own 只允许在当前节点处理调用中返回待存数据；context.appendOwnMessageData 单独授权向已选模型披露本节点附文。公开 UI 字段另行声明和授权。状态提议权限首版仅授予官方叙事状态更新插件。宿主对每行复核本轮已授权且有捕获值的 message 根、已有路径和值；读取 worldState 不会扩大写权。开局初始化、状态继承和权威余额归宿主。未来 Agent 回执只确认暂存，后续步骤按需要从本轮暂存视图读取；结算前外部读者仍看到已提交值。取消或提交失败丢弃提议。安装脚本、数据库句柄、原始供应商请求、凭据与写许可都不进入插件 DTO。
-- **RPC。** 调用携带协议版本、一次性 invocationId、截止时间和大小上限。消息归属、权限和允许方法由父端按调用映射检查；卸载、撤权、取消和关闭回收在途调用。启用与授权记录绑定包摘要，升级扩权需重新授权。禁用或卸载保留已提交历史，删除会话清理该会话的附属数据。
+- v4 预设在升级或导入时转换为新版本。原 stateUpdate、actionSuggestions、characterSprite、vn 的已知 postprocess 节点映射到对应官方插件，保留作者的 prompt、role、位置、启停和空文本。按 kind 和 ID 联合识别，保留同名 custom。预设管理仅展示新插件节点。旧存档仍可读；新运行只走通用 Hook。
+- 状态、行动建议、立绘、VN 的解析和提示归各自官方包。完整标签、空结果、部分有效数据、坏标签和 VN 原 XML 用固定样本对照。新版提示词必须让模型在每个插件标签前写固定头。迁移保留用户原文并为已迁移节点附加新协议说明；旧官方标签可作为插件的内层格式，含属性或嵌套标签的复杂内容放进独立外层。历史消息直接读取已存正文及结果。新运行里没有固定头的旧标签当普通文本显示；若已出现固定头，即使对应插件停用，整个尾部仍隐藏。原有公开 SDK 和历史事件按需由提交收据适配。组件包沿用既有导出、世界引用和预览边界。
+- 切换时删除硬编码的 postprocess 节点分支、四项业务标签列表、后处理调度器和重复历史附文。保留流式分离器和最终快照重分离，改为只识别平台固定头。数据库旧结构的只读解码及预设的一次性转换单独放在迁移边界。先在临时数据根验证升级、停用、卸载、重开和回退。完整落地拆为八个任务，详见[实施清单](SR全局可编程插件系统实施任务.md)。
 
-**故障与性能。** 排队、初始化、guest 执行、序列化分别计时。限 RPC 入出字节、队列、堆、栈、返回项数、单阶段和整轮累计时间；截止时间覆盖排队。超时先中断引擎，再由父进程终止 runner，撤销该 invocation，回收队列名额。异常、无效响应和资源过量按本项降级；同一插件版本连续失败触发短期熔断，设置页可看阶段、错误码、计数和重试状态。无授权正文、KV 或日志原文进入诊断。不同版本、不同会话互不共享 guest 全局状态。
-
-可用以下数值启动原型测量，**均为拟议验收目标，尚无实测值**。热桌面 5 个轻量 hook 合计新增 p95 ≤ 50 ms，Android 参考机 ≤ 100 ms；0 插件不启动 runner，p95 回归 ≤ 5%。分别记录候选数、不同输入数、缓存命中、RPC 次数及整轮累计耗时；复用相同输入，不按 token 调用。首次原型设置单次纯计算 50 ms、每阶段墙钟 200 ms、guest 堆 32 MiB，按单端基线校准。超额不自动放宽，官方四能力的合法长输出需专项测量、分批或保留已验证的宿主路径，不能因通用 RPC 限额改变已有状态更新数量语义。记录冷启、峰值 RSS、CPU、请求字节、排队、p50/p95/p99、取消回收和压力后恢复。平台自身空闲时间分别统计，不把模型网络等待计入插件耗时。
-
-## 6. 官方迁移与组件边界
-
-建议交付四个能力包加一个组件包，分别拥有清单、测试和独立 ID。全部进入同一注册和权限校验路径，业务代码以 main.js 发布。迁移期间允许显式绑定原生适配器做对照，完成一个包就删除它原先的硬编码分支。同一 run 只允许一个效果生产者；双跑比较仅在测试内进行。
-
-| 包 | 必须保持的现有契约 | 迁移验收 |
-| --- | --- | --- |
-| sillyrealms/action-suggestions | 原生 actionSuggestions 键和事件，逐项保留合法建议，缺失/损坏按原类型保存 | 第一个端到端插件，用真实写入、重开、投影验证协议 |
-| sillyrealms/character-sprite | 各位置和角色唯一，合法空快照可清屏，持久化生成时的 asset | 按精确消息 ID 回放。当前目录不匹配时不回注，坏数据保留原空标签行为 |
-| sillyrealms/vn | 带属性的 VN 外层由专用解析规则匹配并保留原始 XML，成功写 success。播放由既有 VN 编译器/播放器完成 | v22 captured 升级后的旧幕和 v23 新幕均可播放，预设默认关闭不妨碍按实际输出识别，首期不新增 VN 历史回注 |
-| sillyrealms/state-update | JSONL 逐行隔离，允许的根由宿主冻结。路径验证、父状态、有效变化、事件与事务由现有领域服务裁决 | 继行动建议后先验证状态边界，再迁移其余包。验证部分失败、停止、再生、状态继承和开局初始化。插件只能提议，宿主产生最终每行结果 |
-| sillyrealms/stage-components | 同一包声明六个现有 TSX 导出，保留默认 Stage 和限定导入。无 main，无 Server 权限 | 原导入、SDK、主题、VN 播放、救援舞台与作者只读预览均可用。构建从同一源生成包，消除两份可变 TSX 源码 |
-
-迁移期间通过适配器绑定旧节点、旧标签及公开事件。对含旧格式指令的作者 prompt 保留源码；Agent 宿主追加明确的工具优先约定并隐藏误发标签，测试验证自定义文本、工具调用与最终草稿的一致性。新 plugin 节点按独立的 modelOutput/agentTool 声明选择协议。官方状态 JSONL、VN 带属性 XML 等保留既有专用语义，兼容样本逐项比对再切换。
-
-**UI 有两类实际用法。** 原世界代码直接 import 官方组件，二者同处现有舞台 realm、共用 React 与 Stage SDK。只把来自受信发行物的官方导出及原卡内模块放进这个兼容路径。该包的可信来源由发行资源清单验证，原有 Stage SDK 权限来源于宿主兼容接口。新第三方 TSX 若也这样 import，就会获得整个舞台已发给 realm 的会话数据。建议第三方通过宿主提供的组件引用/插槽挂载：例如声明 `owner/name/Panel`，父 Host 把声明映射到独立插件 iframe；在卡内以 SDK 渲染代理占位。代理只接受声明的 props/交互事件。宿主管理 frame 生命周期、布局与授权，管理文档不执行包内 JS。现有舞台 CSP 的 frame-src 为 none，需要由管理 Host 在受控容器中挂载兄弟 frame 并验证布局/可访问性，或在正式更改舞台策略前先交付 Host 拥有的固定插槽。首版选择固定插槽，任意嵌套待真实作者需求验证。
-
-第三方 frame 用独立受限文档与 sandbox。每次挂载绑定实际窗口、来源策略、一次性通道与 MessagePort，校验消息 schema、大小和当前实例，卸载时撤销端口。预览仅收公开预览 props；会话 frame 首期仅收明确面向当前界面的公开字段，不传服务端私有数据。为插件文档单独定义 CSP 和资产代理，限制图片、媒体、字体、连接、导航、弹窗、表单与父页面能力，资源按包摘要及资源 ID 提供，避免跨源请求携带会话信息。浏览器导航和远端媒体等出站路径须在每个目标端实证；无法约束的入口仅交付静态/宿主渲染的声明式视图。旧舞台自己的远程世界素材策略独立生效。
-
-本地化清单、资源访问和组件索引都由 Host 获取。官方组件白名单来自被发行版校验的同一 manifest，不能根据插件自称“官方”放行。世界详情缓存键包含世界发布版本及依赖的精确版本/摘要，保持现有 FIFO、取消和救援路径。官方包缺失或损坏时使用发行版只读副本修复；第三方包缺失仅降级对应插槽，用户能定位到包名和所需版本。
-
-## 7. 计划变更目录
-
-以下为计划范围，详细文件、删除条件及验收入口列在[任务文件树](SR全局可编程插件系统实施任务.md#计划变更文件树)。
+以下是实施时的计划范围，本次交付仅为设计文档。
 
 ```text
 SillyRealms/
-├── packages/sr-plugin-sdk/                          [新增] 包清单、受限 API 和协议
-├── packages/{sr-sdk,sr-ui-compiler}/                [修改] 预设、组件解析与公开 SDK
-├── apps/server/src/{usecases,modules,infrastructure,routes}/
-│                                                    [修改/新增] 准入、事务边界、安装、存储和隔离执行
-├── data/initial/plugins/、examples/plugins/          [新增] 四项官方能力、组件包和第三方示例
-├── data/components/sillyrealms/stage-components/   [迁移] 原六个导出转至版本包，保留限定导入
-├── apps/server/src/usecases/narrative/postprocess/  [删除已替代的实现] 分包验收后清理重复处理器
-├── apps/{web,desktop,android}/、deploy/、scripts/    [修改/新增] UI 与管理边界、各端打包和运行验证
-└── docs/、README.md、AGENTS.md                       [修改/新增] 实施后更新规范与维护入口
+├── packages/sr-plugin-sdk/                         [新增] 清单、可写上下文、输出匹配与桥契约
+├── packages/{sr-sdk,sr-ui-compiler}/               [修改] 插件预设类型、组件导出和读取接口
+├── data/initial/{manifest.json,plugins/}           [修改/新增] 五个官方发行包及默认配置
+├── apps/server/src/
+│   ├── infrastructure/{plugin-runtime,database}/   [新增/修改] 沙箱、正则执行、KV 和消息数据迁移
+│   ├── modules/{presets,plugins,sessions,state}/   [修改/新增] 节点、身份、存储和领域结算
+│   ├── usecases/context/                           [修改] 捕获、候选工作副本、组装与诊断
+│   ├── usecases/narrative/                         [修改] 正文流、输出冻结、停止与一次结算
+│   ├── usecases/narrative/postprocess/stream-splitter.ts [修改] 保留分离器，统一固定头
+│   ├── usecases/narrative/postprocess/ 其余业务处理器   [删除] 官方包替代原生解析后移除
+│   └── routes/                                     [修改] 安装管理、消息数据和插件事件
+├── apps/web/                                       [修改] 预设管理、运行进度、插件 iframe 与组件桥
+├── apps/{desktop,android}/、scripts/、deploy/       [修改] 各端打包、安装和出口隔离
+└── docs/{runtime,sdk,reference}/、AGENTS.md         [修改] 实施验收后记录正式协议与迁移说明
 ```
-
-## 8. 落地范围、发布与回退
-
-首个可验收增量是「准备/提交拆分 + 行动建议 + example/scene-note」。在测试工作区装入示例包，宿主无需新增该包 ID 分支即可发消息、隐藏标签、保存自有结果、显示提交后的正文、下轮回注。随后用状态更新、组件包以及三端发行验证平台覆盖面。先以随包能力开启验证，满足隔离/性能门槛的平台再开放外部 main.js。完整任务和计划变更文件树见[实施任务](SR全局可编程插件系统实施任务.md#计划变更文件树)。
-
-故障恢复分三层。单插件暂停/回退时原子切换上一已验证摘要和可读取的消息数据版本；新运行使用新选择，撤权即时生效。宿主可进入恢复模式，仅加载随发行版校验的官方包，导出诊断、停用问题包，照常读历史。数据库结构升级前一致备份工作区、插件目录、授权和版本索引；跨数据库大版本回退用匹配的程序及备份，演练并记录回退点后产生的数据如何导出，避免旧程序就地打开新库。恢复或导入另一工作区时，原执行授权须重新绑定本地管理主体。
-
-暂缓三项投入：插件商店/自动下载、逐 token 可改写 hook、全局任意跨会话数据访问。它们均不影响本次要求的消息生命周期、正规开发接入、私有存储或五个官方插件落地。
