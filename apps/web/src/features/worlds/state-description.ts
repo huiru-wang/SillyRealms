@@ -65,7 +65,7 @@ function describeRoot(name: string, definition: StateDefinition): StateDescripti
 export function describeWorldState(state: StateSchema | undefined): StateDescriptionGroup[] {
   if (state !== undefined) validateStateSchema(state);
   const groups: StateDescriptionGroup[] = [];
-  for (const scope of ['global', 'session', 'message'] as const) {
+  for (const scope of ['global', 'session', 'run'] as const) {
     const definitions = state?.[scope] ?? [];
     if (definitions.length) groups.push({scope, nodes: definitions.map(definition => describeRoot(definition.id, definition))});
   }

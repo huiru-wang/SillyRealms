@@ -35,6 +35,7 @@ export class SessionRuntime {
   tip: string | null = null;
   active: { runId: string; assistantEntryId: string } | null = null;
   status: SessionView['status'] = 'unknown';
+  latestRunId: string | null = null;
   latestUserId: string | null = null;
   canRegenerate = false;
   draft = '';
@@ -127,6 +128,7 @@ export class SessionRuntime {
         (!run || run.id !== page.activeRunId || !['running', 'stopping'].includes(run.status))
       )
         throw Error('RUN_ID_MISMATCH');
+      this.latestRunId = run?.id ?? null;
       this.latestUserId = run?.messages.find((message) => message.role === 'user')?.id ?? null;
       this.canRegenerate = this.latestUserId !== null;
       this.tip = page.tipEntryId;
@@ -142,6 +144,7 @@ export class SessionRuntime {
     }
   }
   private accepted(runId: string, assistantEntryId: string, userEntryId: string, tip: string | null) {
+    this.latestRunId = runId;
     this.latestUserId = userEntryId;
     this.canRegenerate = true;
     this.active = { runId, assistantEntryId };
@@ -231,19 +234,14 @@ export class SessionRuntime {
   };
   readonly state = {
     query: (target: Target, paths?: readonly string[], options?: ReadOptions) =>
-      this.command<Field[]>('state.query', { target: this.target(target), paths }, options?.signal),
+      this.command<Field[]>('state.query', { target, paths }, options?.signal),
     update: async (target: Target, updates: readonly Write[]) => {
-      const result = await this.command<WriteResult[]>('state.update', { target: this.target(target), updates });
+      const result = await this.command<WriteResult[]>('state.update', { target, updates });
       this.stateRevision++;
       this.changed();
       return result;
     },
   };
-  private target(target: Target) {
-    if (target.scope !== 'message' || target.entryId) return target;
-    if (!this.tip) throw Error('NO_MESSAGE_TARGET');
-    return { scope: 'message', entryId: this.tip };
-  }
   close() {
     this.closed = true;
     this.controller?.abort();

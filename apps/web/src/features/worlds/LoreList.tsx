@@ -10,7 +10,7 @@ import styles from './WorldDetailPage.module.css';
 
 export function LoreList({entries}:{entries:LoreEntry[]}){
   const {t} = useTranslation('worlds');
-  const scopeLabels={global:t('global'),session:t('session'),message:t('message')} as const;
+  const scopeLabels={global:t('global'),session:t('session'),run:t('runState')} as const;
  const [expanded,setExpanded]=useState<string|null>(null),prefix=useId();
  const rows=useMemo(()=>entries.map(entry=>{
   const when=entry.load?.when;

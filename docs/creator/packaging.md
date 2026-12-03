@@ -1,6 +1,6 @@
 # 打包与分享
 
-一份可分享的作品需要让接收者取得同样的内容、组件和素材。最小文字世界可以只交付 JSON；包含外置组件或包内资源的作品使用 ZIP。需要正式作者署名、发行版本和在线更新时，按[作者发行指南](world-publishing.md)使用 0.4 publication 与 `pnpm world:release`。
+一份可分享的作品需要让接收者取得同样的内容、组件和素材。最小文字世界可以只交付 JSON；包含外置组件或包内资源的作品使用 ZIP。需要正式作者署名、发行版本和在线更新时，按[作者发行指南](world-publishing.md)使用 0.5 publication 与 `pnpm world:release`。
 
 ## 包内布局
 

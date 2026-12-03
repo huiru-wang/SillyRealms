@@ -40,7 +40,7 @@ export const stageZh = {
   },
   reasoning: {thinking: '思考中', complete: '思考完成', label: '模型思考内容'},
   state: {
-    title: '会话状态', global: '世界状态', session: '会话状态', message: '当前剧情',
+    title: '会话状态', global: '世界状态', session: '会话状态', run: '轮次状态',
     collapse: '收起', collapseLabel: '收起状态', loading: '正在加载状态…', empty: '暂无状态',
   },
   notices: {
@@ -128,7 +128,7 @@ export const stageEn: Translated<typeof stageZh> = {
   },
   reasoning: {thinking: 'Thinking', complete: 'Thinking complete', label: 'Model reasoning'},
   state: {
-    title: 'Session state', global: 'World state', session: 'Session state', message: 'Current story',
+    title: 'Session state', global: 'World state', session: 'Session state', run: 'Run state',
     collapse: 'Collapse', collapseLabel: 'Collapse state', loading: 'Loading state…', empty: 'No state available',
   },
   notices: {
@@ -222,7 +222,7 @@ export const stageJa: Translated<typeof stageZh> = {
   },
   reasoning: {thinking: '思考中', complete: '思考完了', label: 'モデルの思考内容'},
   state: {
-    title: 'セッションの状態', global: 'ワールドの状態', session: 'セッションの状態', message: '現在の展開',
+    title: 'セッションの状態', global: 'ワールドの状態', session: 'セッションの状態', run: 'ラン状態',
     collapse: '折りたたむ', collapseLabel: '状態を折りたたむ', loading: '状態を読み込み中…', empty: '状態がありません',
   },
   notices: {

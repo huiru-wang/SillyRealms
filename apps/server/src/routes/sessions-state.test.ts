@@ -39,7 +39,7 @@ beforeEach(() => {
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'ref' });
   services.worlds.create({
-    id: 'world', specVersion: '0.4', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
+    id: 'world', specVersion: '0.5', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
     stateDefinition: {  }, state: { day: 1, weather: 'rain' },
   });
   services.sessions.create({ ...sessionInput('one'), state: { coins: 1, reputation: 0 } });
@@ -105,7 +105,7 @@ describe('session HTTP operations', () => {
     it.each([false, true])('pages nonempty worlds with complete ordered children (access adapter: %s)', async restricted => {
       if (!restricted) app = createApp({ events, services, usecases });
       services.worlds.create({
-        id: 'other', name: 'World', specVersion: '0.4', publication: worldPublication(),
+        id: 'other', name: 'World', specVersion: '0.5', publication: worldPublication(),
         characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
         openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
       });
@@ -137,7 +137,7 @@ describe('session HTTP operations', () => {
 
     it('uses only accessible sessions for counts, ordering and pagination', async () => {
       services.worlds.create({
-        id: 'z', name: 'Second', specVersion: '0.4', publication: worldPublication(),
+        id: 'z', name: 'Second', specVersion: '0.5', publication: worldPublication(),
         characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
         openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
       });
@@ -331,7 +331,7 @@ describe('session HTTP operations', () => {
 
   it('filters by worldId and advances a scoped cursor across tied timestamps', async () => {
     services.sessions.delete('one'); services.sessions.delete('blocked');
-    services.worlds.create({ id: 'other', specVersion: '0.4', publication: worldPublication(), name: 'Other', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
+    services.worlds.create({ id: 'other', specVersion: '0.5', publication: worldPublication(), name: 'Other', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
     vi.spyOn(Date, 'now').mockReturnValue(100);
     for (const id of ['a', 'b', 'c']) services.sessions.create(sessionInput(id));
     services.sessions.create({ ...sessionInput('foreign'), worldId: 'other' });
@@ -417,14 +417,14 @@ describe('session HTTP operations', () => {
       ['GET', '/sessions/blocked/events'],
       ['POST', '/state/query', { scope: 'session', sessionId: 'blocked' }],
       ['POST', '/state/update', { scope: 'session', sessionId: 'blocked', updates: [] }],
-      ['POST', '/state/query', { scope: 'message', sessionId: 'blocked', entryId: 'secret', paths: [] }],
-      ['POST', '/state/update', { scope: 'message', sessionId: 'blocked', entryId: 'secret', updates: [] }],
+      ['POST', '/state/query', { scope: 'run', sessionId: 'blocked', runId: 'secret-run', paths: [] }],
+      ['POST', '/state/update', { scope: 'run', sessionId: 'blocked', runId: 'secret-run', updates: [] }],
     ];
     for (const [method, path, body] of checks) await failure(await request(method, path, body), 'SESSION_NOT_FOUND', 404);
     expect(services.sessions.get('blocked')!.title).toBeNull();
     expect(services.sessions.getHistory('blocked')).toHaveLength(1);
     expect(services.state.getSession('blocked')).toEqual({});
-    expect(services.sessions.getEntry('blocked', 'secret')!.state).toBeNull();
+    expect(services.sessions.getRunState('blocked', 'secret-run')).toEqual([]);
   });
 
   it('rechecks existence after an async access decision and hides unexpected callback details', async () => {
@@ -459,21 +459,21 @@ describe('state field queries', () => {
     }
   });
 
-  it('resolves message inheritance and scopes entry ownership', async () => {
-    const owner = { scope: 'message', sessionId: 'one', entryId: 'root' };
+  it('resolves the latest run and enforces run ownership', async () => {
+    const owner = { scope: 'run', sessionId: 'one', runId: 'root-run' };
     seedMessage(services, 'one', entryInput('root'));
     expect(await data(await request('POST', '/state/query', owner))).toEqual([]);
-    services.sessions.setEntryState('one', 'root', [{ id: 'coins', value: 3 }]);
+    services.sessions.setRunState('one', 'root-run', [{ id: 'coins', value: 3 }]);
     seedMessage(services, 'one', entryInput('child'));
-    expect(await data(await request('POST', '/state/query', { ...owner, entryId: 'child' }))).toEqual([{ path: 'coins', value: 3 }]);
-    services.sessions.setEntryState('one', 'child', []);
-    expect(await data(await request('POST', '/state/query', { ...owner, entryId: 'child' }))).toEqual([]);
-    await failure(await request('POST', '/state/query', { ...owner, sessionId: 'blocked', paths: [] }), 'ENTRY_NOT_FOUND', 404);
+    expect(await data(await request('POST', '/state/query', { scope: 'run', sessionId: 'one' }))).toEqual([{ path: 'coins', value: 3 }]);
+    services.sessions.setRunState('one', 'child-run', []);
+    expect(await data(await request('POST', '/state/query', { ...owner, runId: 'child-run' }))).toEqual([]);
+    await failure(await request('POST', '/state/query', { ...owner, sessionId: 'blocked', paths: [] }), 'RUN_NOT_FOUND', 404);
   });
 
   it('rejects ambiguous targets and unknown fields for both operations', async () => {
     for (const target of [{}, { scope: 'other' }, { scope: 'global' }, { scope: 'session', sessionId: ' ' },
-      { scope: 'global', worldId: 'world', sessionId: 'one' }, { scope: 'message', entryId: 'root' },
+      { scope: 'global', worldId: 'world', sessionId: 'one' }, { scope: 'run', sessionId: 'one', entryId: 'root' }, { scope: 'message', sessionId: 'one', entryId: 'root' },
       { scope: 'session', sessionId: 'one', extra: 2 }]) {
       await failure(await request('POST', '/state/query', target), 'INVALID_REQUEST', 400);
       await failure(await request('POST', '/state/update', { ...target, updates: [] }), 'INVALID_REQUEST', 400);
@@ -496,7 +496,7 @@ describe('field state HTTP operations', () => {
           { id: "coins", ...numberDefinition('coins') },
           { id: "reputation", ...numberDefinition('reputation') },
         ],
-        message: [
+        run: [
           { id: "coins", ...numberDefinition('coins') },
           { id: "inventory", type: 'json', value: { keys: 1 }, description: 'Inventory', rules: { inventory: 'Current inventory.', 'inventory.keys': 'Number of keys.' } },
         ],
@@ -542,25 +542,25 @@ describe('field state HTTP operations', () => {
     ]);
   });
 
-  it('patches inherited message state on the selected entry and leaves ignored paths inherited', async () => {
+  it('patches the selected run and preserves its snapshot for ignored paths', async () => {
     seedMessage(services, 'one', { ...entryInput('root'), type: 'message', role: 'assistant' });
-    services.sessions.setEntryState('one', 'root', [{ id: 'coins', value: 3 }, { id: 'inventory', value: { keys: 1 } }]);
+    services.sessions.setRunState('one', 'root-run', [{ id: 'coins', value: 3 }, { id: 'inventory', value: { keys: 1 } }]);
     seedMessage(services, 'one', { ...entryInput('child'), type: 'message', role: 'assistant' });
-    const ignored = await data<StateWriteResult[]>(await request('POST', '/state/update', { scope: 'message', sessionId: 'one', entryId: 'child',
+    const ignored = await data<StateWriteResult[]>(await request('POST', '/state/update', { scope: 'run', sessionId: 'one', runId: 'child-run',
       updates: [{ path: 'inventory.missing', value: 2 }, { path: 'coins', value: 3 }],
     }));
     expect(ignored.every(result => result.success)).toBe(true);
-    expect(services.sessions.getEntryState('one', 'child')).toBeNull();
-    expect(await data(await request('POST', '/state/update', { scope: 'message', sessionId: 'one', entryId: 'child', updates: [{ path: 'inventory.keys', value: 2 }] }))).toEqual([
-      { path: 'inventory.keys', scope: 'message', success: true, errorCode: null, errorMessage: '' },
+    expect(services.sessions.getRunState('one', 'child-run')).toEqual(services.sessions.getRunState('one', 'root-run'));
+    expect(await data(await request('POST', '/state/update', { scope: 'run', sessionId: 'one', runId: 'child-run', updates: [{ path: 'inventory.keys', value: 2 }] }))).toEqual([
+      { path: 'inventory.keys', scope: 'run', success: true, errorCode: null, errorMessage: '' },
     ]);
-    expect(services.sessions.getEntryState('one', 'child')).toEqual([{ id: 'coins', value: 3 }, { id: 'inventory', value: { keys: 2 } }]);
-    expect(services.sessions.getEntryState('one', 'root')).toEqual([{ id: 'coins', value: 3 }, { id: 'inventory', value: { keys: 1 } }]);
-    services.sessions.setEntryState('one', 'child', []);
-    expect((await data<StateWriteResult[]>(await request('POST', '/state/update', { scope: 'message', sessionId: 'one', entryId: 'child',
+    expect(services.sessions.getRunState('one', 'child-run')).toEqual([{ id: 'coins', value: 3 }, { id: 'inventory', value: { keys: 2 } }]);
+    expect(services.sessions.getRunState('one', 'root-run')).toEqual([{ id: 'coins', value: 3 }, { id: 'inventory', value: { keys: 1 } }]);
+    services.sessions.setRunState('one', 'child-run', []);
+    expect((await data<StateWriteResult[]>(await request('POST', '/state/update', { scope: 'run', sessionId: 'one', runId: 'child-run',
       updates: [{ path: 'coins', value: 4 }],
     })))[0]!.success).toBe(true);
-    expect(services.sessions.getEntryState('one', 'child')).toEqual([]);
+    expect(services.sessions.getRunState('one', 'child-run')).toEqual([]);
   });
 
   it('validates the full request shape before applying any fields and rejects scope overrides', async () => {
@@ -595,15 +595,15 @@ describe('field state HTTP operations', () => {
     const targets = [
       { scope: 'global', worldId: 'world' },
       { scope: 'session', sessionId: 'one' },
-      { scope: 'message', sessionId: 'one', entryId: 'root' },
+      { scope: 'run', sessionId: 'one', runId: 'root-run' },
     ];
     for (const target of targets) expect(await data(await request('POST', '/state/update', { ...target, updates: [] }))).toEqual([]);
     for (const [target, code] of [
       [{ scope: 'global', worldId: 'missing' }, 'WORLD_NOT_FOUND'],
       [{ scope: 'session', sessionId: 'missing' }, 'SESSION_NOT_FOUND'],
-      [{ scope: 'message', sessionId: 'missing', entryId: 'root' }, 'SESSION_NOT_FOUND'],
-      [{ scope: 'message', sessionId: 'one', entryId: 'missing' }, 'ENTRY_NOT_FOUND'],
-      [{ scope: 'message', sessionId: 'blocked', entryId: 'root' }, 'ENTRY_NOT_FOUND'],
+      [{ scope: 'run', sessionId: 'missing', runId: 'root-run' }, 'SESSION_NOT_FOUND'],
+      [{ scope: 'run', sessionId: 'one', runId: 'missing' }, 'RUN_NOT_FOUND'],
+      [{ scope: 'run', sessionId: 'blocked', runId: 'root-run' }, 'RUN_NOT_FOUND'],
     ] as const) {
       await failure(await request('POST', '/state/query', { ...target, paths: [] }), code, 404);
       await failure(await request('POST', '/state/update', { ...target, updates: [] }), code, 404);

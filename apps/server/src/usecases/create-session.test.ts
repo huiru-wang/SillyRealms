@@ -31,17 +31,17 @@ beforeEach(() => {
   events = new EventHub();
   usecases = createUsecases({ services, events, transaction: bindTransaction(db) });
   const preset = narrativePreset();
-  promptNode(preset.config.nodes, 'worldState').prompt = '<%- JSON.stringify(state.message, null, 4) %>';
+  promptNode(preset.config.nodes, 'worldState').prompt = '<%- JSON.stringify(state.run, null, 4) %>';
   services.presets.create({ ...preset, id: 'preset' });
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'not-read-on-create' });
   services.worlds.create({
-    id: 'world', name: 'World', specVersion: '0.4', publication: worldPublication(),
+    id: 'world', name: 'World', specVersion: '0.5', publication: worldPublication(),
     characters: [{ id: 'traveler', name: '掌柜', user_selectable: true }, { id: 'npc', name: 'NPC' }],
     openings: [{ id: 'start', name: '夜归', content: '{{user.name}}，欢迎回来。{{user.name}}！', state: [{ id: "coins", value: 20 }, { id: "bag", value: { gold: 5 } }] }],
     stateDefinition: {
       global: [{ id: "day", ...number('day', 1) }],
       session: [{ id: "visits", ...number('visits', 0) }],
-      message: [
+      run: [
         { id: "coins", ...number('coins', 1) },
         { id: "energy", ...number('energy', 5) },
         { id: "bag", type: 'json', value: { gold: 1, items: [] }, description: 'Bag', rules: { bag: 'Bag', 'bag.gold': 'Gold', 'bag.items': 'Items', 'bag.items[]': 'Item' } },
@@ -72,8 +72,10 @@ describe('create a ready session', () => {
     expect(result.item).toMatchObject({ id: 'session', title: '夜归', tipEntryId: result.opening.message.id, state: { visits: 0 } });
     expect(services.sessions.getEntry('session', result.opening.message.id)!).toMatchObject({ sessionId: 'session', seq: 1, parentId: null, type: 'message', role: 'assistant',
       payload: { message: { role: 'assistant', content: '掌柜，欢迎回来。掌柜！', timestamp: result.opening.message.timestamp } },
-      state: [{ id: 'coins', value: 20 }, { id: 'energy', value: 5 }, { id: 'bag', value: { gold: 5 } }],
       status: 'complete', extData: {} });
+    expect(services.sessions.getRunState('session', result.opening.runId)).toEqual([
+      { id: 'coins', value: 20 }, { id: 'energy', value: 5 }, { id: 'bag', value: { gold: 5 } },
+    ]);
     expect(services.worlds.require('world')).toEqual(globalBefore);
     expect(services.sessions.getRun('session', result.opening.runId).capabilities).toEqual({
       stateUpdate: { status: 'success', updates: [
@@ -121,7 +123,7 @@ describe('create a ready session', () => {
     const result = usecases.createSession({ ...input, title: null });
     expect(result.item.title).toBeNull();
     expect(result.item.state).toEqual({});
-    expect(services.sessions.getEntry('session', result.opening.message.id)!.state).toEqual([]);
+    expect(services.sessions.getRunState('session', result.opening.runId)).toEqual([]);
     expect(services.sessions.getRun('session', result.opening.runId).capabilities).toEqual({
       stateUpdate: { status: 'no_updates', updates: [] }, actionSuggestions: { status: 'no_suggestions', items: [] },
     });
@@ -163,7 +165,7 @@ describe('create a ready session', () => {
 
   it('allows opening overrides without rules for the new fields', () => {
     services.worlds.update('world', { openings: [{ id: 'start', name: 'Start', content: 'Hi', state: [{ id: "bag", value: { surprise: true } }] }] });
-    expect(services.sessions.getEntry('session', usecases.createSession(input).opening.message.id)!.state).toContainEqual({ id: 'bag', value: { surprise: true } });
+    expect(services.sessions.getRunState('session', usecases.createSession(input).opening.runId)).toContainEqual({ id: 'bag', value: { surprise: true } });
   });
 
   it.each([{ unknown: 1 }, { coins: 999 }, { 'bag.gold': 1 }] as JsonObject[])('rejects invalid initial overrides: %j', initialState => {
@@ -235,9 +237,9 @@ describe('create a ready session', () => {
     expect(facts?.content).toContain('Change with the story.');
     expect(instructions).not.toContain('Change with the story.');
     expect(instructions).not.toContain('"value": 20');
-    expect(services.state.getViews({ worldId: 'world', sessionId: 'session', entryId: user.id }))
-      .toEqual({ global: { day: 9 }, session: { visits: 0 }, message: { coins: 20, energy: 5, bag: { gold: 5 } } });
-    expect(services.state.requireMessage('session', user.id)).toEqual(services.sessions.getEntry('session', result.opening.message.id)!.state);
+    expect(services.state.getViews({ worldId: 'world', sessionId: 'session', runId: user.runId }))
+      .toEqual({ global: { day: 9 }, session: { visits: 0 }, run: { coins: 20, energy: 5, bag: { gold: 5 } } });
+    expect(services.state.requireRun('session', user.runId)).toEqual(services.sessions.getRunState('session', result.opening.runId));
     expect(summarize).not.toHaveBeenCalled();
   });
 });

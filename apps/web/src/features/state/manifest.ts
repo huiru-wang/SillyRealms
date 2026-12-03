@@ -6,7 +6,7 @@ export type StateManifest={scopes:Partial<Record<StateScope,Record<string,true>>
 export function stateManifest(state:unknown):StateManifest {
   const result:StateManifest={scopes:{}};
   if(!state || typeof state !== 'object') return result;
-  for(const scope of ['global','session','message'] as const){
+  for(const scope of ['global','session','run'] as const){
     const definitions=(state as Record<string,unknown>)[scope];
     if(Array.isArray(definitions)) result.scopes[scope]=Object.fromEntries(definitions
       .filter(field=>field && typeof field.id === 'string' && isSafeStateKey(field.id)).map(field=>[field.id,true]));

@@ -11,9 +11,9 @@ type Capability = 'state_update' | 'action_suggestions' | 'character_sprite';
 export type PostprocessObserver = (event: string, data: Record<string, unknown>) => void;
 
 /** Each capability owns extraction and processing; no shared tail-validity gate. */
-export function processNarrativeOutput(text: string, state: Pick<StateService, 'prepareMessageUpdates'>,
+export function processNarrativeOutput(text: string, state: Pick<StateService, 'prepareRunUpdates'>,
   context: {
-    sessionId: string; parentId: string; allowedRoots: readonly string[];
+    sessionId: string; runId: string; allowedRoots: readonly string[];
     characterSpriteCatalog?: readonly CharacterSpriteCatalogItem[];
   }, observe?: PostprocessObserver) {
   const report = (event: string, data: Record<string, unknown>) => {

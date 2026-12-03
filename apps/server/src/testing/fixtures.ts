@@ -10,7 +10,7 @@ export function narrativePreset(name = 'Story'): Extract<CreatePresetInput, { ty
   return {
     type: 'narrative', name, description: 'Narrative preset',
     config: {
-      schemaVersion: 4,
+      schemaVersion: 5,
       nodes: [...(['main', 'characterInfo', 'worldInfo', 'worldState'] as const).map(id => ({
         id, name: id, kind: 'system' as const, enabled: true,
         role: 'system' as const,
@@ -20,7 +20,7 @@ export function narrativePreset(name = 'Story'): Extract<CreatePresetInput, { ty
       { id: 'userInput', name: 'userInput', kind: 'system', role: 'user', enabled: true, prompt: '<%- user.input %>' },
       ...(['stateUpdate', 'actionSuggestions', 'characterSprite'] as const).map(id => ({
         id, name: id, kind: 'postprocess' as const, role: 'system' as const, enabled: true,
-        prompt: id === 'stateUpdate' ? '按协议更新本轮消息状态。'
+        prompt: id === 'stateUpdate' ? '按协议更新本轮轮次状态。'
           : id === 'characterSprite' ? '输出完整立绘快照。' : '生成下一步行动建议。',
       }))],
       contextStrategy: {

@@ -1,6 +1,6 @@
 export type Value = null | boolean | number | string | Value[] | { [k: string]: Value };
-export type Scope = 'global' | 'session' | 'message';
-export type Target = { scope: 'global' | 'session' } | { scope: 'message'; entryId?: string };
+export type Scope = 'global' | 'session' | 'run';
+export type Target = { scope: 'global' | 'session' } | { scope: 'run'; runId?: string };
 export type ReadOptions = { signal?: AbortSignal };
 export type Field = { path: string; value?: Value };
 export type Write = { path: string; value: Value };

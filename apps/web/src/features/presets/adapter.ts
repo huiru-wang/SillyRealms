@@ -64,7 +64,7 @@ export function presetInput(preset: WebPreset):PresetInput {
   return {
     type:preset.type,apiModelConfigId:preset.apiModelConfigId??null,name:preset.name.trim(),description:preset.description,
     config:{
-      schemaVersion:4,nodes:structuredClone(preset.nodes),
+      schemaVersion:5,nodes:structuredClone(preset.nodes),
       contextStrategy:{strategy:preset.contextStrategy,...(preset.type==='narrative'?{maxContextTokens:preset.maxContextTokens}:{}),maxOutputTokens:preset.maxOutputTokens,summaryPrompt:preset.summaryPrompt},
       modelParameters:{...samplingValues(preset),thinkingEnabled:preset.thinkingEnabled,...(preset.thinkingLevel===undefined?{}:{thinkingLevel:preset.thinkingLevel})},
     },

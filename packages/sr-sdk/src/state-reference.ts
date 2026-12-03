@@ -15,7 +15,7 @@ const identifier = /^[\p{ID_Start}_$][\p{ID_Continue}_$]*/u;
 /** Parse a bounded literal selector; quoted root IDs and nested property keys have separate semantics. */
 export function parseStateReference(source: string): StateReference {
   const invalid = (): never => { throw new Error('无效状态路径：' + source); };
-  const prefix = /^state\.(global|session|message)(?=\[)/u.exec(source);
+  const prefix = /^state\.(global|session|run)(?=\[)/u.exec(source);
   if (!prefix || source.length > 4096) return invalid();
   const cursor = new SelectorCursor(source.slice(prefix[0].length), invalid);
   const { ids, multiple } = cursor.selection(isSafeStateKey);

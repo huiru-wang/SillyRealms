@@ -19,7 +19,7 @@ beforeEach(() => {
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'credential-ref' });
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
-    id: 'world', specVersion: '0.4', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
+    id: 'world', specVersion: '0.5', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
     stateDefinition: {  }, state: { day: 1 },
   });
   sessions = services.sessions;
@@ -51,68 +51,57 @@ describe('read-only scope snapshots and inheritance', () => {
     expect(() => state.requireSession('missing')).toThrow('SESSION_NOT_FOUND');
   });
 
-  it('inherits message state through compaction and the linear predecessor chain', () => {
+  it('copies the last run snapshot independently of intervening compaction', () => {
     append('root');
-    sessions.setEntryState('one', 'root', [{ id: 'coins', value: 3 }]);
+    sessions.setRunState('one', 'root-run', [{ id: 'coins', value: 3 }]);
     seedMessage(services, 'one', { id: 'summary', runId: 'compact', type: 'compaction', role: null, payload: { summary: 'Summary' } });
     append('answer');
-    expect(state.getMessage('one', 'answer')).toEqual([{ id: 'coins', value: 3 }]);
-    sessions.setEntryState('one', 'answer', [{ id: 'coins', value: 99 }]);
+    expect(sessions.getRunState('one', 'answer-run')).toEqual([{ id: 'coins', value: 3 }]);
+    sessions.setRunState('one', 'answer-run', [{ id: 'coins', value: 99 }]);
     append('continuation');
-    expect(state.getMessage('one', 'summary')).toEqual([{ id: 'coins', value: 3 }]);
-    expect(state.getMessage('one', 'continuation')).toEqual([{ id: 'coins', value: 99 }]);
-    expect(sessions.getEntryState('one', 'continuation')).toBeNull();
-    expect(sessions.getEntryState('one', 'answer')).toEqual([{ id: 'coins', value: 99 }]);
+    expect(sessions.getRunState('one', 'root-run')).toEqual([{ id: 'coins', value: 3 }]);
+    expect(sessions.getRunState('one', 'continuation-run')).toEqual([{ id: 'coins', value: 99 }]);
+    expect(sessions.getRunState('one', 'continuation-run')).toEqual([{ id: 'coins', value: 99 }]);
+    expect(sessions.getRunState('one', 'answer-run')).toEqual([{ id: 'coins', value: 99 }]);
   });
 
-  it('distinguishes an empty snapshot from inherited NULL and preserves ancestor snapshots', () => {
+  it('treats SQL NULL and [] as empty and copies only the immediate predecessor', () => {
     append('root');
-    expect(state.getMessage('one', 'root')).toBeNull();
-    expect(state.requireMessage('one', 'root')).toBeNull();
-    expect(state.getMessage('one', 'missing')).toBeNull();
-    expect(() => state.requireMessage('one', 'missing')).toThrow('ENTRY_NOT_FOUND');
-    sessions.setEntryState('one', 'root', [{ id: 'coins', value: 3 }]);
+    sessions.setRunState('one', 'root-run', [{ id: 'nullable', value: null }]);
     append('child');
-    sessions.setEntryState('one', 'child', []);
-    expect(state.getMessage('one', 'child')).toEqual([]);
-    sessions.setEntryState('one', 'child', null);
-    expect(state.getMessage('one', 'child')).toEqual([{ id: 'coins', value: 3 }]);
-    expect(sessions.getEntry('one', 'child')!.state).toBeNull();
-    expect(sessions.getEntry('one', 'root')!.state).toEqual([{ id: 'coins', value: 3 }]);
+    expect(state.requireRun('one', 'child-run')).toEqual([{ id: 'nullable', value: null }]);
+    db.prepare('UPDATE runs SET state=NULL WHERE id=?').run('child-run');
+    append('next');
+    expect(state.requireRun('one', 'child-run')).toEqual([]);
+    expect(state.requireRun('one', 'next-run')).toEqual([]);
+    expect(db.prepare('SELECT state FROM runs WHERE id=?').get('next-run')?.state).toBe('[]');
+    expect(() => state.requireRun('two', 'root-run')).toThrow('RUN_NOT_FOUND');
+    expect(sessions.getRunState('one', 'missing')).toBeUndefined();
+    expect(state.requireRun('one', 'root-run')).toEqual([{ id: 'nullable', value: null }]);
   });
 
-  it('never reads another session through a corrupt chain', () => {
-    append('root'); append('child');
-    append('foreign', undefined, 'two');
-    sessions.setEntryState('two', 'foreign', [{ id: 'secret', value: 7 }]);
-    db.prepare('UPDATE entries SET parent_id=? WHERE id=?').run('foreign', 'child');
-    expect(state.getMessage('one', 'child')).toBeNull();
-    db.prepare('UPDATE entries SET parent_id=? WHERE id=?').run('child', 'child');
-    expect(state.getMessage('one', 'child')).toBeNull();
-  });
-
-  it('builds read-only views at an explicit predecessor and never initializes missing message state', () => {
-    expect(state.getViews({ worldId: 'world', sessionId: 'one', entryId: null })).toEqual({
-      global: { day: 1 }, session: { reputation: 0 }, message: {},
+  it('builds read-only views at an explicit predecessor and never initializes missing run state', () => {
+    expect(state.getViews({ worldId: 'world', sessionId: 'one' })).toEqual({
+      global: { day: 1 }, session: { reputation: 0 }, run: {},
     });
     append('root');
-    sessions.setEntryState('one', 'root', [{ id: 'coins', value: 3 }]);
+    sessions.setRunState('one', 'root-run', [{ id: 'coins', value: 3 }]);
     append('child');
-    const views = state.getViews({ worldId: 'world', sessionId: 'one', entryId: 'child' });
-    expect(views.message).toEqual({ coins: 3 });
-    expect(state.evaluateWhen('state.message["coins"].value === 3 && state.global["day"].value === 1', views)).toBe(true);
-    views.message.coins = 99;
-    expect(state.getViews({ worldId: 'world', sessionId: 'one', entryId: 'child' }).message).toEqual({ coins: 3 });
-    expect(sessions.getEntryState('one', 'child')).toBeNull();
-    sessions.setEntryState('one', 'child', []);
-    expect(state.getViews({ worldId: 'world', sessionId: 'one', entryId: 'child' }).message).toEqual({});
+    const views = state.getViews({ worldId: 'world', sessionId: 'one', runId: 'child-run' });
+    expect(views.run).toEqual({ coins: 3 });
+    expect(state.evaluateWhen('state.run["coins"].value === 3 && state.global["day"].value === 1', views)).toBe(true);
+    views.run.coins = 99;
+    expect(state.getViews({ worldId: 'world', sessionId: 'one', runId: 'child-run' }).run).toEqual({ coins: 3 });
+    expect(sessions.getRunState('one', 'child-run')).toEqual(sessions.getRunState('one', 'root-run'));
+    sessions.setRunState('one', 'child-run', []);
+    expect(state.getViews({ worldId: 'world', sessionId: 'one', runId: 'child-run' }).run).toEqual({});
   });
 
   it('rejects malformed or duplicate message-state roots instead of interpreting them', () => {
     append('root');
     for (const invalid of [[{ id: 'coins', value: 1 }, { id: 'coins', value: 2 }], [1], [{ key: 'coins', value: 3 }]]) {
-      expect(() => sessions.setEntryState('one', 'root', invalid as JsonValue[])).toThrow();
-      expect(sessions.getEntryState('one', 'root')).toBeNull();
+      expect(() => sessions.setRunState('one', 'root-run', invalid as JsonValue[])).toThrow();
+      expect(sessions.getRunState('one', 'root-run')).toEqual([]);
     }
   });
 });
@@ -133,12 +122,12 @@ describe('read-only field preparation with state v2 definitions', () => {
     services.worlds.update('world', { stateDefinition: {
       global: Object.entries(definitions).map(([id, field]) => ({ id, ...field })),
       session: Object.entries(definitions).map(([id, field]) => ({ id, ...field })),
-      message: Object.entries(definitions).map(([id, field]) => ({ id, ...field })),
+      run: Object.entries(definitions).map(([id, field]) => ({ id, ...field })),
     } });
     services.worlds.setState('world', { count: 1, profile: profile.value });
     sessions.setState('one', { count: 1, profile: profile.value });
     append('root');
-    sessions.setEntryState('one', 'root', [{ id: 'count', value: 1 }, { id: 'profile', value: profile.value }]);
+    sessions.setRunState('one', 'root-run', [{ id: 'count', value: 1 }, { id: 'profile', value: profile.value }]);
     append('child');
   });
 
@@ -147,8 +136,8 @@ describe('read-only field preparation with state v2 definitions', () => {
     return state.prepareObjectPatch(scope, scope === 'global' ? world.state : state.requireSession('one'), world.stateDefinition, update);
   }
 
-  function prepareMessage(update: StateUpdate) {
-    return state.prepareMessagePatch(state.requireMessage('one', 'child'), services.worlds.require('world').stateDefinition, update);
+  function prepareRunPatch(update: StateUpdate) {
+    return state.prepareRunPatch(state.requireRun('one', 'child-run'), services.worlds.require('world').stateDefinition, update);
   }
 
   it('selects native root values and distinguishes missing paths from explicit null', () => {
@@ -193,10 +182,10 @@ describe('read-only field preparation with state v2 definitions', () => {
   it('checks type and range without requiring rules for replacement fields or array elements', () => {
     expect(() => prepareObject('global', { path: 'count', value: 11 })).toThrow('STATE_OUT_OF_RANGE');
     expect(() => prepareObject('session', { path: 'count', value: 'invalid' })).toThrow('INVALID_STATE_VALUE');
-    expect(prepareMessage({ path: 'profile', value: { coins: 9, unruled: true } }).changed).toBe(true);
+    expect(prepareRunPatch({ path: 'profile', value: { coins: 9, unruled: true } }).changed).toBe(true);
     expect(prepareObject('global', { path: 'profile.items', value: [{ name: 'key', extra: true }] }).changed).toBe(true);
     expect(state.getGlobal('world')).toEqual({ count: 1, profile: profile.value });
-    expect(sessions.getEntryState('one', 'child')).toBeNull();
+    expect(sessions.getRunState('one', 'child-run')).toEqual(sessions.getRunState('one', 'root-run'));
   });
 
   it('rejects unsafe or unsupported paths even when the root is absent', () => {
@@ -220,36 +209,36 @@ describe('read-only field preparation with state v2 definitions', () => {
     });
   });
 
-  it('copies inherited message state while leaving the owner and predecessor untouched', () => {
-    const prepared = prepareMessage({ path: 'profile.coins', value: 8 });
+  it('copies inherited run state while leaving the owner and predecessor untouched', () => {
+    const prepared = prepareRunPatch({ path: 'profile.coins', value: 8 });
     expect(prepared).toEqual({
       changed: true,
       snapshot: [{ id: 'count', value: 1 }, { id: 'profile', value: { ...profile.value, coins: 8 } }],
     });
-    expect(sessions.getEntryState('one', 'root')).toEqual([{ id: 'count', value: 1 }, { id: 'profile', value: profile.value }]);
-    expect(sessions.getEntryState('one', 'child')).toBeNull();
+    expect(sessions.getRunState('one', 'root-run')).toEqual([{ id: 'count', value: 1 }, { id: 'profile', value: profile.value }]);
+    expect(sessions.getRunState('one', 'child-run')).toEqual(sessions.getRunState('one', 'root-run'));
   });
 
-  it('never materializes inheritance for ignored or unchanged message writes', () => {
+  it('retains the run snapshot for ignored or unchanged writes', () => {
     for (const [path, value] of [['missing', 8], ['profile.optional.child', 8], ['profile.coins', 1]] as const) {
-      expect(prepareMessage({ path, value })).toEqual({ changed: false, snapshot: state.requireMessage('one', 'child') });
+      expect(prepareRunPatch({ path, value })).toEqual({ changed: false, snapshot: state.requireRun('one', 'child-run') });
     }
-    sessions.setEntryState('one', 'child', []);
-    expect(prepareMessage({ path: 'count', value: 3 })).toEqual({ changed: false, snapshot: [] });
-    expect(sessions.getEntryState('one', 'child')).toEqual([]);
+    sessions.setRunState('one', 'child-run', []);
+    expect(prepareRunPatch({ path: 'count', value: 3 })).toEqual({ changed: false, snapshot: [] });
+    expect(sessions.getRunState('one', 'child-run')).toEqual([]);
   });
 
-  it('preserves unrelated message values without validating their definitions', () => {
-    sessions.setEntryState('one', 'root', [{ id: 'count', value: 'invalid number' }, { id: 'profile', value: profile.value }]);
-    expect(prepareMessage({ path: 'profile.coins', value: 8 })).toEqual({
+  it('preserves unrelated run values without validating their definitions', () => {
+    sessions.setRunState('one', 'child-run', [{ id: 'count', value: 'invalid number' }, { id: 'profile', value: profile.value }]);
+    expect(prepareRunPatch({ path: 'profile.coins', value: 8 })).toEqual({
       changed: true,
       snapshot: [{ id: 'count', value: 'invalid number' }, { id: 'profile', value: { ...profile.value, coins: 8 } }],
     });
   });
 
-  describe('model message update candidates', () => {
+  describe('model run update candidates', () => {
     const prepare = (updates: readonly unknown[], allowedRoots: readonly string[] = ['count', 'profile']) =>
-      state.prepareMessageUpdates({ sessionId: 'one', parentId: 'child', allowedRoots, updates });
+      state.prepareRunUpdates({ sessionId: 'one', runId: 'child-run', allowedRoots, updates });
 
     it('keeps valid rows before and after failures, preserving inherited roots and metadata without writes', () => {
       const inherited: JsonValue[] = [
@@ -257,7 +246,7 @@ describe('read-only field preparation with state v2 definitions', () => {
         { id: 'profile', value: profile.value },
         { id: 'untouched', value: { private: true } },
       ];
-      sessions.setEntryState('one', 'root', inherited);
+      sessions.setRunState('one', 'child-run', inherited);
       const prepared = prepare([
         { path: 'count', value: 3, reason: 'Received coins' },
         { path: 'count', value: 99 },
@@ -282,18 +271,17 @@ describe('read-only field preparation with state v2 definitions', () => {
         { id: 'profile', value: { coins: 7, unruled: true } },
         { id: 'untouched', value: { private: true } },
       ] });
-      expect(prepared.change).toEqual({ event: 'state.changed', data: { scope: 'message', path: '', value: {
+      expect(prepared.change).toEqual({ event: 'state.changed', data: { scope: 'run', path: '', value: {
         count: 5, profile: { coins: 7, unruled: true }, untouched: { private: true },
       } } });
-      expect(sessions.getEntryState('one', 'root')).toEqual(inherited);
-      expect(sessions.getEntryState('one', 'child')).toBeNull();
+      expect(sessions.getRunState('one', 'child-run')).toEqual(inherited);
       expect(sessions.require('one').tipEntryId).toBe('child');
     });
 
     it('reports final equality after ordered replacements and keeps equal rows successful', () => {
       const prepared = prepare([{ path: 'count', value: 2 }, { path: 'count', value: 1 }, { path: 'count', value: 1 }]);
       expect(prepared.changed).toBe(false);
-      expect(prepared.snapshot).toEqual(state.requireMessage('one', 'child'));
+      expect(prepared.snapshot).toEqual(state.requireRun('one', 'child-run'));
       expect(prepared.results).toEqual([
         { path: 'count', status: 'success' }, { path: 'count', status: 'success' }, { path: 'count', status: 'success' },
       ]);
@@ -301,7 +289,7 @@ describe('read-only field preparation with state v2 definitions', () => {
     });
 
     it('rejects missing paths and undeclared roots while public field updates continue ignoring them', () => {
-      sessions.setEntryState('one', 'root', [
+      sessions.setRunState('one', 'child-run', [
         { id: 'count', value: 1 }, { id: 'profile', value: profile.value }, { id: 'unregistered', value: 3 },
       ]);
       const paths = ['absent', 'profile.optional.child', 'profile.coins.child', 'unregistered'];
@@ -311,8 +299,8 @@ describe('read-only field preparation with state v2 definitions', () => {
       expect(prepared.results).toEqual(paths.map(path => ({
         path, status: 'invalid_path', errorCode: 'STATE_NOT_FOUND', statePath: path,
       })));
-      expect(prepareMessage({ path: 'profile.optional.child', value: 8 }))
-        .toEqual({ snapshot: state.requireMessage('one', 'child'), changed: false });
+      expect(prepareRunPatch({ path: 'profile.optional.child', value: 8 }))
+        .toEqual({ snapshot: state.requireRun('one', 'child-run'), changed: false });
     });
 
     it('isolates malformed updates, unsupported paths and forbidden value keys', () => {
@@ -363,20 +351,20 @@ describe('read-only field preparation with state v2 definitions', () => {
 
     it('never creates state and keeps material lookup failures outside per-row validation', () => {
       expect(prepare([])).toEqual({
-        snapshot: state.requireMessage('one', 'child'), changed: false, change: null, updates: [], results: [],
+        snapshot: state.requireRun('one', 'child-run'), changed: false, change: null, updates: [], results: [],
       });
       expect(prepare([{ path: 'count', value: 2 }], []).results[0])
         .toMatchObject({ status: 'invalid_path', errorCode: 'STATE_ROOT_NOT_WRITABLE' });
-      sessions.setEntryState('one', 'child', []);
+      sessions.setRunState('one', 'child-run', []);
       expect(prepare([{ path: 'count', value: 2 }])).toMatchObject({
         snapshot: [], changed: false, updates: [], results: [{ status: 'invalid_path', errorCode: 'STATE_NOT_FOUND' }],
       });
-      expect(() => state.prepareMessageUpdates({
-        sessionId: 'missing', parentId: 'child', allowedRoots: ['count'], updates: [],
+      expect(() => state.prepareRunUpdates({
+        sessionId: 'missing', runId: 'child-run', allowedRoots: ['count'], updates: [],
       })).toThrow('SESSION_NOT_FOUND');
-      expect(() => state.prepareMessageUpdates({
-        sessionId: 'one', parentId: 'missing', allowedRoots: ['count'], updates: [],
-      })).toThrow('ENTRY_NOT_FOUND');
+      expect(() => state.prepareRunUpdates({
+        sessionId: 'one', runId: 'missing', allowedRoots: ['count'], updates: [],
+      })).toThrow('RUN_NOT_FOUND');
     });
   });
 

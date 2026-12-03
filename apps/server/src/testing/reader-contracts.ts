@@ -11,6 +11,7 @@ export function readerContracts(world: WorldReader, session: SessionReader, pres
   session.require('session');
   session.getState('session');
   session.getEntry('session', 'entry');
+  session.getRunState('session', 'run');
   preset.require('preset');
   model.require('model');
 
@@ -20,8 +21,8 @@ export function readerContracts(world: WorldReader, session: SessionReader, pres
   world.delete('world');
   // @ts-expect-error A SessionReader cannot persist session state.
   session.setState('session', {});
-  // @ts-expect-error A SessionReader cannot persist entry state.
-  session.setEntryState('session', 'entry', null);
+  // @ts-expect-error A SessionReader cannot persist run state.
+  session.setRunState('session', 'run', null);
   // @ts-expect-error A SessionReader cannot settle abandoned runs.
   session.recoverInterruptedRuns();
   // @ts-expect-error A SessionReader cannot delete a session.

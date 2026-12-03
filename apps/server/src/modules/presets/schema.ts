@@ -19,7 +19,7 @@ export const presetNodeSchema = z.union([
 ]);
 
 const configShape = z.object({
-  schemaVersion: z.literal(4),
+  schemaVersion: z.literal(5),
   nodes: z.array(presetNodeSchema),
   contextStrategy: z.object({
     strategy: z.enum(['rolling_summary', 'sliding_window']),

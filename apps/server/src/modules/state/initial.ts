@@ -6,6 +6,6 @@ export function prepareInitialSnapshots(definition: JsonValue | null, overrides:
   validateStateSchema(schema, 'stored');
   return {
     session: Object.fromEntries((schema.session ?? []).map(({ id, value }) => [id, structuredClone(value)])),
-    message: openingStateValues(schema.message ?? [], overrides).map(({ id, value }) => ({ id, value })),
+    run: openingStateValues(schema.run ?? [], overrides).map(({ id, value }) => ({ id, value })),
   };
 }

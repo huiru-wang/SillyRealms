@@ -17,7 +17,7 @@ export function resolveContextCapabilities(
   const hasState = Object.values(state.records).some(rows => rows.length > 0);
   return {
     stateUpdateNotes: update && hasState,
-    allowedStateUpdateRoots: update ? state.messageRootsWithValue : [],
+    allowedStateUpdateRoots: update ? state.runRootsWithValue : [],
     actionSuggestions: capabilityEnabled(config, 'actionSuggestions'),
     characterSprite: capabilityEnabled(config, 'characterSprite') && catalog.length > 0,
   };

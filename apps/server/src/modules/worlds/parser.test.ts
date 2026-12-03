@@ -7,23 +7,23 @@ describe('world card protocol', () => {
     const raw = worldCardFixture();
     const root = { id: '天气', type: 'json', value: { key: 0, initial: false }, description: '天气' };
     const withState = (state: unknown) => ({ ...raw, data: { ...raw.data, state } });
-    expect(parseCard(withState({ global: [root], message: [root] })).data.state?.message).toEqual([root]);
-    for (const scope of ['global', 'session', 'message']) {
+    expect(parseCard(withState({ global: [root], run: [root] })).data.state?.run).toEqual([root]);
+    for (const scope of ['global', 'session', 'run']) {
       for (const load of [{}, { mode: 'always' }, { mode: 'never' }, { when: 'true' }]) {
         expect(() => parseCard(withState({ [scope]: [{ ...root, load }] }))).toThrow(scope + '.天气.load');
       }
     }
     for (const state of [
-      { schema_version: 2, scopes: {} }, { message: { 天气: root } },
-      { message: [root, root] }, { message: [{ ...root, scope: 'message' }] },
-      { message: [{ ...root, initial: null }] }, { message: [{ ...root, id: '天气.当前' }] },
+      { schema_version: 2, scopes: {} }, { message: [root] }, { run: { 天气: root } },
+      { run: [root, root] }, { run: [{ ...root, scope: 'run' }] },
+      { run: [{ ...root, initial: null }] }, { run: [{ ...root, id: '天气.当前' }] },
     ]) expect(() => parseCard(withState(state))).toThrow('$.data.state');
-    expect(() => parseCard({ ...raw, spec_version: '0.2' })).toThrow('$.spec_version');
+    expect(() => parseCard({ ...raw, spec_version: '0.4' })).toThrow('$.spec_version');
     for (const patch of [
       { initial_state: {} }, { state: [{ key: '天气', value: null }] },
       { state: [{ id: '天气', value: null }, { id: '天气', value: false }] },
     ]) {
-      const card = withState({ message: [root] });
+      const card = withState({ run: [root] });
       expect(() => parseCard({ ...card, data: { ...card.data, openings: [{ ...raw.data.openings[0], ...patch }] } }))
         .toThrow('$.data.openings[0]');
     }
@@ -111,11 +111,11 @@ describe('world card protocol', () => {
   it('accepts optional and partial rule maps and rejects malformed entries at import', () => {
     const raw = worldCardFixture();
     const parse = (fields: object) => parseCard({ ...raw, data: { ...raw.data,
-      state: { message: [{ id: "bag", type: 'json', value: { items: [], gold: 5 }, description: 'Bag', ...fields }] },
+      state: { run: [{ id: "bag", type: 'json', value: { items: [], gold: 5 }, description: 'Bag', ...fields }] },
       openings: [{ ...raw.data.openings[0], state: [{ id: "bag", value: { items: [{ extra: 1 }] } }] }],
     } });
     for (const fields of [{}, { rules: {} }, { rules: { 'bag.gold': 'Gold' } }]) {
-      expect(parse(fields).data.state?.message?.[0]).toMatchObject(fields);
+      expect(parse(fields).data.state?.run?.[0]).toMatchObject(fields);
     }
     for (const rules of [null, [], 'text', { bag: 1 }, { bag: ' ' }, { 'other.gold': 'Gold' }, { 'bag.items[0]': 'Item' }]) {
       expect(() => parse({ rules })).toThrow('INVALID_WORLD_CARD');
@@ -129,7 +129,7 @@ describe('world card protocol', () => {
     expect(card).toEqual(raw);
     expect(card).not.toHaveProperty('spec');
     const content = cardToWorld(card);
-    expect(content.specVersion).toBe('0.4');
+    expect(content.specVersion).toBe('0.5');
     expect(content.characters).toEqual(raw.data.characters);
     expect(content.state).toEqual({ coins: 3 });
     expect(content.stateDefinition).toEqual(raw.data.state);
@@ -165,9 +165,9 @@ describe('author conditional template import', () => {
     const raw = worldCardFixture();
     const source = [
       '{{user.name}} / {{custom.note}}',
-      "{% if state.message['not_declared'].value >= 60 %}",
-      'Trusted {{state.message[\"not_declared\"].value}}',
-      "{% elif state.message['not_declared'].value >= 30 %}",
+      "{% if state.run['not_declared'].value >= 60 %}",
+      'Trusted {{state.run[\"not_declared\"].value}}',
+      "{% elif state.run['not_declared'].value >= 30 %}",
       '{% if true %}Cautious{% else %}Unused{% endif %}',
       '{% else %}Stranger{% endif %}',
     ].join('\n');

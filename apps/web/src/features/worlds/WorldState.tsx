@@ -23,7 +23,7 @@ function StateBrowser({groups}: {groups: StateDescriptionGroup[]}) {
   const scopes = {
   global: {title: t('globalState'), description: t('sharedByAllSessionsInThisWorld')},
   session: {title: t('sessionState'), description: t('storedSeparatelyForEachSession')},
-  message: {title: t('messageState'), description: t('changesAsTheStoryProgressesInitialValues')},
+  run: {title: t('runState'), description: t('changesAsTheStoryProgressesInitialValues')},
 };
   const {id, root, mobile, current: visit, enter, back} = useStateNavigation<{scope: StateScope; node: StateDescriptionNode}>(groups, '[data-world-content]');
   const current = visit?.data;

@@ -7,7 +7,7 @@ const node = value => ({key: 'restaurant', path: 'restaurant', value});
 const definition = (initial, rules) => ({type: 'json', value: initial, description: '经营状态', rules});
 
 test('opening overrides replace whole roots and never synthesize rule-only fields', () => {
-  const state = { global: [{ id: "global", ...definition(9, {global: '全局'}) }], session: [{ id: "session", ...definition('hidden', {session: '会话'}) }], message: [{ id: "restaurant", ...definition({service: '营业中', tables: 3}, {
+  const state = { global: [{ id: "global", ...definition(9, {global: '全局'}) }], session: [{ id: "session", ...definition('hidden', {session: '会话'}) }], run: [{ id: "restaurant", ...definition({service: '营业中', tables: 3}, {
       restaurant: '经营', 'restaurant.service': '阶段', 'restaurant.tables': '桌数', 'restaurant.future': '未来字段',
     }) }, { id: "coins", type: 'number', value: 0, description: '余额', rules: {coins: '记录余额'} }] };
   const before = JSON.stringify(state), override = [{id:'restaurant', value:{service: '准备开门'}}];
@@ -19,7 +19,7 @@ test('opening overrides replace whole roots and never synthesize rule-only field
 });
 
 test('explicit null, false, zero and empty overrides remain distinct from missing overrides', () => {
-  const state = { message: [{ id: "restaurant", ...definition('世界默认', {restaurant: '规则', 'restaurant[]': '条目'}) }] };
+  const state = { run: [{ id: "restaurant", ...definition('世界默认', {restaurant: '规则', 'restaurant[]': '条目'}) }] };
   for (const value of [null, false, 0, '', [], {}]) {
     const [row] = openingStateRows(state, [{id: 'restaurant', value: value}]);
     assert.equal(row.overridden, true);
@@ -71,7 +71,7 @@ test('long text previews preserve short text, line breaks and complete Unicode c
 });
 
 test('invalid initial overrides still fail schema validation before entering the value browser', () => {
-  const state = { message: [{ id: "coins", type: 'number', value: 1, description: '余额', min: 0, rules: {coins: '交易'} }] };
+  const state = { run: [{ id: "coins", type: 'number', value: 1, description: '余额', min: 0, rules: {coins: '交易'} }] };
   assert.throws(() => openingStateRows(state, [{id: 'coins', value: -1}]), /STATE_OUT_OF_RANGE/);
   assert.throws(() => openingStateRows(state, [{id: 'coins', value: null}]), /INVALID_STATE_VALUE/);
   assert.throws(() => openingStateRows(state, [{id: 'unknown', value: 1}]), /STATE_NOT_FOUND/);

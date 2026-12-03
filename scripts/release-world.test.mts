@@ -22,7 +22,7 @@ async function fixture(t: TestContext) {
   const directory = join(temporary, 'world');
   await mkdir(directory);
   const card = {
-    spec_version: '0.4',
+    spec_version: '0.5',
     data: {
       name: '测试旅店',
       publication: {
@@ -179,7 +179,7 @@ test('release rejects retired formats and missing publication before creating ou
   const { name, characters, openings } = f.card.data;
   for (const card of [
     { ...f.card, spec_version: '0.1' },
-    { spec_version: '0.4', data: { name, characters, openings } },
+    { spec_version: '0.5', data: { name, characters, openings } },
   ]) {
     await f.save(card);
     const result = run(f.args, f.temporary);

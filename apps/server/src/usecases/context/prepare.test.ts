@@ -35,7 +35,7 @@ beforeEach(() => {
   services.presets.create({ ...preset, id: 'preset' });
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'original-reference' });
   services.worlds.create({
-    id: 'world', name: 'World', specVersion: '0.4', publication: worldPublication(),
+    id: 'world', name: 'World', specVersion: '0.5', publication: worldPublication(),
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, prompt: 'Original persona' }],
     openings: [{ id: 'start', name: 'Start', content: 'Opening' }],
   });
@@ -123,17 +123,17 @@ describe('public context preparation', () => {
     expect(messages.some(item => item.content.includes('Covered opening'))).toBe(false);
   });
   it('renders author conditions from one captured state and switches on the next preparation only', async () => {
-    const content = "<% if (state.message.find(r => r.id === 'affinity').value >= 60) { %>Trusted <%- user.name %>/<%- state.message.find(r => r.id === \"affinity\").value %><% } else { %>Guarded <%- user.name %>/<%- state.message.find(r => r.id === \"affinity\").value %><% } %>";
+    const content = "<% if (state.run.find(r => r.id === 'affinity').value >= 60) { %>Trusted <%- user.name %>/<%- state.run.find(r => r.id === \"affinity\").value %><% } else { %>Guarded <%- user.name %>/<%- state.run.find(r => r.id === \"affinity\").value %><% } %>";
     services.worlds.update('world', {
       characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, prompt: content }],
-      stateDefinition: { message: [{ id: "affinity", type: 'number', value: 0, description: 'Affinity', min: 0, max: 100 }] },
+      stateDefinition: { run: [{ id: "affinity", type: 'number', value: 0, description: 'Affinity', min: 0, max: 100 }] },
     });
     const history = '<% if (false) { %>historical literal<% } %>';
     appendHistory('old', history);
     const request = input();
-    services.sessions.setEntryState('session', 'current', [{ id: 'affinity', value: 70 }]);
+    services.sessions.setRunState('session', 'current-run', [{ id: 'affinity', value: 70 }]);
     const pending = prepareContext(dependencies, request);
-    services.sessions.setEntryState('session', 'current', [{ id: 'affinity', value: 40 }]);
+    services.sessions.setRunState('session', 'current-run', [{ id: 'affinity', value: 40 }]);
 
     const first = await pending;
     expect(first.ok).toBe(true);
@@ -152,7 +152,7 @@ describe('public context preparation', () => {
   });
 
   it('retains author condition source diagnostics and does not prepare a model request after a failure', async () => {
-    const content = "Role\n<% if (state.message.find(r => r.id === 'missing').value > 0) { %>yes<% } else { %>wrong fallback<% } %>";
+    const content = "Role\n<% if (state.run.find(r => r.id === 'missing').value > 0) { %>yes<% } else { %>wrong fallback<% } %>";
     services.worlds.update('world', {
       characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, prompt: content }],
     });
@@ -173,7 +173,7 @@ describe('public context preparation', () => {
     ['characters.find(r => r.id === "alice").prompt', 'characterInfo', 'characters[1].prompt'],
     ['lorebook.entries.map(e => e.prompt)', 'worldInfo', 'lorebook.entries[0].prompt'],
   ] as const)('evaluates %s only when an enabled preset node actually references it', async (variable, builtinId, path) => {
-    const source = "Role\n<% if (state.message.find(r => r.id === 'missing').value > 0) { %>unreachable facts<% } %>";
+    const source = "Role\n<% if (state.run.find(r => r.id === 'missing').value > 0) { %>unreachable facts<% } %>";
     services.worlds.update('world', {
       characters: [
         { id: 'traveler', name: 'Traveler', user_selectable: true, prompt: variable === 'characters.find(r => r.id === "traveler").prompt' ? source : 'Traveler facts' },
@@ -238,7 +238,7 @@ describe('public context preparation', () => {
 
   it('reads effective state at the actual tip, including a user state followed by compaction', async () => {
     const request = input();
-    services.sessions.setEntryState('session', 'current', [{ id: 'coins', value: 12 }]);
+    services.sessions.setRunState('session', 'current-run', [{ id: 'coins', value: 12 }]);
     seedMessage(services, 'session', {
       id: 'trailing-summary', runId: 'current-run', type: 'compaction', role: null,
       payload: { summary: 'Unverified summary must not hide history' },
@@ -246,8 +246,8 @@ describe('public context preparation', () => {
     const views = vi.spyOn(services.state, 'getViews');
     const prepared = await prepareContext(dependencies, request);
     expect(prepared).toMatchObject({ ok: true, parentEntryId: 'trailing-summary' });
-    expect(views).toHaveBeenCalledWith({ sessionId: 'session', worldId: 'world', entryId: 'trailing-summary' });
-    expect(views.mock.results[0]!.value.message).toEqual({ coins: 12 });
+    expect(views).toHaveBeenCalledWith({ sessionId: 'session', worldId: 'world' });
+    expect(views.mock.results[0]!.value.run).toEqual({ coins: 12 });
     if (!prepared.ok) throw new Error(prepared.failure.code);
     expect(prepared.request.messages.filter(message => message.role === 'user').map(message => message.content))
       .toEqual(['Current input']);
@@ -298,7 +298,7 @@ describe('public context preparation', () => {
     const summaries = services.sessions.getHistory('session').filter(entry => entry.type === 'compaction');
     expect(summaries).toHaveLength(1);
     expect(summaries[0]).toMatchObject({
-      parentId: 'current', runId: 'current-run', state: null, status: null,
+      parentId: 'current', runId: 'current-run', status: null,
       payload: { summary: 's'.repeat(9000) },
       extData: { summary: { coveredThroughEntryId: 'old-2', sourceHash: expect.any(String) } },
     });

@@ -16,7 +16,7 @@ function message(id: string, result?: NarrativeOutput, content = '叙事正文',
   return {
     id, sessionId: 'session', parentId: null, runId: id, seq: 1, timestamp: 1,
     type: 'message', role, payload: { message: { role, content, timestamp: 1 } },
-    state: null, extData: {}, capabilities: result, status: 'complete', createdAt: 1, updatedAt: 1,
+    extData: {}, capabilities: result, status: 'complete', createdAt: 1, updatedAt: 1,
   };
 }
 function freeze(value: unknown): void {
@@ -78,7 +78,6 @@ describe('entry model-only notes', () => {
 
   it('does not infer missing output from snapshots, body tags, or row diagnostics', () => {
     const absent = message('absent', undefined, '正文 <state_update>{"path":"coins","value":99}</state_update>');
-    absent.state = [{ name: 'coins', value: 99 }];
     expect(buildNarrativeNotes([absent]).get('absent')?.map(note => note.content)).toEqual([emptyState, emptyActions]);
     const saved = output();
     saved.stateUpdate = { status: 'no_updates', updates: [{ status: 'invalid_path', path: 'coins', value: 99 }] };

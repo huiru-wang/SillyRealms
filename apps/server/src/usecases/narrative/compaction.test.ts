@@ -36,7 +36,7 @@ beforeEach(async () => {
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef });
   const preset = narrativePreset(); preset.config.contextStrategy.maxContextTokens = 1500;
   services.presets.create({ ...preset, id: 'preset' });
-  services.worlds.create({ id: 'world', name: 'World', specVersion: '0.4', publication: worldPublication(),
+  services.worlds.create({ id: 'world', name: 'World', specVersion: '0.5', publication: worldPublication(),
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'opening', name: 'Opening', content: 'Start' }],
   });
   services.sessions.create({ id: 'session', worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler' });
@@ -55,7 +55,7 @@ function seed(oldSize = 7000) {
     id: 'old-' + i, runId: 'past-' + i, type: 'message', role: 'assistant',
     payload: { message: { role: 'assistant', content: i < 3 ? 'Old story ' + 'x'.repeat(oldSize) : 'Recent ' + i, timestamp: i } },
   });
-  services.sessions.setEntryState('session', 'old-7', [{ id: 'coins', value: 3 }]);
+  services.sessions.setRunState('session', 'past-7', [{ id: 'coins', value: 3 }]);
 }
 function submit(sessionId = 'session') {
   const finished = new Promise<NarrativeTerminalEvent>(resolve => {
@@ -104,13 +104,13 @@ describe('summary execution and accounting', () => {
     expect(await finished).toMatchObject({ event: 'run.completed', data: { savedMessageIds: [accepted.userEntryId, accepted.assistantEntryId] } });
     const summary = summaries()[0]!;
     expect(savedWhenNotified).toBe(true);
-    expect(summary).toMatchObject({ parentId: accepted.userEntryId, runId: accepted.runId, role: null, state: null,
+    expect(summary).toMatchObject({ parentId: accepted.userEntryId, runId: accepted.runId, role: null,
       payload: { summary: 'summary' }, extData: { summary: { coveredThroughEntryId: 'old-2', sourceHash: expect.any(String) } },
       status: null,
     });
     expect(storedMetrics(db, accepted.runId).summaries[summary.id]).toMatchObject({ requests: [{ provider: 'provider', modelId: 'model', usage }] });
     expect(services.sessions.getEntry('session', accepted.assistantEntryId)?.parentId).toBe(summary.id);
-    expect(services.state.getCurrentMessage('session')).toEqual({ coins: 3 });
+    expect(services.state.getCurrentRun('session')).toEqual({ coins: 3 });
     expect(seen.map(event => event.event)).toEqual(['run.created', 'run.summarizing', 'run.summarized', 'run.delta', 'session.context_activation.updated', 'run.usage', 'run.completed']);
     expect(seen.every(event => !('phase' in event.data))).toBe(true);
     expect(stream).toHaveBeenCalledTimes(2);
@@ -281,7 +281,7 @@ describe('summary execution and accounting', () => {
     expect(await submit().finished).toMatchObject({ event: 'run.completed' });
     expect(stream).toHaveBeenCalledTimes(3); expect(summaries()).toHaveLength(1);
     expect(stream.mock.calls[2]?.[1].some(message => message.content.includes('Old story'))).toBe(false);
-    services.sessions.setEntryState('session', 'old-0', [{ id: 'coins', value: 100 }]);
+    services.sessions.setRunState('session', 'past-0', [{ id: 'coins', value: 100 }]);
     await submit().finished;
     expect(summaries()).toHaveLength(1);
     db.prepare('UPDATE entries SET payload=? WHERE id=?').run(JSON.stringify({ message: { role: 'assistant', content: 'Edited story ' + 'e'.repeat(7000), timestamp: 0 } }), 'old-0');

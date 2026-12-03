@@ -1,12 +1,10 @@
 /* Identity stays visible while the selected section owns the remaining scroll space. */
 .page{height:100%;min-height:0;display:flex;flex-direction:column;min-width:0;overflow:clip}
-.overview{display:flex;align-items:flex-start;gap:var(--space-5);padding:var(--page-header-top) var(--page-inset) var(--space-3);flex:none}
-.cover{flex:none;width:70px;height:84px;object-fit:cover;background:var(--surface);border-radius:var(--radius-control)}
-.metadata{align-self:stretch;flex:1;min-width:0;display:grid;grid-template-rows:auto 1fr auto;align-items:center}
-.titleRow{display:flex;align-items:center;gap:var(--space-2);min-width:0}
-.titleRow h1{margin:0;font-size:var(--page-title-size);line-height:1.3}
-.metadata h1{flex:1}
-.metadata h1,.tags{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.overview{flex:none;padding:var(--page-header-top) var(--page-inset) var(--space-3)}
+.summary{display:flex;align-items:center;gap:var(--space-3)}
+.cover{flex:none;width:var(--space-12);aspect-ratio:5 / 6;object-fit:cover;background:var(--surface);border-radius:var(--radius-control)}
+.metadata{flex:1;min-width:0;display:grid;gap:var(--space-1)}
+.identity h1,.tags{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tags{margin:0;color:var(--text-secondary);font-size:var(--font-13)}
 .tabs{display:flex;flex:none;gap:var(--space-3);padding:0 calc(var(--page-inset) - var(--space-1));border-bottom:1px solid var(--stroke);overflow-x:auto;scrollbar-width:thin}
 .content{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:var(--space-5) var(--page-inset) max(30px,env(safe-area-inset-bottom))}
@@ -39,11 +37,9 @@
  .openingActions{gap:var(--space-1)}
 }
 @media(max-width:760px){
- .overview{gap:var(--space-2);padding-bottom:var(--space-2)}
- .metadata h1{font-size:var(--font-18)}
+ .overview{padding-bottom:var(--space-2)}
  .tabs{gap:var(--space-2)}
 }
-.notFound{padding:var(--page-inset)}
 .loreList{border-top:1px solid var(--stroke)}
 .loreItem{border-bottom:1px solid var(--stroke)}
 .loreToggle{width:100%;min-height:60px;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 0;text-align:left;color:var(--text);font-size:14px;font-weight:500;transition:color var(--motion-fast)}

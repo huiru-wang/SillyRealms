@@ -49,9 +49,9 @@ test('preview compilation reuses content and invalidates edited sources or faile
 
 test('opening state previews preserve complete defaults and reject undeclared overrides',async()=>{
  const {openingStateRows}=await import('../src/features/worlds/opening-state.ts');
- const state={ message: [{ id: "coins", type:'number', value:3, description:'金币', rules:{coins:'交易'} }] };
+ const state={ run: [{ id: "coins", type:'number', value:3, description:'金币', rules:{coins:'交易'} }] };
  assert.deepEqual(openingStateRows(state, [{id: 'coins', value: 0}]),[{name:'coins',value:0,overridden:true}]);
- assert.equal(state.message[0].value,3);
+ assert.equal(state.run[0].value,3);
  assert.throws(()=>openingStateRows(state, [{id: 'unknown', value: 1}]),/STATE_NOT_FOUND/);
 });
 

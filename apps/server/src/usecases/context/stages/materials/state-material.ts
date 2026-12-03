@@ -17,7 +17,7 @@ function stateRecord(field: StateDefinition, snapshot: StateViews[keyof StateVie
 
 export type PreparedState = ReturnType<typeof prepareStateMaterial>;
 
-/** Project declared roots once at the captured tip, before evaluating history candidates. */
+/** Project declared roots once from the captured run snapshot, before evaluating history candidates. */
 export function prepareStateMaterial(world: World, snapshots: StateViews, userCharacterId: string) {
   const characters = world.characters as unknown as WorldCard['data']['characters'];
   const user = characters.find(character => character.id === userCharacterId && character.user_selectable);
@@ -31,10 +31,10 @@ export function prepareStateMaterial(world: World, snapshots: StateViews, userCh
   }
   const project = (scope: StateScope) => (definition?.[scope] ?? []).map(field =>
     stateRecord(field, snapshots[scope], user.name));
-  const records = { global: project('global'), session: project('session'), message: project('message') };
+  const records = { global: project('global'), session: project('session'), run: project('run') };
   const values = (scope: StateScope) => Object.fromEntries(records[scope]
     .flatMap(row => row.value === undefined ? [] : [[row.id, row.value] as const]));
-  const views: StateViews = { global: values('global'), session: values('session'), message: values('message') };
-  const messageRootsWithValue = records.message.filter(row => row.value !== undefined).map(row => row.id);
-  return { userName: user.name, views, records, messageRootsWithValue };
+  const views: StateViews = { global: values('global'), session: values('session'), run: values('run') };
+  const runRootsWithValue = records.run.filter(row => row.value !== undefined).map(row => row.id);
+  return { userName: user.name, views, records, runRootsWithValue };
 }

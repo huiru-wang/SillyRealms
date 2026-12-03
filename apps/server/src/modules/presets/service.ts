@@ -71,7 +71,7 @@ export class PresetService {
 
   ensureBuiltins(): string {
     const legacy = this.#repository.firstLegacyPresetId();
-    if (legacy) throw new Error('预设 ' + legacy + ' 的配置版本不受支持，当前需要 schemaVersion 4。');
+    if (legacy) throw new Error('预设 ' + legacy + ' 的配置版本不受支持，当前需要 schemaVersion 5。');
     for (const [id, { file, value }] of this.#templates) {
       try {
         this.installDocument(value, id);

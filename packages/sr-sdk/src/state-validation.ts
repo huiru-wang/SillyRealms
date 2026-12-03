@@ -1,6 +1,6 @@
 /** Browser-safe state validation shared by authoring and the server. */
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
-export type StateScope = 'global' | 'session' | 'message';
+export type StateScope = 'global' | 'session' | 'run';
 export type StateDefinition = {
   type: 'string' | 'number' | 'boolean' | 'json';
   id: string;
@@ -32,7 +32,7 @@ export class StateValidationError extends Error {
   readonly rulePath?: string;
   readonly details: StateDiagnostic;
 
-  constructor(code: StateValidationCode, scope: StateScope = 'message', path = '', rulePath?: string) {
+  constructor(code: StateValidationCode, scope: StateScope = 'run', path = '', rulePath?: string) {
     super(code + ': ' + scope + (path ? '.' + path : ''));
     this.name = 'StateValidationError';
     this.code = code;
@@ -46,7 +46,7 @@ export class StateValidationError extends Error {
 export const STATE_MAX_BYTES = 1024 * 1024;
 export const STATE_MAX_DEPTH = 32;
 const unsafeKeys = new Set(['__proto__', 'prototype', 'constructor']);
-const scopes: readonly StateScope[] = ['global', 'session', 'message'];
+const scopes: readonly StateScope[] = ['global', 'session', 'run'];
 const encoder = new TextEncoder();
 
 export function isSafeStateKey(key: string): boolean {
@@ -99,7 +99,7 @@ function checkJson(value: unknown, depth: number, scope: StateScope, path: strin
 }
 
 /** Root depth is zero; each object property or array element adds one level. */
-export function validateStateJson(value: unknown, depth = 0, scope: StateScope = 'message', path = ''): asserts value is Json {
+export function validateStateJson(value: unknown, depth = 0, scope: StateScope = 'run', path = ''): asserts value is Json {
   checkJson(value, depth, scope, path);
 }
 
@@ -130,7 +130,7 @@ function checkRules(root: string, rules: unknown, scope: StateScope): asserts ru
 }
 
 /** Validate the complete root after every replacement, never just the submitted leaf. */
-export function validateStateValue(definition: StateDefinition, value: unknown, root: string, scope: StateScope = 'message'): asserts value is Json {
+export function validateStateValue(definition: StateDefinition, value: unknown, root: string, scope: StateScope = 'run'): asserts value is Json {
   if (!isSafeStateKey(root)) fail('INVALID_STATE_KEY', scope, root);
   checkJson(value, 0, scope, root);
   if (!['string', 'number', 'boolean', 'json'].includes(definition.type)) fail('INVALID_STATE_TYPE', scope, root);
@@ -142,7 +142,7 @@ export function validateStateValue(definition: StateDefinition, value: unknown, 
   checkSize(value, scope, root);
 }
 
-export function validateStateDefinition(root: string, definition: unknown, scope: StateScope = 'message',
+export function validateStateDefinition(root: string, definition: unknown, scope: StateScope = 'run',
   source: 'author' | 'stored' = 'author'): asserts definition is StateDefinition {
   if (!isSafeStateKey(root)) fail('INVALID_STATE_KEY', scope, root);
   if (!isRecord(definition) || definition.id !== root) fail('INVALID_STATE', scope, root);
@@ -163,8 +163,8 @@ export function validateStateDefinition(root: string, definition: unknown, scope
 }
 
 export function validateStateSchema(value: unknown, source: 'author' | 'stored' = 'author'): asserts value is StateSchema {
-  if (!isRecord(value)) fail('INVALID_STATE', 'message', 'state');
-  strictKeys(value, scopes, 'message', 'state');
+  if (!isRecord(value)) fail('INVALID_STATE', 'run', 'state');
+  strictKeys(value, scopes, 'run', 'state');
   for (const scope of scopes) {
     if (!Object.hasOwn(value, scope)) continue;
     const definitions = value[scope];
@@ -178,21 +178,21 @@ export function validateStateSchema(value: unknown, source: 'author' | 'stored' 
       validateStateDefinition(definition.id, definition, scope, source);
     }
   }
-  checkSize(value, 'message', 'state');
+  checkSize(value, 'run', 'state');
 }
 
 export function validateStateItems(items: unknown): asserts items is StateItem[] {
-  if (!Array.isArray(items)) fail('INVALID_STATE_VALUE', 'message', 'state');
+  if (!Array.isArray(items)) fail('INVALID_STATE_VALUE', 'run', 'state');
   const seen = new Set<string>();
   for (const [i, item] of items.entries()) {
     const path = 'state[' + i + ']';
-    if (!isRecord(item)) fail('INVALID_STATE_VALUE', 'message', path);
-    strictKeys(item, ['id', 'value'], 'message', path);
-    if (typeof item.id !== 'string' || !isSafeStateKey(item.id)) fail('INVALID_STATE_KEY', 'message', path + '.id');
-    if (seen.has(item.id)) fail('STATE_SCHEMA_MISMATCH', 'message', path + '.id: ' + item.id);
-    if (!Object.hasOwn(item, 'value')) fail('STATE_VALUE_REQUIRED', 'message', path);
-    validateStateJson(item.value, 0, 'message', item.id);
-    checkSize(item.value, 'message', item.id);
+    if (!isRecord(item)) fail('INVALID_STATE_VALUE', 'run', path);
+    strictKeys(item, ['id', 'value'], 'run', path);
+    if (typeof item.id !== 'string' || !isSafeStateKey(item.id)) fail('INVALID_STATE_KEY', 'run', path + '.id');
+    if (seen.has(item.id)) fail('STATE_SCHEMA_MISMATCH', 'run', path + '.id: ' + item.id);
+    if (!Object.hasOwn(item, 'value')) fail('STATE_VALUE_REQUIRED', 'run', path);
+    validateStateJson(item.value, 0, 'run', item.id);
+    checkSize(item.value, 'run', item.id);
     seen.add(item.id);
   }
 }
@@ -204,7 +204,7 @@ export function openingStateOverrides(definitions: readonly StateDefinition[], o
     const byId = new Map(definitions.map(field => [field.id, field]));
     for (const { id, value } of overrides) {
       const field = byId.get(id);
-      if (!field) fail('STATE_NOT_FOUND', 'message', id);
+      if (!field) fail('STATE_NOT_FOUND', 'run', id);
       validateStateValue(field, value, id);
       values.set(id, value);
     }

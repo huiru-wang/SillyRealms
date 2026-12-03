@@ -60,18 +60,18 @@ export function useSRStateAPI() {
   return useRuntime().state;
 }
 const noWatch = () => () => {};
-export function useSRState(path: string, target: Target = { scope: 'message' }) {
+export function useSRState(path: string, target: Target = { scope: 'run' }) {
   const runtime = useContext(RuntimeContext),
     world = useSRWorld();
   const { scope } = target,
-    entryId = target.scope === 'message' ? target.entryId : undefined;
+    runId = target.scope === 'run' ? target.runId : undefined;
   if (!runtime && scope !== 'global') throw Error('STATE_SCOPE_NOT_ALLOWED');
   const identity = useSyncExternalStore(runtime?.watch ?? noWatch, () =>
     runtime
       ? JSON.stringify([
           runtime.connected,
           runtime.stateRevision,
-          scope === 'message' && !entryId ? runtime.tip : null,
+          scope === 'run' && !runId ? runtime.latestRunId : null,
         ])
       : ''
   );
@@ -81,7 +81,7 @@ export function useSRState(path: string, target: Target = { scope: 'message' }) 
     value: undefined,
   });
   const pending = useRef<AbortController | null>(null);
-  const owner: Target = useMemo(() => (scope === 'message' ? { scope, entryId } : { scope }), [scope, entryId]);
+  const owner: Target = useMemo(() => (scope === 'run' ? { scope, runId } : { scope }), [scope, runId]);
   const refresh = useCallback(async () => {
     pending.current?.abort();
     const read = new AbortController();

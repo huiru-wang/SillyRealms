@@ -6,9 +6,9 @@ Server 在现有会话上提供按预设整理上下文、可选一次摘要调�
 
 现有 Web 运行页的实现见 [运行接入](web-runtime.md)。前端直接消费 Run 查询与原生会话事件。Server 处理正文尾部的状态 JSONL、行动建议数组和独立角色立绘 JSONL 快照；执行状态保存在 runs，独占启动时收尾遗留活动轮。SSE 传递实时输出。
 
-会话创建由独立 create-session 用例完成开局选择、{{user.name}} 替换、session/message 初始状态和首条 assistant 消息的一次事务保存，只发 session.created。首条消息是普通 run 分组的一部分，不分类；其正文参与后续历史，状态被后继继承。服务端按应用开局覆盖后的 message 快照逐根写入 Run.capabilities.stateUpdate.updates，每行保存成功状态、根路径及完整值。有更新时状态为 success，空快照为 no_updates。行动建议保存为 no_suggestions 和空数组，模型请求计数为零。开局不自动创建持久立绘结果。
+会话创建由独立 create-session 用例完成开局选择、{{user.name}} 替换、session/run 初始状态和首条 assistant 消息的一次事务保存，只发 session.created。首条消息是普通 run 分组的一部分，不分类；其正文参与后续历史，新轮受理时复制开场轮的状态。服务端按应用开局覆盖后的 run 快照逐根写入 Run.capabilities.stateUpdate.updates，每行保存成功状态、根路径及完整值。有更新时状态为 success，空快照为 no_updates。行动建议保存为 no_suggestions 和空数组，模型请求计数为零。开局不自动创建持久立绘结果。
 
-状态 HTTP 通过 POST /state/query 和 POST /state/update 按正文定位目标。叙事后处理只更新已声明消息根下已有的 message 路径，不向模型开放 global/session 写入；公共字段更新的缺失路径忽略语义保持不变。state.changed 保持 `{path,scope,value}` 契约，在成功提交实际变化后发布；message 事件表示当前 tip 的有效继承视图。叙事有变化时保存完整助手状态快照，无变化时继续 null 继承；内部 getViews/evaluateWhen 服务于叙事上下文。具体写入与读取语义见 [状态接口](server-http.md#状态接口)。调用方通过查询和已提交事件同步有效值。
+状态 HTTP 通过 POST /state/query 和 POST /state/update 按正文定位目标。叙事后处理只更新已声明轮次根下已有路径，不向模型开放 global/session 写入；公共字段更新的缺失路径忽略语义保持不变。state.changed 保持 `{path,scope,value}` 契约，在成功提交实际变化后发布；run 事件反映最新轮次的有效值。成功结算有净变化时写回本轮完整快照，其余情况保留受理时的快照；内部 getViews/evaluateWhen 服务于叙事上下文。具体写入与读取语义见 [状态接口](server-http.md#状态接口)。调用方通过查询和已提交事件同步有效值。
 
 | 位置 | 职责 |
 | --- | --- |
@@ -18,7 +18,7 @@ Server 在现有会话上提供按预设整理上下文、可选一次摘要调�
 | `src/usecases/narrative/regenerate.ts` | 最新目标校验、删除及清除终态事务、提交后删除与状态回执 |
 | `src/usecases/narrative/execute.ts` | 等待上下文结果、主模型及后处理、助手与状态保存、通知和总 usage/终态 |
 | `src/usecases/context/index.ts` | prepareContext 唯一公开入口及显式公开类型 |
-| `src/usecases/context/capture.ts` | 首次异步等待前通过公开 Service 冻结 session 当前消息、实际 tip 状态及配置 |
+| `src/usecases/context/capture.ts` | 首次异步等待前通过公开 Service 冻结 session 当前消息、当前轮次状态及配置 |
 | `src/usecases/context/prepare.ts` | 会话上下文阶段编排、成功摘要保存、准备结果与已提交回执 |
 | `src/usecases/context/candidate.ts` | 将历史投影、材料选择和真实消息编译组合为候选评估函数 |
 | `src/usecases/context/capabilities.ts` | 同条件选择能力节点、模型目录及历史旁注来源 |
@@ -58,13 +58,13 @@ pi-ai 1.5.0 的 OpenAI 兼容适配器在模型及思考档位默认值之后合
 
 1. HTTP 检查来源、真实会话和可选访问权限。用例检查输入非空白、expectedTipEntryId、同会话并发和停机状态；拒绝的请求不追加消息。
 2. 首次 await 前占用当前会话，生成 runId、userEntryId、assistantEntryId。running Run 与 complete 用户消息同时写入，追加到请求指定的前驱；写入失败则不受理、不调用模型。
-3. 用户保存后仅传 sessionId 及执行控制参数调用 prepareContext；其同步部分在首次异步等待前捕获 session 当前领域快照。Context 自行识别末尾用户消息并映射 user.input，message 状态从实际 tip 读取；普通发送保存的用户 state=null，继续继承此前状态。上下文准备失败作为本轮执行错误处理，已经保存的用户消息保留。
+3. 用户保存后仅传 sessionId 及执行控制参数调用 prepareContext；其同步部分在首次异步等待前捕获 session 当前领域快照。Context 自行识别末尾用户消息并映射 user.input，状态读取本轮受理时从直接前驱复制的快照。上下文准备失败作为本轮执行错误处理，已经保存的用户消息保留。
 4. 返回 202 及受理标识、已保存的 userMessage，发布携带同一用户消息的 run.created；客户端可按 HTTP 响应立即展示，SSE 按消息 ID 确认或补偿。后续上下文准备包括模型预算、候选评估、顺序检查和可选一次摘要。context 编排器独立保存成功摘要并回传准备结果、后续父节点和摘要回执；外层取得可用请求后调用正文模型。摘要进度必须在 run.created 后，保存成功后才发布 run.summarized。尚未取得模型配置时 provider/model 为 null。
 5. 模型 content 经流式分离后映射为 run.delta，能力块保持隐藏；公开 reasoning 和工具参数继续独立累积。最终模型快照重新分离，干净 snapshot 权威替换公开内容，不要求与之前 delta 拼接完全一致。没有增量时也可输出最终快照。
 6. 模型结束、错误、输出不完整或停止都进入保存步骤。仅正常 stop、无工具请求且干净正文有效时执行后处理，分别记录能力结果并准备 message 状态候选。助手正文、output、state 和 metrics 同步事务保存；部分助手保存公开内容但不生成 output。parentId 为成功 compaction ID，没有摘要时为 userEntryId；完全没有公开内容时不造空助手。
 7. 同一结算事务写入 Run 终态、主请求计量及能力结果。解锁后依序发布有效状态、建议、立绘、run.usage 和终态。停止原因与 Run.stopReason 完全一致。
 
-同会话同时只允许一轮，冲突返回 RUN_ALREADY_ACTIVE/409，不排队；不同会话独立执行。services.ts 装配的 RuntimeCache 在全应用共享，用户保存前加锁，覆盖摘要、正文、后处理和结算；失败/取消/关闭均释放。会话编辑、删除、手工追加、正文/扩展/计量/结束结果写入返回 SESSION_WRITE_LOCKED/409；session/message 状态写入及该世界任意 run 活跃时的 global 状态写入返回 STATE_WRITE_LOCKED/409，空更新批次和同值也不例外。内部本轮持有者令牌只授权消息、摘要和结束结果落库，不向外部事件订阅者传播。结算完成、通知之前解锁，finally 按对象身份幂等释放，避免覆盖新 run。active Map 仅保留停止/查询所需的执行句柄；读取、SSE、stop 不受写锁影响。不提供多进程锁或可恢复任务存储。
+同会话同时只允许一轮，冲突返回 RUN_ALREADY_ACTIVE/409，不排队；不同会话独立执行。services.ts 装配的 RuntimeCache 在全应用共享，用户保存前加锁，覆盖摘要、正文、后处理和结算；失败/取消/关闭均释放。会话编辑、删除、手工追加、正文/扩展/计量/结束结果写入返回 SESSION_WRITE_LOCKED/409；session/run 状态写入及该世界任意 run 活跃时的 global 状态写入返回 STATE_WRITE_LOCKED/409，空更新批次和同值也不例外。内部本轮持有者令牌只授权消息、摘要和结束结果落库，不向外部事件订阅者传播。结算完成、通知之前解锁，finally 按对象身份幂等释放，避免覆盖新 run。active Map 仅保留停止/查询所需的执行句柄；读取、SSE、stop 不受写锁影响。不提供多进程锁或可恢复任务存储。
 
 run.completed 要求模型正常 done、finishReason=stop、无工具请求、正文非空且助手写入成功。叙事正文请求因 length 截断时按 output_limit_reached 结束，舞台提示调高当前预设的「最大输出长度」。deferred 或缺少终态仍按 output_incomplete 结束；工具请求按 tool_execution_unsupported 结束；只有 reasoning 的正常结果仍保留但不视为完整正文回答。SDK 最终结果可以修正增量，明确的 snapshot 使用替换语义。模型消息 finish 与 run 持久化成功分开：生成正常而保存失败，最终仍为 run.stopped。
 
@@ -72,7 +72,7 @@ run.completed 要求模型正常 done、finishReason=stop、无工具请求、�
 
 ## 消息与计量
 
-SQLite v16 使用 runs 和 entries。每次发送先预留 assistantEntryId。Run 保存执行状态、终止原因、分页键、时间、能力和请求指标。entry 维护轮次归属、父链、正文和有效消息状态。用户与开场消息完整性为 complete，助手可为 complete 或 partial，摘要的 status 为 null。
+SQLite v24 使用 runs 和 entries。每次发送先预留 assistantEntryId。Run 保存执行状态、终止原因、分页键、时间、能力和请求指标。Run 保存完整轮次状态。entry 维护轮次归属、父链和正文。用户与开场消息完整性为 complete，助手可为 complete 或 partial，摘要的 status 为 null。
 
 开场 Run 直接完成。正常发送的写入顺序为用户、可选摘要、可选助手。助手可以只有公开思考或工具片段。中断且没有公开内容时，预留的助手 ID 仍属于本次执行，详情只显示用户。
 
@@ -82,9 +82,9 @@ SQLite v16 使用 runs 和 entries。每次发送先预留 assistantEntryId。Ru
 
 世界、玩家身份和预设来自会话的 worldId、userCharacterId 和 runtimeConfig.narrativePresetId。每次提交或重新生成优先取会话的 apiModelConfigId，空值取当前叙事预设绑定。本轮摘要、主请求与计量使用当轮捕获的模型配置；输出语言另取应用设置 locale。快照在凭据或模型异步等待前完成，本轮不受后续配置、语言或消息内容编辑影响。
 
-只接受合法的 user/assistant 历史消息，payload.message 的角色须与 entry.role 一致，content 为文本、timestamp 为有效非负数。兼容原来的纯正文 payload；reasoning/tool_calls 不进入正文投影、材料关键词扫描或模型提示词。compaction 独立于普通正文投影；rolling_summary 从新到旧查找覆盖边界与 sourceHash 有效的摘要，忽略无合法元数据、来源被修改或覆盖受保护末轮的摘要；无有效摘要时回到完整原文。实际 tip 为 null 或没有继承消息快照时，message 视图为空；叙事提交不重复初始化 opening，新会话已由创建用例保存首条消息及状态。
+只接受合法的 user/assistant 历史消息，payload.message 的角色须与 entry.role 一致，content 为文本、timestamp 为有效非负数。兼容原来的纯正文 payload；reasoning/tool_calls 不进入正文投影、材料关键词扫描或模型提示词。compaction 独立于普通正文投影；rolling_summary 从新到旧查找覆盖边界与 sourceHash 有效的摘要，忽略无合法元数据、来源被修改或覆盖受保护末轮的摘要；无有效摘要时回到完整原文。没有 Run 或 Run 快照为空时，run 视图为空；叙事提交不重复初始化 opening，新会话已由创建用例保存首条消息及状态。
 
-角色与世界书保留 load.mode、keywords、keyword_logic、exclude_keywords、when 及 order 语义。角色通过 load.mode=never 禁用；世界书条目还支持 enabled=false。角色卡协议没有角色 enabled 字段，导入不会保留该字段。匹配区分大小写，扫描本次保留的历史叙事、有效摘要与当前输入；每个裁剪候选重新激活材料，不假定 token 估算随裁剪单调递减。用户系统指令块不用于触发关键词。when 通过 StateService 对已捕获的 global/session/message 视图进行受限 AST 求值，不执行任意 JavaScript，也不写状态。
+角色与世界书保留 load.mode、keywords、keyword_logic、exclude_keywords、when 及 order 语义。角色通过 load.mode=never 禁用；世界书条目还支持 enabled=false。角色卡协议没有角色 enabled 字段，导入不会保留该字段。匹配区分大小写，扫描本次保留的历史叙事、有效摘要与当前输入；每个裁剪候选重新激活材料，不假定 token 估算随裁剪单调递减。用户系统指令块不用于触发关键词。when 通过 StateService 对已捕获的 global/session/run 视图进行受限 AST 求值，不执行任意 JavaScript，也不写状态。
 
 预设按节点顺序编译。两类预设遍历到唯一的 context 节点时先插入采用的摘要（system），再按时间正序插入原角色消息。空窗口不生成消息。叙事将待回应的尾部普通 user 移至 user.input，尾部 compaction 不影响这项判定。尾部为 assistant 或会话为空时跳过 userInput 节点。帮答保留已提交用户消息并独立发送草稿任务。
 
@@ -92,7 +92,7 @@ SQLite v16 使用 runs 和 entries。每次发送先预留 assistantEntryId。Ru
 
 stateUpdate、actionSuggestions、characterSprite 与自定义节点均按 config.nodes 顺序渲染。各提示词节点按指定角色独立生成消息。运行时按已保存节点的启停状态确定历史旁注与写授权。可见输出协议写在各能力节点的提示词中，空提示词不产生消息；模板编译失败明确报错，无默认回退。默认正文来自发行模板或用户显式恢复默认。main 使用遵守本轮实际构建能力的通用措辞。
 
-worldState 位于 context 前，按预设提示词渲染。标准预设默认输出全部 message 记录和可选规则，空域输出 []。每次请求按卡上顺序构建三域记录，缺失快照值时省略 value。启用 stateUpdate 后，模型可更新有当前值的已声明 message 根，与提示词实际展示哪些状态无关。卡中任一域有声明且开启状态更新时，最近两条可见助手消息保留历史更新旁注。关闭或移除更新节点时，写授权为空，模型自行输出的更新仍逐行记录拒写结果。
+worldState 位于 context 前，按预设提示词渲染。标准预设默认输出全部 run 记录和可选规则，空域输出 []。每次请求按卡上顺序构建三域记录，缺失快照值时省略 value。启用 stateUpdate 后，模型可更新有当前值的已声明 run 根，与提示词实际展示哪些状态无关。卡中任一域有声明且开启状态更新时，最近两条可见助手消息保留历史更新旁注。关闭或移除更新节点时，写授权为空，模型自行输出的更新仍逐行记录拒写结果。
 
 两类预设从捕获的世界卡构造同一份角色名册。每个裁剪候选按自己的输入、历史、摘要计算 load。角色按 order 排序，同值按卡顺序排列。模型读取整项或 prompt 时才求值该角色正文，同候选复用结果。叙事从 resources 按 type 与 characterId 选择立绘的 id 和 prompt，独立于正文激活和能力启停。叙事在首次异步等待前另行捕获含 asset 的完整素材目录，用于校验实际输出、保存当时资源。历史立绘旁注只随启用的立绘能力及可用素材加载，只发送原消息已结算且与捕获目录的角色、资源 ID 和 asset 完全一致的条目。两个预设的读取示例见[预设创作](../creator/presets-and-models.md)。
 
@@ -112,7 +112,7 @@ worldState 位于 context 前，按预设提示词渲染。标准预设默认输
 
 ### 唯一上下文入口
 
-调用方只使用 context/index.ts 的 prepareContext(dependencies, input) 和显式公开类型，不读取内部 capture、candidate、lib 或 stages。业务输入只有 sessionId；signal、可选 writePermit/onProgress 属于执行控制。入口不接收 kind、runId、userEntryId、previousTipEntryId 或 inputText，不判断调用来源，也不保存用户消息。准备结果包含最终模型请求、获准更新的消息状态根、后续 parentEntryId、已提交摘要回执和准备失败信息；摘要草稿不会交给外层叙事保存。context 编排器经公开 Service 完成摘要持久化，外层负责主调用、run 事件及终态。
+调用方只使用 context/index.ts 的 prepareContext(dependencies, input) 和显式公开类型，不读取内部 capture、candidate、lib 或 stages。业务输入只有 sessionId；signal、可选 writePermit/onProgress 属于执行控制。入口不接收 kind、runId、userEntryId、previousTipEntryId 或 inputText，不判断调用来源，也不保存用户消息。准备结果包含最终模型请求、获准更新的轮次状态根、后续 parentEntryId、已提交摘要回执和准备失败信息；摘要草稿不会交给外层叙事保存。context 编排器经公开 Service 完成摘要持久化，外层负责主调用、run 事件及终态。
 
 compact 阶段通过候选评估函数重复选择材料、组装最终消息和估算，不把阶段固定为各执行一次的流水线。每个候选都从捕获的干净输入重建；真实摘要复核失败时仍返回成功摘要草稿，保存后将摘要回执与失败一起交还，避免丢失已成功摘要的父链和计量。摘要端口不依赖叙事模型调用适配、正文分离或 SSE。
 
@@ -158,7 +158,7 @@ model-notes 构建按 entryId 关联的独立内存数据，历史正文始终�
 }
 ```
 
-sourceHash 为覆盖前缀内全部 message 的 id/seq/runId/role/content 规范化 JSON 的 SHA-256，排除 state、metrics、时间戳、compaction 和动态模型旁注；覆盖到完整 run 边界。用于摘要复用时识别历史编辑，保存前也比较完整捕获消息的同规则指纹；不是请求指纹或恢复机制。首次存储 summary 时，coverage 是全部覆盖范围而非仅本次新增前缀。状态仍读取实际 tip 的有效继承视图，不从摘要重建。
+sourceHash 为覆盖前缀内全部 message 的 id/seq/runId/role/content 规范化 JSON 的 SHA-256，排除 state、metrics、时间戳、compaction 和动态模型旁注；覆盖到完整 run 边界。用于摘要复用时识别历史编辑，保存前也比较完整捕获消息的同规则指纹；不是请求指纹或恢复机制。首次存储 summary 时，coverage 是全部覆盖范围而非仅本次新增前缀。状态直接读取最新轮快照，不从摘要重建。
 
 成功摘要与 runs.metrics_json.summaries[摘要 ID] 同事务提交。失败或取消的摘要调用没有持久回执。主请求写入 main，即使只保存了用户消息也可记录本次用量。
 
@@ -201,7 +201,7 @@ maxOutputTokens 交给 pi 既有预算映射，供应商实际输出参数可能
 
 ### 状态更新
 
-state_update 为 JSONL，每个非空物理行一个完整对象，兼容单行标签包单对象。不接受外围数组，一条更新不能跨物理行。每行独立解析、校验、规范化并接受候选；失败不改变该行前的候选，保留其他成功行和非目标状态。仅 message scope、获准更新的根及已有路径；value 完整替换，同值也成功，实际未变不发布事件。
+state_update 为 JSONL，每个非空物理行一个完整对象，兼容单行标签包单对象。不接受外围数组，一条更新不能跨物理行。每行独立解析、校验、规范化并接受候选；失败不改变该行前的候选，保留其他成功行和非目标状态。仅 run scope、获准更新的根及已有路径；value 完整替换，同值也成功，实际未变不发布事件。
 
 | 整体 status | 含义 |
 | --- | --- |
@@ -323,7 +323,7 @@ API Key、鉴权 header、明确凭据字段及模型错误中的已知密钥值
 
 玩家点击后，服务端按会话内最大的 page_key 选择 Run，并在写许可与重置事务内复核。另一窗口已完成新一轮时，重跑新一轮。空会话、作者开场及仍在执行的轮次均不能重跑。普通轮即使没有产出，也保留原 runId、分页位置、创建时间和 user prompt，重新捕获配置并走常规上下文构建、压缩、生成与结算。
 
-事务删除本轮旧助手输出，以及首条输出之后的本轮摘要和对应计量。首条输出前提交的摘要继续参与正常上下文复用。事务修复父链与 tip，重置能力和主请求计量，为新执行预约 assistantEntryId。受理失败整体回滚。受理后执行失败则按本次实际输出结算。删除通知和实际状态变化先于 run.created，停止和结算按当前执行身份校验。
+事务删除本轮旧助手输出，以及首条输出之后的本轮摘要和对应计量。首条输出前提交的摘要继续参与正常上下文复用。事务修复父链与 tip，从该轮直接前驱复制完整状态快照，重置能力和主请求计量，为新执行预约 assistantEntryId。受理失败整体回滚。受理后执行失败则按本次实际输出结算。删除通知和实际状态变化先于 run.created，停止和结算按当前执行身份校验。
 
 ## AI 帮答与会话锁
 

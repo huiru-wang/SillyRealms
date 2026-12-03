@@ -32,7 +32,7 @@ const publication = (version: string) => ({
 });
 function card(version: string) {
   const value = worldCardFixture();
-  return { ...value, spec_version: '0.4', data: { ...value.data, publication: publication(version),
+  return { ...value, spec_version: '0.5', data: { ...value.data, publication: publication(version),
     cover: 'sr-asset://assets/scene.txt',
     characters: value.data.characters.map(character => ({ ...character, prompt: 'Prompt ' + version })),
   } };
@@ -46,7 +46,7 @@ const downloads = {
 };
 function record(version: string): WorldReleaseRecord {
   const input = artifacts.get(version)!;
-  return { version, title: 'Title ' + version, published_at: publishedAt, notes: 'Release ' + version, spec_version: '0.4',
+  return { version, title: 'Title ' + version, published_at: publishedAt, notes: 'Release ' + version, spec_version: '0.5',
     artifact: { format: 'zip', url: 'https://cdn.example/' + version + '.zip',
       sha256: createHash('sha256').update(input.bytes).digest('hex'), size_bytes: input.bytes.length } };
 }
@@ -130,7 +130,7 @@ describe('world update HTTP projection', () => {
   it('applies an exact version through the public path and returns publication plus the installed detail', async () => {
     await data(await post('/versions/refresh'));
     const result = await data<{ item: Record<string, unknown> }>(await post('/apply-version', applyBody()));
-    expect(result.item).toMatchObject({ id: world.id, revision: world.revision + 1, specVersion: '0.4',
+    expect(result.item).toMatchObject({ id: world.id, revision: world.revision + 1, specVersion: '0.5',
       publication: publication('2.0.0'), currentVersion: '2.0.0', latestVersion: '2.0.0', updateStatus: 'ready',
       characters: [{ id: 'traveler', prompt: 'Prompt 2.0.0' }], openings: card('2.0.0').data.openings });
     expect(result.item).not.toHaveProperty('state');

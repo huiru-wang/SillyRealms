@@ -28,7 +28,7 @@ export function seedMessage(services: Services, sessionId: string, input: Fixtur
   const previous = tip ? sessions.getEntry(sessionId, tip) : null;
   const message = input.payload.message;
   const timestamp = input.timestamp ?? (message && typeof message === 'object' && !Array.isArray(message) ? Number(message.timestamp) : Date.now());
-  const entry = { id, parentId, timestamp, payload: input.payload, state: input.state ?? null };
+  const entry = { id, parentId, timestamp, payload: input.payload };
   if (input.type === 'compaction') {
     if (!previous) throw new Error('A fixture summary requires a parent');
     return sessions.appendSummary(sessionId, { id, parentId: previous.id, runId: previous.runId, text: String(input.payload.summary),
@@ -36,7 +36,7 @@ export function seedMessage(services: Services, sessionId: string, input: Fixtur
       sourceHash: input.extData?.summary?.sourceHash ?? '0'.repeat(64), metrics: null });
   }
   if (input.role === 'assistant' && !tip) {
-    sessions.createOpening(sessionId, input.runId, entry, output);
+    sessions.createOpening(sessionId, input.runId, entry, output, input.state ?? []);
   } else {
     const retry = previous?.role === 'user' && previous.runId === input.runId && input.role === 'assistant';
     const runId = input.runId;
@@ -52,10 +52,12 @@ export function seedMessage(services: Services, sessionId: string, input: Fixtur
         sessions.beginRun(sessionId, runId, assistantId, user, permit);
         if (input.role === 'user') {
           sessions.settleRun(sessionId, runId, assistantId, 'cancelled', null, null, null, permit);
+          cache.releaseRun(permit);
+          if (input.state !== undefined) sessions.setRunState(sessionId, runId, input.state);
           return sessions.getEntry(sessionId, id)!;
         }
       }
-      sessions.settleRun(sessionId, runId, id, null, { ...entry, parentId: sessions.require(sessionId).tipEntryId }, output, null, permit);
+      sessions.settleRun(sessionId, runId, id, null, { ...entry, parentId: sessions.require(sessionId).tipEntryId }, output, null, permit, undefined, input.state ?? undefined);
     } finally { cache.releaseRun(permit); }
   }
   return sessions.getEntry(sessionId, id)!;

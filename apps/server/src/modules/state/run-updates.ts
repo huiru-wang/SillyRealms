@@ -2,8 +2,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { StateValidationError } from '@sillyrealms/sdk/state-validation';
 import type { JsonValue } from '../../infrastructure/database/connection.js';
 import { parseStatePath, prepareStatePatch } from './patch.js';
-import { messageValues, replaceMessageValue } from './snapshot.js';
-import type { AcceptedMessageUpdate, MessageUpdateResult, PreparedMessageUpdates } from './types.js';
+import { runValues, replaceRunValue } from './snapshot.js';
+import type { AcceptedRunUpdate, RunUpdateResult, PreparedRunUpdates } from './types.js';
 
 function isUpdate(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -14,7 +14,7 @@ function isUpdate(value: unknown): value is Record<string, unknown> {
     && Object.keys(value).every(key => key === 'path' || key === 'value' || key === 'reason');
 }
 
-function rejected(error: unknown, path?: string): MessageUpdateResult {
+function rejected(error: unknown, path?: string): RunUpdateResult {
   if (!(error instanceof StateValidationError)) {
     return { status: 'processing_error', ...(path === undefined ? {} : { path }), errorCode: 'STATE_UPDATE_PROCESSING_FAILED' };
   }
@@ -29,11 +29,11 @@ function rejected(error: unknown, path?: string): MessageUpdateResult {
 }
 
 /** Candidate-only row isolation: no accepted row is published until normalization succeeds. */
-export function prepareMessageUpdates(
+export function prepareRunUpdates(
   inherited: JsonValue[] | null, definition: JsonValue | null,
   allowedRoots: readonly string[], input: readonly unknown[],
-): Omit<PreparedMessageUpdates, 'change'> {
-  const allowed = new Set(allowedRoots), updates: AcceptedMessageUpdate[] = [], results: MessageUpdateResult[] = [];
+): Omit<PreparedRunUpdates, 'change'> {
+  const allowed = new Set(allowedRoots), updates: AcceptedRunUpdate[] = [], results: RunUpdateResult[] = [];
   let snapshot = inherited;
   for (const row of input) {
     let path: string | undefined;
@@ -43,8 +43,8 @@ export function prepareMessageUpdates(
         continue;
       }
       const rowPath = row.path;
-      if (typeof rowPath !== 'string') throw new StateValidationError('INVALID_STATE_PATH', 'message');
-      const parts = parseStatePath(rowPath, 'message');
+      if (typeof rowPath !== 'string') throw new StateValidationError('INVALID_STATE_PATH', 'run');
+      const parts = parseStatePath(rowPath, 'run');
       path = rowPath;
       const reason = row.reason;
       if (Object.hasOwn(row, 'reason') && typeof reason !== 'string') {
@@ -52,16 +52,16 @@ export function prepareMessageUpdates(
         continue;
       }
       const root = parts[0]!;
-      if (!allowed.has(root)) throw new StateValidationError('STATE_ROOT_NOT_WRITABLE', 'message', path);
+      if (!allowed.has(root)) throw new StateValidationError('STATE_ROOT_NOT_WRITABLE', 'run', path);
       const value = row.value as JsonValue;
-      const prepared = prepareStatePatch(messageValues(snapshot, root), definition, 'message',
+      const prepared = prepareStatePatch(runValues(snapshot, root), definition, 'run',
         { path, value }, { requireExisting: true });
-      const accepted: AcceptedMessageUpdate = structuredClone({
+      const accepted: AcceptedRunUpdate = structuredClone({
         path, value,
         ...(reason === undefined ? {} : { reason: reason as string }),
       });
       const candidate = prepared.changed
-        ? replaceMessageValue(snapshot!, root, prepared.snapshot[root]!)
+        ? replaceRunValue(snapshot!, root, prepared.snapshot[root]!)
         : snapshot;
       // Rows that throw above do not mutate snapshot or the accepted output records.
       updates.push(accepted);

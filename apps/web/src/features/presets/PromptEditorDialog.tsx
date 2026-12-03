@@ -35,7 +35,7 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
     ["lorebook.entries.find(e => e.id === 'ferry')?.prompt", t('loreById')],
     ['yaml(state.global)', t('globalStateReadOnly')],
     ['yaml(state.session)', t('sessionStateReadOnly')],
-    ['yaml(state.message)', t('messageState')],
+    ['yaml(state.run)', t('runState')],
   ] as const;
   const [value, setValue] = useState(initialValue);
   const [discard, setDiscard] = useState(false);

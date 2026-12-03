@@ -6,8 +6,8 @@ const schema = scopes => Object.fromEntries(Object.entries(scopes).map(([scope, 
 const scalar = (key, type, initial) => ({type, value: initial, description: key + '的含义', rules: {[key]: '模型更新规则'}});
 
 test('state descriptions omit empty scopes and keep same-named roots independent', () => {
-  const groups = describeWorldState(schema({message: {clock: scalar('clock', 'string', '傍晚')}, session: {}, global: {clock: scalar('clock', 'number', 0)}}));
-  assert.deepEqual(groups.map(group => group.scope), ['global', 'message']);
+  const groups = describeWorldState(schema({run: {clock: scalar('clock', 'string', '傍晚')}, session: {}, global: {clock: scalar('clock', 'number', 0)}}));
+  assert.deepEqual(groups.map(group => group.scope), ['global', 'run']);
   assert.equal(groups[0].nodes[0].description, 'clock的含义');
   assert.equal(groups[0].nodes[0].container, false);
   assert.equal(Object.hasOwn(groups[0].nodes[0], 'initial'), false);
@@ -15,7 +15,7 @@ test('state descriptions omit empty scopes and keep same-named roots independent
 });
 
 test('declared nested fields remain discoverable with a null initial value and missing intermediate rules', () => {
-  const state = schema({message: {restaurant: {type: 'json', value: null, description: '根简介', rules: {
+  const state = schema({run: {restaurant: {type: 'json', value: null, description: '根简介', rules: {
     restaurant: '经营规则', 'restaurant.pantry.rice.quantity': '记录大米余量',
     'restaurant.pantry.rice.unit': '计量单位', 'restaurant.service': '营业阶段',
   }}}});
@@ -33,7 +33,7 @@ test('declared nested fields remain discoverable with a null initial value and m
 
 test('empty and populated arrays expose the same single element template', () => {
   const rules = {stock: '库存', 'stock[]': '每项食材', 'stock[].name': '食材名称', 'stock[].quantity': '余量'};
-  const describe = initial => describeWorldState(schema({message: {stock: {type: 'json', value: initial, description: '库存简介', rules}}}))[0].nodes[0];
+  const describe = initial => describeWorldState(schema({run: {stock: {type: 'json', value: initial, description: '库存简介', rules}}}))[0].nodes[0];
   const empty = describe([]), populated = describe([{name: '米', quantity: 4}, {name: '菜', quantity: 0}]);
   assert.deepEqual(empty.children[0].children.map(node => node.path), populated.children[0].children.map(node => node.path));
   assert.equal(empty.children[0].type, 'unknown');
@@ -45,7 +45,7 @@ test('empty and populated arrays expose the same single element template', () =>
 });
 
 test('nested arrays retain separate template levels and primitive element descriptions', () => {
-  const root = describeWorldState(schema({message: {grid: {type: 'json', value: [], description: '棋盘', rules: {
+  const root = describeWorldState(schema({run: {grid: {type: 'json', value: [], description: '棋盘', rules: {
     grid: '棋盘规则', 'grid[]': '行', 'grid[][]': '单元格含义',
   }}}}))[0].nodes[0];
   assert.equal(root.children[0].container, true);
@@ -61,13 +61,13 @@ test('empty objects and scalar JSON roots retain an expandable rule fallback', (
     assert.equal(node.description, '根规则');
     assert.deepEqual(node.children, []);
   }
-  const root = describeWorldState(schema({message: {data: {type: 'json', value: {empty: {}}, description: '简介', rules: {data: '根规则', 'data.empty': '空容器说明'}}}}))[0].nodes[0];
+  const root = describeWorldState(schema({run: {data: {type: 'json', value: {empty: {}}, description: '简介', rules: {data: '根规则', 'data.empty': '空容器说明'}}}}))[0].nodes[0];
   assert.equal(root.children[0].container, true);
 });
 
 test('schema validation precedes projection, including unsafe or unrelated rule paths', () => {
   for (const path of ['data.__proto__.x', 'other.child']) {
-    assert.throws(() => describeWorldState(schema({message: {data: {type: 'json', value: null, description: '简介', rules: {data: '根规则', [path]: '不合法'}}}})));
+    assert.throws(() => describeWorldState(schema({run: {data: {type: 'json', value: null, description: '简介', rules: {data: '根规则', [path]: '不合法'}}}})));
   }
 });
 
@@ -77,7 +77,7 @@ test('mobile drill-in starts at the third container level and desktop stays expa
 });
 test('JSON roots without rules keep their description and expose unannotated children', () => {
   const field = {type: 'json', value: {gold: 1}, description: '背包'};
-  const root = describeWorldState(schema({message: {bag: field}}))[0].nodes[0];
+  const root = describeWorldState(schema({run: {bag: field}}))[0].nodes[0];
   assert.equal(root.description, '背包');
   assert.equal(root.children[0].description, '');
 });

@@ -149,7 +149,7 @@ const publicationSchema = z.object({
   homepage: publicationUrl(['http:', 'https:']).optional(),
   update_url: publicationUrl(['https:'], true).optional(),
 }).strict();
-const schema=z.object({spec_version:z.literal('0.4'),data:z.object({
+const schema=z.object({spec_version:z.literal('0.5'),data:z.object({
   publication: publicationSchema,
   name:id,presentation:presentationSchema.optional(),tags:z.array(id).optional(),cover:z.string().optional(),
   characters,
@@ -173,7 +173,7 @@ function location(parts: PropertyKey[]): string {
 export function validateWorldStateDefinition(value: unknown): asserts value is StateSchema {
   try {
     validateStateSchema(value);
-    for (const scope of ['global', 'session', 'message'] as const) {
+    for (const scope of ['global', 'session', 'run'] as const) {
       for (const [index, definition] of (value[scope] ?? []).entries()) {
         const path = '$.data.state.' + scope + '[' + index + ']';
         if (invalidUserNameReference.test(definition.description)) throw new CardError(path + '.description', userNameReferenceHint);
@@ -233,7 +233,7 @@ export function validateCard(raw: unknown): WorldCard {
     });
     presentationReference(opening.presentation, path + '.presentation');
     if (!opening.state?.length) return;
-    try { openingStateOverrides(card.data.state?.message ?? [], opening.state); }
+    try { openingStateOverrides(card.data.state?.run ?? [], opening.state); }
     catch (error) { throw new CardError(path + '.state', error instanceof Error ? error.message : 'Invalid opening state'); }
   });
   card.data.message_render?.rules?.forEach((rule, index) => {

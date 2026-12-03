@@ -7,10 +7,10 @@ const signal=new AbortController().signal;
 test('bound proxy sends v15 identities, scopes, pagination and rejects unbound targets',async()=>{
   const calls=[];
   const host=sessionOperations('s','w',()=>flags,async(path,options)=>calls.push([path,options.body&&JSON.parse(options.body)]));
-  await host.dispatch('state.query',{target:{scope:'message',entryId:'a'},paths:[]},signal);
+  await host.dispatch('state.query',{target:{scope:'run',runId:'a'},paths:[]},signal);
   await host.dispatch('composer.regenerate',{},signal);
   await host.dispatch('runs.query',{limit:1,cursor:'abc'},signal);
-  assert.deepEqual(calls,[['v1/state/query',{scope:'message',sessionId:'s',entryId:'a',paths:[]}],['v1/sessions/s/narrative/runs/regenerate',undefined],['v1/sessions/s/narrative/runs?limit=1&cursor=abc',undefined]]);
+  assert.deepEqual(calls,[['v1/state/query',{scope:'run',sessionId:'s',runId:'a',paths:[]}],['v1/sessions/s/narrative/runs/regenerate',undefined],['v1/sessions/s/narrative/runs?limit=1&cursor=abc',undefined]]);
   for(const [name,data] of [['fetch',{}],['composer.regenerate',{runId:'old'}],['runs.query',{afterSeq:9}],['runs.get',{runId:'..'}],['state.query',{target:{scope:'global',worldId:'other'}}],['assist.stop',{requestId:'other'}]]){
     await assert.rejects(host.dispatch(name,data,signal));
   }

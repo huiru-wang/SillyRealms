@@ -63,7 +63,7 @@ beforeEach(async () => {
   services.models.create({ id: 'model', name: 'Model', providerId: model.providerId, modelId: model.modelId, credentialRef });
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
-    id: 'world', name: 'World', specVersion: '0.4', publication: worldPublication(), state: { day: 1 },
+    id: 'world', name: 'World', specVersion: '0.5', publication: worldPublication(), state: { day: 1 },
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
     openings: [{ id: 'start', name: 'Start', content: 'An unused opening' }],
   });
@@ -186,7 +186,7 @@ describe('unified narrative events and independent persistence', () => {
     expect(stream).not.toHaveBeenCalled();
     expect(resolveModel).not.toHaveBeenCalled();
     expect(texts()).toEqual(['玩家输入']);
-    expect(history()[0]).toMatchObject({ id: accepted.userEntryId, runId: accepted.runId, state: null, extData: {}, status: 'complete' });
+    expect(history()[0]).toMatchObject({ id: accepted.userEntryId, runId: accepted.runId, extData: {}, status: 'complete' });
     expect(accepted.userMessage).toEqual({
       id: accepted.userEntryId, status: 'complete', role: 'user', content: '玩家输入', timestamp: history()[0]!.timestamp,
     });
@@ -200,7 +200,7 @@ describe('unified narrative events and independent persistence', () => {
     expect(seen[0]).toMatchObject({ event: 'run.created', data: { messages: [accepted.userMessage] } });
     expect(texts()).toEqual(['玩家输入', '完整正文']);
     expect(history()[1]).toMatchObject({
-      parentId: accepted.userEntryId, state: null, extData: {}, status: 'complete',
+      parentId: accepted.userEntryId, extData: {}, status: 'complete',
       payload: { message: snapshot('完整正文') },
     });
     expect(services.sessions.getRun('session', accepted.runId).capabilities).toMatchObject({

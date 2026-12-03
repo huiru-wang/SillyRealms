@@ -6,7 +6,7 @@
 
 ## 首次准备
 
-保持既有源码布局：根 `world.json`、`components/` 和 `assets/`。卡格式固定为 `0.4`；先在 `data.publication` 填写下面的信息，再按[打包与分享](packaging.md)检查资源：
+保持既有源码布局：根 `world.json`、`components/` 和 `assets/`。卡格式固定为 `0.5`；先在 `data.publication` 填写下面的信息，再按[打包与分享](packaging.md)检查资源：
 
 ~~~json
 {
@@ -35,7 +35,7 @@ node -e "console.log(require('node:crypto').randomUUID())"
 
 `creator_notes` 写整个作品的玩法建议、限制与致谢，`release.notes` 写本次版本变化。两者分别展示，不进入叙事提示词。`homepage` 给人阅读，`update_url` 给程序读取。没有更新源的卡仍可普通分发，但玩家无法由卡内地址发现新版。
 
-`publication` 是固定 schema，不能塞入检查状态、自定义属性或完整发行目录；自定义作者扩展继续放在 `data.extensions`。所有世界卡均使用 0.4 并声明完整 publication；离线作品可以省略 update_url。旧格式或缺少 publication 在世界卡校验阶段返回 INVALID_WORLD_CARD，不从昵称、卡名或扩展版本自动推断身份。
+`publication` 是固定 schema，不能塞入检查状态、自定义属性或完整发行目录；自定义作者扩展继续放在 `data.extensions`。所有世界卡均使用 0.5 并声明完整 publication；离线作品可以省略 update_url。旧格式或缺少 publication 在世界卡校验阶段返回 INVALID_WORLD_CARD，不从昵称、卡名或扩展版本自动推断身份。
 
 ## 发版命令
 
@@ -56,7 +56,7 @@ pnpm world:release \
 
 | 参数 | 含义 |
 | --- | --- |
-| `--dir` | 已有且有效的 0.4 世界源码目录，必须声明固定作品身份和作者 |
+| `--dir` | 已有且有效的 0.5 世界源码目录，必须声明固定作品身份和作者 |
 | `--version` | 本次稳定发行版本，如 1.1.0、1.10.0；不能带 v、前导零或预发行后缀 |
 | `--notes` | 本版更新说明的 UTF-8 文件，可为空文件 |
 | `--artifact-url` | 上传后能直接下载这次 ZIP 的公开 HTTPS 地址 |
@@ -111,7 +111,7 @@ Server 每次成功启动后检查一轮；玩家也可以在详情主动“获�
 
 覆盖保留原 worldId、会话消息、运行状态及本地管理配置；作者内容、组件与资源换成目标版。已有会话会使用目标版的人物、世界书和舞台；回退不会回滚玩家剧情进度，也不会更换当前更新源。
 
-需要保持已有玩家角色与状态定义兼容。持续保留的 global 根集合和类型必须一致；已有会话时 session/message 根集合和类型也必须一致，数字范围只允许放宽。无会话时可修改 session/message 定义；rules、value 可以修改，但不会重置已保存运行值。删除已使用的角色、增删需保留的状态根、改变类型或收紧范围会被拒绝。JSON 内部路径及剧情语义不由此静态校验证明；较大玩法变化应明确建议玩家另行导入并新开会话。
+需要保持已有玩家角色与状态定义兼容。持续保留的 global 根集合和类型必须一致；已有会话时 session/run 根集合和类型也必须一致，数字范围只允许放宽。无会话时可修改 session/run 定义；rules、value 可以修改，但不会重置已保存运行值。删除已使用的角色、增删需保留的状态根、改变类型或收紧范围会被拒绝。JSON 内部路径及剧情语义不由此静态校验证明；较大玩法变化应明确建议玩家另行导入并新开会话。
 
 ## 常见问题
 

@@ -48,7 +48,7 @@ describe('preset HTTP operations', () => {
     services.settings.update({ defaultPresetId: preset.id });
     services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'm', credentialRef: 'ref' });
     const world = services.worlds.create({
-      id: 'world', name: '小饭馆', specVersion: '0.4', publication: worldPublication(), defaultPresetId: preset.id,
+      id: 'world', name: '小饭馆', specVersion: '0.5', publication: worldPublication(), defaultPresetId: preset.id,
       characters: [{ id: 'traveler', name: '掌柜', user_selectable: true }],
       openings: [{ id: 'opening', name: '开局', content: '开门' }],
     });
@@ -78,7 +78,7 @@ describe('preset HTTP operations', () => {
   it('reports world reply-assist references before allowing preset deletion', async () => {
     const reply = services.presets.create({ ...services.presets.getDefault('reply_assist'), name: 'World reply' });
     const world = services.worlds.create({
-      name: '小饭馆', specVersion: '0.4', publication: worldPublication(), defaultReplyAssistPresetId: reply.id,
+      name: '小饭馆', specVersion: '0.5', publication: worldPublication(), defaultReplyAssistPresetId: reply.id,
       characters: [{ id: 'traveler', name: '掌柜', user_selectable: true }],
       openings: [{ id: 'opening', name: '开局', content: '开门' }],
     });
@@ -103,7 +103,7 @@ describe('preset HTTP operations', () => {
       data: { item: { ...input, apiModelConfigId: null, revision: 1, createdAt: expect.any(Number), updatedAt: expect.any(Number) } },
     });
     expect(services.presets.require('story').config).toMatchObject({
-      schemaVersion: 4, nodes: input.config.nodes,
+      schemaVersion: 5, nodes: input.config.nodes,
       contextStrategy: { maxContextTokens: input.config.contextStrategy.maxContextTokens },
       modelParameters: { thinkingEnabled: input.config.modelParameters.thinkingEnabled },
     });
@@ -196,7 +196,7 @@ describe('preset HTTP operations', () => {
     const body = await response.json();
     expect(body).toMatchObject({
       success: true, errorCode: null, errorMessage: '',
-      data: { item: { name: '标准叙事', config: { schemaVersion: 4 } } },
+      data: { item: { name: '标准叙事', config: { schemaVersion: 5 } } },
     });
     expect(body.data.item.config.nodes.map((node: { id: string }) => node.id)).toEqual([
       'main', 'characterInfo', 'worldInfo', 'worldResources', 'worldState', 'context', 'userInput', 'stateUpdate', 'actionSuggestions', 'vn', 'characterSprite',

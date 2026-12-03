@@ -1,10 +1,8 @@
 # 世界卡格式参考
 
-本页对应当前仓库的导入器。世界卡只接受 `spec_version: "0.4"`，不兼容旧格式或旧字段，状态定义跟随世界卡版本，公开版本目录使用 `schema_version: 1`。这些版本与作者的 `publication.release.version` 各自独立。
+本页对应当前仓库的导入器。世界卡只接受 `spec_version: "0.5"`，不兼容旧格式或旧字段，状态定义跟随世界卡版本，公开版本目录使用 `schema_version: 1`。这些版本与作者的 `publication.release.version` 各自独立。
 
-旧的 0.3 JSON 或 ZIP 可用 `pnpm world:convert-04 <输入> <新文件>` 生成 0.4 副本，命令输出立绘 ID 映射。自定义 EJS 中读取旧字段的表达式需由作者复核。
-
-先做作品请读[第一张世界卡](../creator/first-world.md)；正式发行字段见 [0.4 示例](../world-card.json)，内置作品见[小饭馆](../../data/initial/worlds/xiaofanguan/world.json)。字段校验以[世界卡校验器](../../apps/server/src/modules/worlds/validation.ts)、[状态校验器](../../packages/sr-sdk/src/state-validation.ts)为准；通过 `pnpm world:check` 使用实际契约检查。
+先做作品请读[第一张世界卡](../creator/first-world.md)；正式发行字段见 [0.5 示例](../world-card.json)，内置作品见[小饭馆](../../data/initial/worlds/xiaofanguan/world.json)。字段校验以[世界卡校验器](../../apps/server/src/modules/worlds/validation.ts)、[状态校验器](../../packages/sr-sdk/src/state-validation.ts)为准；通过 `pnpm world:check` 使用实际契约检查。
 
 ## 目录
 
@@ -25,7 +23,7 @@
 
 ~~~json
 {
-  "spec_version": "0.4",
+  "spec_version": "0.5",
   "data": {
     "name": "我的世界",
     "publication": {
@@ -47,7 +45,7 @@
 }
 ~~~
 
-这是 0.4 正式卡的结构最小值，示例 UUID 应替换为自己作品首次生成并长期保留的值。实际作品应补充角色 prompt 和世界资料，让模型知道应该怎样继续故事。每张卡都必须声明 publication；不配置 update_url 即可作为离线作品使用。
+这是 0.5 正式卡的结构最小值，示例 UUID 应替换为自己作品首次生成并长期保留的值。实际作品应补充角色 prompt 和世界资料，让模型知道应该怎样继续故事。每张卡都必须声明 publication；不配置 update_url 即可作为离线作品使用。
 
 | 字段（位于 data） | 必填 | 类型 / 约束 |
 | --- | --- | --- |
@@ -190,11 +188,11 @@ publication、authors 各项及 release 均拒绝未知键；其他作者扩展�
 | `state` | 否 | message 开局覆盖数组，每项为 {id,value} |
 | `presentation` | 否 | 开局预览展示对象；省略时展示公开的 content |
 
-省略 `user_character_ids` 时可扮演角色按角色表顺序列出。单项数组表示专属开局。旧版 0.4 客户端会拒绝含此字段的世界卡，发行时请标明需要支持开局选角的客户端。
+省略 `user_character_ids` 时可扮演角色按角色表顺序列出。单项数组表示专属开局。旧版 0.5 客户端会拒绝含此字段的世界卡，发行时请标明需要支持开局选角的客户端。
 
-content 在创建会话时作为第一条助手消息保存，精确 `{{user.name}}` 替换一次；创建会话不生成模型开场。开局 state 数组只能覆盖已声明的 message 根，按整根替换并校验值；没覆盖的根使用定义初值。
+content 在创建会话时作为第一条助手消息保存，精确 `{{user.name}}` 替换一次；创建会话不生成模型开场。开局 state 数组只能覆盖已声明的 run 根，按整根替换并校验值；没覆盖的根使用定义初值。
 
-presentation 只影响世界详情中的开局预览，不能替代首条助手消息，也不会作为独立节点在每轮重复注入。预览组件不能执行会话初始化、读取 session/message 或代替平台创建会话。
+presentation 只影响世界详情中的开局预览，不能替代首条助手消息，也不会作为独立节点在每轮重复注入。预览组件不能执行会话初始化、读取 session/run 或代替平台创建会话。
 
 ## 世界书
 
@@ -226,7 +224,7 @@ order 默认 0，同值保留原数组顺序。条目 prompt 与角色 prompt �
 关键词是区分大小写的字面匹配，范围为当前准备的摘要、保留历史和本轮输入。always 仍受 when 约束；never 不加载。它不是在场人物识别或“仅匹配最后一句”的保证。
 
 ~~~text
-state.message['coins'].value >= 5
+state.run['coins'].value >= 5
 state.session['route'].value === 'lighthouse'
 ~~~
 
@@ -252,7 +250,7 @@ when 仅允许安全子集：字符串、数字、布尔、null、`! + -` 一元
 
 ~~~json
 {
-  "message": [
+  "run": [
     {
       "id": "coins",
       "type": "number",
@@ -267,7 +265,7 @@ when 仅允许安全子集：字符串、数字、布尔、null、`! + -` 一元
 }
 ~~~
 
-state 可包含 global、session、message 三个数组。域内按 id 唯一，省略的域按空数组处理。每项字段如下。
+state 可包含 global、session、run 三个数组。域内按 id 唯一，省略的域按空数组处理。每项字段如下。
 
 | 字段 | 必填 | 约束 |
 | --- | --- | --- |
@@ -280,7 +278,7 @@ state 可包含 global、session、message 三个数组。域内按 id 唯一，
 
 根名和对象字段允许中文，但不能含点号或方括号，不能使用 `__proto__/prototype/constructor`。规则路径可写 `hero.name`、`clues[]` 等；数组元素规则只描述语义，不成为可直接写入的路径，也不要求每个字段都有规则。
 
-状态根只接受上表字段，包含 load 的定义会被拒绝。标准预设默认输出全部 message 记录。启用状态更新时，主叙事可更新已声明且有当前值的 message 根。SDK 可按已有路径提交允许的作用域写入；生成期间受运行锁约束。数组按完整字段替换，不支持数组下标或 add/remove 操作协议。具体示例见[状态与规则](../creator/state-and-rules.md)，精确运行契约见[状态定义与运行时](../runtime/state-v2.md)。
+状态根只接受上表字段，包含 load 的定义会被拒绝。标准预设默认输出全部 run 记录。启用状态更新时，主叙事可更新已声明且有当前值的 run 根。SDK 可按已有路径提交允许的作用域写入；生成期间受运行锁约束。数组按完整字段替换，不支持数组下标或 add/remove 操作协议。具体示例见[状态与规则](../creator/state-and-rules.md)，精确运行契约见[状态定义与运行时](../runtime/state-v2.md)。
 
 ## 组件与挂载
 

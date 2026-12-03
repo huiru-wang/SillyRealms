@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import type { JsonObject, JsonValue } from '../../infrastructure/database/connection.js';
+import type { JsonObject } from '../../infrastructure/database/connection.js';
 import type {
   createSessionSchema, metricsSchema, runtimeConfigSchema, sessionGroupPageSchema, sessionListSchema, updateSessionSchema, narrativeStopReasonSchema,
 } from './schema.js';
@@ -13,7 +13,7 @@ export type Session = {
 };
 export type SessionEntry = {
   id: string; sessionId: string; parentId: string | null; runId: string; seq: number;
-  timestamp: number; payload: JsonObject; state: JsonValue[] | null; extData: JsonObject;
+  timestamp: number; payload: JsonObject; extData: JsonObject;
   status: 'complete' | 'partial' | null; createdAt: number; updatedAt: number;
 } & ({ type: 'message'; role: 'user' | 'assistant' } | { type: 'compaction'; role: null });
 

@@ -44,7 +44,7 @@ function toSessionEntry(row: EntryRow): SessionEntry {
   return {
     ...kind,
     id: row.id, sessionId: row.session_id, parentId: row.parent_id, runId: row.run_id, seq: row.seq,
-    timestamp: row.timestamp, payload: row.payload, state: row.state,
+    timestamp: row.timestamp, payload: row.payload,
     extData: row.ext_data, status: row.status,
     createdAt: row.created_at, updatedAt: row.updated_at,
   };
@@ -184,9 +184,9 @@ export class SessionService {
     return this.#repository.getContextActivation(identifier.parse(sessionId));
   }
 
-  createOpening(sessionId: string, runId: string, entry: MessageInput, output: NarrativeOutput) {
+  createOpening(sessionId: string, runId: string, entry: MessageInput, output: NarrativeOutput, state: JsonValue[] = []) {
     this.#assertSessionWrite(sessionId);
-    return publicMessage(toSessionEntry(this.#repository.createRun(sessionId, runId, entry.id, entry, 'assistant', narrativeOutputSchema.parse(output))));
+    return publicMessage(toSessionEntry(this.#repository.createRun(sessionId, runId, entry.id, entry, 'assistant', narrativeOutputSchema.parse(output), state)));
   }
 
   beginRun(sessionId: string, runId: string, assistantId: string, user: MessageInput, permit: RunWritePermit) {
@@ -202,10 +202,10 @@ export class SessionService {
 
   settleRun(sessionId: string, runId: string, assistantId: string, reason: NarrativeStopReason | null,
     reply: MessageInput | null, output: NarrativeOutput | null, metrics: RequestMetrics | null, permit: RunWritePermit,
-    activation?: ContextActivation) {
+    activation?: ContextActivation, state?: JsonValue[]) {
     this.#assertRunWrite(sessionId, runId, permit);
     return this.#repository.finishRun(sessionId, runId, assistantId, narrativeStopReasonSchema.nullable().parse(reason),
-      reply, output ? narrativeOutputSchema.parse(output) : {}, metrics, activation);
+      reply, output ? narrativeOutputSchema.parse(output) : {}, metrics, activation, state);
   }
 
   latestGenerationRunId(sessionId: string) {
@@ -291,18 +291,17 @@ export class SessionService {
     return this.#repository.setState(identifier.parse(sessionId), value);
   }
 
-  /** Read only this entry's stored snapshot; inheritance belongs to StateService. */
-  inheritedEntryState(sessionId: string, entryId: string) {
-    return this.#repository.inheritedEntryState(identifier.parse(sessionId), identifier.parse(entryId));
+  latestRunId(sessionId: string) {
+    return this.#repository.latestRunId(identifier.parse(sessionId));
   }
 
-  getEntryState(sessionId: string, entryId: string): JsonValue[] | null {
-    return this.#repository.getEntryState(identifier.parse(sessionId), identifier.parse(entryId));
+  getRunState(sessionId: string, runId: string) {
+    return this.#repository.getRunState(identifier.parse(sessionId), identifier.parse(runId));
   }
 
-  setEntryState(sessionId: string, entryId: string, value: JsonValue[] | null): JsonValue[] | null {
+  setRunState(sessionId: string, runId: string, value: JsonValue[] | null) {
     this.#assertStateWrite(identifier.parse(sessionId));
-    return this.#repository.setEntryState(identifier.parse(sessionId), identifier.parse(entryId), value);
+    this.#repository.setRunState(sessionId, identifier.parse(runId), value);
   }
 
   require(id: string): Session {
@@ -318,4 +317,4 @@ export class SessionService {
   }
 }
 
-export type SessionReader = Pick<SessionService, 'get' | 'require' | 'getState' | 'getEntry' | 'inheritedEntryState'>;
+export type SessionReader = Pick<SessionService, 'get' | 'require' | 'getState' | 'getEntry' | 'latestRunId' | 'getRunState'>;

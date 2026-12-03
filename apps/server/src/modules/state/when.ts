@@ -3,7 +3,7 @@ import type { AnyNode } from 'acorn';
 import { parseWhen, whenStateReference } from '@sillyrealms/sdk/when-expression';
 import type { JsonObject } from '../../infrastructure/database/connection.js';
 
-export type StateViews = Record<'global' | 'session' | 'message', JsonObject>;
+export type StateViews = Record<'global' | 'session' | 'run', JsonObject>;
 
 function unsupported(): never { throw new Error('Unsupported when expression'); }
 

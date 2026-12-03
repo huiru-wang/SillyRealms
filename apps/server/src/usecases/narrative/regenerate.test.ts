@@ -49,7 +49,7 @@ beforeEach(async () => {
   services.models.create({ id: 'model', name: 'Model', providerId: model.providerId, modelId: model.modelId, credentialRef });
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
-    id: 'world', name: 'World', specVersion: '0.4', publication: worldPublication(), state: { day: 1 },
+    id: 'world', name: 'World', specVersion: '0.5', publication: worldPublication(), state: { day: 1 },
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
     openings: [{ id: 'start', name: 'Start', content: 'An unused opening' }],
   });
@@ -187,9 +187,13 @@ describe('regeneration of the latest user round', () => {
     expect(services.sessions.getHistory('session').slice(0,before.length)).toEqual(before);
   });
 
-  it('publishes the inherited message state only after deletion commits under the run lock', async () => {
-    seedMessage(services, 'session',{id:'user',runId:'round',type:'message',role:'user',payload:{message:{role:'user',content:'Go',timestamp:1}},state:[{id:'coins',value:5}]});
-    seedMessage(services, 'session',{id:'old-ai',runId:'round',type:'message',role:'assistant',payload:{message:{role:'assistant',content:'Old',timestamp:1}},state:[{id:'coins',value:3}]});
+  it('publishes the inherited run state only after deletion commits under the run lock', async () => {
+    seedMessage(services, 'session', { id: 'opening', runId: 'r0', type: 'message', role: 'assistant',
+      payload: { message: { role: 'assistant', content: 'Begin', timestamp: 1 } }, state: [{ id: 'coins', value: 10 }] });
+    seedMessage(services, 'session', { id: 'old-ai', runId: 'round', type: 'message', role: 'assistant',
+      payload: { message: { role: 'assistant', content: 'Old', timestamp: 2 } }, state: [{ id: 'coins', value: 7 }] });
+    services.sessions.setRunState('session', 'r0', [{ id: 'coins', value: 5 }]);
+    expect(services.state.getCurrentRun('session')).toEqual({ coins: 7 });
     const changes: unknown[] = [], observations: Array<{deleted:boolean;locked:boolean}> = [];
     events.subscribe('session',event=>{
       if(event.event!=='state.changed')return;
@@ -198,7 +202,7 @@ describe('regeneration of the latest user round', () => {
       observations.push({deleted:services.sessions.getEntry('session','old-ai')===null,locked});
     });
     await regenerate().finished;
-    expect(changes).toContainEqual({scope:'message',path:'',value:{coins:5}});
+    expect(changes).toContainEqual({scope:'run',path:'',value:{coins:5}});
     expect(observations).toEqual([{deleted:true,locked:true}]);
   });
 });

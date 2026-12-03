@@ -24,18 +24,18 @@ export type StateEvent = {
 };
 
 /** One model update accepted independently of the other output rows. */
-export type AcceptedMessageUpdate = StateUpdate & { reason?: string };
-export type MessageUpdateResult = {
+export type AcceptedRunUpdate = StateUpdate & { reason?: string };
+export type RunUpdateResult = {
   status: 'success' | 'invalid_update' | 'invalid_path' | 'invalid_value' | 'processing_error';
   path?: string;
   errorCode?: string;
   statePath?: string;
   rulePath?: string;
 };
-export type PreparedMessageUpdates = {
+export type PreparedRunUpdates = {
   change: StateEvent | null;
   snapshot: JsonValue[] | null;
   changed: boolean;
-  updates: AcceptedMessageUpdate[];
-  results: MessageUpdateResult[];
+  updates: AcceptedRunUpdate[];
+  results: RunUpdateResult[];
 };

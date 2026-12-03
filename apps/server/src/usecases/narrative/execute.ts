@@ -85,11 +85,11 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
       if (reply && !stopReason) {
         log('postprocess.started', { messageId: assistantEntryId, allowedRoots: allowedStateUpdateRoots });
         processed = processNarrativeOutput(rawContent, dependencies.state, {
-          sessionId, parentId, allowedRoots: allowedStateUpdateRoots, characterSpriteCatalog,
+          sessionId, runId, allowedRoots: allowedStateUpdateRoots, characterSpriteCatalog,
         }, (event, data) => log(event, { messageId: assistantEntryId, ...data }));
       }
       const saved = sessions.settleRun(sessionId, runId, assistantEntryId, stopReason ?? null,
-        reply ? { ...reply, state: processed?.state ?? null } : null, processed?.output ?? null, metrics, writePermit, activation);
+        reply, processed?.output ?? null, metrics, writePermit, activation, processed?.state ?? undefined);
       return { saved, processed };
     });
   } catch (error) {

@@ -87,7 +87,7 @@ export function worldInfo(world: WorldDetail) {
     stateRoots: {
       global: Object.keys(scopes.global ?? {}),
       session: Object.keys(scopes.session ?? {}),
-      message: Object.keys(scopes.message ?? {}),
+      run: Object.keys(scopes.run ?? {}),
     },
   };
 }

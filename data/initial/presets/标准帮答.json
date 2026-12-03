@@ -3,7 +3,7 @@
   "name": "标准帮答",
   "description": "根据当前会话为玩家拟写待发送的输入。",
   "config": {
-    "schemaVersion": 4,
+    "schemaVersion": 5,
     "nodes": [
       {
         "id": "main",
@@ -42,7 +42,7 @@
         "name": "当前状态",
         "kind": "system",
         "role": "system",
-        "prompt": "<%- yaml(state.message) %>",
+        "prompt": "<%- yaml(state.run) %>",
         "enabled": true
       },
       {

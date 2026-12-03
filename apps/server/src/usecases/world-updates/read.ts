@@ -46,7 +46,7 @@ export async function getWorldVersions(ctx: WorldUpdatesContext, worldId: string
   if (!current || !source || sourceKey(current) !== sourceKey(source)) return result;
   Object.assign(result, checkState(ctx, source, cached.index !== null));
   if (cached.index) {
-    result.versions = cached.index.versions.map(release => ({ ...release, supported: release.spec_version === '0.4' }));
+    result.versions = cached.index.versions.map(release => ({ ...release, supported: release.spec_version === '0.5' }));
     result.latestVersion = cached.index.versions[0]?.version ?? null;
     result.lastSuccessAt = cached.snapshot!.mtimeMs;
   }

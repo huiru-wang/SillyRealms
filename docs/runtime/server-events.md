@@ -88,7 +88,7 @@ run.created 中用户消息的 timestamp 是其保存时的消息时间。messag
 
 ### 删除通知与重新生成
 
-`message.deleted` 的 data 为 `{sessionId,runId,assistantEntryId,messageId,tipEntryId}`。每条被删除的助手消息产生一条通知，messageId 指向旧消息，assistantEntryId 标识新执行。摘要删除不产生消息事件。只有删除事务成功提交后才发送；不代表新输出成功。实际继承消息状态变化时，紧接着发送标准 state.changed（scope=message、path=""），随后使用正常 run.created。删除通知阶段仍持有本次执行锁。
+`message.deleted` 的 data 为 `{sessionId,runId,assistantEntryId,messageId,tipEntryId}`。每条被删除的助手消息产生一条通知，messageId 指向旧消息，assistantEntryId 标识新执行。摘要删除不产生消息事件。只有删除事务成功提交后才发送；不代表新输出成功。实际继承轮次状态变化时，紧接着发送标准 state.changed（scope=run、path=""），随后使用正常 run.created。删除通知阶段仍持有本次执行锁。
 
 run.created 和 202 都携带删除后的真实 tipEntryId 与 deletedMessageIds；普通发送和用户无回复重试的删除列表为空。重发的原用户消息按 id 去重。按新 assistantEntryId 隔离本次增量、用量、终态和停止请求；同 runId 可以先后产生多个执行，不能用 runId 永久标记已完成。重复删除回执不回退更新后的 tip。重连读取完整最近轮次，不靠 afterSeq 推断删除。
 
@@ -160,12 +160,12 @@ data: {"assistantEntryId":"m-2","runId":"r-1","sessionId":"s-1","provider":"deep
 
 ## 状态事件
 
-`state.changed` 的 data 保持 `{path,scope,value}`。成功提交后仅推送有效状态的实际变化：update 逐字段发布完整新值；追加独立消息快照引起有效变化时使用 `path: ""` 和完整对象，接收方替换整个 scope，`{}` 清空，null 仍是普通字段值。空路径不能用于 字段更新请求。
+`state.changed` 的 data 保持 `{path,scope,value}`。成功提交后仅推送有效状态的实际变化：update 逐字段发布完整新值；重做或模型结算引起轮次快照变化时使用 `path: ""` 和完整对象，接收方替换整个 scope，`{}` 清空，null 仍是普通字段值。空路径不能用于 字段更新请求。
 
-- global 发送到该世界的全部会话；session/message 只发送到所属会话，所有连接均可接收。
-- message 对应当前 tip 的有效继承视图，存储数组/null 转为对象。历史 entry 修改仅在影响当前 tip 时推送。
+- global 发送到该世界的全部会话；session/run 只发送到所属会话，所有连接均可接收。
+- run 对应最新轮次的快照。历史写入只修改目标轮，当前状态订阅仅接收最新轮的变化。
 - 缺失路径忽略、同值、失败及回滚不发布；读取和初始化也不发布。update 每项提交后推送，再处理下一项。
-- 普通消息追加若改变有效状态，保存 entry 并推进 tip 后推送完整快照。叙事后处理先计算候选及变更，提交助手/状态并释放执行锁后推送完整 message 快照；partial_success 中有效行造成的真实变化同样发布，无变化继续 null 继承且不发事件。
+- 每次受理复制直接前一轮的快照。重新生成重置或模型成功结算引起实际变化后，使用空 path 发布整域替换。
 
 发布由用例编排，StateService 计算变更，接收会话由 SessionService 查询；EventHub 保持独立。事件没有持久化/重放，初次装载及重连应重新读取状态快照。详见 [状态接口](server-http.md#状态接口)。桥接只传递当前投影和原生事件。
 

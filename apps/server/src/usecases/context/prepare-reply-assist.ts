@@ -29,7 +29,7 @@ export async function prepareReplyAssistContext(deps: ReplyAssistSources, input:
   const { inputBudget, maxTokens } = contextBudget(preset.config, model);
   const world = deps.worlds.require(session.worldId);
   const locale = deps.settings.getOptional()?.locale ?? DEFAULT_LOCALE;
-  const views = deps.state.getViews({ worldId: world.id, sessionId: session.id, entryId: session.tipEntryId });
+  const views = deps.state.getViews({ worldId: world.id, sessionId: session.id });
   const state = prepareStateMaterial(world, views, session.userCharacterId);
   const nodes = preset.config.nodes;
   const entries = deps.sessions.getHistory(session.id);

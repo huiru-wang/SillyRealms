@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
-import type { JsonObject, JsonValue } from '../../infrastructure/database/connection.js';
+import type { JsonObject } from '../../infrastructure/database/connection.js';
 import { metricsSchema, narrativeStopReasonSchema, validateMessagePayload } from './schema.js';
 import { storedNarrativeOutputSchema, type NarrativeOutput } from './output.js';
 import type { RequestMetrics, SessionEntry } from './types.js';
@@ -17,7 +17,7 @@ export const runOptionsSchema = z.object({
 export type RunOptions = z.infer<typeof runOptionsSchema>;
 export type Capabilities = Partial<NarrativeOutput>;
 export type MessageInput = {
-  id: string; parentId: string | null; timestamp: number; payload: JsonObject; state?: JsonValue[] | null;
+  id: string; parentId: string | null; timestamp: number; payload: JsonObject;
 };
 export type SummaryInput = {
   id: string; parentId: string; runId: string; text: string; coveredThroughEntryId: string; sourceHash: string;

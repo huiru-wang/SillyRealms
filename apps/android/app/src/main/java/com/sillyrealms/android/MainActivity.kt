@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.*
 import android.net.Uri
 import android.os.*
+import android.view.View
+import android.graphics.Color
 import android.view.Gravity
 import android.view.ViewGroup
 import android.webkit.*
@@ -23,28 +25,18 @@ class MainActivity : Activity() {
     private lateinit var windowContent: WindowContent
     private var web: WebView? = null
     private var token: String? = null
-    private var bound = false
+    private var webSession: String? = null
+    private var route = WEB
+    private var visible = false
+    private var pageFailed = false
+    private var pageVisible = false
+    private var lastRendererExit: Long? = null
+    private var overlay: LinearLayout? = null
+    private lateinit var runtime: RuntimeConnection
+    private var supported = false
     private var chooser: ValueCallback<Array<Uri>>? = null
     private data class Export(val file: File, val reply: JavaScriptReplyProxy, val id: Long)
     private var export: Export? = null
-
-    private val replies = Messenger(Handler(Looper.getMainLooper()) { msg ->
-        if (msg.what == STATUS && bound) {
-            when (msg.data.getString("state")) {
-                "ready" -> if (web == null) openWeb(requireNotNull(msg.data.getString("token")))
-                "failed" -> failure(msg.data.getString("error") ?: "本地服务未能启动")
-            }
-        }
-        true
-    })
-    private val connection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName, service: IBinder) {
-            try { Messenger(service).send(Message.obtain(null, WATCH).also { it.replyTo = replies }) }
-            catch (_: RemoteException) { failure("本地服务连接失败") }
-        }
-        override fun onServiceDisconnected(name: ComponentName) = failure("本地服务已断开")
-        override fun onBindingDied(name: ComponentName) = failure("本地服务需要重新启动")
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,45 +46,121 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         }
-        connect()
+        savedInstanceState?.getString("workspaceRoute")?.let { rememberRoute(it) }
+        supported = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+        runtime = RuntimeConnection(this, ::waitForRuntime, ::runtimeReady) { reason ->
+            token = null
+            pageFailed = false
+            destroyWeb()
+            showStatus(reason, retry = { showRecovery(); runtime.retry() })
+        }
+        if (supported) showStatus("正在打开 SillyRealms…")
+        else showStatus("请更新 Android System WebView 或 Chrome 后重新打开 SillyRealms。")
     }
 
-    private fun status(text: String, retry: Boolean = false) {
-        val layout = LinearLayout(this).apply {
+    override fun onStart() {
+        super.onStart()
+        visible = true
+        if (supported) runtime.foreground()
+    }
+
+    override fun onStop() {
+        rememberRoute(web?.url)
+        visible = false
+        runtime.background()
+        super.onStop()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        rememberRoute(web?.url)
+        outState.putString("workspaceRoute", route)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun clearStatus() {
+        overlay?.let { windowContent.removeView(it) }
+        overlay = null
+        web?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    }
+
+    private fun showStatus(text: String, delayed: Boolean = false, retry: (() -> Unit)? = null) {
+        clearStatus()
+        val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(32, 32, 32, 32)
-            addView(TextView(context).apply { this.text = text })
-            if (retry) addView(Button(context).apply { this.text = "重试"; setOnClickListener { connect() } })
+            isClickable = true
+            isFocusableInTouchMode = true
+            setBackgroundColor(if (web == null) Color.TRANSPARENT else 0xcc202020.toInt())
+            addView(TextView(context).apply { this.text = text; gravity = Gravity.CENTER })
+            if (retry != null) addView(Button(context).apply {
+                this.text = "重新连接"
+                setOnClickListener { retry() }
+            }, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
-        windowContent.removeAllViews()
-        windowContent.addView(layout)
+        overlay = panel
+        web?.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        windowContent.addView(panel)
+        panel.requestFocus()
+        if (delayed && web != null) {
+            panel.alpha = 0f
+            panel.postDelayed({ if (overlay === panel) panel.alpha = 1f }, 500)
+        }
     }
 
-    private fun connect() {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            status("请更新 Android System WebView 或 Chrome 后重新打开 SillyRealms。")
+    private fun showRecovery() = showStatus("正在恢复工作区…", delayed = true)
+
+    private fun waitForRuntime() {
+        rememberRoute(web?.url)
+        token = null
+        pageFailed = false
+        showRecovery()
+    }
+
+    private fun runtimeReady(session: String) {
+        token = session
+        if (pageFailed) return
+        if (web != null && webSession == session) {
+            if (pageVisible) clearStatus()
             return
         }
-        status("正在打开 SillyRealms…")
-        bound = bindService(Intent(this, RuntimeService::class.java), connection, Context.BIND_AUTO_CREATE)
-        if (!bound) status("无法连接本地服务", true)
+        destroyWeb()
+        openWeb(session)
     }
 
-    private fun disconnect() {
-        token = null
-        if (bound) { bound = false; unbindService(connection) }
+    private fun destroyWeb() {
         chooser?.onReceiveValue(null)
         chooser = null
         export?.file?.delete()
         export = null
-        web?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
+        val old = web
         web = null
+        webSession = null
+        pageVisible = false
+        old?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
     }
 
-    private fun failure(text: String) {
-        disconnect()
-        if (!isDestroyed && !isFinishing) status(text, true)
+    private fun pageFailure(reason: String) {
+        pageFailed = true
+        showStatus(reason, retry = {
+            pageFailed = false
+            lastRendererExit = null
+            destroyWeb()
+            showRecovery()
+            token?.let(::runtimeReady)
+        })
+    }
+
+    private fun rememberRoute(raw: String?) {
+        if (raw == null) return
+        val uri = Uri.parse(raw)
+        if (!management(uri)) return
+        val path = uri.encodedPath ?: return
+        if (!path.matches(Regex("/(?:worlds|sessions|presets|models)(?:/[a-zA-Z0-9_-]+)?|/settings"))) return
+        val saved = Uri.parse(WEB).buildUpon().encodedPath(path)
+        for (key in listOf("tab", "tag", "worldId", "library")) {
+            uri.getQueryParameter(key)?.let { saved.appendQueryParameter(key, it) }
+        }
+        route = saved.build().toString()
     }
 
     private fun management(uri: Uri): Boolean {
@@ -103,7 +171,7 @@ class MainActivity : Activity() {
     }
 
     private fun openWeb(session: String) {
-        token = session
+        webSession = session
         val view = WebView(this)
         web = view
         view.settings.apply {
@@ -120,13 +188,40 @@ class MainActivity : Activity() {
                     else !(uri.scheme == "http" && uri.encodedAuthority == "127.0.0.1:45761" &&
                         uri.encodedPath in setOf("/frame.html", "/world-component.html"))
             }
+            override fun doUpdateVisitedHistory(v: WebView, url: String?, isReload: Boolean) {
+                if (web === v) rememberRoute(url)
+            }
+
+            override fun onPageCommitVisible(v: WebView, url: String) {
+                if (web === v && management(Uri.parse(url))) {
+                    pageVisible = true
+                    if (session == token && !pageFailed) clearStatus()
+                }
+            }
+
+            override fun onReceivedError(v: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (web === v && request.isForMainFrame && session == token) {
+                    pageFailure("无法打开工作区（${error.description}）")
+                }
+            }
+
             override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
-                failure("页面进程已退出，可以重新打开工作区")
+                if (web !== v) return true
+                destroyWeb()
+                val now = SystemClock.elapsedRealtime()
+                val repeated = lastRendererExit?.let { now - it < 30_000 } == true
+                lastRendererExit = now
+                if (repeated) {
+                    pageFailure("页面连续退出，重新连接后将打开原页面。")
+                } else {
+                    showRecovery()
+                    if (visible) token?.let(::runtimeReady)
+                }
                 return true
             }
         }
         WebViewCompat.addWebMessageListener(view, "SRAndroid", setOf(WEB)) { v, msg, origin, mainFrame, reply ->
-            if (v === web && mainFrame && origin.scheme == "http" && origin.encodedAuthority == "127.0.0.1:45760"
+            if (v === web && session == token && mainFrame && origin.scheme == "http" && origin.encodedAuthority == "127.0.0.1:45760"
                 && management(Uri.parse(v.url ?: ""))) {
                 val data = try { JSONObject(msg.data ?: "") } catch (_: Exception) { return@addWebMessageListener }
                 val id = data.optLong("id")
@@ -138,6 +233,7 @@ class MainActivity : Activity() {
         }
         view.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(v: WebView, result: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                if (v !== web || session != token) return false
                 chooser?.onReceiveValue(null)
                 chooser = result
                 // The WebChromeClient callback omits frame identity. Only the host document may pick a file.
@@ -159,10 +255,10 @@ class MainActivity : Activity() {
                 return true
             }
         }
-        windowContent.removeAllViews()
-        windowContent.addView(view)
+        windowContent.addView(view, 0)
+        if (overlay != null) view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         windowContent.requestApplyInsets()
-        view.loadUrl(WEB)
+        view.loadUrl(route)
     }
 
     private fun prepareExport(data: JSONObject, reply: JavaScriptReplyProxy, session: String) {
@@ -240,10 +336,16 @@ class MainActivity : Activity() {
 
     private fun back() {
         val v = web
-        if (v != null && v.canGoBack()) v.goBack() else finish()
+        if (overlay == null && v != null && v.canGoBack()) v.goBack() else finish()
     }
 
-    override fun onDestroy() { disconnect(); super.onDestroy() }
+    override fun onDestroy() {
+        runtime.close()
+        token = null
+        clearStatus()
+        destroyWeb()
+        super.onDestroy()
+    }
 
     private companion object { const val PICK_FILE = 11; const val SAVE_FILE = 12 }
 }

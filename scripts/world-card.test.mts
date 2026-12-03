@@ -22,7 +22,7 @@ async function fixture(t: TestContext) {
   const directory = join(temporary, 'world');
   await mkdir(directory);
   const card = {
-    spec_version: '0.4',
+    spec_version: '0.5',
     data: {
       name: '测试旅店',
       publication: {
@@ -32,7 +32,7 @@ async function fixture(t: TestContext) {
       },
       characters: [{ id: 'traveler', name: '旅人', user_selectable: true }],
       openings: [{ id: 'arrival', name: '抵达', content: '你推开旅店的门。' }],
-      state: { message: [{ id: "coins", type: 'number', value: 10, min: 0, description: '银钱' }] },
+      state: { run: [{ id: "coins", type: 'number', value: 10, min: 0, description: '银钱' }] },
     },
   };
   const save = (value: unknown = card) => writeFile(join(directory, 'world.json'), JSON.stringify(value));
@@ -142,7 +142,7 @@ test('rejects invalid state and missing component references with exact location
   ] } });
   const state = run(['check', f.directory], f.temporary);
   assert.equal(state.status, 1);
-  assert.match(state.report.message, /openings\[0\]\.state.*message\.coins/);
+  assert.match(state.report.message, /openings\[0\]\.state.*run\.coins/);
   await f.save({ ...f.card, data: { ...f.card.data, stage_component: 'Missing' } });
   const component = run(['check', f.directory], f.temporary);
   assert.equal(component.status, 1);

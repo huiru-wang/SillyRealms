@@ -18,12 +18,12 @@ export function assertWorldReplacementCompatible(
   userCharacterIds: readonly string[],
 ): void {
   const fail = (detail: string): never => { throw new AppError('WORLD_UPDATE_INCOMPATIBLE', detail); };
-  if (next.specVersion !== '0.4' ||
+  if (next.specVersion !== '0.5' ||
     current.publication.package_id !== next.publication.package_id) fail('publication.package_id 或卡片协议不匹配');
   const selectableCharacterIds = new Set(validateCharacters(next.characters).filter(character => character.user_selectable === true).map(character => character.id));
   for (const id of userCharacterIds) if (!selectableCharacterIds.has(id)) fail('会话玩家角色不可用：' + id);
   const before = stateSchema(current.stateDefinition), after = stateSchema(next.stateDefinition);
-  const scopes: StateScope[] = userCharacterIds.length ? ['global', 'session', 'message'] : ['global'];
+  const scopes: StateScope[] = userCharacterIds.length ? ['global', 'session', 'run'] : ['global'];
   for (const scope of scopes) {
     const left = new Map(before[scope]?.map(d => [d.id, d])), right = new Map(after[scope]?.map(d => [d.id, d]));
     for (const key of new Set([...left.keys(), ...right.keys()])) {

@@ -61,7 +61,7 @@
 ~~~json
 {
   "mode": "always",
-  "when": "state.message['quest'].value === '向林舟核对灯塔印记'"
+  "when": "state.run['quest'].value === '向林舟核对灯塔印记'"
 }
 ~~~
 
@@ -93,16 +93,16 @@
 }
 ~~~
 
-以上片段要求先在 message 状态中声明 `clues` 和 `quest`，例如[状态教程](state-and-rules.md)中的定义。开局覆盖以**完整根字段**为单位；没列出的根沿用定义的初值。对象根一旦覆盖，要给出希望保留的全部字段。
+以上片段要求先在 run 状态中声明 `clues` 和 `quest`，例如[状态教程](state-and-rules.md)中的定义。开局覆盖以**完整根字段**为单位；没列出的根沿用定义的初值。对象根一旦覆盖，要给出希望保留的全部字段。
 
 `content` 是保存到会话的第一条助手消息。精确的 `{{user.name}}` 会在创建时替换为选中身份的名称。开局可另用 `presentation: {type: "component", component: "OpeningPreview"}` 或 Markdown 展示对象指定详情预览；预览是给选卡阶段看的，不执行建角或启动会话。见[呈现与交互](presentation.md)。
 
 ## 在角色与世界书正文中使用 EJS
 
-每条正文都可通过 `user.id`、`user.name` 读取玩家身份，通过 `state.global`、`state.session`、`state.message` 读取本轮的状态记录。例如，店长根据亲密度决定是否告诉玩家自己的顾虑。
+每条正文都可通过 `user.id`、`user.name` 读取玩家身份，通过 `state.global`、`state.session`、`state.run` 读取本轮的状态记录。例如，店长根据亲密度决定是否告诉玩家自己的顾虑。
 
 ~~~ejs
-<% const keeper = state.message.find(record => record.id === 'keeper')?.value; %>
+<% const keeper = state.run.find(record => record.id === 'keeper')?.value; %>
 <% if (keeper?.affinity >= 80) { %>
 林舟愿意向<%- user.name %>谈起自己的顾虑。
 <% } else if (keeper?.affinity >= 60) { %>

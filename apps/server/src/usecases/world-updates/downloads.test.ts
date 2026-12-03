@@ -51,7 +51,7 @@ function response(
 }
 function artifact(bytes: Buffer, format: 'zip' | 'json' = 'zip'): WorldReleaseRecord {
   return {
-    version: '1.0.0', published_at: '2026-11-26T00:00:00Z', notes: '', spec_version: '0.4',
+    version: '1.0.0', published_at: '2026-11-26T00:00:00Z', notes: '', spec_version: '0.5',
     artifact: {
       format, url: 'https://files.example.net/versions/1.0.0/world.' + format,
       sha256: createHash('sha256').update(bytes).digest('hex'), size_bytes: bytes.byteLength,

@@ -4,7 +4,7 @@ import { renderTemplates, type MaterialBody } from './index.js';
 
 const data = {
   user: { id: 'keeper', name: '<阿青>', input: '<%- missing %>' },
-  state: { global: [], session: [], message: [{ id: '钱', value: 3 }] },
+  state: { global: [], session: [], run: [{ id: '钱', value: 3 }] },
   characters: [{ id: 'keeper' }], lorebook: { entries: [{ id: 'hall' }] },
 };
 
@@ -35,7 +35,7 @@ describe('context EJS execution', () => {
   });
 
   it('shares declarations while collecting each node and discards them after the candidate', async () => {
-    expect(await render(['<% const coins = state.message[0].value; let total = 0; %>',
+    expect(await render(['<% const coins = state.run[0].value; let total = 0; %>',
       '<% for (let i = 1; i <= coins; i++) { total += i; } %><%- total %>', '<%= user.name %> / <%- user.input %>']))
       .toEqual(['', '6', '&lt;阿青&gt; / <%- missing %>']);
     expect(await render(['<%- typeof coins %>:{{user.name}}'])).toEqual(['undefined:{{user.name}}']);
@@ -57,8 +57,8 @@ describe('context EJS execution', () => {
   it('restricts host access and keeps supplied data read-only', async () => {
     expect(await render(['<%- [typeof process, typeof require, typeof fetch].join("/") %>']))
       .toEqual(['undefined/undefined/undefined']);
-    await expect(render(['<% state.message[0].value = 10; %>'])).rejects.toThrow('node-0');
-    expect(data.state.message[0]?.value).toBe(3);
+    await expect(render(['<% state.run[0].value = 10; %>'])).rejects.toThrow('node-0');
+    expect(data.state.run[0]?.value).toBe(3);
   });
 
   it('allows a queued candidate to stop independently of the active candidates', async () => {

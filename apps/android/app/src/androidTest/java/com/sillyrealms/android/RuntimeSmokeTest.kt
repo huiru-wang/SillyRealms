@@ -23,7 +23,7 @@ class RuntimeSmokeTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val events = ArrayBlockingQueue<Message>(1)
         val receiver = Messenger(Handler(Looper.getMainLooper()) { message ->
-            if (message.data.getString("state") != "starting") events.offer(Message.obtain(message))
+            if (message.data.getString("state") in setOf("ready", "failed")) events.offer(Message.obtain(message))
             true
         })
         val connection = object : ServiceConnection {

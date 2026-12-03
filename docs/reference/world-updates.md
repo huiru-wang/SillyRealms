@@ -1,6 +1,6 @@
 # 世界卡开放 OTA 协议 v1
 
-本页定义公开发行源与 SR 本地更新的现行契约。作品发行信息使用世界卡 0.4 的 `data.publication`，目录协议使用独立的 `schema_version: 1`；作者内容版本为稳定数字三段，三者不能混用。字段定义见[世界卡格式](world-card.md#作品发行信息)，实际发版步骤见[作者发行指南](../creator/world-publishing.md)。
+本页定义公开发行源与 SR 本地更新的现行契约。作品发行信息使用世界卡 0.5 的 `data.publication`，目录协议使用独立的 `schema_version: 1`；作者内容版本为稳定数字三段，三者不能混用。字段定义见[世界卡格式](world-card.md#作品发行信息)，实际发版步骤见[作者发行指南](../creator/world-publishing.md)。
 
 公开发行源只需要固定 JSON 地址和各版完整文件。创作者、社区或第三方可以使用任意公开 HTTPS 域名和路径，也可以让动态 API 返回相同结构；客户端不要求官方域名、provider 类型、注册中心、Hub、Discord、账号或专用上传服务。
 
@@ -52,7 +52,7 @@
       "title": "港口夜巡",
       "published_at": "2026-11-26T12:00:00+08:00",
       "notes": "新增夜巡开局，修复背包显示。",
-      "spec_version": "0.4",
+      "spec_version": "0.5",
       "artifact": {
         "format": "zip",
         "url": "https://cdn.example.org/worlds/my-world/versions/1.10.0/my-world.zip",
@@ -64,7 +64,7 @@
       "version": "1.9.0",
       "published_at": "2026-11-01T12:00:00+08:00",
       "notes": "首次开放港口。",
-      "spec_version": "0.4",
+      "spec_version": "0.5",
       "artifact": {
         "format": "zip",
         "url": "https://cdn.example.org/worlds/my-world/versions/1.9.0/my-world.zip",
@@ -91,7 +91,7 @@
 | `artifact.sha256` | 最终文件原始字节的 64 位小写十六进制 SHA-256 |
 | `artifact.size_bytes` | 最终文件字节数，正安全整数；下载后核对实际大小 |
 
-纯 JSON 文件必须能够独立通过正式导入校验，不能引用未包含的 `sr-asset://` 文件。包含组件文件和媒体的作品推荐 ZIP。当前远端应用支持带正式发行身份的世界卡 0.4；其他 `spec_version` 仍展示在目录中，安装按钮禁用并提示检查 SR 版本。普通导入也只接受当前 0.4 格式与完整 publication；无更新源的离线卡仍有正式作品身份。
+纯 JSON 文件必须能够独立通过正式导入校验，不能引用未包含的 `sr-asset://` 文件。包含组件文件和媒体的作品推荐 ZIP。当前远端应用支持带正式发行身份的世界卡 0.5；其他 `spec_version` 仍展示在目录中，安装按钮禁用并提示检查 SR 版本。普通导入也只接受当前 0.5 格式与完整 publication；无更新源的离线卡仍有正式作品身份。
 
 目录允许未知非必需扩展字段；它们不能改变既有字段含义。破坏性协议变更需要新的 `schema_version`。不要把所有 `world.json` 内联进目录。
 
@@ -143,7 +143,7 @@ Server 在正式替换前检查：
 - 作品 ID、发行版本及卡格式与选中记录一致，文件大小和哈希准确。
 - 真实世界卡、资源及组件声明通过导入校验。
 - 已有会话的玩家角色仍存在且可扮演。
-- 持续保留的 global 根集合和根类型完全一致；已有会话时 session/message 同样要求根集合与类型一致。数字 min/max 只允许放宽，本期不扫描全部历史后再允许收紧。
+- 持续保留的 global 根集合和根类型完全一致；已有会话时 session/run 同样要求根集合与类型一致。数字 min/max 只允许放宽，本期不扫描全部历史后再允许收紧。
 - 世界 revision 未变化，且没有冲突的叙事、AI 帮答或写入操作。
 
 下载期间可继续游玩；最终覆盖短暂占用该世界，并与叙事/帮答、新会话和状态写入互斥。其他世界不受影响。失败保留或恢复已安装内容，不仅修改版本号。

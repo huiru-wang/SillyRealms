@@ -11,7 +11,7 @@ function message(id: string, result?: unknown, content = '正文'): NoteEntry {
   return {
     id, sessionId: 'session', parentId: null, runId: id, seq: 1, timestamp: 1,
     type: 'message', role: 'assistant', payload: { message: { role: 'assistant', content, timestamp: 1 } },
-    state: null, extData: {}, capabilities: (result === undefined ? {} : { characterSprite: result }) as NoteEntry['capabilities'],
+    extData: {}, capabilities: (result === undefined ? {} : { characterSprite: result }) as NoteEntry['capabilities'],
     status: 'complete', createdAt: 1, updatedAt: 1,
   };
 }

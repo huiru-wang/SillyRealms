@@ -6,15 +6,15 @@ import type { WorldReader } from '../worlds/service.js';
 import { statePathParts, validateStateJson } from '@sillyrealms/sdk/state-validation';
 import { evaluateWhen, type StateViews } from './when.js';
 import { parseStatePath, prepareStatePatch } from './patch.js';
-import { messageValues, replaceMessageValue } from './snapshot.js';
+import { runValues, replaceRunValue } from './snapshot.js';
 import { prepareInitialSnapshots } from './initial.js';
-import { prepareMessageUpdates } from './message-updates.js';
-import type { PreparedStatePatch, StateQueryRow, StateUpdate, StateEvent, PreparedMessageUpdates } from './types.js';
+import { prepareRunUpdates } from './run-updates.js';
+import type { PreparedStatePatch, StateQueryRow, StateUpdate, StateEvent, PreparedRunUpdates } from './types.js';
 
 export type { StateViews } from './when.js';
 export type {
   PreparedStatePatch, StateQueryRow, StateUpdate, StateWriteResult, StateEvent,
-  AcceptedMessageUpdate, MessageUpdateResult, PreparedMessageUpdates,
+  AcceptedRunUpdate, RunUpdateResult, PreparedRunUpdates,
 } from './types.js';
 export type { StateDefinition, StateDiagnostic, StateSchema, StateScope, StateValidationCode } from '@sillyrealms/sdk/state-validation';
 export { StateValidationError } from '@sillyrealms/sdk/state-validation';
@@ -24,7 +24,7 @@ function identifier(value: string): string {
   return value;
 }
 
-/** Read-only scope access, inheritance and field preparation; owners persist their columns. */
+/** Read-only scope access and field preparation; owners persist their columns. */
 export class StateService {
   readonly #worlds: WorldReader;
   readonly #sessions: SessionReader;
@@ -58,23 +58,15 @@ export class StateService {
     return snapshot;
   }
 
-  /** An explicit empty snapshot overrides earlier state in the same session. */
-  getMessage(sessionId: string, entryId: string): JsonValue[] | null {
-    return this.#sessions.inheritedEntryState(identifier(sessionId), identifier(entryId)) ?? null;
-  }
-
-  requireMessage(sessionId: string, entryId: string): JsonValue[] | null {
-    const state = this.#sessions.inheritedEntryState(identifier(sessionId), identifier(entryId));
-    if (state === undefined) throw new AppError('ENTRY_NOT_FOUND');
+  requireRun(sessionId: string, runId: string): JsonValue[] {
+    const state = this.#sessions.getRunState(identifier(sessionId), identifier(runId));
+    if (state === undefined) throw new AppError('RUN_NOT_FOUND');
     return state;
   }
 
-  /** The live message scope belongs to the current tip, including inherited state. */
-  getCurrentMessage(sessionId: string, path?: string): JsonObject {
-    const session = this.#sessions.require(identifier(sessionId));
-    const root = path === undefined ? undefined : parseStatePath(path, 'message')[0];
-    const entries = session.tipEntryId === null ? null : this.requireMessage(sessionId, session.tipEntryId);
-    return { ...messageValues(entries, root) };
+  getCurrentRun(sessionId: string): JsonObject {
+    const runId = this.#sessions.latestRunId(identifier(sessionId));
+    return runValues(runId ? this.requireRun(sessionId, runId) : []);
   }
 
   /** Describe an effective change without publishing; empty path replaces the whole scope. */
@@ -95,7 +87,7 @@ export class StateService {
 
   selectPaths(snapshot: JsonObject | JsonValue[] | null, paths?: readonly string[]): StateQueryRow[] {
     if (paths?.length === 0) return [];
-    const values = Array.isArray(snapshot) || snapshot === null ? messageValues(snapshot) : snapshot;
+    const values = Array.isArray(snapshot) || snapshot === null ? runValues(snapshot) : snapshot;
     if (paths === undefined) return Object.entries(values).map(([path, value]) => ({ path, value }));
     return paths.map(path => {
       const parts = statePathParts(path);
@@ -114,36 +106,35 @@ export class StateService {
     return prepareStatePatch(snapshot, definition, scope, update);
   }
 
-  prepareMessagePatch(inherited: JsonValue[] | null, definition: JsonValue | null, update: StateUpdate): PreparedStatePatch<JsonValue[] | null> {
-    const root = parseStatePath(update.path, 'message')[0]!;
-    const prepared = prepareStatePatch(messageValues(inherited, root), definition, 'message', update);
+  prepareRunPatch(inherited: JsonValue[] | null, definition: JsonValue | null, update: StateUpdate): PreparedStatePatch<JsonValue[] | null> {
+    const root = parseStatePath(update.path, 'run')[0]!;
+    const prepared = prepareStatePatch(runValues(inherited, root), definition, 'run', update);
     if (!prepared.changed) return { snapshot: inherited, changed: false };
-    return { snapshot: replaceMessageValue(inherited!, root, prepared.snapshot[root]!), changed: true };
+    return { snapshot: replaceRunValue(inherited!, root, prepared.snapshot[root]!), changed: true };
   }
 
-  /** Model-only message updates are computed per row; callers own admission, transactions and events. */
-  prepareMessageUpdates(input: {
-    sessionId: string; parentId: string; allowedRoots: readonly string[]; updates: readonly unknown[];
-  }): PreparedMessageUpdates {
+  /** Model-only run updates are computed per row; callers own admission, transactions and events. */
+  prepareRunUpdates(input: {
+    sessionId: string; runId: string; allowedRoots: readonly string[]; updates: readonly unknown[];
+  }): PreparedRunUpdates {
     const session = this.#sessions.require(identifier(input.sessionId));
-    const inherited = this.requireMessage(session.id, identifier(input.parentId));
+    const inherited = this.requireRun(session.id, identifier(input.runId));
     const world = this.#worlds.require(session.worldId);
-    const prepared = prepareMessageUpdates(inherited, world.stateDefinition, input.allowedRoots, input.updates);
+    const prepared = prepareRunUpdates(inherited, world.stateDefinition, input.allowedRoots, input.updates);
     const change = prepared.changed
-      ? this.describeChange('message', messageValues(inherited), messageValues(prepared.snapshot))
+      ? this.describeChange('run', runValues(inherited), runValues(prepared.snapshot))
       : null;
     return { ...prepared, change };
   }
 
-  /** Read an independent view at the supplied predecessor; never initialize opening state. */
-  getViews(input: { worldId: string; sessionId: string; entryId: string | null }): StateViews {
+  /** Capture all three scopes for the selected run or the latest run. */
+  getViews(input: { worldId: string; sessionId: string; runId?: string }): StateViews {
     const global = this.requireGlobal(input.worldId), session = this.requireSession(input.sessionId);
-    const entries = input.entryId === null ? [] : this.requireMessage(input.sessionId, input.entryId) ?? [];
+    const run = input.runId === undefined ? this.getCurrentRun(input.sessionId) : runValues(this.requireRun(input.sessionId, input.runId));
     try {
       validateStateJson(global); validateStateJson(session);
-      const message = messageValues(entries);
-      for (const value of Object.values(message)) validateStateJson(value);
-      return structuredClone({ global, session, message });
+      for (const value of Object.values(run)) validateStateJson(value);
+      return structuredClone({ global, session, run });
     } catch { throw new AppError('INVALID_NARRATIVE_STATE'); }
   }
 

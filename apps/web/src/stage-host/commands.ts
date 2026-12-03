@@ -108,7 +108,7 @@ export function sessionOperations(
           const querying = method === 'state.query';
           fields(data, ['target', querying ? 'paths' : 'updates']);
           const target = object(data.target);
-          fields(target, target.scope === 'message' ? ['scope', 'entryId'] : ['scope']);
+          fields(target, target.scope === 'run' ? ['scope', 'runId'] : ['scope']);
           let owner: object;
           switch (target.scope) {
             case 'global':
@@ -117,8 +117,8 @@ export function sessionOperations(
             case 'session':
               owner = { scope: 'session', sessionId };
               break;
-            case 'message':
-              owner = { scope: 'message', sessionId, entryId: id(target.entryId) };
+            case 'run':
+              owner = { scope: 'run', sessionId, ...(target.runId === undefined ? {} : { runId: id(target.runId) }) };
               break;
             default:
               throw Error('INVALID_STATE_SCOPE');

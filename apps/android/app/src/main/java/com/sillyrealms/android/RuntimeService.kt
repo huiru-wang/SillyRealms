@@ -60,7 +60,9 @@ class RuntimeService : Service() {
     override fun onCreate() {
         super.onCreate()
         if (!started.compareAndSet(false, true)) {
-            report("failed", "上一次本地服务正在退出，请稍后重试")
+            // The previous service's shutdown will exit this process. The existing
+            // BIND_AUTO_CREATE binding will then attach to the fresh runtime.
+            report("stopping")
             return
         }
         thread(name = "sr-runtime-control") {

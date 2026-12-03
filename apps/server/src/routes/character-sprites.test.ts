@@ -31,7 +31,7 @@ beforeEach(() => {
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'ref' });
   // No current catalog: a historical result remains readable when an author removes a sprite.
-  services.worlds.create({ id: 'world', specVersion: '0.4', publication: worldPublication(), name: 'World',
+  services.worlds.create({ id: 'world', specVersion: '0.5', publication: worldPublication(), name: 'World',
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
     openings: [{ id: 'opening', name: 'Opening', content: 'Begin' }] });
   for (const id of ['one', 'other']) services.sessions.create({
@@ -124,7 +124,7 @@ describe('specified message character sprite query', () => {
   it('keeps saved output through ordinary edits and rejects a caller-supplied replacement', async () => {
     const snapshot: CharacterSpriteOutput = { status: 'success', items: [item] };
     save('saved', snapshot);
-    services.sessions.setEntryState('one', 'saved', []);
+    services.sessions.setRunState('one', 'saved', []);
     expect(await result('saved')).toEqual(snapshot);
     services.sessions.delete('one');
     await failure('saved', 'SESSION_NOT_FOUND', 404);

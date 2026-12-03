@@ -50,7 +50,7 @@ export function captureContext(services: ContextSources, sessionId: string): Con
   const modelId = requireNarrativeModelId(session.runtimeConfig.apiModelConfigId ?? preset.apiModelConfigId);
   const modelConfig = services.models.require(modelId);
   const views = services.state.getViews({
-    worldId: session.worldId, sessionId: session.id, entryId: session.tipEntryId,
+    worldId: session.worldId, sessionId: session.id,
   });
   const captured = structuredClone({ locale, session, world, preset, modelConfig, historyEntries, characterSpriteCatalog, ...projection });
   const state = prepareStateMaterial(captured.world, views, captured.session.userCharacterId);

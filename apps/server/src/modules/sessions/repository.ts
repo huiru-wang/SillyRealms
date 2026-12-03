@@ -8,9 +8,8 @@ import { encodeJson, type JsonObject, type JsonValue } from '../../infrastructur
 import type { CreateSessionInput, SessionRuntimeConfig, RequestMetrics, SessionGroupOptions, SessionListOptions, UpdateSessionInput, NarrativeStopReason } from './types.js';
 import { aggregateUsage, decodeCapabilities, decodeMetrics, decodeRun, type MessageInput, type RunOptions, type SummaryInput, type Capabilities } from './run.js';
 
-function encodeEntryState(value: JsonValue[] | null) {
-  if (value === null) return null;
-  const json = encodeJson(value, 'array');
+function encodeRunState(value: JsonValue[] | null) {
+  const json = encodeJson(value ?? [], 'array');
   validateStateItems(JSON.parse(json));
   return json;
 }
@@ -22,7 +21,7 @@ export type SessionRow = {
 };
 export type EntryRow = {
   id: string; session_id: string; parent_id: string | null; run_id: string; seq: number;
-  timestamp: number; payload: JsonObject; state: JsonValue[] | null; ext_data: JsonObject;
+  timestamp: number; payload: JsonObject; ext_data: JsonObject;
   status: 'complete' | 'partial' | null; created_at: number; updated_at: number;
 } & ({ type: 'message'; role: 'user' | 'assistant' } | { type: 'compaction'; role: null });
 
@@ -66,7 +65,6 @@ function decodeEntry(row: Record<string, unknown>): EntryRow {
     parent_id: row.parent_id === null ? null : String(row.parent_id),
     run_id: String(row.run_id), seq: Number(row.seq), timestamp: Number(row.timestamp),
     payload: JSON.parse(String(row.payload)) as JsonObject,
-    state: row.state === null ? null : JSON.parse(String(row.state)) as JsonValue[],
     ext_data: JSON.parse(String(row.ext_data)) as JsonObject,
     status: row.status as EntryRow['status'],
     created_at: Number(row.created_at), updated_at: Number(row.updated_at),
@@ -204,7 +202,6 @@ export class SessionRepository {
     if (value.type === 'message' && validateMessagePayload(JSON.parse(payload), value.role).timestamp !== value.timestamp) {
       throw new AppError('INVALID_REQUEST', '消息时间与条目时间不一致');
     }
-    const state = encodeEntryState(value.state ?? null);
     return transaction(this.#db, () => {
       const session = this.#requireSession(sessionId);
       const parent = value.parentId;
@@ -217,10 +214,10 @@ export class SessionRepository {
       const seq = Number(latest?.seq ?? 0) + 1;
       const now = Date.now();
       this.#db.prepare(
-        'INSERT INTO entries(id,session_id,parent_id,run_id,seq,type,role,timestamp,payload,state,ext_data,status,created_at,updated_at) ' +
-        'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO entries(id,session_id,parent_id,run_id,seq,type,role,timestamp,payload,ext_data,status,created_at,updated_at) ' +
+        'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
       ).run(value.id, sessionId, parent, value.runId, seq, value.type, value.role, value.timestamp,
-        payload, state, ext, value.status, now, now);
+        payload, ext, value.status, now, now);
       this.#db.prepare('UPDATE sessions SET tip_entry_id=?,updated_at=? WHERE id=?').run(value.id, now, sessionId);
       return this.#requireEntry(sessionId, value.id);
     });
@@ -232,16 +229,8 @@ export class SessionRepository {
       .all(sessionId, sessionId, tipId).map(decodeEntry);
   }
 
-  inheritedEntryState(sessionId: string, entryId: string): JsonValue[] | null | undefined {
-    const row = this.#db.prepare('SELECT (SELECT state FROM entries WHERE session_id=target.session_id ' +
-      'AND seq<=target.seq AND state IS NOT NULL ORDER BY seq DESC LIMIT 1) AS state ' +
-      'FROM entries AS target WHERE target.session_id=? AND target.id=?').get(sessionId, entryId);
-    if (!row) return undefined;
-    return row.state === null ? null : JSON.parse(String(row.state)) as JsonValue[];
-  }
-
   createRun(sessionId: string, runId: string, assistantId: string, entry: MessageInput,
-    role: 'user' | 'assistant', capabilities: Capabilities) {
+    role: 'user' | 'assistant', capabilities: Capabilities, openingState: JsonValue[] = []) {
     return transaction(this.#db, () => {
       identifier.parse(runId);
       identifier.parse(assistantId);
@@ -251,9 +240,10 @@ export class SessionRepository {
         throw new AppError('INVALID_REQUEST');
       }
       if (this.#activeId(sessionId)) throw new AppError('RUN_ALREADY_ACTIVE');
-      this.#db.prepare('INSERT INTO runs(id,session_id,assistant_entry_id,status,created_at,finished_at,capabilities_json) VALUES(?,?,?,?,?,?,?)')
+      const state = opening ? encodeRunState(openingState) : this.#previousState(sessionId);
+      this.#db.prepare('INSERT INTO runs(id,session_id,assistant_entry_id,status,created_at,finished_at,capabilities_json,state) VALUES(?,?,?,?,?,?,?,?)')
         .run(runId, sessionId, assistantId, opening ? 'completed' : 'running', entry.timestamp,
-          opening ? entry.timestamp : null, encodeJson(capabilities, 'object'));
+          opening ? entry.timestamp : null, encodeJson(capabilities, 'object'), state);
       return this.#appendEntry(sessionId, { ...entry, runId, type: 'message', role, status: 'complete' });
     });
   }
@@ -293,12 +283,12 @@ export class SessionRepository {
   }
 
   finishRun(sessionId: string, runId: string, assistantId: string, reason: NarrativeStopReason | null,
-    reply: MessageInput | null, capabilities: Capabilities, main: RequestMetrics | null, activation?: ContextActivation) {
+    reply: MessageInput | null, capabilities: Capabilities, main: RequestMetrics | null, activation?: ContextActivation, state?: JsonValue[]) {
     return transaction(this.#db, () => {
       const run = this.requireRun(sessionId, runId);
       if (run.assistantEntryId !== assistantId || (run.status !== 'running' && run.status !== 'stopping')) throw new AppError('RUN_NOT_FOUND');
       if (!reason && !reply) throw new AppError('MESSAGE_PERSIST_FAILED');
-      if (reason && Object.keys(capabilities).length) throw new AppError('INVALID_REQUEST');
+      if (reason && (Object.keys(capabilities).length || state !== undefined)) throw new AppError('INVALID_REQUEST');
       if (reply) {
         if (reply.id !== assistantId) throw new AppError('INVALID_REQUEST');
         this.#appendEntry(sessionId, { ...reply, type: 'message', role: 'assistant', status: reason ? 'partial' : 'complete', runId });
@@ -309,6 +299,7 @@ export class SessionRepository {
         "WHERE session_id=? AND id=? AND assistant_entry_id=? AND status IN ('running','stopping')")
         .run(reason ? 'stopped' : 'completed', reason, encodeJson(capabilities), encodeJson(run.metrics), Date.now(), sessionId, runId, assistantId);
       if (result.changes !== 1) throw new AppError('RUN_NOT_FOUND');
+      if (state !== undefined) this.setRunState(sessionId, runId, state);
       if (activation) {
         const json = encodeJson(contextActivationSchema.parse(activation), 'object');
         this.#db.prepare('UPDATE sessions SET context_activation_json=? WHERE id=?').run(json, sessionId);
@@ -324,7 +315,7 @@ export class SessionRepository {
       "WHERE e.session_id=r.session_id AND e.run_id=r.id AND e.role='user') AS has_input " +
       "FROM runs r WHERE r.session_id=? ORDER BY r.page_key DESC LIMIT 1").get(sessionId);
     if (latest?.status === 'running' || latest?.status === 'stopping') throw new AppError('RUN_ALREADY_ACTIVE');
-    // In v23 a submitted prompt identifies a replayable operation. The author opening has none.
+    // A submitted prompt identifies a replayable operation. The author opening has none.
     if (!latest?.has_input) throw new AppError('INVALID_REGENERATION_TARGET');
     return String(latest.id);
   }
@@ -350,7 +341,7 @@ export class SessionRepository {
       }
       run.metrics.main = null;
       this.#db.prepare("UPDATE runs SET assistant_entry_id=?, status='running', stop_reason=NULL, finished_at=NULL, " +
-        "capabilities_json='{}', metrics_json=? WHERE session_id=? AND id=?").run(assistantId, encodeJson(run.metrics), sessionId, runId);
+        "capabilities_json='{}', metrics_json=?, state=? WHERE session_id=? AND id=?").run(assistantId, encodeJson(run.metrics), this.#previousState(sessionId, run.pageKey), sessionId, runId);
       return { user: decodeEntry(user), tipEntryId, deletedMessageIds };
     });
   }
@@ -433,17 +424,26 @@ export class SessionRepository {
     return JSON.parse(state) as JsonObject;
   }
 
-  getEntryState(sessionId: string, entryId: string): JsonValue[] | null {
-    const row = this.#db.prepare('SELECT state FROM entries WHERE session_id=? AND id=?').get(sessionId, entryId);
-    return !row || row.state === null ? null : JSON.parse(String(row.state)) as JsonValue[];
+  #previousState(sessionId: string, before?: number): string {
+    const row = this.#db.prepare('SELECT state FROM runs WHERE session_id=? AND (? IS NULL OR page_key<?) ' +
+      'ORDER BY page_key DESC LIMIT 1').get(sessionId, before ?? null, before ?? null);
+    return String(row?.state ?? '[]');
   }
 
-  setEntryState(sessionId: string, entryId: string, value: JsonValue[] | null): JsonValue[] | null {
-    const state = encodeEntryState(value);
-    const result = this.#db.prepare('UPDATE entries SET state=?,updated_at=? WHERE session_id=? AND id=?')
-      .run(state, Date.now(), sessionId, entryId);
-    if (!result.changes) throw new AppError('ENTRY_NOT_FOUND');
-    return state === null ? null : JSON.parse(state) as JsonValue[];
+  latestRunId(sessionId: string): string | undefined {
+    const row = this.#db.prepare('SELECT id FROM runs WHERE session_id=? ORDER BY page_key DESC LIMIT 1').get(sessionId);
+    return row ? String(row.id) : undefined;
+  }
+
+  getRunState(sessionId: string, runId: string): JsonValue[] | undefined {
+    const row = this.#db.prepare('SELECT state FROM runs WHERE session_id=? AND id=?').get(sessionId, runId);
+    return row ? JSON.parse(String(row.state ?? '[]')) as JsonValue[] : undefined;
+  }
+
+  setRunState(sessionId: string, runId: string, value: JsonValue[] | null) {
+    const result = this.#db.prepare('UPDATE runs SET state=? WHERE session_id=? AND id=?')
+      .run(encodeRunState(value), sessionId, runId);
+    if (!result.changes) throw new AppError('RUN_NOT_FOUND');
   }
 
   #requireSession(id: string): SessionRow {

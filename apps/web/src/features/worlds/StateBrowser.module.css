@@ -8,7 +8,7 @@
 .scope+.scope{margin-top:var(--space-4)}
 .scope[data-scope=global]{background:var(--surface)}
 .scope[data-scope=session]{background:var(--surface-raised)}
-.scope[data-scope=message]{background:var(--selection-bg)}
+.scope[data-scope=run]{background:var(--selection-bg)}
 .scopeHeading{margin-bottom:var(--space-2)}
 .browser .scopeHeading p,.browser .detailHeading p{margin:var(--space-1) 0 0;color:var(--text-secondary);font-size:var(--font-12);line-height:var(--line-body);overflow-wrap:anywhere}
 .node{padding:var(--space-3) 0;min-width:0}

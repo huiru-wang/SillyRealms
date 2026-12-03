@@ -48,11 +48,11 @@ beforeEach(async () => {
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef });
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
-    id: 'world', name: 'World', specVersion: '0.4', publication: worldPublication(),
+    id: 'world', name: 'World', specVersion: '0.5', publication: worldPublication(),
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
     openings: [{ id: 'start', name: 'Start', content: 'Opening' }],
     stateDefinition: {
-      message: [
+      run: [
         { id: "coins", type: 'number', value: 10, description: 'Coins', rules: { coins: 'Track spending' }, min: 0 },
         { id: "energy", type: 'number', value: 5, description: 'Energy', rules: { energy: 'Track energy' }, min: 0 },
         { id: "secret", type: 'number', value: 99, description: 'Unrelated', rules: { secret: 'Retain' } },
@@ -92,7 +92,7 @@ function submit(text = '买汤') {
 }
 const saved = (run: AcceptedNarrative) => services.sessions.getEntry('session', run.assistantEntryId)!;
 const output = (run: AcceptedNarrative) => services.sessions.getRun('session', run.runId).capabilities as NarrativeOutput;
-const current = () => services.state.getCurrentMessage('session');
+const current = () => services.state.getCurrentRun('session');
 function script(content: string, chunks: string[] = [], finish: 'stop' | 'length' | 'missing' = 'stop') {
   stream.mockImplementation(async function* () {
     yield { type: 'request_started' };
@@ -141,7 +141,7 @@ describe('narrative postprocessing integration', () => {
       actionSuggestions: { status: 'partial_success', items: ['继续询问。', '离开酒馆。'] },
     });
     expect(saved(accepted).payload.message).toMatchObject({ content: body });
-    expect(saved(accepted).state).toContainEqual({ id: 'coins', value: 8 });
+    expect(services.sessions.getRunState('session', accepted.runId)).toContainEqual({ id: 'coins', value: 8 });
     expect(visible().map(message => message.delta.content ?? '').join('')).toBe(body);
     expect(visible().at(-1)?.snapshot?.content).toBe(body);
     expect(JSON.stringify(visible())).not.toMatch(/state_update|action_suggestions/i);
@@ -149,7 +149,7 @@ describe('narrative postprocessing integration', () => {
       'state.changed', 'action_suggestions.created', 'session.context_activation.updated', 'run.usage', 'run.completed',
     ]);
     expect(seen.find(event => event.event === 'state.changed')?.data).toEqual({
-      scope: 'message', path: '', value: { coins: 8, energy: 7, secret: 99 },
+      scope: 'run', path: '', value: { coins: 8, energy: 7, secret: 99 },
     });
     expect(seen.find(event => event.event === 'action_suggestions.created')?.data).toEqual({
       sessionId: 'session', runId: accepted.runId, messageId: accepted.assistantEntryId, items: ['继续询问。', '离开酒馆。'],
@@ -223,12 +223,12 @@ describe('narrative postprocessing integration', () => {
       stateUpdate: { status: 'no_updates', updates: [] },
       actionSuggestions: { status: 'no_suggestions', items: [] },
     });
-    expect(saved(accepted).state).toBeNull();
+    expect(services.sessions.getRunState('session', accepted.runId)).toEqual(services.sessions.getRunState('session', 'opening-run'));
     expect(seen.some(event => event.event === 'state.changed' || event.event === 'action_suggestions.created')).toBe(false);
   });
 
   it('isolates a state-material failure from suggestions and the completed narrative', async () => {
-    vi.spyOn(services.state, 'prepareMessageUpdates').mockImplementation(() => { throw new Error('state read failed'); });
+    vi.spyOn(services.state, 'prepareRunUpdates').mockImplementation(() => { throw new Error('state read failed'); });
     const { accepted, finished } = submit();
     expect((await finished).event).toBe('run.completed');
     expect(output(accepted).stateUpdate.status).toBe('processing_error');
@@ -328,8 +328,8 @@ describe('narrative postprocessing integration', () => {
 
   it.each(['enabled', 'disabled', 'absent'] as const)('carries scene facts across turns with state updates %s', async mode => {
     const scene = { 当前日期: '新历2088年01月01日', 当前时刻: '23:00', 当日时段: '侍寝时段', 当前地点: '走廊' };
-    services.worlds.update('world', { stateDefinition: { message: [{ id: "世界", type: 'json', value: scene, description: '场景时间与地点', rules: { '世界.当前时刻': '按经过的时长推进。' } }] } });
-    services.sessions.setEntryState('session', 'opening', [{ id: '世界', value: scene }]);
+    services.worlds.update('world', { stateDefinition: { run: [{ id: "世界", type: 'json', value: scene, description: '场景时间与地点', rules: { '世界.当前时刻': '按经过的时长推进。' } }] } });
+    services.sessions.setRunState('session', 'opening-run', [{ id: '世界', value: scene }]);
     const config = services.presets.getDefault().config;
     services.presets.update('preset', { config });
     const arrival = { path: '世界.当前地点', value: 'Robin主卧', reason: '抵达主卧' };
@@ -348,7 +348,7 @@ describe('narrative postprocessing integration', () => {
     expect((await turn.finished).event).toBe('run.completed');
     const messages = stream.mock.calls[1]![1];
     const facts = messages.find(message => message.content.startsWith('这些是当前会话'))!.content;
-    const sceneRecords = (prompt: string) => loadYaml(prompt.split('【消息状态】')[1]!);
+    const sceneRecords = (prompt: string) => loadYaml(prompt.split('【轮次状态】')[1]!);
     expect(sceneRecords(facts)).toEqual([{ id: '世界', type: 'json', value: { ...scene, 当前地点: 'Robin主卧' },
       description: '场景时间与地点', rules: { '世界.当前时刻': '按经过的时长推进。' } }]);
     const instructions = messages.find(message => message.content.startsWith('根据本轮实际发生的事件'));
@@ -375,7 +375,7 @@ describe('narrative postprocessing integration', () => {
   });
 
   it('adds historical notes only to the next model request without changing stored prose or replaying updates', async () => {
-    const prepareUpdates = vi.spyOn(services.state, 'prepareMessageUpdates');
+    const prepareUpdates = vi.spyOn(services.state, 'prepareRunUpdates');
     const first = submit(); await first.finished;
     const firstSaved = structuredClone(saved(first.accepted));
     seen = [];
@@ -426,7 +426,7 @@ function capabilityLog(event: string) {
 describe('postprocess diagnostics', () => {
   it('isolates rejected async diagnostic observers from both capability results', async () => {
     const processed = processNarrativeOutput(valid(), services.state, {
-      sessionId: 'session', parentId: services.sessions.require('session').tipEntryId!, allowedRoots: ['coins', 'energy'],
+      sessionId: 'session', runId: services.sessions.latestRunId('session')!, allowedRoots: ['coins', 'energy'],
     }, async () => { throw new Error('async observer failed'); });
     await Promise.resolve();
     expect(processed.output.stateUpdate.status).toBe('success');

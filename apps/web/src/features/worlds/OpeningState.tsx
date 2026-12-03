@@ -63,14 +63,14 @@ function InitialValues({rows, openingName}: {rows: Row[]; openingName: string}) 
       <h3 className={styles.openingName}>{openingName}</h3>
       <StateHelp label={t('aboutOpeningState')}>{t('theseAreTheInitialStoryValuesUsed')}</StateHelp>
     </div>
-    {rows.length === 0 ? <p>{t('thisWorldHasNoDeclaredMessageState')}</p> : <section className={shared.scope} data-scope="message">
+    {rows.length === 0 ? <p>{t('thisWorldHasNoDeclaredRunState')}</p> : <section className={shared.scope} data-scope="run">
       {current ? <>
         <Button variant="text" size="compact" icon={<ChevronLeft size={16}/>} onClick={back}>{t('worlds:backTo',{name:current.parentLabel})}</Button>
-        <div className={shared.detailHeading}><h3 id={id + '-detail'} tabIndex={-1}>{current.data.key}</h3><p>{t('worlds:messageStatePath',{path:current.data.path})}</p></div>
+        <div className={shared.detailHeading}><h3 id={id + '-detail'} tabIndex={-1}>{current.data.key}</h3><p>{t('worlds:runStatePath',{path:current.data.path})}</p></div>
         {renderChildren(current.data, 0)}
       </> : <>
-        <div className={shared.scopeHeading}><h3>{t('messageState')}</h3></div>
-        {rows.map(row => renderNode({key: row.name, path: row.name, value: row.value}, 0, t('messageState'), row.overridden))}
+        <div className={shared.scopeHeading}><h3>{t('runState')}</h3></div>
+        {rows.map(row => renderNode({key: row.name, path: row.name, value: row.value}, 0, t('runState'), row.overridden))}
       </>}
     </section>}
   </div>;

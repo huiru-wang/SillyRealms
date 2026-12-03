@@ -25,7 +25,7 @@ describe('typed preset persistence', () => {
     const template = presets.getDefault();
     expect(template).toMatchObject({
       type: 'narrative', name: '标准叙事',
-      config: { schemaVersion: 4, contextStrategy: { maxContextTokens: 65536, maxOutputTokens: 8192 } },
+      config: { schemaVersion: 5, contextStrategy: { maxContextTokens: 65536, maxOutputTokens: 8192 } },
     });
     promptNode(template.config.nodes, 'main').prompt = 'changed by caller';
     expect(promptNode(presets.getDefault().config.nodes, 'main').prompt).not.toBe('changed by caller');
@@ -35,7 +35,7 @@ describe('typed preset persistence', () => {
     for (const installed of [first, presets.require(presets.defaultReplyAssistId!)]) {
       for (const config of [installed.config, presets.getDefault(installed.type).config]) {
         const stateNode = installed.type === 'narrative' ? 'worldState' : 'currentState';
-        expect(promptNode(config.nodes, stateNode).prompt).toContain('<%- yaml(state.message) %>');
+        expect(promptNode(config.nodes, stateNode).prompt).toContain('<%- yaml(state.run) %>');
         expect(promptNode(config.nodes, 'characterInfo').prompt).toBe('<%- yaml(characters.map(({ name, id, prompt }) => ({ name, id, prompt }))) %>');
       }
     }
@@ -173,7 +173,7 @@ describe('typed preset persistence', () => {
     expect(() => presets.create(input)).toThrow();
     expect(() => presets.create({ ...preset('Image'), type: 'image' } as never)).toThrow();
     expect(() => presets.create({
-      ...preset('Legacy'), config: { schemaVersion: 4, nodes: input.config.nodes },
+      ...preset('Legacy'), config: { schemaVersion: 5, nodes: input.config.nodes },
     } as never)).toThrow();
     expect(() => presets.create({ ...preset('Tagged'), tags: ['invalid'] } as never)).toThrow();
     expect(() => presets.create({ ...preset('Old params'), modelParameters: { temperature: 1 } } as never)).toThrow();
@@ -286,7 +286,7 @@ describe('declared postprocess prompt resolution', () => {
     const prompts = Object.fromEntries(config.nodes.filter(node => node.kind !== 'context').map(node => [node.id, node.prompt]));
     const facts = promptNode(config.nodes, 'worldState');
     expect(facts).toMatchObject({ kind: 'system', enabled: true });
-    expect(facts.prompt).toContain('【消息状态】\n<%- yaml(state.message) %>');
+    expect(facts.prompt).toContain('【轮次状态】\n<%- yaml(state.run) %>');
     expect(prompts.stateUpdate).not.toContain('{{');
     expect(prompts.actionSuggestions).toContain('优先生成三个');
     expect(prompts.characterSprite).toContain('spriteId 填资源的 id');
@@ -317,7 +317,7 @@ describe('declared postprocess prompt resolution', () => {
     const node = promptNode(document.config.nodes, 'main');
     node.prompt = '<% if ( %>';
     expect(() => presets.importDocument(document)).toThrow();
-    node.prompt = String.raw`literal \{{state.entries}} and {{state.message}}`;
+    node.prompt = String.raw`literal \{{state.entries}} and {{state.run}}`;
     const imported = presets.importDocument(document);
     expect(promptNode(presets.toDocument(imported).config.nodes, 'main').prompt).toBe(node.prompt);
     node.prompt = '{{state.session[\"人设\"].value.姓名}}';

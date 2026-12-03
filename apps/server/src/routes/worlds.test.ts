@@ -39,7 +39,7 @@ let root: string;
 let services: ReturnType<typeof createServices>;
 let app: Hono;
 const base = '/api/v1/worlds';
-const content = () => ({ id: 'world-one', name: '雾港', specVersion: '0.4', publication: worldPublication(), characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
+const content = () => ({ id: 'world-one', name: '雾港', specVersion: '0.5', publication: worldPublication(), characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
 
 beforeEach(async () => {
   db = openDatabase(':memory:');
@@ -181,7 +181,7 @@ describe('world routes', () => {
     });
     const response = await data<{ item: WorldDetail }>(await app.request(base + '/' + world.id));
     expect(response).toMatchObject({ item: {
-      id: world.id, specVersion: '0.4', publication: worldPublication(), revision: 1, defaultPresetId: presetId, defaultApiModelConfigId: apiModelConfigId,
+      id: world.id, specVersion: '0.5', publication: worldPublication(), revision: 1, defaultPresetId: presetId, defaultApiModelConfigId: apiModelConfigId,
       presentation, stateDefinition: definition, stageComponent: 'intro',
       characters: [{ ...content().characters[0], prompt: 'Only model facts', presentation: { type: 'markdown', text: 'Public role introduction' } }],
       openings: [{ ...content().openings[0], presentation }], extensions: { custom_key: 1 },
@@ -397,7 +397,7 @@ describe('world routes', () => {
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     const exported = await unzipBytes(new Uint8Array(await response.arrayBuffer()));
     const card = JSON.parse(exported['world.json']!.toString());
-    expect(card).toMatchObject({ spec_version: '0.4', data: { name: '新 名称', tags: ['现在'] } });
+    expect(card).toMatchObject({ spec_version: '0.5', data: { name: '新 名称', tags: ['现在'] } });
     expect(card).not.toHaveProperty('spec');
     expect(card.data.resources).toEqual(sprites);
     const source = await app.request(base + '/' + imported.item.id + '/original');

@@ -75,7 +75,7 @@ afterEach(async () => {
 
 function createWorld(id: string) {
   return services.worlds.create({
-    id, name: id, specVersion: '0.4', publication: worldPublication(), state: { day: 1 },
+    id, name: id, specVersion: '0.5', publication: worldPublication(), state: { day: 1 },
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
     openings: [{ id: 'start', name: 'Start', content: 'Opening' }],
   });
@@ -135,14 +135,14 @@ describe('run write locks across session and state operations', () => {
 
     const stateWrites: [string, () => unknown][] = [
       ['sessions.setState', () => services.sessions.setState('session', { coins: 2 })],
-      ['sessions.setEntryState', () => services.sessions.setEntryState('session', 'assistant', null)],
+      ['sessions.setRunState', () => services.sessions.setRunState('session', 'assistant', null)],
       ['worlds.setState', () => services.worlds.setState('world', { day: 1 })],
       ['empty global update', () => stateUsecase.update({ scope: 'global', worldId: 'world' }, [])],
       ['empty session update', () => stateUsecase.update({ scope: 'session', sessionId: 'session' }, [])],
-      ['empty message update', () => stateUsecase.update({ scope: 'message', sessionId: 'session', entryId: 'assistant' }, [])],
+      ['empty message update', () => stateUsecase.update({ scope: 'run', sessionId: 'session', runId: 'saved' }, [])],
       ['unchanged global update', () => stateUsecase.update({ scope: 'global', worldId: 'world' }, [{ path: 'day', value: 1 }])],
       ['unchanged session update', () => stateUsecase.update({ scope: 'session', sessionId: 'session' }, [{ path: 'coins', value: 2 }])],
-      ['missing path message update', () => stateUsecase.update({ scope: 'message', sessionId: 'session', entryId: 'assistant' }, [{ path: 'absent', value: 1 }])],
+      ['missing path message update', () => stateUsecase.update({ scope: 'run', sessionId: 'session', runId: 'saved' }, [{ path: 'absent', value: 1 }])],
     ];
     for (const [name, write] of stateWrites) expect(write, name).toThrow(new AppError('STATE_WRITE_LOCKED'));
     expect(services.sessions.getHistory('session')).toEqual(before);
@@ -157,7 +157,8 @@ describe('run write locks across session and state operations', () => {
     expect(() => services.sessions.update('other-session', { title: 'Allowed' })).not.toThrow();
     expect(services.sessions.setState('other-session', { coins: 7 })).toEqual({ coins: 7 });
     expect(append('other-entry', 'assistant', 'other-session').sessionId).toBe('other-session');
-    expect(services.sessions.setEntryState('other-session', 'other-entry', [{ id: 'coins', value: 4 }])).toEqual([{ id: 'coins', value: 4 }]);
+    services.sessions.setRunState('other-session', 'saved', [{ id: 'coins', value: 4 }]);
+    expect(services.sessions.getRunState('other-session', 'saved')).toEqual([{ id: 'coins', value: 4 }]);
     expect(services.worlds.setState('other-world', { day: 3 })).toEqual({ day: 3 });
     expect(() => services.sessions.update('elsewhere', { title: 'Allowed' })).not.toThrow();
     const second = acquire('other-session');

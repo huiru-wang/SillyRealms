@@ -32,7 +32,7 @@ const makeFixture = async () => {
   await services.credentials.set(credentialRef,'test-only');
   services.models.create({id:'model',name:'Model',providerId:'test',modelId:'writer',credentialRef});
   services.settings.ensure({ defaultPresetId:'sr-default-preset', defaultApiModelConfigId:null, defaultReplyAssistPresetId:presetId });
-  services.worlds.create({id:'world',name:'World',specVersion: '0.4', publication: worldPublication(),characters:[{id:'p',name:'Traveler',user_selectable:true}],
+  services.worlds.create({id:'world',name:'World',specVersion: '0.5', publication: worldPublication(),characters:[{id:'p',name:'Traveler',user_selectable:true}],
     openings:[{id:'open',name:'Open',content:'Opening'}]});
   for (const id of ['a','b']) services.sessions.create({id,worldId:'world',userCharacterId:'p',runtimeConfig: { narrativePresetId: 'sr-default-preset', apiModelConfigId: 'model' }});
   const seen:SessionEvent[]=[];
@@ -129,18 +129,18 @@ describe('AI reply assist',()=>{
   });
   it('uses the same state-driven author templates for the selected character, other characters and lore without persisting rendered text',async()=>{
     f.bind();
-    const content="<% if (state.message.find(r => r.id === 'affinity').value >= 60) { %>Trusted <%- user.name %>/<%- state.message.find(r => r.id === \"affinity\").value %><% } else { %>Guarded<% } %>";
+    const content="<% if (state.run.find(r => r.id === 'affinity').value >= 60) { %>Trusted <%- user.name %>/<%- state.run.find(r => r.id === \"affinity\").value %><% } else { %>Guarded<% } %>";
     f.services.worlds.update('world',{
       characters:[
         {id:'p',name:'Traveler',user_selectable:true,prompt:"<% if (true) { %>Ready <%- user.name %><% } %>"},
         {id:'alice',name:'Alice',prompt: content},
       ],
-      lorebook:{entries:[{id:'clue',prompt:"<% if (state.message.find(r => r.id === 'affinity').value >= 60) { %>Available clue<% } %>"}]},
-      stateDefinition:{ message: [{ id: "affinity", type:'number', value:0, description:'Affinity', min:0, max:100 }] },
+      lorebook:{entries:[{id:'clue',prompt:"<% if (state.run.find(r => r.id === 'affinity').value >= 60) { %>Available clue<% } %>"}]},
+      stateDefinition:{ run: [{ id: "affinity", type:'number', value:0, description:'Affinity', min:0, max:100 }] },
     });
     const entry=seedMessage(f.services, 'a',{type:'message',role:'assistant',runId:'opening',
       payload:{message:{role:'assistant',content:'Opening',timestamp:1}}});
-    f.services.sessions.setEntryState('a',entry.id,[{id:'affinity',value:70}]);
+    f.services.sessions.setRunState('a',entry.runId,[{id:'affinity',value:70}]);
     const history=f.services.sessions.getHistory('a');
     const draft='<% if (false) { %>unprocessed draft<% } %>';
     await f.submit('a',draft);
@@ -163,7 +163,7 @@ describe('AI reply assist',()=>{
     f.bind();
     f.services.worlds.update('world',{
       characters:[{id:'p',name:'Traveler',user_selectable:true,
-        prompt:"Persona\n<% if (state.message.find(r => r.id === 'missing').value > 0) { %>yes<% } else { %>wrong fallback<% } %>"}],
+        prompt:"Persona\n<% if (state.run.find(r => r.id === 'missing').value > 0) { %>yes<% } else { %>wrong fallback<% } %>"}],
     });
     await expect(f.submit()).rejects.toThrow('INVALID_NARRATIVE_TEMPLATE: characters[0].prompt (id: "p")');
     expect(f.stream).not.toHaveBeenCalled();
@@ -178,7 +178,7 @@ describe('AI reply assist',()=>{
     ['lorebook.entries.map(e => e.prompt)','worldInfo','lorebook.entries[0].prompt'],
   ] as const)('ignores disabled %s material until a custom node consumes it',async(variable,builtinId,path)=>{
     const preset=f.bind()!;
-    const source="Role\n<% if (state.message.find(r => r.id === 'missing').value > 0) { %>unreachable facts<% } %>";
+    const source="Role\n<% if (state.run.find(r => r.id === 'missing').value > 0) { %>unreachable facts<% } %>";
     f.services.worlds.update('world',{
       characters:[
         {id:'p',name:'Traveler',user_selectable:true,prompt:variable==='characters.find(r => r.id === "p").prompt'?source:'Traveler facts'},

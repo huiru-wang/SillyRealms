@@ -1,5 +1,5 @@
 import {Loading} from '../../components/ui/Loading';
-import {SidebarToggle} from '../../components/ui/SidebarToggle';
+import {PageHeader} from '../../components/ui/PageHeader';
 import {useTranslation} from 'react-i18next';
 import {Button,IconButton} from '../../components/ui/Button';
 import {WorldComponentCache} from './WorldComponentCache';
@@ -170,7 +170,10 @@ export function WorldDetailPage(){
     saved({...current,currentVersion:view.currentVersion,latestVersion:view.latestVersion,updateStatus:view.updateStatus});
   };
   if(worldId&&query.get('tab')==='sessions')return <Navigate replace to={'/sessions?'+new URLSearchParams({worldId})}/>;
-  if(!world)return <div className={styles.notFound}>{resource.error?<><div className={styles.titleRow}><SidebarToggle/><h1>{t('couldNotLoadWorld')}</h1></div><p>{resource.error}</p><Button onClick={resource.reload}>{t('retry')}</Button> <Link to={libraryReturn(query.get('library'))}>{t('backToWorlds')}</Link></>:<><SidebarToggle/><Loading text={t('loadingWorlds')}/></>}</div>;
+  if(!world)return <div className={styles.overview}>
+   <PageHeader title={resource.error?t('couldNotLoadWorld'):t('worlds')}/>
+   {resource.error?<><p>{resource.error}</p><Button onClick={resource.reload}>{t('retry')}</Button> <Link to={libraryReturn(query.get('library'))}>{t('backToWorlds')}</Link></>:<Loading text={t('loadingWorlds')}/>}
+  </div>;
   return <WorldAssetsProvider worldId={world.id}><WorldDetailView key={world.id} world={world} onSaved={saved} onSummary={summarize}/></WorldAssetsProvider>;
 }
 function WorldDetailView({world,onSaved,onSummary}:{world:WorldDetail;onSaved:(world:WorldDetail)=>void;onSummary:(view:WorldVersionsView)=>void}){
@@ -186,18 +189,17 @@ function WorldDetailView({world,onSaved,onSummary}:{world:WorldDetail;onSaved:(w
   const cover=safeImage(world.cover,assetBaseUrl);
   const tags=world.tags.join(' · ');
   return <div className={styles.page} data-world-viewport>
-   <header className={styles.overview} data-world-overview>
-    <SidebarToggle/>
-    {cover?<img className={styles.cover} src={cover} alt=""/>:<span className={styles.cover} aria-hidden="true"/>}
-    <div className={styles.metadata}>
-     <div className={styles.titleRow}>
-      <h1 title={world.name}>{world.name}</h1>
-      <WorldActions world={world} onSaved={onSaved} onShowVersions={()=>setVersionsOpen(true)}/>
+   <div className={styles.overview} data-world-overview>
+    <PageHeader title={world.name} titleHint={world.name} identityClassName={styles.identity}
+     actions={<WorldActions world={world} onSaved={onSaved} onShowVersions={()=>setVersionsOpen(true)}/>}/>
+    <div className={styles.summary}>
+     {cover?<img className={styles.cover} src={cover} alt=""/>:<span className={styles.cover} aria-hidden="true"/>}
+     <div className={styles.metadata}>
+      {tags&&<p className={styles.tags} title={tags}>{tags}</p>}
+      <WorldPublication world={world} onSummary={onSummary} onApplied={onSaved} open={versionsOpen} setOpen={setVersionsOpen}/>
      </div>
-     <p className={styles.tags} title={tags}>{tags}</p>
-     <WorldPublication world={world} onSummary={onSummary} onApplied={onSaved} open={versionsOpen} setOpen={setVersionsOpen}/>
     </div>
-   </header>
+   </div>
    <nav className={styles.tabs} aria-label={t('worldSections')}>{sections.map(name=><Button variant="tab" key={name} data-world-section={name} aria-current={section===name?'page':undefined}
     onClick={()=>{const next=new URLSearchParams(query);next.set('tab',name);setQuery(next,{replace:true});}}>{t('worlds:tab.'+name)}</Button>)}</nav>
    <article className={styles.content} data-world-content tabIndex={0} ref={content} aria-label={t('worlds:sectionDetails',{name:t('worlds:tab.'+section)})}>

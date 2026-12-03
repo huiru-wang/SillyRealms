@@ -1,10 +1,10 @@
 import type { StateUpdateItem, StateUpdateOutput } from '../../../modules/sessions/service.js';
-import type { PreparedMessageUpdates, StateService } from '../../../modules/state/service.js';
+import type { PreparedRunUpdates, StateService } from '../../../modules/state/service.js';
 import type { CapabilityExtraction } from './parser.js';
 import { parseJsonl } from './strict-json.js';
 
-type StateContext = { sessionId: string; parentId: string; allowedRoots: readonly string[] };
-export type StatePostprocessResult = Pick<PreparedMessageUpdates, 'snapshot' | 'change'> & {
+type StateContext = { sessionId: string; runId: string; allowedRoots: readonly string[] };
+export type StatePostprocessResult = Pick<PreparedRunUpdates, 'snapshot' | 'change'> & {
   output: StateUpdateOutput;
 };
 
@@ -30,7 +30,7 @@ function inputFields(value: unknown): Pick<StateUpdateItem, 'path' | 'value' | '
   };
 }
 
-export function processStateUpdates(state: Pick<StateService, 'prepareMessageUpdates'>,
+export function processStateUpdates(state: Pick<StateService, 'prepareRunUpdates'>,
   context: StateContext, extraction: CapabilityExtraction): StatePostprocessResult {
   const empty = (output: StateUpdateOutput): StatePostprocessResult => ({ output, snapshot: null, change: null });
   if (extraction.status === 'invalid_tag') {
@@ -45,7 +45,7 @@ export function processStateUpdates(state: Pick<StateService, 'prepareMessageUpd
   const invalidJson = (): StateUpdateItem => ({ status: 'invalid_json', errorCode: 'STATE_UPDATE_JSON_INVALID' });
   if (!values.length) return empty({ status: 'invalid_updates', updates: rows.map(invalidJson) });
   try {
-    const prepared = state.prepareMessageUpdates({ ...context, updates: values });
+    const prepared = state.prepareRunUpdates({ ...context, updates: values });
     let index = 0, acceptedIndex = 0;
     const updates: StateUpdateItem[] = rows.map(row => {
       if (!row.ok) return invalidJson();

@@ -14,7 +14,7 @@ let worlds: WorldService;
 let services: ReturnType<typeof createServices>;
 let dataRoot: string;
 const content = () => ({
-  specVersion: '0.4', publication: worldPublication(), name: '雾港',
+  specVersion: '0.5', publication: worldPublication(), name: '雾港',
   characters: [{ id: 'traveler', name: '旅人', user_selectable: true }],
   openings: [{ id: 'start', name: '抵达', content: '船靠岸了。' }],
 });

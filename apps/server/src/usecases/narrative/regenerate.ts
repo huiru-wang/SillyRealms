@@ -6,12 +6,12 @@ export function prepareRegeneration(deps: NarrativeDependencies,
   permit: RunWritePermit, assistantEntryId: string): ReadyNarrative {
   return deps.transaction(() => {
     const { sessionId, runId } = permit;
-    const before = deps.state.getCurrentMessage(sessionId);
+    const before = deps.state.getCurrentRun(sessionId);
     const ready = deps.sessions.restartRun(assistantEntryId, permit);
     const notifications: ReadyNarrative['notifications'] = ready.deletedMessageIds.map(messageId => ({
       event: 'message.deleted', data: { sessionId, runId, assistantEntryId, messageId, tipEntryId: ready.tipEntryId },
     }));
-    const change = deps.state.describeChange('message', before, deps.state.getCurrentMessage(sessionId));
+    const change = deps.state.describeChange('run', before, deps.state.getCurrentRun(sessionId));
     if (change) notifications.push(change);
     return { ...ready, notifications };
   });

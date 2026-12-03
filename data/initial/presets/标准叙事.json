@@ -3,7 +3,7 @@
   "name": "标准叙事",
   "description": "基于会话绑定的预设构建上下文。默认使用滚动摘要，按已启用节点生成世界状态更新、行动建议，并在世界提供立绘时输出完整立绘快照。",
   "config": {
-    "schemaVersion": 4,
+    "schemaVersion": 5,
     "nodes": [
       {
         "id": "main",
@@ -43,7 +43,7 @@
         "kind": "system",
         "role": "system",
         "enabled": true,
-        "prompt": "这些是当前会话已知的状态。涉及时间、地点、物品和人物关系时，以当前值为准；人物的言行仍受各自知情范围限制。\n\n【消息状态】\n<%- yaml(state.message) %>"
+        "prompt": "这些是当前会话已知的状态。涉及时间、地点、物品和人物关系时，以当前值为准；人物的言行仍受各自知情范围限制。\n\n【轮次状态】\n<%- yaml(state.run) %>"
       },
       {
         "id": "context",
@@ -63,7 +63,7 @@
         "kind": "postprocess",
         "role": "system",
         "enabled": true,
-        "prompt": "根据本轮实际发生的事件，仅更新世界卡已声明且有当前值的消息状态根。按已有业务路径提交变化后的值，每个路径只提交一次。整根替换时保留未变化的字段。规则键中的 [] 表示元素说明。没有变化时省略状态更新块。没有可更新的消息状态时省略本块。\n有变化时在 <state_update> 与 </state_update> 之间输出 JSONL，每个非空行一个对象，字段为 path、value 和可选的 reason。字符串内的换行须转义。\n示例（数值按实际剧情填写）：\n<state_update>\n{\"path\":\"盘缠.银币\",\"value\":8,\"reason\":\"购买食物\"}\n</state_update>"
+        "prompt": "根据本轮实际发生的事件，仅更新世界卡已声明且有当前值的轮次状态根。按已有业务路径提交变化后的值，每个路径只提交一次。整根替换时保留未变化的字段。规则键中的 [] 表示元素说明。没有变化时省略状态更新块。没有可更新的轮次状态时省略本块。\n有变化时在 <state_update> 与 </state_update> 之间输出 JSONL，每个非空行一个对象，字段为 path、value 和可选的 reason。字符串内的换行须转义。\n示例（数值按实际剧情填写）：\n<state_update>\n{\"path\":\"盘缠.银币\",\"value\":8,\"reason\":\"购买食物\"}\n</state_update>"
       },
       {
         "id": "actionSuggestions",

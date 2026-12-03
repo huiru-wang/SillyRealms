@@ -132,6 +132,8 @@ test(
         runtime.connection(true);
         await calibrated;
         assert.equal(runtime.tip, opening.message.id);
+        const openingBalance = await runtime.state.query({ scope: 'run' }, ['收支账']);
+        assert.equal(typeof openingBalance[0].value, 'number');
         const observed: string[] = [];
         runtime.events.subscribe(['run.delta'], (e) =>
           observed.push(e.data.messages[0].delta.reasoning_content ?? '')
@@ -156,6 +158,10 @@ test(
         assert.equal(run.messages.at(-1)?.status, 'partial');
         assert.ok(observed.includes('脚步声'));
         assert.equal(runtime.draft, '保留草稿');
+        const historical = { scope: 'run' as const, runId: opening.runId };
+        const balance = Number(openingBalance[0].value) + 1;
+        assert.equal((await runtime.state.update(historical, [{ path: '收支账', value: balance }]))[0].success, true);
+        assert.deepEqual(await runtime.state.query({ scope: 'run' }, ['收支账']), openingBalance);
         const second = terminal();
         await runtime.regenerate();
         const completed = await second;
@@ -164,6 +170,7 @@ test(
         assert.equal(current.id, run.id);
         assert.notEqual(current.assistantEntryId, run.assistantEntryId);
         assert.deepEqual(await runtime.runs.get(run.id), current);
+        assert.deepEqual(await runtime.state.query({ scope: 'run' }, ['收支账']), [{ path: '收支账', value: balance }]);
         assert.equal(current.stopReason, null);
         assert.deepEqual(current.capabilities.vn, {status:'success', rawXml:vn});
         assert.equal(current.messages.at(-1)?.content, '门后传来脚步声');

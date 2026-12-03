@@ -30,7 +30,7 @@ beforeEach(() => {
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'ref' });
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
-    id: 'world', specVersion: '0.4', publication: worldPublication(), name: 'World',
+    id: 'world', specVersion: '0.5', publication: worldPublication(), name: 'World',
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, prompt: 'Traveler prompt' }],
     openings: [{ id: 'start', name: 'Start', content: 'Opening stays unused' }], state: { day: 2 },
   });
@@ -117,22 +117,22 @@ describe('compiled context composition', () => {
   });
 
   it('reuses inherited state across candidates and reads committed changes on the next request', async () => {
-    const token = '<%- state.message.find(r => r.id === \"coins\").value %>';
+    const token = '<%- state.run.find(r => r.id === \"coins\").value %>';
     services.worlds.update('world', {
       characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, prompt: '角色=' + token }],
       stateDefinition: {
-        message: [
+        run: [
           { id: "coins", type: 'string', value: '', description: 'Coins', rules: { coins: 'Coins' } },
         ],
       },
     });
     append('prior', 'assistant', 'gate');
     const value = '{{user.name}}' + '金'.repeat(2048);
-    services.sessions.setEntryState('session', 'prior', [{ id: 'coins', value }]);
+    services.sessions.setRunState('session', 'run-prior', [{ id: 'coins', value }]);
     const snapshot = capture(token);
     promptNode(snapshot.preset.config.nodes, 'main').prompt = '<%- characters.find(r => r.id === "traveler").prompt %>；预设=' + token;
     promptNode(snapshot.preset.config.nodes, 'actionSuggestions').prompt = '建议=' + token + '。';
-    services.sessions.setEntryState('session', 'prior', [{ id: 'coins', value: 'new value' }]);
+    services.sessions.setRunState('session', 'run-current-user', [{ id: 'coins', value: 'new value' }]);
     const evaluate = createCandidateEvaluator(snapshot, model, services.state);
     const full = await evaluate(snapshot.historyEntries, '');
     const trimmed = await evaluate(snapshot.historyEntries.slice(1), '');
@@ -203,25 +203,25 @@ describe('synchronous session snapshot', () => {
     const snapshot = capture();
     const compiled = await compileNarrativeContext(snapshot, model);
     expect(snapshot.history).toEqual([]);
-    expect(snapshot.state.views).toEqual({ global: {}, session: {}, message: {} });
+    expect(snapshot.state.views).toEqual({ global: {}, session: {}, run: {} });
     expect(ordinaryMessages(compiled)).toEqual([{ role: 'user', content: 'Current input', timestamp: 0 }]);
     expect(services.sessions.getHistory('session')).toHaveLength(1);
     expect(snapshot.materials.context.summary).toBe('');
   });
 
-  it('reads message state at the actual tip and captures objects independent of later edits', () => {
-    services.worlds.update('world', { stateDefinition: { message: [{ id: 'coins', type: 'number', value: 0, description: 'Coins' }] } });
+  it('reads run state at the actual tip and captures objects independent of later edits', () => {
+    services.worlds.update('world', { stateDefinition: { run: [{ id: 'coins', type: 'number', value: 0, description: 'Coins' }] } });
     append('prior', 'assistant', 'Previous answer');
-    services.sessions.setEntryState('session', 'prior', [{ id: 'coins', value: 5 }]);
+    services.sessions.setRunState('session', 'run-prior', [{ id: 'coins', value: 5 }]);
     const snapshot = capture();
     services.worlds.update('world', { name: 'Changed', characters: [{ id: 'traveler', name: 'Different', user_selectable: true }] });
-    services.sessions.setEntryState('session', 'prior', [{ id: 'coins', value: 99 }]);
+    services.sessions.setRunState('session', 'run-prior', [{ id: 'coins', value: 99 }]);
     db.prepare('UPDATE entries SET payload=? WHERE id=?').run(JSON.stringify({ message: { role: 'assistant', content: 'Edited', timestamp: 100 } }), 'prior');
     expect(snapshot.world.name).toBe('World');
     expect(snapshot.history.map(item => item.text)).toEqual(['Previous answer']);
-    expect(snapshot.state.views.message).toEqual({ coins: 5 });
+    expect(snapshot.state.views.run).toEqual({ coins: 5 });
     expect(snapshot.materials.data.user.name).toBe('Traveler');
-    expect(services.sessions.getEntryState('session', 'current-user')).toBeNull();
+    expect(services.sessions.getRunState('session', 'run-current-user')).toEqual([{ id: 'coins', value: 5 }]);
   });
 
   it('captures a committed compaction separately without treating it as a visible history message', () => {
@@ -286,8 +286,8 @@ describe('synchronous session snapshot', () => {
     seedMessage(services, 'session', {
       id: 'partial', runId: 'run-prior-user', type: 'message', role: 'assistant', payload: { message },
     });
-    services.worlds.update('world', { stateDefinition: { message: [{ id: 'coins', type: 'number', value: 0, description: 'Coins' }] } });
-    services.sessions.setEntryState('session', 'partial', [{ id: 'coins', value: 9 }]);
+    services.worlds.update('world', { stateDefinition: { run: [{ id: 'coins', type: 'number', value: 0, description: 'Coins' }] } });
+    services.sessions.setRunState('session', 'run-prior-user', [{ id: 'coins', value: 9 }]);
     services.worlds.update('world', { lorebook: { entries: [
       { id: 'hidden', prompt: 'Must stay inactive', load: { mode: 'on_mention', keywords: ['hidden-trigger'] } },
     ] } });
@@ -298,7 +298,7 @@ describe('synchronous session snapshot', () => {
       { role: 'user', content: 'Current input', timestamp: 0 },
     ]);
     expect(snapshot.materials.data.lorebook.entries.length).toBe(0);
-    expect(snapshot.state.views.message).toEqual({ coins: 9 });
+    expect(snapshot.state.views.run).toEqual({ coins: 9 });
     expect(services.sessions.getHistory('session').map(entry => entry.id)).toEqual(['prior-user', 'partial', 'current-user']);
     expect(services.sessions.getEntry('session', 'partial')!.payload).toEqual({ message });
   });
@@ -374,7 +374,7 @@ describe('core narrative compilation', () => {
   it('renders the state node for empty scopes and literal prompts', async () => {
     const snapshot = capture();
     const node = promptNode(snapshot.preset.config.nodes, 'worldState');
-    for (const [prompt, expected] of [['<%- JSON.stringify(state.message, null, 4) %>', '[]'], ['固定说明', '固定说明']] as const) {
+    for (const [prompt, expected] of [['<%- JSON.stringify(state.run, null, 4) %>', '[]'], ['固定说明', '固定说明']] as const) {
       node.prompt = prompt;
       const candidate = await compileNarrativeContext(snapshot, model);
       const index = candidate.diagnostics.nodes.find(item => item.id === 'worldState')!.messageIndexes[0]!;
@@ -427,11 +427,11 @@ describe('core narrative compilation', () => {
   it('includes declared capability instructions in the real budget without mixing them into history or summaries', async () => {
     const preset = services.presets.getDefault();
     promptNode(preset.config.nodes, 'stateUpdate').prompt =
-      "Balance for <%- user.name %>: <%- state.message.find(r => r.id === 'coins').value %> coins";
+      "Balance for <%- user.name %>: <%- state.run.find(r => r.id === 'coins').value %> coins";
     services.presets.update('preset', { config: preset.config });
-    services.worlds.update('world', { stateDefinition: { message: [{ id: "coins", type: 'number', value: 5, description: 'Coins', rules: { coins: 'Track spending' } }] } });
+    services.worlds.update('world', { stateDefinition: { run: [{ id: "coins", type: 'number', value: 5, description: 'Coins', rules: { coins: 'Track spending' } }] } });
     append('prior', 'assistant', 'Earlier visible story');
-    services.sessions.setEntryState('session', 'prior', [{ id: 'coins', value: 5 }]);
+    services.sessions.setRunState('session', 'run-prior', [{ id: 'coins', value: 5 }]);
     const snapshot = capture(), compiled = await compileNarrativeContext(snapshot, model);
     const [state, actions, sprites] = compiled.messages.slice(-3);
     expect(compiled.allowedStateUpdateRoots).toEqual(['coins']);
@@ -642,7 +642,7 @@ describe('model-only notes in context candidates', () => {
     expect(JSON.stringify(compiled.diagnostics.nodes)).not.toContain('note-only-keyword');
     expect(JSON.stringify(summaryRequest(model, 'Summarize', '', snapshot.history))).not.toContain('note-only-keyword');
     expect(services.sessions.getEntry('session', 'answer')?.payload.message).toMatchObject({ content: 'A quiet room.' });
-    expect(snapshot.state.views.message).toEqual({});
+    expect(snapshot.state.views.run).toEqual({});
     const clean = await compileNarrativeContext({ ...snapshot, historyEntries: [] }, model);
     expect(compiled.estimatedInputTokens).toBeGreaterThan(clean.estimatedInputTokens);
     expect(compiled.estimatedInputTokens).toBe(estimateInputTokens(compiled.messages));
@@ -776,7 +776,7 @@ describe('character sprite context', () => {
   });
 
   it('disables state and actions in both current instructions and historical notes without changing active roots', async () => {
-    services.worlds.update('world', { stateDefinition: { message: [{ id: "coins", type: 'number', value: 0, description: 'Coins' }] } });
+    services.worlds.update('world', { stateDefinition: { run: [{ id: "coins", type: 'number', value: 0, description: 'Coins' }] } });
     const config = services.presets.require('preset').config;
     for (const node of config.nodes) if (node.kind === 'postprocess') node.enabled = false;
     services.presets.update('preset', { config });
@@ -795,7 +795,7 @@ describe('character sprite context', () => {
   });
 
   it('keeps historical state notes available across candidates with declared state', async () => {
-    services.worlds.update('world', { stateDefinition: { message: [{ id: "coins", type: 'number', value: 0, description: 'Coins' }] } });
+    services.worlds.update('world', { stateDefinition: { run: [{ id: "coins", type: 'number', value: 0, description: 'Coins' }] } });
     append('old', 'assistant', 'gate');
     append('recent', 'assistant', 'Recent scene');
     const snapshot = capture();

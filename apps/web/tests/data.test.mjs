@@ -6,7 +6,7 @@ import {fromServer,presetInput,getPresetValidationError,presetsByLastUpdate} fro
 
 const detail=()=>({
  id:'preset',revision:4,type:'narrative',name:'Story',description:'',createdAt:1,updatedAt:1,
- config:{schemaVersion:4,contextStrategy:{strategy:'sliding_window',maxContextTokens:100,maxOutputTokens:20,summaryPrompt:''},modelParameters:{thinkingEnabled:false},
+ config:{schemaVersion:5,contextStrategy:{strategy:'sliding_window',maxContextTokens:100,maxOutputTokens:20,summaryPrompt:''},modelParameters:{thinkingEnabled:false},
  nodes:['main','characterInfo','worldInfo','worldState','context','userInput'].map(id=>id==='context'?{id,kind:'context'}:({id,name:id,kind:'system',role:id==='userInput'?'user':'system',enabled:true,prompt:''}))},
 });
 

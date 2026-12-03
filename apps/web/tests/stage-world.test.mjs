@@ -5,7 +5,7 @@ import {loadStageWorld, loadStageRender} from '../src/features/worlds/stage-worl
 const world=()=>({
   id:'world/one',publication:{release:{version:'1.0.0'}},revision:2,name:'世界',characters:[],openings:[],components:[{id:'stage',path:'components/stage.tsx'},{id:'bad',path:'components/bad.tsx'}],
   stageComponent:'stage',messageRender:{rules:[{id:'card',roles:['assistant'],pattern:'card',replacement:{type:'component',component:'bad'}}]},
-  stateDefinition:{ global: [{ id: "weather", value:'clear', rules:{weather:'private'} }], message: [{ id: "coins", value:8 }] },
+  stateDefinition:{ global: [{ id: "weather", value:'clear', rules:{weather:'private'} }], run: [{ id: "coins", value:8 }] },
 });
 
 test('stage world loads current V2 fields, package resources and a minimal state manifest',async()=>{
@@ -18,7 +18,7 @@ test('stage world loads current V2 fields, package resources and a minimal state
   assert.equal(calls[0].path,'v1/worlds/world%2Fone');
   assert.equal(result.world,item);assert.equal(result.main,'stage');
   assert.deepEqual(result.modules,modules);
-  assert.deepEqual(result.state,{scopes:{global:{weather:true},message:{coins:true}}});
+  assert.deepEqual(result.state,{scopes:{global:{weather:true},run:{coins:true}}});
   assert.equal(JSON.stringify(result.state).includes('private'),false);
   assert.equal(result.assetBaseUrl,'http://127.0.0.1:5176/api/v1/worlds/world%2Fone/resources/');
   assert.deepEqual(result.rules,item.messageRender.rules);

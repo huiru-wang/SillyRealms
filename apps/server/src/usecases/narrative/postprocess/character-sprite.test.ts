@@ -140,8 +140,8 @@ describe('character sprite JSONL snapshots', () => {
 });
 
 describe('independent sprite postprocess capability', () => {
-  const state: Pick<StateService, 'prepareMessageUpdates'> = { prepareMessageUpdates: vi.fn() };
-  const context = { sessionId: 'session', parentId: 'message', allowedRoots: [], characterSpriteCatalog: catalog };
+  const state: Pick<StateService, 'prepareRunUpdates'> = { prepareRunUpdates: vi.fn() };
+  const context = { sessionId: 'session', runId: 'message', allowedRoots: [], characterSpriteCatalog: catalog };
 
   it('has no preset/enabled input and keeps missing output absent', () => {
     expect(processNarrativeOutput('Prose', state, context).output).not.toHaveProperty('characterSprite');

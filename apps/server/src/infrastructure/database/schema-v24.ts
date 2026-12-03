@@ -26,7 +26,7 @@ CREATE TABLE presets (
 
 CREATE TABLE worlds (
     id                          TEXT PRIMARY KEY NOT NULL,
-    spec_version                TEXT NOT NULL CHECK(spec_version = '0.3'),
+    spec_version                TEXT NOT NULL CHECK(spec_version = '0.5'),
     publication_json            TEXT NOT NULL CHECK(json_valid(publication_json) AND json_type(publication_json) = 'object'),
     revision                    INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
     name                        TEXT NOT NULL,
@@ -40,6 +40,7 @@ CREATE TABLE worlds (
     state_definition_json       TEXT CHECK(state_definition_json IS NULL OR json_valid(state_definition_json)),
     message_render_json         TEXT CHECK(message_render_json IS NULL OR json_valid(message_render_json)),
     components                  TEXT CHECK(components IS NULL OR (json_valid(components) AND json_type(components) = 'array')),
+    resources_json TEXT CHECK(resources_json IS NULL OR (json_valid(resources_json) AND json_type(resources_json) = 'array')),
     stage_component             TEXT,
     extensions_json             TEXT CHECK(extensions_json IS NULL OR json_valid(extensions_json)),
     default_preset_id           TEXT REFERENCES presets(id) ON DELETE RESTRICT,
@@ -65,6 +66,7 @@ CREATE TABLE sessions (
     reply_preset_ref     TEXT GENERATED ALWAYS AS (json_extract(runtime_config,'$.reply_assist_preset_id')) VIRTUAL REFERENCES presets(id) ON DELETE RESTRICT,
     model_ref            TEXT GENERATED ALWAYS AS (json_extract(runtime_config,'$.api_model_config_id')) VIRTUAL REFERENCES api_model_configs(id) ON DELETE RESTRICT,
     user_character_id   TEXT NOT NULL,
+    context_activation_json TEXT CHECK(context_activation_json IS NULL OR (json_valid(context_activation_json) AND json_type(context_activation_json) = 'object')),
     tip_entry_id        TEXT,
     title               TEXT,
     state               TEXT NOT NULL CHECK(json_valid(state) AND json_type(state) = 'object'),
@@ -79,6 +81,7 @@ CREATE TABLE runs (
   assistant_entry_id TEXT NOT NULL UNIQUE,
   status TEXT NOT NULL CHECK (status IN ('running','stopping','completed','stopped')),
   stop_reason TEXT,
+  state TEXT CHECK(state IS NULL OR (json_valid(state) AND json_type(state) = 'array')),
   capabilities_json TEXT NOT NULL DEFAULT '{}'
     CHECK (json_valid(capabilities_json) AND json_type(capabilities_json) = 'object'),
   metrics_json TEXT NOT NULL DEFAULT '{"main":null,"summaries":{}}'
@@ -103,7 +106,6 @@ CREATE TABLE entries (
     role         TEXT,
     timestamp    INTEGER NOT NULL,
     payload      TEXT NOT NULL CHECK(json_valid(payload) AND json_type(payload) = 'object'),
-    state        TEXT CHECK(state IS NULL OR (json_valid(state) AND json_type(state) = 'array')),
     ext_data     TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(ext_data) AND json_type(ext_data) = 'object'),
     status       TEXT,
     created_at   INTEGER NOT NULL,
@@ -144,7 +146,6 @@ CREATE INDEX idx_entries_run ON entries(session_id, run_id, seq);
 CREATE INDEX idx_entries_role ON entries(session_id, role, seq);
 
 CREATE INDEX idx_worlds_created ON worlds(created_at, id);
-CREATE INDEX idx_entries_state_seq ON entries(session_id, seq) WHERE state IS NOT NULL;
 CREATE INDEX idx_presets_model ON presets(api_model_config_id);
 CREATE INDEX idx_world_reply_preset ON worlds(default_reply_assist_preset_id);
 `;
