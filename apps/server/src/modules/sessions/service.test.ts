@@ -138,7 +138,7 @@ describe('run metrics, integrity and settlement', () => {
     services.models.update('model',{modelId:'renamed'});
     expect(sessions.recordedUsage('session').latestContext?.stale).toBe(true);
     const retry = services.cache.acquireRun({sessionId:'session',worldId:'world',runId:'r'});
-    sessions.restartRun('session','r',assistantId,'new-ai',assistantId,retry);
+    sessions.restartRun('new-ai',retry);
     expect(sessions.recordedUsage('session')).toMatchObject({recordedRequestCount:1,latestContext:null});
     expect(() => sessions.settleRun('session','r',assistantId,'cancelled',null,null,null,retry)).toThrow('RUN_NOT_FOUND');
     sessions.settleRun('session','r','new-ai','provider_error',null,null,main,retry);

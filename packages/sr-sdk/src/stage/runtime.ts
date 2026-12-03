@@ -216,17 +216,7 @@ export class SessionRuntime {
     }
   }
   send = (text: string) => this.submit('session.send', { text, expectedTipEntryId: this.tip });
-  regenerate = async () => {
-    const page = await this.runs.query({ limit: 1 });
-    const run = page.items[0];
-    if (!run?.messages.some((m) => m.role === 'user') || page.activeRunId)
-      throw Error('INVALID_REGENERATION_TARGET');
-    await this.submit('composer.regenerate', {
-      runId: run.id,
-      expectedAssistantEntryId: run.assistantEntryId,
-      expectedTipEntryId: page.tipEntryId,
-    });
-  };
+  regenerate = () => this.submit('composer.regenerate', {});
   edit = (text: string) => {
     this.draft = text;
     this.draftRevision++;

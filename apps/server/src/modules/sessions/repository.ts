@@ -319,21 +319,39 @@ export class SessionRepository {
     });
   }
 
-  restartRun(sessionId: string, runId: string, expectedId: string, assistantId: string, tip: string) {
+  latestGenerationRunId(sessionId: string): string {
+    const latest = this.#db.prepare("SELECT r.id, r.status, EXISTS (SELECT 1 FROM entries e " +
+      "WHERE e.session_id=r.session_id AND e.run_id=r.id AND e.role='user') AS has_input " +
+      "FROM runs r WHERE r.session_id=? ORDER BY r.page_key DESC LIMIT 1").get(sessionId);
+    if (latest?.status === 'running' || latest?.status === 'stopping') throw new AppError('RUN_ALREADY_ACTIVE');
+    // In v23 a submitted prompt identifies a replayable operation. The author opening has none.
+    if (!latest?.has_input) throw new AppError('INVALID_REGENERATION_TARGET');
+    return String(latest.id);
+  }
+
+  restartRun(sessionId: string, runId: string, assistantId: string) {
     return transaction(this.#db, () => {
-      const session = this.#requireSession(sessionId);
-      if (session.tip_entry_id !== tip) throw new AppError('TIP_CONFLICT');
+      if (this.latestGenerationRunId(sessionId) !== runId) throw new AppError('INVALID_REGENERATION_TARGET');
       const run = this.requireRun(sessionId, runId);
-      if (this.#requireEntry(sessionId, tip).run_id !== runId || run.assistantEntryId !== expectedId ||
-        (run.status !== 'completed' && run.status !== 'stopped')) throw new AppError('INVALID_REGENERATION_TARGET');
-      const user = this.#db.prepare("SELECT * FROM entries WHERE session_id=? AND run_id=? AND role='user'").get(sessionId, runId);
-      if (!user || expectedId === assistantId || this.#db.prepare('SELECT 1 FROM entries WHERE id=?').get(assistantId)) throw new AppError('INVALID_REGENERATION_TARGET');
-      const deleted = this.getEntry(sessionId, expectedId);
-      if (deleted && (deleted.run_id !== runId || deleted.role !== 'assistant')) throw new AppError('INVALID_REGENERATION_TARGET');
-      const tipEntryId = deleted ? this.#deleteEntry(sessionId, expectedId, tip).tipEntryId : tip;
-      this.#db.prepare("UPDATE runs SET assistant_entry_id=?, status='running', stop_reason=NULL, finished_at=NULL, capabilities_json='{}', " +
-        "metrics_json=json_set(metrics_json,'$.main',null) WHERE session_id=? AND id=?").run(assistantId, sessionId, runId);
-      return { user: decodeEntry(user), tipEntryId, deletedMessageIds: deleted ? [expectedId] : [] };
+      if (assistantId === run.assistantEntryId || this.#db.prepare('SELECT 1 FROM entries WHERE id=?').get(assistantId)) {
+        throw new AppError('INVALID_REGENERATION_TARGET');
+      }
+      const user = this.#db.prepare("SELECT * FROM entries WHERE session_id=? AND run_id=? AND role='user'").get(sessionId, runId)!;
+      const outputs = this.#db.prepare("SELECT id,type FROM entries WHERE session_id=? AND run_id=? AND seq >= " +
+        "(SELECT MIN(seq) FROM entries WHERE session_id=? AND run_id=? AND role='assistant') AND role IS NOT 'user' ORDER BY seq")
+        .all(sessionId, runId, sessionId, runId);
+      let tipEntryId = this.#requireSession(sessionId).tip_entry_id;
+      const deletedMessageIds: string[] = [];
+      for (const entry of outputs) {
+        const id = String(entry.id);
+        tipEntryId = this.#deleteEntry(sessionId, id, tipEntryId);
+        if (entry.type === 'message') deletedMessageIds.push(id);
+        else delete run.metrics.summaries[id];
+      }
+      run.metrics.main = null;
+      this.#db.prepare("UPDATE runs SET assistant_entry_id=?, status='running', stop_reason=NULL, finished_at=NULL, " +
+        "capabilities_json='{}', metrics_json=? WHERE session_id=? AND id=?").run(assistantId, encodeJson(run.metrics), sessionId, runId);
+      return { user: decodeEntry(user), tipEntryId, deletedMessageIds };
     });
   }
 
@@ -392,18 +410,14 @@ export class SessionRepository {
     return row ? { seq: Number(row.seq), metrics: decodeMetrics(row.metrics_json).main! } : null;
   }
 
-  #deleteEntry(sessionId: string, entryId: string, expectedTipEntryId: string | null) {
-    return transaction(this.#db, () => {
-      const session = this.#requireSession(sessionId);
-      if (session.tip_entry_id !== expectedTipEntryId) throw new AppError('TIP_CONFLICT');
-      const entry = this.#requireEntry(sessionId, entryId), now = Date.now();
-      this.#db.prepare('UPDATE entries SET parent_id=?,updated_at=? WHERE session_id=? AND parent_id=?')
-        .run(entry.parent_id, now, sessionId, entryId);
-      this.#db.prepare('DELETE FROM entries WHERE session_id=? AND id=?').run(sessionId, entryId);
-      const tipEntryId = session.tip_entry_id === entryId ? entry.parent_id : session.tip_entry_id;
-      this.#db.prepare('UPDATE sessions SET tip_entry_id=?,updated_at=? WHERE id=?').run(tipEntryId, now, sessionId);
-      return { entry, tipEntryId };
-    });
+  #deleteEntry(sessionId: string, entryId: string, tip: string | null): string | null {
+    const entry = this.#requireEntry(sessionId, entryId), now = Date.now();
+    this.#db.prepare('UPDATE entries SET parent_id=?,updated_at=? WHERE session_id=? AND parent_id=?')
+      .run(entry.parent_id, now, sessionId, entryId);
+    this.#db.prepare('DELETE FROM entries WHERE session_id=? AND id=?').run(sessionId, entryId);
+    const tipEntryId = tip === entryId ? entry.parent_id : tip;
+    this.#db.prepare('UPDATE sessions SET tip_entry_id=?,updated_at=? WHERE id=?').run(tipEntryId, now, sessionId);
+    return tipEntryId;
   }
 
   getState(sessionId: string): JsonObject | null {

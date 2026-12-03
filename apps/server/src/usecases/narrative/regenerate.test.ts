@@ -96,10 +96,9 @@ function submit(content = '玩家输入', sessionId = 'session') {
   return { accepted, finished };
 }
 
-function regenerate(runId: string, expectedAssistantEntryId: string) {
+function regenerate() {
   const finished = terminal();
-  const accepted = narrative.regenerate({sessionId:'session', runId, expectedAssistantEntryId,
-    expectedTipEntryId: services.sessions.require('session').tipEntryId!});
+  const accepted = narrative.regenerate('session');
   return {accepted, finished};
 }
 
@@ -109,7 +108,7 @@ describe('regeneration of the latest user round', () => {
     const originalUsage = narrative.usage('session');
     services.worlds.update('world', { lorebook: { entries: [{ id: 'added', prompt: 'New lore' }] } });
     seen.length = 0;
-    const next = regenerate(first.accepted.runId, first.accepted.assistantEntryId);
+    const next = regenerate();
     expect(next.accepted).toMatchObject({runId:first.accepted.runId,userEntryId:first.accepted.userEntryId,
       deletedMessageIds:[first.accepted.assistantEntryId],tipEntryId:first.accepted.userEntryId});
     expect(next.accepted.assistantEntryId).not.toBe(first.accepted.assistantEntryId);
@@ -130,54 +129,66 @@ describe('regeneration of the latest user round', () => {
     expect(JSON.stringify(stream.mock.calls[1]![1])).not.toContain('完整正文');
   });
 
-  it('keeps compaction successors and the actual tip while reconnecting their parent', async () => {
+  it('removes a summary and its accounting when they follow the old output', async () => {
     const first = submit(); await first.finished;
-    seedMessage(services, 'session',{id:'summary',runId:first.accepted.runId,type:'compaction',role:null,payload:{summary:'stale summary'}});
-    const next = regenerate(first.accepted.runId,first.accepted.assistantEntryId);
-    expect(next.accepted.tipEntryId).toBe('summary');
-    expect(services.sessions.getEntry('session','summary')!.parentId).toBe(first.accepted.userEntryId);
+    services.sessions.appendSummary('session', {
+      id:'summary', parentId:first.accepted.assistantEntryId, runId:first.accepted.runId, text:'stale summary',
+      coveredThroughEntryId:first.accepted.assistantEntryId, sourceHash:'0'.repeat(64),
+      metrics:{requests:[{requestId:'summary-call',provider:'test-provider',modelId:'story-model',usage:null}]},
+    });
+    const next = regenerate();
+    expect(next.accepted.tipEntryId).toBe(first.accepted.userEntryId);
+    expect(next.accepted.deletedMessageIds).toEqual([first.accepted.assistantEntryId]);
+    expect(services.sessions.getEntry('session','summary')).toBeNull();
+    expect(narrative.usage('session').recordedRequestCount).toBe(0);
     expect((await next.finished).event).toBe('run.completed');
-    expect(services.sessions.getEntry('session',next.accepted.assistantEntryId)!.parentId).toBe('summary');
+    expect(services.sessions.getEntry('session',next.accepted.assistantEntryId)!.parentId).toBe(first.accepted.userEntryId);
     expect(JSON.stringify(stream.mock.calls[1]![1])).not.toContain('stale summary');
   });
 
   it('rolls back both deletion and outcome reset if admission fails', async () => {
     const first = submit(); await first.finished;
     const before = services.sessions.getHistory('session');
-    vi.spyOn(services.sessions,'restartRun').mockImplementationOnce(()=>{throw Error('storage failure');});
-    expect(()=>regenerate(first.accepted.runId,first.accepted.assistantEntryId)).toThrow('storage failure');
+    db.exec("CREATE TRIGGER reject_restart BEFORE UPDATE OF assistant_entry_id ON runs BEGIN SELECT RAISE(ABORT,'storage failure'); END");
+    expect(()=>narrative.regenerate('session')).toThrow('storage failure');
+    db.exec('DROP TRIGGER reject_restart');
     expect(services.sessions.getHistory('session')).toEqual(before);
     expect(narrative.list('session').activeRunId).toBeNull();
-    expect((await regenerate(first.accepted.runId,first.accepted.assistantEntryId).finished).event).toBe('run.completed');
+    expect((await regenerate().finished).event).toBe('run.completed');
   });
 
   it('keeps deletion on a pre-request stop and can retry the user-only round', async () => {
     const first = submit(); await first.finished;
-    const next = regenerate(first.accepted.runId,first.accepted.assistantEntryId);
+    const next = regenerate();
     narrative.stop('session',next.accepted.runId,next.accepted.assistantEntryId);
     expect((await next.finished).event).toBe('run.stopped');
     expect(services.sessions.getHistory('session').map(entry=>entry.id)).toEqual([first.accepted.userEntryId]);
-    const retry = regenerate(first.accepted.runId,next.accepted.assistantEntryId);
+    const retry = regenerate();
     expect(retry.accepted.deletedMessageIds).toEqual([]);
     expect((await retry.finished).event).toBe('run.completed');
     expect(services.sessions.getHistory('session')).toHaveLength(2);
   });
 
-  it('rejects stale, historical, opening and active targets without deleting anything', async () => {
+  it('rejects empty and opening-only sessions, then replays the latest run even for a stale caller', async () => {
+    expect(()=>narrative.regenerate('session')).toThrow('INVALID_REGENERATION_TARGET');
+    seedMessage(services, 'session', {id:'opening',runId:'opening-run',type:'message',role:'assistant',
+      payload:{message:{role:'assistant',content:'Opening',timestamp:1}}});
+    expect(()=>narrative.regenerate('session')).toThrow('INVALID_REGENERATION_TARGET');
     const first = submit(); await first.finished;
-    expect(()=>narrative.regenerate({sessionId:'session',runId:first.accepted.runId,expectedAssistantEntryId:first.accepted.assistantEntryId,expectedTipEntryId:first.accepted.userEntryId})).toThrow('TIP_CONFLICT');
-    expect(()=>regenerate(first.accepted.assistantEntryId,'stale')).toThrow('RUN_NOT_FOUND');
+    const before = services.sessions.getHistory('session');
     const second = submit('next');
-    expect(()=>regenerate(first.accepted.runId,first.accepted.assistantEntryId)).toThrow('RUN_ALREADY_ACTIVE');
+    expect(()=>narrative.regenerate('session')).toThrow('RUN_ALREADY_ACTIVE');
+    narrative.stop('session',second.accepted.runId,second.accepted.assistantEntryId);
+    expect(()=>narrative.regenerate('session')).toThrow('RUN_ALREADY_ACTIVE');
     await second.finished;
-    expect(()=>regenerate(first.accepted.runId,first.accepted.assistantEntryId)).toThrow('INVALID_REGENERATION_TARGET');
-    expect(()=>regenerate(second.accepted.runId,'stale')).toThrow('INVALID_REGENERATION_TARGET');
-    expect(()=>regenerate(second.accepted.runId,first.accepted.assistantEntryId)).toThrow('INVALID_REGENERATION_TARGET');
-    expect(services.sessions.getHistory('session')).toHaveLength(4);
+    const latest = regenerate();
+    expect(latest.accepted).toMatchObject({runId:second.accepted.runId, userEntryId:second.accepted.userEntryId});
+    await latest.finished;
+    expect(services.sessions.getHistory('session').slice(0,before.length)).toEqual(before);
   });
 
   it('publishes the inherited message state only after deletion commits under the run lock', async () => {
-    const user = seedMessage(services, 'session',{id:'user',runId:'round',type:'message',role:'user',payload:{message:{role:'user',content:'Go',timestamp:1}},state:[{id:'coins',value:5}]});
+    seedMessage(services, 'session',{id:'user',runId:'round',type:'message',role:'user',payload:{message:{role:'user',content:'Go',timestamp:1}},state:[{id:'coins',value:5}]});
     seedMessage(services, 'session',{id:'old-ai',runId:'round',type:'message',role:'assistant',payload:{message:{role:'assistant',content:'Old',timestamp:1}},state:[{id:'coins',value:3}]});
     const changes: unknown[] = [], observations: Array<{deleted:boolean;locked:boolean}> = [];
     events.subscribe('session',event=>{
@@ -186,7 +197,7 @@ describe('regeneration of the latest user round', () => {
       let locked=false;try { services.sessions.update('session',{title:'blocked'}); } catch(error) { locked=error instanceof Error && error.message.includes('SESSION_WRITE_LOCKED'); }
       observations.push({deleted:services.sessions.getEntry('session','old-ai')===null,locked});
     });
-    await regenerate(user.runId,'old-ai').finished;
+    await regenerate().finished;
     expect(changes).toContainEqual({scope:'message',path:'',value:{coins:5}});
     expect(observations).toEqual([{deleted:true,locked:true}]);
   });
@@ -198,7 +209,7 @@ it.each(['', 'Partial new answer'])('keeps the deletion after provider failure w
     yield {type:'request_started'};
     yield {type:'error',snapshot:snapshot(content),stopReason:'provider_error',usage};
   });
-  const next=regenerate(first.accepted.runId,first.accepted.assistantEntryId);
+  const next=regenerate();
   expect(await next.finished).toMatchObject({event:'run.stopped',data:{assistantEntryId:next.accepted.assistantEntryId,stop_reason:'provider_error'}});
   expect(services.sessions.getEntry('session',first.accepted.assistantEntryId)).toBeNull();
   const entries=services.sessions.getHistory('session');
@@ -206,15 +217,18 @@ it.each(['', 'Partial new answer'])('keeps the deletion after provider failure w
   expect(entries.filter(entry=>entry.role==='assistant').map(entry=>entry.id)).toEqual(content?[next.accepted.assistantEntryId]:[]);
 });
 
-it('rejects a delayed user-only retry even when both attempts have the same tip', async () => {
+it('retries the latest zero-output run and retains its pre-output summary', async () => {
   resolveModel.mockImplementation(() => { throw Error('preparation failure'); });
   const first = submit();
   await first.finished;
-  const second = regenerate(first.accepted.runId, first.accepted.assistantEntryId);
+  seedMessage(services,'session',{id:'summary',runId:first.accepted.runId,type:'compaction',role:null,payload:{summary:'before generation'}});
+  const second = regenerate();
   await second.finished;
-  expect(second.accepted.tipEntryId).toBe(first.accepted.userEntryId);
-  expect(() => regenerate(first.accepted.runId, first.accepted.assistantEntryId)).toThrow('INVALID_REGENERATION_TARGET');
+  const third = regenerate();
+  expect(third.accepted).toMatchObject({runId:first.accepted.runId,tipEntryId:'summary',deletedMessageIds:[]});
+  expect(third.accepted.assistantEntryId).not.toBe(second.accepted.assistantEntryId);
+  await third.finished;
   expect(services.sessions.getRun('session', first.accepted.runId)).toMatchObject({
-    assistantEntryId:second.accepted.assistantEntryId, status:'stopped', messages:[{id:first.accepted.userEntryId}],
+    assistantEntryId:third.accepted.assistantEntryId, status:'stopped', messages:[{id:first.accepted.userEntryId}],
   });
 });

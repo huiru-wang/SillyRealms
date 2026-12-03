@@ -56,7 +56,7 @@ sequenceDiagram
 ### HTTP、SSE 与读取契约
 
 - 平台 Host 新增绑定当前会话的 `composer.continue`，转发至 `POST /api/v1/sessions/:id/narrative/runs/continue`。请求体严格接受 `expectedTipEntryId`、`expectedAssistantEntryId`（来源）、`expectedLatestRunId` 和 `expectedLatestAssistantEntryId`（最新 Run 预约的执行 ID）。四者取自同一快照。最后两者分别识别零输出的新 Run，以及同一空 Run 再生后再次零输出、runId 和 tip 都没变化的情形。沿用 session access、shutdown、会话/世界互斥与既有冲突错误。版本过期返回 409 TIP_CONFLICT，当前来源不合格返回 409 INVALID_CONTINUATION_TARGET。客户端冲突后刷新目标，由玩家再次触发。
-- Run 页在与 items 相同的读取事务内返回会话级可空目标。`continuationTarget` 直接包含上述四个请求字段；`regenerationTarget` 包含 `runId, expectedAssistantEntryId, expectedTipEntryId`。最新 Run 取全会话最大 page_key，来源按全会话物理历史求值。翻页游标只影响 items。活动叙事期间目标均为空。单 Run 和列表项均公开 `continuationOfEntryId: string | null`。读端和受理/再生事务共用目标计算与验证规则。
+- Run 页计划在读取 items 的同一快照中返回可空的 `continuationTarget`，包含上述四个续写字段。来源按全会话物理历史求值，翻页只影响 items，活动叙事期间续写目标为空。单 Run 和列表项均公开 `continuationOfEntryId: string | null`。重新生成沿用空 POST，目标由服务端在受理时按会话最大 page_key 判定。
 - 202 共用 `runId, assistantEntryId, tipEntryId, deletedMessageIds`。类型联合约束 `userEntryId/userMessage` 同时有值或同时为 null。发送和普通再生保留现有非空回执。Server 与 SDK 的 `run.created.messages` 同步改为 `[] | [SavedUserMessage]`。日志记录同一关联事实，`run.delta.messages` 继续表示模型输出。终态 `savedMessageIds` 只列本轮真实普通消息，允许空数组。停止仍精确绑定 Run 和预约 assistant ID。[启动事件](../apps/server/src/usecases/narrative/events.ts) · [SDK 契约](../packages/sr-sdk/src/stage-contract.ts)
 
 ### 数据与升级
@@ -75,7 +75,7 @@ sequenceDiagram
 
 ## 再生、重连与阅读
 
-再生仅重做会话最新终态 Run。事务核对三项期望标识；玩家轮验证原 user，续写轮验证持久来源。已有输出时，校验删去预约 assistant 后的链上最后普通消息与原来源一致，再删除旧段、重连后继摘要、清空本轮旧能力与主用量并预约新 assistant。无输出时允许物理 tip 在来源 Run 或当前 Run 的成功摘要。保留成功摘要、原 runId、分页位置、来源段及原段状态；重新捕获最新会话配置生成。删除与继承状态差异按现有次序发布。开场、历史 Run、失效来源、已被换掉的预约 ID 均拒绝。较新空 Run 同样遮住旧 Run 的再生入口。[再生事务](../apps/server/src/usecases/narrative/regenerate.ts)
+续写接入现有按 Run 重跑的空 POST。最新续写轮从持久来源重新开始，沿用 runId、来源段和分页位置，重新捕获配置。零输出时 tip 可以在来源 Run 或本轮成功摘要。首条旧输出前的摘要和计量可保留，后续本轮摘要随旧输出清理。续写来源无效时拒绝该轮请求。[重新生成方案](重新生成优化方案.md)
 
 SDK 用 runId 与 assistantEntryId 建立生成态，用可空的真实关联消息 ID 清空建议和立绘。HTTP 回执与 SSE 走同一幂等逻辑，终态先到时迟到的启动或回执不能复活该执行。重连、终态与 409 后重新读取运行页，校准时以请求修订号拒绝迟到结果，点击提交所见快照；跨窗口仍由服务端最终裁决。WorldStory 依预约 assistant ID 显示流式位置、按消息 ID 呈现独立段，复用当前 Markdown 正文渲染。VN 继续扫描已结算的实际 assistant；空运行无新正文或能力气泡。菜单、错误提示和设置同步中英日文案。向作者公开更新后的只读目标、Run 字段和可为空的事件示例，平台操作复用绑定 Host 的权限。[Stage 运行态](../packages/sr-sdk/src/stage/runtime.ts) · [官方正文视图](../data/components/sillyrealms/stage-components/WorldStory.tsx)
 

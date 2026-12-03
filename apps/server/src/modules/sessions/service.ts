@@ -208,9 +208,14 @@ export class SessionService {
       reply, output ? narrativeOutputSchema.parse(output) : {}, metrics, activation);
   }
 
-  restartRun(sessionId: string, runId: string, previousId: string, assistantId: string, tip: string, permit: RunWritePermit) {
+  latestGenerationRunId(sessionId: string) {
+    return this.#repository.latestGenerationRunId(sessionId);
+  }
+
+  restartRun(assistantId: string, permit: RunWritePermit) {
+    const { sessionId, runId } = permit;
     this.#assertRunWrite(sessionId, runId, permit);
-    const result = this.#repository.restartRun(sessionId, runId, previousId, assistantId, tip);
+    const result = this.#repository.restartRun(sessionId, runId, assistantId);
     const user = publicMessage(toSessionEntry(result.user));
     if (user.role !== 'user') throw new AppError('INVALID_REGENERATION_TARGET');
     return { userMessage: { id: user.id, role: user.role, content: user.content, timestamp: user.timestamp, status: 'complete' as const },

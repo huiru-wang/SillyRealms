@@ -40,7 +40,7 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 
 ## Run 与 Message
 
-`Run.id` 标识逻辑轮次。重新生成时沿用它，分配新的 `assistantEntryId` 标识本次执行。通过 `createdAt` 和 `finishedAt` 读取毫秒时间戳。可按 `status` 收窄类型。
+`Run.id` 标识逻辑轮次。平台点击重新生成会直接请求服务端重跑受理时的最新轮次。重跑沿用该轮 ID，分配新的 `assistantEntryId` 标识本次执行。通过 `createdAt` 和 `finishedAt` 读取毫秒时间戳。可按 `status` 收窄类型。
 
 | Run.status | finishedAt | stopReason |
 | --- | --- | --- |

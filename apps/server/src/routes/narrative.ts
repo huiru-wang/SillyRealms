@@ -5,7 +5,7 @@ import { AppError } from '../errors.js';
 import { readJson, success } from '../http/response.js';
 import { assertAccepting, requireSessionAccess, type SessionAccessCheck } from '../http/session-access.js';
 import type { SessionService } from '../modules/sessions/service.js';
-import type { NarrativeUsecases, SubmitInput, RegenerateInput } from '../usecases/narrative/index.js';
+import type { NarrativeUsecases, SubmitInput } from '../usecases/narrative/index.js';
 
 export type NarrativeRouteOptions = {
   sessions: Pick<SessionService, 'exists'>;
@@ -27,10 +27,12 @@ export function createNarrativeRoutes({ sessions, narrative, canAccessSession, s
   routes.post('/:sessionId/narrative/runs/regenerate', async c => {
     const sessionId = c.req.param('sessionId');
     await requireSessionAccess(sessions, sessionId, c.req.raw, canAccessSession, shutdownSignal);
-    const body = await readJson<Omit<RegenerateInput, 'sessionId'>>(c);
+    if (await c.req.text()) {
+      const body = await readJson<object>(c);
+      if (Object.keys(body).length) throw new AppError('INVALID_REQUEST');
+    }
     assertAccepting(shutdownSignal);
-    if (Object.hasOwn(body, 'sessionId')) throw new AppError('INVALID_REQUEST');
-    return success(c, narrative.regenerate({ ...body, sessionId }), 202);
+    return success(c, narrative.regenerate(sessionId), 202);
   });
   routes.post('/:sessionId/narrative/runs/:runId/stop', async c => {
     const sessionId = c.req.param('sessionId');

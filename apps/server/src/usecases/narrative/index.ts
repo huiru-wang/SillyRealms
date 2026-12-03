@@ -6,10 +6,10 @@ import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import { requireNarrativeModelId } from '../../lib/narrative-model.js';
 import { startNarrative } from './start.js';
-import { prepareRegeneration, regenerateSchema } from './regenerate.js';
-import type { AcceptedNarrative, ActiveNarrative, NarrativeDependencies, SubmitInput, RegenerateInput, ReadyNarrative } from './types.js';
+import { prepareRegeneration } from './regenerate.js';
+import type { AcceptedNarrative, ActiveNarrative, NarrativeDependencies, SubmitInput, ReadyNarrative } from './types.js';
 
-export type { AcceptedNarrative, NarrativeDependencies, SubmitInput, RegenerateInput } from './types.js';
+export type { AcceptedNarrative, NarrativeDependencies, SubmitInput } from './types.js';
 const identifier = z.string().min(1).refine(value => value === value.trim());
 const submitSchema = z.object({
   sessionId: identifier,
@@ -23,12 +23,11 @@ export function createNarrativeUsecases(dependencies: NarrativeDependencies) {
   let shuttingDown = false;
   let storageFailed = false;
   let closing: Promise<void> | undefined;
-  const check = (sessionId: string, expectedTipEntryId: string | null) => {
+  const check = (sessionId: string) => {
     if (storageFailed) throw new AppError('STORAGE_UNAVAILABLE');
     if (shuttingDown) throw new AppError('SERVER_SHUTTING_DOWN');
     const session = dependencies.sessions.require(sessionId);
     if (active.has(sessionId)) throw new AppError('RUN_ALREADY_ACTIVE');
-    if (session.tipEntryId !== expectedTipEntryId) throw new AppError('TIP_CONFLICT');
     return session;
   };
   const begin = (session: Session, runId: string,
@@ -57,7 +56,8 @@ export function createNarrativeUsecases(dependencies: NarrativeDependencies) {
   };
   const submit = (input: SubmitInput): AcceptedNarrative => {
     const value = submitSchema.parse(input), { sessionId, expectedTipEntryId } = value;
-    const session = check(sessionId, expectedTipEntryId), runId = randomUUID();
+    const session = check(sessionId), runId = randomUUID();
+    if (session.tipEntryId !== expectedTipEntryId) throw new AppError('TIP_CONFLICT');
     return begin(session, runId, (permit, assistantId) => {
       const timestamp = Date.now();
       const user = dependencies.sessions.beginRun(sessionId, runId, assistantId, {
@@ -68,9 +68,10 @@ export function createNarrativeUsecases(dependencies: NarrativeDependencies) {
         tipEntryId: user.id, deletedMessageIds: [], notifications: [] };
     });
   };
-  const regenerate = (input: RegenerateInput): AcceptedNarrative => {
-    const value = regenerateSchema.parse(input), session = check(value.sessionId, value.expectedTipEntryId);
-    return begin(session, value.runId, (permit, assistantEntryId) => prepareRegeneration(dependencies, value, permit, assistantEntryId));
+  const regenerate = (sessionId: string): AcceptedNarrative => {
+    const session = check(identifier.parse(sessionId));
+    const runId = dependencies.sessions.latestGenerationRunId(sessionId);
+    return begin(session, runId, (permit, assistantEntryId) => prepareRegeneration(dependencies, permit, assistantEntryId));
   };
 
   const stop = (sessionId: string, runId: string, assistantEntryId: string): { runId: string; assistantEntryId: string; stopping: true } => {

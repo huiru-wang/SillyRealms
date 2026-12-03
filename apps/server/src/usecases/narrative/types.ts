@@ -63,7 +63,6 @@ export type NarrativeExecution = {
   log: RunLogger;
 };
 
-export type RegenerateInput = { sessionId: string; runId: string; expectedAssistantEntryId: string; expectedTipEntryId: string };
 export type ReadyNarrative = Pick<AcceptedNarrative, 'userMessage' | 'tipEntryId' | 'deletedMessageIds'> & {
   notifications: Array<MessageDeletedEvent | StateEvent>;
 };

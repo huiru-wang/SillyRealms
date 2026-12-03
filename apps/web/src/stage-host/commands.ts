@@ -76,12 +76,8 @@ export function sessionOperations(
             expectedTipEntryId: data.expectedTipEntryId === null ? null : id(data.expectedTipEntryId),
           });
         case 'composer.regenerate':
-          fields(data, ['runId', 'expectedAssistantEntryId', 'expectedTipEntryId']);
-          return post(runs + '/regenerate', {
-            runId: id(data.runId),
-            expectedAssistantEntryId: id(data.expectedAssistantEntryId),
-            expectedTipEntryId: id(data.expectedTipEntryId),
-          });
+          fields(data, []);
+          return request(runs + '/regenerate', { method: 'POST', signal });
         case 'composer.stop':
           fields(data, ['runId', 'assistantEntryId']);
           return post(runs + '/' + encodeURIComponent(id(data.runId)) + '/stop', {

@@ -233,8 +233,7 @@ describe('character sprite narrative integration', () => {
     script(body + block([rows[1]]));
     seen = [];
     const finished = terminal();
-    const replacement = narrative.regenerate({ sessionId: 'session', runId: first.accepted.runId,
-      expectedAssistantEntryId: first.accepted.assistantEntryId, expectedTipEntryId: first.accepted.assistantEntryId });
+    const replacement = narrative.regenerate('session');
     expect((await finished).event).toBe('run.completed');
     expect(replacement.runId).toBe(first.accepted.runId);
     expect(replacement.assistantEntryId).not.toBe(first.accepted.assistantEntryId);

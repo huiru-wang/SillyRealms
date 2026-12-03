@@ -711,8 +711,7 @@ describe('queryable narrative results', () => {
     const stored = () => storedMetrics(db, first.accepted.runId).main?.context?.apiModelConfigId;
     expect(stored()).toBe('model');
     expect(narrative.usage('session').latestContext?.stale).toBe(true);
-    const regenerate = () => narrative.regenerate({sessionId:'session', runId:first.accepted.runId,
-      expectedAssistantEntryId:first.accepted.assistantEntryId, expectedTipEntryId:first.accepted.assistantEntryId});
+    const regenerate = () => narrative.regenerate('session');
     services.presets.update('preset', {apiModelConfigId:null});
     expect(regenerate).toThrow('NARRATIVE_MODEL_NOT_CONFIGURED');
     expect(services.sessions.require('session').tipEntryId).toBe(first.accepted.assistantEntryId);

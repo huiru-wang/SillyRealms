@@ -296,7 +296,7 @@ create-session 用例在同一个同步事务中校验选择、计算初始快�
 
 成功返回 201，data 为 `{item:SessionView,opening:{runId,message}}`。例如 opening 为 `{"runId":"r0","message":{"id":"a0","role":"assistant","content":"欢迎回来。","timestamp":1000,"status":"complete"}}`。item.tipEntryId 等于 message.id。提交后只发布 session.created，其 data.opening 与 201 相同。
 
-消息保持线性父链，重新生成支持删除最新回复。parentId 可省略，默认当前 tip；显式值不匹配时返回 TIP_CONFLICT。追加只核对本会话当前 tip 与最大 seq。新条目、seq 与 tip 的原子更新归 SessionRepository；没有 setTip 或分支切换接口。
+消息保持线性父链，重新生成按最新轮次清理旧输出。parentId 可省略，默认当前 tip；显式值不匹配时返回 TIP_CONFLICT。追加只核对本会话当前 tip 与最大 seq。新条目、seq 与 tip 的原子更新归 SessionRepository；没有 setTip 或分支切换接口。
 
 普通消息的存储结构为 `payload: {message: {role, content, timestamp, ...}}`。role 必须与条目一致，content 是字符串，timestamp 是非负整数毫秒。助手消息还可保存 reasoning_content 和 tool_calls，包括中断时尚未完整的函数参数字符串。
 
@@ -323,7 +323,7 @@ create-session 用例在同一个同步事务中校验选择、计算初始快�
 
 `POST /sessions/:id/narrative/runs/:runId/stop` 正文必填 `{assistantEntryId}`，返回 `data:{runId,assistantEntryId,stopping:true}`。同时匹配当前 runId 和 assistantEntryId，旧执行的停止请求不能取消同轮新生成；不匹配或已结束返回 RUN_NOT_FOUND/404。返回值表示已请求停止，最终以 `run.stopped` 及其 stop_reason 为准；保存失败优先于普通取消。断开 POST 或 SSE 都不会代替显式 stop。
 
-`POST /sessions/:id/narrative/runs/regenerate` 接受 `{"runId":"r1","expectedAssistantEntryId":"a1","expectedTipEntryId":"a1"}`。仅最新含用户输入的已结束轮可再生。上次没有助手时传入该轮预留的助手 ID 和真实 tip。目标不符返回 409 INVALID_REGENERATION_TARGET，陈旧 tip 返回 409 TIP_CONFLICT。
+`POST /sessions/:id/narrative/runs/regenerate` 发送空请求体，也接受空 JSON 对象。服务端重跑受理时当前会话最新的一轮。普通轮保留同一条玩家输入，零输出失败也可重试。空会话和作者开场返回 409 INVALID_REGENERATION_TARGET，叙事运行中或停止中返回 409 RUN_ALREADY_ACTIVE。提供目标 ID 等字段返回 400 INVALID_REQUEST。
 
 受理前取得会话写锁，在一个事务内删除旧 AI、衔接直接后继、修正 tip 并清除旧结束结果。保留原用户、runId 和摘要，为新输出分配新 assistantEntryId；202 使用普通受理结构，tipEntryId 是提交删除后的实际 tip，deletedMessageIds 为已删 ID（普通发送/无 AI 重试为 []）。提交后发布 message.deleted 与实际 message 状态变化，再使用正常 run.created/增量/用量/终态。准备或生成失败不恢复旧 AI；部分输出按普通发送规则保存，无输出则可对同一用户重试。用量汇总保留的主请求与摘要计量。没有额外的通用消息删除 HTTP 入口。
 

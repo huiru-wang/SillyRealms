@@ -107,7 +107,7 @@
 
 - Character sprites are an independent Server capability. Capture the full validated world catalog before the first await even when its prompt is disabled; narrative resources expose id, type, characterId and prompt for sprites. Emit each accepted event item with its captured asset reference. Replay the asset saved on each message. Include historical model notes only for exact current character, sprite and asset matches. Query a single message through GET /api/v1/sessions/:id/entries/:entryId/character-sprites; the latter uses SessionService.getMessageCharacterSprites, validates session ownership and never inherits another message. Resources reuse the existing world resources endpoint. The frame hook reads only the latest ordinary message from the run page and applies native sprite events. A missing, failed or empty output clears the view. The author component owns presentation and its local Composer button. The read-only SDK characterSprites flag follows the session's narrative preset node, independent of the catalog and current output. Never persist it as a session switch.
 
-- Regeneration requires runId, expectedAssistantEntryId and expectedTipEntryId. Keep the user and summaries, replace the reserved assistant, reconnect its successors and reset current capabilities and main metrics atomically. Stop binds to both run and assistant IDs.
+- Regeneration takes only the session. Under its write permit, replay the latest terminal generation run by page key, retaining the original prompt and pre-output summaries. Remove old outputs, subsequent summaries and their metrics, reset capabilities and main usage, and reserve a fresh assistant ID atomically. The author opening is ineligible. Stop still binds to both run and assistant IDs.
 
 
 

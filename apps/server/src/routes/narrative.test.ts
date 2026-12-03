@@ -11,23 +11,26 @@ function setup(allowed = true) {
   const routes = createNarrativeRoutes({sessions:{exists:id=>id==='s'},
     narrative:{regenerate,stop} as unknown as NarrativeUsecases,canAccessSession:()=>allowed,shutdownSignal:new AbortController().signal});
   const app = new Hono().route('/sessions',routes).onError(errorHandler);
-  const post = (path: string, body: unknown) => app.request('/sessions/s/narrative/runs/'+path,
+  const post = (path: string, body?: unknown) => app.request('/sessions/s/narrative/runs/'+path,
     {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
   return {post,regenerate,stop};
 }
 describe('narrative mutation routes without a network listener', () => {
   it('binds regeneration to the authorized session and returns the committed receipt', async () => {
     const {post,regenerate} = setup();
-    const input = {runId:'round',expectedAssistantEntryId:'old-ai',expectedTipEntryId:'old-ai'};
-    const response = await post('regenerate',input);
-    expect(response.status).toBe(202);expect((await response.json()).data).toEqual(receipt);
-    expect(regenerate).toHaveBeenCalledWith({...input,sessionId:'s'});
-    expect((await post('regenerate',{...input,sessionId:'other'})).status).toBe(400);
-    expect(regenerate).toHaveBeenCalledTimes(1);
+    const response = await post('regenerate');
+    expect(response.status).toBe(202);
+    expect((await response.json()).data).toEqual(receipt);
+    expect(regenerate).toHaveBeenCalledWith('s');
+    expect((await post('regenerate', {})).status).toBe(202);
+    for (const body of [{sessionId:'other'}, {runId:'round',expectedAssistantEntryId:'old-ai',expectedTipEntryId:'old-ai'}]) {
+      expect((await post('regenerate',body)).status).toBe(400);
+    }
+    expect(regenerate).toHaveBeenCalledTimes(2);
   });
   it('checks access before regeneration and never passes a foreign session to the usecase', async () => {
     const {post,regenerate} = setup(false);
-    expect((await post('regenerate',{runId:'round',expectedAssistantEntryId:'a',expectedTipEntryId:'a'})).status).toBe(404);
+    expect((await post('regenerate')).status).toBe(404);
     expect(regenerate).not.toHaveBeenCalled();
   });
   it('requires the exact execution identity in the stop body', async () => {

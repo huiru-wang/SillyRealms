@@ -88,7 +88,7 @@ run.created 中用户消息的 timestamp 是其保存时的消息时间。messag
 
 ### 删除通知与重新生成
 
-`message.deleted` 的 data 为 `{sessionId,runId,assistantEntryId,messageId,tipEntryId}`。messageId 是已删除的旧 AI，assistantEntryId 是将生成的新 AI。只有删除事务成功提交后才发送；不代表新输出成功。实际继承消息状态变化时，紧接着发送标准 state.changed（scope=message、path=""），随后使用正常 run.created。删除通知阶段仍持有本次执行锁。
+`message.deleted` 的 data 为 `{sessionId,runId,assistantEntryId,messageId,tipEntryId}`。每条被删除的助手消息产生一条通知，messageId 指向旧消息，assistantEntryId 标识新执行。摘要删除不产生消息事件。只有删除事务成功提交后才发送；不代表新输出成功。实际继承消息状态变化时，紧接着发送标准 state.changed（scope=message、path=""），随后使用正常 run.created。删除通知阶段仍持有本次执行锁。
 
 run.created 和 202 都携带删除后的真实 tipEntryId 与 deletedMessageIds；普通发送和用户无回复重试的删除列表为空。重发的原用户消息按 id 去重。按新 assistantEntryId 隔离本次增量、用量、终态和停止请求；同 runId 可以先后产生多个执行，不能用 runId 永久标记已完成。重复删除回执不回退更新后的 tip。重连读取完整最近轮次，不靠 afterSeq 推断删除。
 
@@ -140,7 +140,7 @@ finish_reason 描述一次模型输出结束，不代表数据库保存成功或
 {"knownUsage":{"inputTokens":20,"outputTokens":5,"totalTokens":25,"cacheReadTokens":0,"cacheWriteTokens":0},"recordedRequestCount":2,"unknownUsageRequestCount":1}
 ```
 
-该值覆盖上次展示。再生保留成功摘要的费用，重复累加会重复计算摘要。
+该值覆盖上次展示。重新生成仅保留首条旧输出之前的摘要计量，按回执重新累加会重复计算这些摘要。
 
 ### 终态与保存结果
 

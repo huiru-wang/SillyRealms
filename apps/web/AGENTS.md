@@ -31,6 +31,8 @@
 
 ## 会话运行与 Stage SDK
 
+- 平台「重新生成」向绑定的会话发空 POST，服务端按受理时的最新 Run 执行。停止仍传当前 runId 和 assistantEntryId。
+
 - 打开会话时，叙事和帮答的失败终态、用户会话命令的拒绝由 Web 宿主通过 useNotify 提示。订阅复用当前 SessionChannel，按执行身份去重，主动取消静默。
 - 会话顶栏的「上下文激活」位于用量左侧。首次读取、重连、世界更新及 session.context_activation.updated 均校准专用 GET。此事件仅供平台，Stage 转发时过滤。面板锚定入口，支持鼠标悬停、触屏点击及键盘激活。两组默认展开，可独立折叠和滚动。
 - 会话舞台和世界组件预览共用 Loading 与首屏就绪检查。首批 SDK 读取、消息替换及首屏资源结算后才通过当前端口报告 mounted。后续刷新沿已展示的 frame 更新。

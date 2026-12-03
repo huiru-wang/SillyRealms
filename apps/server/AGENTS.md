@@ -102,12 +102,12 @@
 - context 成功结果独立返回最终候选 diagnostics：节点、角色和世界书名称、条件与真实匹配结果，不含正文，不重新执行条件，不向 context 注入叙事或日志依赖。模型 raw 只经可选诊断钩子传给观测方，SDK 类型和原始数据不进入业务事件或持久消息。
 - state/actions/character_sprite 原始块和完整处理结果分别记录；坏标签可记录整段原文用于诊断，不能用于恢复执行。结果 phase:prepared 与事务成功的 postprocess.completed/persisted:true 分开，保存失败不能宣称已提交。保留完整 usage 和终态字段，API Key/鉴权等明确凭据先脱敏。契约见 ../../docs/runtime/server-narrative.md#run-单行日志。
 
-## 最新回复重新生成
+## 最新轮次重新生成
 
-- narrative.regenerate 只接受最新用户轮次的指定 AI，或无 AI 的用户轮次重试；开局和历史目标拒绝。使用当前配置、原 userEntryId/runId 和新 assistantEntryId，不增加 mode/attemptId。
-- restartRun 在同一事务校验 expectedAssistantEntryId 与真实 tip，删除旧助手、衔接后继、清空本轮能力与 main，并预留新的助手 ID。提交后通知删除和有效状态变化。
+- narrative.regenerate 只接收 sessionId。按会话最大 page_key 选最新 Run，运行中或停止中返回 RUN_ALREADY_ACTIVE。v23 普通轮保留原 user 和 runId，零输出也能重试。空会话和作者开场返回 INVALID_REGENERATION_TARGET。
+- restartRun 在写许可与事务内复核最新轮次，从该轮首条助手输出起清理旧输出、后续摘要及对应计量，修复父链和 tip，重置能力与 main，预留新的助手 ID。提交后通知删除和有效状态变化。
 - run 事件、当前执行查询、结束结果及 stop 均关联新 assistantEntryId；stop 精确匹配两种 ID。run.created/202 携带真实 tipEntryId/deletedMessageIds，用户消息 ID 幂等。每次受理执行各有一次 usage 与唯一终态，不能以 runId 推断仅执行一次。
-- recordedUsage 汇总各轮保留的主请求和成功摘要。再生保留分页位置、用户与已有摘要计量。
+- recordedUsage 汇总各轮保留的主请求和成功摘要。再生保留分页位置、用户与首条输出前的摘要计量。
 
 - 应用语言由 SettingsService 持久化为 locale（zh-CN/en/ja，缺省 zh-CN），与默认预设、模型共用 app-settings 的 GET/PATCH。context 仅依赖只读 SettingsReader，在首次异步等待前捕获语言并在所有裁剪候选中沿用；业务输入仍只有 sessionId。预设系统变量 system.language 填入简体中文/English/日本語，作者素材、历史和替换结果不新增二次展开。默认 main 带语言约束，已有自定义预设不覆盖；协议标签、状态路径及约定状态值不因切换语言而翻译。
 

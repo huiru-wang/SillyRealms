@@ -8,14 +8,33 @@ test('bound proxy sends v15 identities, scopes, pagination and rejects unbound t
   const calls=[];
   const host=sessionOperations('s','w',()=>flags,async(path,options)=>calls.push([path,options.body&&JSON.parse(options.body)]));
   await host.dispatch('state.query',{target:{scope:'message',entryId:'a'},paths:[]},signal);
-  await host.dispatch('composer.regenerate',{runId:'r',expectedAssistantEntryId:'a',expectedTipEntryId:'summary'},signal);
+  await host.dispatch('composer.regenerate',{},signal);
   await host.dispatch('runs.query',{limit:1,cursor:'abc'},signal);
-  assert.deepEqual(calls,[['v1/state/query',{scope:'message',sessionId:'s',entryId:'a',paths:[]}],['v1/sessions/s/narrative/runs/regenerate',{runId:'r',expectedAssistantEntryId:'a',expectedTipEntryId:'summary'}],['v1/sessions/s/narrative/runs?limit=1&cursor=abc',undefined]]);
-  for(const [name,data] of [['fetch',{}],['runs.query',{afterSeq:9}],['runs.get',{runId:'..'}],['state.query',{target:{scope:'global',worldId:'other'}}],['assist.stop',{requestId:'other'}]]){
+  assert.deepEqual(calls,[['v1/state/query',{scope:'message',sessionId:'s',entryId:'a',paths:[]}],['v1/sessions/s/narrative/runs/regenerate',undefined],['v1/sessions/s/narrative/runs?limit=1&cursor=abc',undefined]]);
+  for(const [name,data] of [['fetch',{}],['composer.regenerate',{runId:'old'}],['runs.query',{afterSeq:9}],['runs.get',{runId:'..'}],['state.query',{target:{scope:'global',worldId:'other'}}],['assist.stop',{requestId:'other'}]]){
     await assert.rejects(host.dispatch(name,data,signal));
   }
 });
 const page={items:[],activeRunId:null,hasMore:false,nextCursor:null,tipEntryId:'a0'};
+test('regenerate sends one bodyless POST even when the displayed run is older', async () => {
+  const calls = [];
+  const host = sessionOperations('s', 'w', () => flags, async (path, options) => {
+    calls.push([path, options.method, options.body]);
+    if (options.method === 'POST') {
+      return {runId:'newer', assistantEntryId:'retry', userEntryId:'u2', tipEntryId:'u2'};
+    }
+    return {...page, items:[{id:'older', status:'completed', messages:[{id:'u1',role:'user'}]}]};
+  });
+  const runtime = new SessionRuntime((method, input) => host.dispatch(method, input, signal), flags);
+  runtime.connection(true);
+  await new Promise(setImmediate);
+  assert.equal(runtime.canRegenerate, true);
+  calls.length = 0;
+  await runtime.regenerate();
+  assert.deepEqual(calls, [['v1/sessions/s/narrative/runs/regenerate', 'POST', undefined]]);
+  assert.deepEqual(runtime.active, {runId:'newer',assistantEntryId:'retry'});
+  runtime.close();
+});
 test('session calibrates without components, preserves raw events and ignores stale acceptance after settlement',async()=>{
   const pending=[],calls=[];
   const runtime=new SessionRuntime(async(name,data)=>{calls.push([name,data]);return new Promise(resolve=>pending.push(resolve));},flags);

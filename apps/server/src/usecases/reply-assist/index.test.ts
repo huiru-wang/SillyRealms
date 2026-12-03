@@ -92,7 +92,7 @@ describe('AI reply assist',()=>{
     await f.submit('a','draft <%- user.name %>');
     await expect(f.submit()).rejects.toThrow('REPLY_ASSIST_ALREADY_ACTIVE');
     expect(()=>f.usecases.narrative.submit({sessionId:'a',input:{text:'no'},expectedTipEntryId:entry.id})).toThrow('REPLY_ASSIST_ALREADY_ACTIVE');
-    expect(()=>f.usecases.narrative.regenerate({sessionId:'a',runId:entry.runId,expectedAssistantEntryId:sessions.getRun('a',entry.runId).assistantEntryId,expectedTipEntryId:entry.id})).toThrow('REPLY_ASSIST_ALREADY_ACTIVE');
+    expect(()=>f.usecases.narrative.regenerate('a')).toThrow('REPLY_ASSIST_ALREADY_ACTIVE');
     expect(()=>sessions.delete('a')).toThrow('SESSION_WRITE_LOCKED');
     expect(()=>sessions.setState('a',{})).toThrow('STATE_WRITE_LOCKED');
     expect(()=>f.services.worlds.setState('world',{})).not.toThrow();

@@ -43,8 +43,7 @@ export function seedMessage(services: Services, sessionId: string, input: Fixtur
     const permit = cache.acquireRun({ sessionId, worldId: session.worldId, runId });
     try {
       if (retry) {
-        const old = sessions.getRun(sessionId, runId);
-        sessions.restartRun(sessionId, runId, old.assistantEntryId, id, previous.id, permit);
+        sessions.restartRun(id, permit);
       } else {
         const user = input.role === 'user' ? entry : {
           id: id + '-user', timestamp, parentId, payload: { message: { role: 'user', content: '继续', timestamp } },
