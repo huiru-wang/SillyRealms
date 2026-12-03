@@ -14,7 +14,7 @@ check('full document preserves safe CSS only',r.full&&r.head.includes('color:')&
 r=render('<style>.a{color:red}</style><p>ok</p>');
 check('safe CSS does not cause a warning',!r.removedStyles);
 r=render('<div style="color:red;background-image:u\\72l(https://evil.test);position:fixed">x</div><style>.a{color:blue;background:url(https://evil.test)}</style>','message');
-check('message rejects stylesheets and CSS escapes',!/<style|url|position|background/i.test(r.html+r.head)&&r.html.includes('color'));
+check('message rejects stylesheets and CSS escapes',!/<style/i.test(r.html)&&!/url|position|background|\.a\s*\{/i.test(r.css)&&r.css.includes('color'));
 r=render('<img src="data:image/svg+xml,evil" srcset="https://evil.test 1x" onerror="evil()"><a href="javascript:evil()">bad</a><svg><script>evil()<\/script></svg><iframe src="https://evil.test"></iframe><form><input></form>');
 check('dangerous resources and active content removed',!/(data:|srcset|onerror|javascript:|<svg|<iframe|<form|<input|<script)/i.test(r.html));
 r=render('<a href="https://example.com">ok</a><img src="https://example.com/a.png">');
@@ -50,6 +50,22 @@ r=withAssets('<a href="sr-asset://assets/x">link</a><img src="custom://x"><img s
 check('package support does not enable unknown links protocols or document media',!dom(r.html).querySelector('a[href],img[src],video'));
 r=withAssets('示例 sr-asset://assets/images/harbor.webp\n\n`sr-asset://assets/images/harbor.webp`\n\n```html\n<img src="sr-asset://assets/images/harbor.webp">\n```');
 check('resource URLs in text and code remain literal',!dom(r.html).querySelector('img')&&r.html.includes('sr-asset://assets/images/harbor.webp')&&!r.html.includes(assetBaseUrl));
+r=render('<div class="sr-markdown" data-sr-reading-root data-md-role="user"><span class="sr-task-marker" data-md-part="task-marker">假标记</span></div>');
+check('embedded HTML cannot declare trusted roots, roles or task markers',!dom(r.html).querySelector('.sr-markdown,[data-md-role],[data-sr-reading-root],.sr-task-marker,[data-md-part]'));
+r=render('- [x] done\n- [ ] next\n\n| count |\n| ---: |\n| 12 |\n\n`tag`\n\n```JS extra\ntrue\n```');
+const hooks=dom(r.html);
+check('GFM points come from parsed structure',hooks.querySelector('ul[data-md-part="task-list"] li[data-md-checked="true"] [data-md-part="task-marker"]')&&hooks.querySelector('li[data-md-checked="false"]')&&hooks.querySelector('td[data-md-align="right"]')&&hooks.querySelector('pre[data-md-language="js"]')&&hooks.querySelector('code[data-md-part="inline-code"]'));
+const opening='“这豆腐得多煮一会儿，入味了才好吃。”李鱼儿在一旁指点江山，“上次你煮得急了点，里面还是淡的。”';
+const passage=dom(render(opening).html).querySelector('p');
+check('opening keeps two dialogues separate from the narration',passage.textContent===opening&&passage.querySelectorAll('[data-md-part="quote-mark"]').length===4&&passage.querySelectorAll('[data-md-part="quote-text"]').length===2&&[...passage.childNodes].some(n=>n.nodeType===3&&n.textContent==='李鱼儿在一旁指点江山，'));
+const mixed=dom(render('“先**坐下**。” `“代码”` <q>“显式”</q> “等待\n\n下一段”').html);
+check('formatting survives and protected or unpaired text stays plain',mixed.querySelector('strong > [data-md-part="quote-text"]')?.textContent==='坐下'&&!mixed.querySelector('q span,code span')&&mixed.querySelectorAll('[data-md-part="quote-mark"]').length===2);
+const bilingual = `她说"Hello, **friend**!" 他答 ‘It’s fine.’ Then 'let's go'. 她点头：「听见『好』了。」 A 6" ruler, James' bag and John's coat.`;
+const spoken = dom(render(bilingual).html);
+check('paired English and Chinese quotes preserve narration, contractions and nesting',
+  [...spoken.querySelectorAll('[data-md-part="quote-mark"]')].map(el=>el.textContent).join('') === `""‘’''「『』」` &&
+  spoken.querySelector('strong > [data-md-part="quote-text"]')?.textContent === 'friend' &&
+  [...spoken.querySelectorAll('[data-md-part="quote-text"]')].map(el=>el.textContent).join('') === `Hello, friend!It’s fine.let's go听见好了。`);
 const notes=dom(render('> > nested\n\n![](https://example.com/a.png) [link](https://example.com) [mail](mailto:a@example.com) <em style="color:red">hi</em>','releaseNotes').html);
 check('release notes share quote syntax and retain restricted links and markup',notes.querySelector('blockquote blockquote') && !notes.querySelector('img,[style]') && notes.querySelectorAll('a[href]').length===1 && notes.querySelector('a[href]').rel==='noopener noreferrer');
 document.querySelector('#results').textContent=JSON.stringify(checks,null,2);

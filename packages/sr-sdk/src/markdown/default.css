@@ -1,3 +1,4 @@
+@layer theme, base, components, utilities, sr-prose-default, sr-prose-author, sr-prose-inline;
 /* Public reading tokens also work in views outside the session frame. */
 :root {
   --sr-story-text: var(--reading-text);
@@ -6,6 +7,12 @@
   --sr-story-accent: var(--accent);
   --sr-story-surface: var(--reading-surface);
   --sr-story-font-size: 16px;
+}
+@layer sr-prose-default {
+:root { --sr-story-dialogue: #f4d563; }
+:root[data-theme="light"] { --sr-story-dialogue: #806000; }
+.sr-markdown :where(q, [data-md-part="quote-mark"], [data-md-part="quote-text"]) {
+  color: var(--sr-story-dialogue);
 }
 .sr-markdown {
   --_story-surface: var(--sr-story-surface, var(--reading-surface, Canvas));
@@ -56,8 +63,12 @@
 .sr-markdown table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin-block: 1em; font-size: .9em; }
 .sr-markdown th,
 .sr-markdown td { border: 1px solid var(--_story-line); padding: 8px 12px; text-align: start; vertical-align: top; }
+.sr-markdown [data-md-align="left"] { text-align: left; }
+.sr-markdown [data-md-align="center"] { text-align: center; }
+.sr-markdown [data-md-align="right"] { text-align: right; }
 .sr-markdown th { font-weight: 550; background: var(--_story-surface); }
 .sr-markdown pre { max-width: 100%; overflow-x: auto; padding: 16px; border: 1px solid var(--_story-line); border-radius: 10px; background: var(--_story-surface); margin-block: 1em; line-height: 1.65; }
 .sr-markdown code { font-size: .9em; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
 .sr-markdown pre code { white-space: pre; overflow-wrap: normal; }
 .sr-markdown hr { border: 0; border-top: 1px solid var(--_story-line); margin: 1.5em 0; }
+}

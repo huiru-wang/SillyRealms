@@ -1,3 +1,4 @@
+import { load as loadYaml } from 'js-yaml';
 import { seedMessage } from '../../testing/run-fixtures.js';
 import { promptNode, worldPublication } from '../../testing/fixtures.js';
 import { randomUUID } from 'node:crypto';
@@ -147,7 +148,7 @@ describe('AI reply assist',()=>{
     const messages=f.stream.mock.calls[0]![1];
     const rendered=messages.map(message=>message.content).join('\n');
     expect(messages[0]?.content).toContain('「Traveler」（角色 ID：p）');
-    expect(JSON.parse(messages[1]!.content)).toEqual([
+    expect(loadYaml(messages[1]!.content)).toEqual([
       {id:'p', name:'Traveler', prompt:'Ready Traveler'},
       {id:'alice', name:'Alice', prompt:'Trusted Traveler/70'},
     ]);

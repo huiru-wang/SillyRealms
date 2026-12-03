@@ -81,7 +81,8 @@ test('upgrades worlds and exact historical assets atomically, retains edited pro
     const nodes = JSON.parse(String(row.config_json)).nodes;
     assert.deepEqual(nodes[0], custom);
     assert.equal(nodes[1].enabled, false);
-    assert.match(nodes[1].prompt, /id, name, prompt/);
+    const preset = JSON.parse(readFileSync(new URL('../data/initial/presets/标准叙事.json', import.meta.url), 'utf8'));
+    assert.equal(nodes[1].prompt, preset.config.nodes.find((node: { id: string }) => node.id === 'characterInfo').prompt);
     assert.equal(current.prepare('SELECT title FROM sessions').get()?.title, 'Keep');
     assert.deepEqual(current.prepare('PRAGMA foreign_key_check').all(), []);
   } finally { current.close(); }

@@ -1,3 +1,4 @@
+import { load as loadYaml } from 'js-yaml';
 import { seedMessage, storedMetrics } from '../../testing/run-fixtures.js';
 import { promptNode, worldPublication } from '../../testing/fixtures.js';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -347,7 +348,7 @@ describe('narrative postprocessing integration', () => {
     expect((await turn.finished).event).toBe('run.completed');
     const messages = stream.mock.calls[1]![1];
     const facts = messages.find(message => message.content.startsWith('这些是当前会话'))!.content;
-    const sceneRecords = (prompt: string) => JSON.parse(prompt.split('【消息状态】')[1]!);
+    const sceneRecords = (prompt: string) => loadYaml(prompt.split('【消息状态】')[1]!);
     expect(sceneRecords(facts)).toEqual([{ id: '世界', type: 'json', value: { ...scene, 当前地点: 'Robin主卧' },
       description: '场景时间与地点', rules: { '世界.当前时刻': '按经过的时长推进。' } }]);
     const instructions = messages.find(message => message.content.startsWith('根据本轮实际发生的事件'));
@@ -369,7 +370,7 @@ describe('narrative postprocessing integration', () => {
     script('她看了一眼钟。');
     expect((await submit('看看几点了').finished).event).toBe('run.completed');
     const next = stream.mock.calls[2]![1];
-    expect(sceneRecords(next.find(message => message.content.startsWith('这些是当前会话'))!.content)[0].value).toEqual(finalScene);
+    expect(sceneRecords(next.find(message => message.content.startsWith('这些是当前会话'))!.content)).toMatchObject([{ value: finalScene }]);
     expect(next.find(message => message.content.startsWith(story))!.content.includes(stateBlock(JSON.stringify(tick)))).toBe(enabled);
   });
 

@@ -30,8 +30,10 @@ export async function bundleRuntime({content, entry, target}) {
   const lock = yaml.load(await readFile(join(root, 'pnpm-lock.yaml'), 'utf8'));
   const dependencies = Object.fromEntries(Object.entries(lock.importers['apps/server'].dependencies)
     .filter(([, entry]) => !entry.specifier.startsWith('workspace:')));
-  // The shared Markdown compiler uses PostCSS's native Node entry on the server.
-  dependencies.postcss = lock.importers['packages/sr-sdk'].dependencies.postcss;
+  // Preserve the native Node entry points of the Markdown stylesheet parser and its plugins.
+  for (const name of ['postcss', 'postcss-selector-parser', 'postcss-value-parser']) {
+    dependencies[name] = lock.importers['packages/sr-sdk'].dependencies[name];
+  }
   lock.importers = { '.': { dependencies } };
   await writeFile(join(runtime, 'pnpm-lock.yaml'), yaml.dump(lock));
   await writeFile(join(runtime, 'package.json'), JSON.stringify({ name: 'sr-runtime', private: true, type: 'module',
@@ -58,6 +60,11 @@ export async function bundleRuntime({content, entry, target}) {
       if (!file || /[/\\:\x00]/.test(file) || file === '..') throw Error('Invalid initial resource: ' + file);
       await copy(join(initial, group, file), join(initialOutput, group, file));
     }
+  }
+  for (const name of manifest.themes ?? []) {
+    if (!/^[a-z0-9-]+\.json$/.test(name)) throw Error('Invalid bundled theme: ' + name);
+    const file = join('data/styles/themes', name);
+    await copy(join(root, file), join(content, file));
   }
   for (const name of stageExports) {
     const file = join('data/components', stagePackage, name + '.tsx');

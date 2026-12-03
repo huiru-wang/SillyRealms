@@ -2,7 +2,7 @@
 
 - 本项目仅对接 Server：世界内容库、预设、模型配置、设置、会话运行。世界详情只允许名称、标签、默认配置及封面马赛克开关管理；角色、开局、世界书、状态定义和组件只读。会话路由挂载 SessionPage，只调用 Server 已实现的接口。
 - 复用本项目的 components/ui、styles/theme.ts 和 tokens.css，遵守 docs/design/UI-SPEC.md。业务对接不顺带重做视觉系统。
-- 基础深浅主题由 styles/themes/basic 各一份 JSON 提供。新增可选配色只添加 styles/themes/personal 下的单个 JSON；名称、配色色块和选项均由主题目录提供。
+- 基础深浅主题由 styles/themes/basic 各一份 JSON 提供。其余配色在可写数据目录 styles/themes/ 中按文件名排序，通过管理端 GET /api/v1/themes 动态加载。舞台只接收已校验的外观。
 - 管理控件跨桌面/移动/粗指针保持标准 36px、compact/图标 32px，禁止移动端或 pointer:coarse 统一放大到 44px。页面工具栏、分类与菜单使用共享尺寸 token；移动端页边距/面板留白为 12px，操作间距复用 --control-gap（4px）。显式 prominent、会话输入条、主导航和安全区按原契约保留，完整尺寸表见 UI-SPEC。
 - API 使用 /api/v1、驼峰 CRUD 结构、data.item 单项和 items/hasMore/nextCursor 分页。预设文件协议仅用于导入导出，不渗透编辑器状态。
 - 列表读取摘要；详情按需加载。分页错误可重试，切换查询时取消过期请求；不使用详情 N+1 或把第一页当完整选择目录。
@@ -40,3 +40,5 @@
 - 世界、角色和开局的作者展示统一为 presentation（markdown.text / component.component）；角色正文仅为 prompt，介绍缺省不回退角色正文。开局缺省展示可使用公开 content，组件不替代首条会话消息。角色组件弹窗复用同一 FIFO 预览池与源码请求；Modal open=false 保留 portal/iframe DOM，但释放焦点、Escape/Tab 监听及 root inert，隐藏弹窗移除 dialog/aria-modal 并 inert；只有前台预览保持活跃。消息替换 markdown/html 载荷使用 text。
 
 - 角色组件弹窗键盘只沿已认证 preview MessagePort 传展示层 Escape/Tab 边界与首尾焦点，不增加 SDK 或状态权限；普通介绍/开局不启用。宿主校验当前角色弹窗、可见性、iframe 焦点及激活代次，隐藏、失焦和过期实例无权关闭或移动宿主焦点；关闭/淘汰释放监听。
+
+- 开局选角由两个创建入口共用候选解析。按开局 user_character_ids 排序，省略时使用世界可扮演角色。锁定的开局与角色组合失效时提示返回重选。

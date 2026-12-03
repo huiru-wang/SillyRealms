@@ -9,10 +9,12 @@ import App from './app/App';
 import './styles/reset.css';
 import './styles/tokens.css';
 import './styles/themes.css';
+import {refreshThemes} from './styles/load-themes';
 import {initializeTheme} from './styles/theme';
 import './styles/globals.css';
 
 initializeTheme();
+void refreshThemes();
 initializeReadingStyle();
 
 createRoot(document.getElementById('root')!).render(

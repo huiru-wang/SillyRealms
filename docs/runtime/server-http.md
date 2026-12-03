@@ -284,7 +284,7 @@ SHA-256 示例需替换为所选目录记录真实值。服务端校验当前目
 
 ### 创建可用会话
 
-`POST /sessions` 接收 `{worldId,openingId,userCharacterId,runtimeConfig,id?,title?}`，不接受客户端 state。配置必须明确提交，不隐式替换；title 省略时使用开局名称，显式 null 保留无标题。不存在或不属于该世界的开局返回 INVALID_SESSION_OPENING/422；角色必须属于该世界且 user_selectable=true，否则返回 INVALID_SESSION_CHARACTER/422。模型和预设通过本域服务检查引用。
+`POST /sessions` 接收 `{worldId,openingId,userCharacterId,runtimeConfig,id?,title?}`，不接受客户端 state。配置必须明确提交，不隐式替换；title 省略时使用开局名称，显式 null 保留无标题。不存在或不属于该世界的开局返回 INVALID_SESSION_OPENING/422；角色必须属于该世界且 user_selectable=true；若该开局声明 user_character_ids，角色还须在名单中，否则返回 INVALID_SESSION_CHARACTER/422。模型和预设通过本域服务检查引用。
 
 create-session 用例在同一个同步事务中校验选择、计算初始快照、创建会话、保存第一条 assistant 消息、写入该 run 的完成结果并推进 tip。任一步失败整体回滚，不留空会话。初始化直接调用属主 Service，不嵌套发布状态事件的用例，不调用模型、凭据服务或作者组件。
 
@@ -582,3 +582,7 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 ## Markdown 阅读样式
 
 管理端通过 `GET /api/v1/markdown-styles` 枚举数据根中的 UTF-8 样式文件。响应数据含 `items: [{id,name,version}]` 与 `invalid: [{file,reason}]`。内置默认项由客户端提供。通过 `POST /api/v1/markdown-styles/import` 上传 multipart 字段 `file`，每份 CSS 上限 256 KiB。同名同内容复用，同名不同内容返回 409。导入成功与 `GET /api/v1/markdown-styles/:id` 均返回 `{id,name,version,source}`。文件名按 Unicode 归一化、不区分大小写识别，版本为文件内容 SHA-256。舞台通过现有宿主桥接接收样式。
+
+## 界面主题
+
+`GET /api/v1/themes` 读取可写数据目录 `styles/themes/` 中的 JSON，返回按文件名排序的 `data.items[{file,theme}]`。两个基础主题由 Web 内置。

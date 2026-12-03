@@ -47,7 +47,9 @@
 
 ## 可用变量
 
-两个预设都接受 EJS。用 `<% … %>` 写 JavaScript，用 `<%- … %>` 原样输出结果，用 `<%= … %>` 输出经过 HTML 转义的文本。需要把对象交给模型时，显式调用 `JSON.stringify`；需要自然语言时，直接输出字符串或用 `join` 拼接。
+两个预设都接受 EJS。用 `<% … %>` 写 JavaScript，用 `<%- … %>` 原样输出结果，用 `<%= … %>` 输出经过 HTML 转义的文本。叙事和帮答预设可用 `<%- yaml(value) %>` 把 JSON 数据输出为 YAML 文本，或用 `JSON.stringify` 输出 JSON。
+
+`yaml()` 只在预设节点中提供。对象中缺失或为 `undefined` 的字段会省略，空数组和空对象分别输出 `[]` 和 `{}`。用 `<%- yaml(state.message) %>` 可展开消息状态中的列表和对象，多行正文保留换行。模型回写状态仍遵循 `state_update` 的 JSONL 协议。
 
 | 模板数据 | 可以读取的内容 |
 | --- | --- |
@@ -60,10 +62,10 @@
 | `state.global`、`state.session`、`state.message` | 各域最新的已声明状态记录数组。每条带 id、type、description，以及有值时的 value 和作者填写的 rules |
 | `session.reply.assist.goal` | 仅帮答可读的会话目标 |
 
-例如，角色信息节点可以只输出姓名与正文。世界书节点可以把各条正文之间隔一个空行。
+例如，两个标准预设的角色信息节点按姓名、ID 和已激活的正文输出角色。世界书节点可以把各条正文之间隔一个空行。
 
 ~~~ejs
-<%- JSON.stringify(characters.map(({ id, name, prompt }) => ({ id, name, prompt })), null, 2) %>
+<%- yaml(characters.map(({ name, id, prompt }) => ({ name, id, prompt }))) %>
 ~~~
 
 ~~~ejs

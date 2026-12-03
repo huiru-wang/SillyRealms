@@ -7,7 +7,7 @@ import {parseSRAssetBaseUrl} from '../asset-url.js';
 import defaultMarkdownCSS from '../markdown/default.css?inline';
 import {applyReadingStyle, subscribeReadingStyle} from '../markdown/reading-style-dom.js';
 
-const baseStyle = 'html,body{margin:0;min-height:0;background:var(--sr-document-background,#fff)}body{font-family:system-ui,sans-serif;color:var(--sr-document-ink,#20212a)}';
+const baseStyle = '@layer sr-prose-default{html,body{margin:0;min-height:0;background:var(--sr-document-background,#fff)}body{font-family:system-ui,sans-serif;color:var(--sr-document-ink,#20212a)}}';
 export function WorldDocumentRenderer({content,title,presentation='isolated',density='reading',className='',showStyleWarning=true}:{content:string;title?:string;presentation?:'isolated'|'inline';density?:'reading'|'chat';className?:string;showStyleWarning?:boolean}){
   const {t,i18n}=useTranslation('stage');
   const assetBaseUrl=useSRAssetBaseUrl();
@@ -38,13 +38,22 @@ export function WorldDocumentRenderer({content,title,presentation='isolated',den
     const mode = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
     let assetOrigin='';
     try {if(assetBaseUrl)assetOrigin=' '+parseSRAssetBaseUrl(assetBaseUrl).origin;}catch{/* Invalid local images already have a visible diagnostic. */}
-    return `<!doctype html><html data-theme="${mode}"><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; img-src https:${assetOrigin}; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width, initial-scale=1"><style>:root{${palette}--sr-document-ink:${color};--sr-document-background:${bg}}${baseStyle}${defaultMarkdownCSS}</style>${rendered.head}<style>html,body{height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important}</style></head><body><main class="sr-markdown">${rendered.html}</main></body></html>`;
+    return `<!doctype html><html data-theme="${mode}"><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; img-src https:${assetOrigin}; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width, initial-scale=1"><style>:root{${palette}--sr-document-ink:${color};--sr-document-background:${bg}}${baseStyle}${defaultMarkdownCSS}</style>${rendered.head}<style>html,body{height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important}html{overflow-y:clip!important}body{display:flow-root!important}</style></head><body><main class="sr-markdown" data-sr-reading-root>${rendered.html}</main></body></html>`;
   },[rendered,themeVersion,background,assetBaseUrl]);
   useLayoutEffect(()=>{
     const el=frame.current;if(!el)return;
     let observer:ResizeObserver|undefined,doc:Document|null=null;
-    const update=()=>{if(!doc?.body)return;el.style.height='0px';el.style.height=Math.max(doc.body.scrollHeight,doc.documentElement.scrollHeight)+'px';};
-    const setup=()=>{observer?.disconnect();doc?.removeEventListener('load',update,true);doc=el.contentDocument;if(!doc?.body)return;applyReadingStyle(doc);update();observer=new ResizeObserver(update);observer.observe(doc.body);doc.addEventListener('load',update,true);};
+    const update=()=>{
+      if(!doc?.body || !el.clientWidth)return;
+      // The html box measures the document's natural flow (including margins).
+      // Its scrollHeight also includes the iframe viewport and would prevent shrinking.
+      const body=doc.body;
+      const height=Math.ceil(Math.max(doc.documentElement.getBoundingClientRect().height,
+        body.getBoundingClientRect().top+body.scrollHeight));
+      const size=height+'px';
+      if(el.style.height!==size)el.style.height=size;
+    };
+    const setup=()=>{observer?.disconnect();doc?.removeEventListener('load',update,true);doc=el.contentDocument;if(!doc?.body)return;applyReadingStyle(doc);update();observer=new ResizeObserver(update);observer.observe(doc.documentElement);doc.addEventListener('load',update,true);};
     const unsubscribe=subscribeReadingStyle(()=>{if(doc?.body){applyReadingStyle(doc);update();}});
     el.addEventListener('load',setup);
     setup();
@@ -61,6 +70,6 @@ export function WorldDocumentRenderer({content,title,presentation='isolated',den
     return()=>element?.removeEventListener('load',update);
   },[rendered,presentation,t,i18n]);
   const assetNotice=rendered.assetErrors.length>0?<p role="status" style={{fontSize:'0.8rem',opacity:0.75}} title={rendered.assetErrors.join('; ')}>{t('document.invalidAsset')}</p>:null;
-  if(presentation==='inline')return <>{assetNotice}<div ref={inline} className={`sr-rich sr-markdown ${className}`} data-density={density} dangerouslySetInnerHTML={{__html:rendered.html}}/></>;
+  if(presentation==='inline')return <>{assetNotice}{rendered.css&&<style>{rendered.css}</style>}<div ref={inline} data-sr-reading-root="" className={`sr-rich sr-markdown ${className}`} data-density={density} dangerouslySetInnerHTML={{__html:rendered.html}}/></>;
   return <>{assetNotice}{showStyleWarning&&rendered.removedStyles&&<p role="status" style={{fontSize:"0.8rem",opacity:0.75}}>{t('document.stylesHidden')}</p>}<iframe ref={frame} title={title??t('document.title')} className={`character-document ${className}`} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcDoc={srcDoc} style={{display:'block',width:'100%',border:0}}/></>;
 }

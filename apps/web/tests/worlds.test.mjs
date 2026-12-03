@@ -117,3 +117,20 @@ test('creation requires an explicit choice for multiple openings and never subst
  assert.equal(initialSessionSelection({...world,defaultReplyAssistPresetId:null}).replyPreset,null);
  assert.equal(initialSessionSelection({...world,defaultReplyAssistPresetId:'different-reply'}).replyPreset,'different-reply');
 });
+
+test('both session entry points respect the current opening and locked role',async()=>{
+ const {openingCharacters,selectOpeningCharacter,initialSessionSelection}=await import('../src/features/sessions/creation.ts');
+ const characters=[{id:'owner',user_selectable:true},{id:'npc'},{id:'lina',user_selectable:true}];
+ const openings=[{id:'owner-only',user_character_ids:['owner']},{id:'both',user_character_ids:['lina','owner']},{id:'legacy'}];
+ const world={characters,openings};
+ const roles=opening=>openingCharacters(characters,opening);
+ assert.deepEqual(roles(openings[2]).map(r=>r.id),['owner','lina']);
+ assert.deepEqual(roles(openings[1]).map(r=>r.id),['lina','owner']);
+ assert.equal(selectOpeningCharacter(roles(openings[1]))?.id,'lina');
+ assert.equal(selectOpeningCharacter(roles(openings[1]),'owner')?.id,'owner');
+ assert.equal(selectOpeningCharacter(roles(openings[0]),'lina')?.id,'owner');
+ assert.equal(initialSessionSelection(world,'lina','both').character,'lina');
+ assert.equal(initialSessionSelection(world,'lina','owner-only').character,'');
+ assert.equal(initialSessionSelection(world).character,'');
+ assert.deepEqual(roles(undefined),[]);
+});

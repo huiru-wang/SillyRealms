@@ -25,7 +25,7 @@ describe('typed preset persistence', () => {
     const template = presets.getDefault();
     expect(template).toMatchObject({
       type: 'narrative', name: '标准叙事',
-      config: { schemaVersion: 4, contextStrategy: { maxContextTokens: 65536, maxOutputTokens: 4096 } },
+      config: { schemaVersion: 4, contextStrategy: { maxContextTokens: 65536, maxOutputTokens: 8192 } },
     });
     promptNode(template.config.nodes, 'main').prompt = 'changed by caller';
     expect(promptNode(presets.getDefault().config.nodes, 'main').prompt).not.toBe('changed by caller');
@@ -34,7 +34,9 @@ describe('typed preset persistence', () => {
     expect(first.id).toBe('sr-default-preset');
     for (const installed of [first, presets.require(presets.defaultReplyAssistId!)]) {
       for (const config of [installed.config, presets.getDefault(installed.type).config]) {
-        expect(promptNode(config.nodes, 'characterInfo').prompt).toBe('<%- JSON.stringify(characters.map(({ id, name, prompt }) => ({ id, name, prompt })), null, 4) %>');
+        const stateNode = installed.type === 'narrative' ? 'worldState' : 'currentState';
+        expect(promptNode(config.nodes, stateNode).prompt).toContain('<%- yaml(state.message) %>');
+        expect(promptNode(config.nodes, 'characterInfo').prompt).toBe('<%- yaml(characters.map(({ name, id, prompt }) => ({ name, id, prompt }))) %>');
       }
     }
     const changed = presets.update(first.id, { name: 'My saved default' });
@@ -284,7 +286,7 @@ describe('declared postprocess prompt resolution', () => {
     const prompts = Object.fromEntries(config.nodes.filter(node => node.kind !== 'context').map(node => [node.id, node.prompt]));
     const facts = promptNode(config.nodes, 'worldState');
     expect(facts).toMatchObject({ kind: 'system', enabled: true });
-    expect(facts.prompt).toContain('【消息状态】\n<%- JSON.stringify(state.message, null, 4) %>');
+    expect(facts.prompt).toContain('【消息状态】\n<%- yaml(state.message) %>');
     expect(prompts.stateUpdate).not.toContain('{{');
     expect(prompts.actionSuggestions).toContain('优先生成三个');
     expect(prompts.characterSprite).toContain('spriteId 填资源的 id');

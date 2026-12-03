@@ -64,7 +64,7 @@ try{
   }
  }
  // Select keyboard dismissal and dialog focus restoration, without saving.
- const themeIds=await evaluate("import('/src/styles/theme.ts').then(m=>m.themeOptions.map(({definition})=>definition.id))");
+ const themeIds=await evaluate("import('/src/styles/theme.ts').then(m=>m.getThemeOptions().map(({definition})=>definition.id))");
  for(const [index,id] of themeIds.entries()){
   await call('Page.navigate',{url:origin+'/settings'});await until('!!document.querySelector("#settings-theme")');
   await evaluate('document.querySelector("#settings-theme").click()');
@@ -124,7 +124,7 @@ try{
     await click('角色');await click('世界书');await click('世界状态');await click('开局');
     await until('!!document.querySelector("[data-world-section=openings][aria-current=page]")');
     await shot('opening-'+width);await click('初始状态');await until('!!document.querySelector("[role=dialog]")');await click('关闭弹窗');
-    await until('!document.querySelector("[role=dialog]")');await click('开始会话');await until('!!document.querySelector("[role=dialog]")');
+    await until('!document.querySelector("[role=dialog]")');await click('创建会话');await until('!!document.querySelector("[role=dialog]")');
     await click('关闭弹窗');await until('!document.querySelector("[role=dialog]")');
     await click('世界配置');await until('document.querySelectorAll("[data-world-content] [role=combobox]").length>=2');
    }

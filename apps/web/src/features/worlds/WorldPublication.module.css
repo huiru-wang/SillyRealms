@@ -3,16 +3,15 @@
 .authors a{color:var(--text-secondary);text-decoration:none}
 .authors a:hover{text-decoration:underline}
 .summary>button{flex:none}
-@media(max-width:760px){.summary>button{display:none}}
 .updateDot{display:inline-block;width:7px;height:7px;flex:none;margin-inline-start:var(--space-2);vertical-align:middle;border-radius:50%;background:var(--danger)}
 .dialog{display:flex;flex-direction:column;gap:var(--space-3);min-width:0;font-size:var(--font-14)}
-.dialog p{margin:0}
+.dialog p:where(:not(.sr-markdown *)){margin:0}
 .installed{display:flex;flex-direction:column;gap:var(--space-2);padding-bottom:var(--space-3);border-bottom:1px solid var(--stroke)}
 .installedHeader{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;color:var(--text-secondary)}
 .installedHeader strong{color:var(--text)}
 .installedHeader a{margin-inline-start:auto}
-.dialog details{min-width:0}
-.dialog summary{cursor:pointer;color:var(--text-secondary);font-size:var(--font-12);padding-block:var(--space-1)}
+.dialog details:where(:not(.sr-markdown *)){min-width:0}
+.dialog summary:where(:not(.sr-markdown *)){cursor:pointer;color:var(--text-secondary);font-size:var(--font-12);padding-block:var(--space-1)}
 .dialog details[open]>summary{margin-bottom:var(--space-2)}
 .dialog summary:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:var(--radius-control)}
 .toolbar{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3)}
@@ -33,5 +32,4 @@
   .toolbar{align-items:flex-start;gap:var(--space-2)}
   .releaseHeader{flex-wrap:wrap;gap:var(--space-2)}
   .releaseHeader>button{margin-inline-start:auto}
-  .summary{gap:var(--control-gap)}
 }

@@ -137,6 +137,22 @@ describe('create a ready session', () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
+  it('rejects a globally playable character excluded by the opening before any writes', () => {
+    const opening = services.worlds.requireOpening('world', 'start');
+    services.worlds.update('world', {
+      characters: [{ id: 'traveler', name: '掌柜', user_selectable: true }, { id: 'other', name: '来客', user_selectable: true }],
+      openings: [{ ...opening, user_character_ids: ['other'] }],
+    });
+    const publish = vi.spyOn(events, 'publish');
+    expect(() => usecases.createSession(input)).toThrow('INVALID_SESSION_CHARACTER');
+    expect(services.sessions.get('session')).toBeNull();
+    for (const table of ['runs', 'entries']) expect(db.prepare('SELECT count(*) AS n FROM ' + table).get()?.n).toBe(0);
+    expect(publish).not.toHaveBeenCalled();
+    const result = usecases.createSession({ ...input, userCharacterId: 'other' });
+    expect(result.opening.message.content).toBe('来客，欢迎回来。来客！');
+    expect(result.item.userCharacterId).toBe('other');
+  });
+
   it('rejects an absent opening and caller-supplied state at the usecase boundary', () => {
     const missing: Partial<CreateSessionInput> = { ...input };
     delete missing.openingId;

@@ -29,6 +29,24 @@ describe('world card protocol', () => {
     }
   });
 
+  it('validates each opening role against the playable roster and preserves its order', () => {
+    const raw = worldCardFixture();
+    const characters = [...raw.data.characters, { id: 'second', name: 'Second', user_selectable: true }, { id: 'npc', name: 'NPC' }];
+    const parse = (ids: unknown) => parseCard({ ...raw, data: { ...raw.data, characters,
+      openings: [{ id: 'start', name: 'Start', content: 'Hello', user_character_ids: ids }] } });
+    const path = '$.data.openings[0].user_character_ids';
+    for (const value of [[], null, 'traveler']) expect(() => parse(value)).toThrow(path);
+    for (const value of ['missing', 'npc', 'traveler', ' ', 1]) {
+      expect(() => parse(['traveler', value])).toThrow(path + '[1]');
+    }
+    for (const ids of [['second'], ['second', 'traveler']]) {
+      const card = parse(ids);
+      const world = cardToWorld(card);
+      expect(worldToCard({ ...world, tags: world.tags ?? [] } as Parameters<typeof worldToCard>[0])
+        .data.openings[0]?.user_character_ids).toEqual(ids);
+    }
+  });
+
   it('requires a selectable character under the current field name', () => {
     const { data, spec_version } = worldCardFixture();
     const character = { id: 'traveler', name: '旅人' };

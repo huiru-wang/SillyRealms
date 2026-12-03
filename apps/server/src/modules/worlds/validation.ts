@@ -77,7 +77,7 @@ const openingItems = z.unknown().transform((value, ctx): StateItem[] => {
     return z.NEVER;
   }
 });
-export const openingSchema=z.object({id,name:nonblank,content:nonblank.refine(value => !invalidUserNameReference.test(value), userNameReferenceHint),state:openingItems.optional(),presentation:presentationSchema.optional()}).strict();
+export const openingSchema=z.object({id,name:nonblank,user_character_ids:z.array(id).min(1).optional(),content:nonblank.refine(value => !invalidUserNameReference.test(value), userNameReferenceHint),state:openingItems.optional(),presentation:presentationSchema.optional()}).strict();
 const lore=z.object({id,title:z.string().optional(),prompt:authorLoreContent,enabled:z.boolean().optional(),load:loreLoad.optional()}).strict();
 function unique(items:{id:string}[],ctx:z.RefinementCtx) {
   const seen=new Set<string>();
@@ -221,8 +221,16 @@ export function validateCard(raw: unknown): WorldCard {
     presentationReference(character.presentation, '$.data.characters[' + index + '].presentation');
   });
   reference(card.data.stage_component, '$.data.stage_component');
+  const selectableIds = new Set(card.data.characters.filter(character => character.user_selectable).map(character => character.id));
   card.data.openings.forEach((opening, index) => {
     const path = '$.data.openings[' + index + ']';
+    const seen = new Set<string>();
+    opening.user_character_ids?.forEach((id, position) => {
+      const field = path + '.user_character_ids[' + position + ']';
+      if (!selectableIds.has(id)) throw new CardError(field, 'Expected a selectable character from this world');
+      if (seen.has(id)) throw new CardError(field, 'Duplicate character ID');
+      seen.add(id);
+    });
     presentationReference(opening.presentation, path + '.presentation');
     if (!opening.state?.length) return;
     try { openingStateOverrides(card.data.state?.message ?? [], opening.state); }

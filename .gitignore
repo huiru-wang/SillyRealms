@@ -5,6 +5,11 @@
 
 # Local runtime, databases, and credentials
 /data/*
+!/data/styles/
+/data/styles/*
+!/data/styles/themes/
+/data/styles/themes/*
+!/data/styles/themes/*.json
 !/data/initial/
 !/data/components/
 /data/components/*

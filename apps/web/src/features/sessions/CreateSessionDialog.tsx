@@ -19,7 +19,7 @@ import type {ModelConfig} from '../models/types';
 import type {WorldDetail as WorldChoice,WorldListItem as WorldSummary} from '../worlds/api/worlds';
 import type {Session} from './types';
 import {presetLabel} from './preset-label';
-import {initialSessionSelection} from './creation';
+import {initialSessionSelection,openingCharacters,selectOpeningCharacter} from './creation';
 import {WorldAssetImage} from '../../world-assets';
 import worldStyles from '../worlds/WorldDetailPage.module.css';
 export function CreateSessionDialog({onClose,worldId:initialWorldId,lockedWorld=false,worldContext}:{onClose:()=>void;worldId:string;lockedWorld?:boolean;worldContext?:{characterId:string;openingId:string;openingName:string}}){
@@ -38,15 +38,22 @@ export function CreateSessionDialog({onClose,worldId:initialWorldId,lockedWorld=
   const selection=initialSessionSelection(item,worldContext?.characterId,worldContext?.openingId);
   setOpening(selection.opening);setCharacter(selection.character);setPreset(selection.preset);setReplyPreset(selection.replyPreset);setModel(selection.model);
  },[world.value,worldContext?.characterId,worldContext?.openingId]);
- const roles=world.value?.item.characters.filter(c=>c.user_selectable)??[];
- const selectedRole=roles.find(role=>role.id===character);
  const openings=world.value?.item.openings??[];
  const selectedOpening=openings.find(item=>item.id===opening);
+ const roles=openingCharacters(world.value?.item.characters??[],selectedOpening);
+ const selectedRole=roles.find(role=>role.id===character);
+ const lockedPairUnavailable=!!worldContext && !!world.value && !world.loading &&
+  !openingCharacters(world.value.item.characters,openings.find(item=>item.id===worldContext.openingId)).some(role=>role.id===worldContext.characterId);
+ const changeOpening=(id:string)=>{
+  setOpening(id);
+  const candidates=openingCharacters(world.value?.item.characters??[],openings.find(item=>item.id===id));
+  setCharacter(selectOpeningCharacter(candidates,character)?.id??'');
+ };
  const selectedPreset=presets.presets.find(item=>item.id===preset);
  const narrativeLabel=presetLabel('narrativePreset',selectedPreset);
  const replyLabel=presetLabel('assistPreset',presets.replyPresets.find(item=>item.id===(replyPreset??presets.replyDefaultId)));
  const missingModel=selectedPreset&&!model&&!selectedPreset.apiModelConfigId;
- const valid=world.value?.item.id===worldId&&!!selectedOpening&&roles.some(c=>c.id===character)&&!!selectedPreset&&(model?!!models.page?.items.some(m=>m.id===model):!!selectedPreset.apiModelConfigId);
+ const valid=world.value?.item.id===worldId&&!!selectedOpening&&!!selectedRole&&!lockedPairUnavailable&&!!selectedPreset&&(model?!!models.page?.items.some(m=>m.id===model):!!selectedPreset.apiModelConfigId);
  const [actionSuggestions,setActionSuggestions]=useState(true);
  const submit=async()=>{
   if(!valid||pending.current)return;pending.current=true;setBusy(true);
@@ -70,13 +77,13 @@ export function CreateSessionDialog({onClose,worldId:initialWorldId,lockedWorld=
  return <Modal title={i18n.t("sessions:create")} onBeforeClose={()=>!pending.current} onClose={onClose} footer={<><Button disabled={busy} onClick={onClose}>{i18n.t("common:cancel")}</Button><Button variant="primary" disabled={!valid} loading={busy} onClick={()=>void submit()}>{i18n.t("sessions:create")}</Button></>}>
   {worldContext?<><dl className={worldStyles.startSummary}>
    <div><dt>{i18n.t("sessions:currentOpening")}</dt><dd>{worldContext.openingName}</dd></div>
-   <div><dt>{i18n.t("sessions:playAs")}</dt><dd><span className={worldStyles.startAvatar} aria-hidden="true"><WorldAssetImage worldId={worldId} source={selectedRole?.avatar}/></span><span>{selectedRole?.name??i18n.t("sessions:loadingCharacters")}</span></dd></div>
-  </dl><p>{i18n.t("sessions:openingConfirmation")}</p></>:<p>{i18n.t("sessions:createDescription")}</p>}
+   <div><dt>{i18n.t("sessions:playAs")}</dt><dd><span className={worldStyles.startAvatar} aria-hidden="true"><WorldAssetImage worldId={worldId} source={selectedRole?.avatar}/></span><span>{selectedRole?.name??(lockedPairUnavailable?"—":i18n.t("sessions:loadingCharacters"))}</span></dd></div>
+  </dl><p role={lockedPairUnavailable?"alert":undefined}>{i18n.t(lockedPairUnavailable?"sessions:reselectOpeningRole":"sessions:openingConfirmation")}</p></>:<p>{i18n.t("sessions:createDescription")}</p>}
   <div className="editor-form"><ActionSuggestionsField checked={actionSuggestions} onChange={setActionSuggestions} disabled={busy}/>
    {!worldContext&&<><label>{i18n.t("common:title")}<Input aria-label={i18n.t("sessions:title")} value={title} disabled={busy} onChange={e=>setTitle(e.target.value)} placeholder={i18n.t("sessions:optional")}/></label>
    <SelectField label={i18n.t("common:world")} value={worldId} disabled={busy||lockedWorld} onChange={e=>{setWorldId(e.target.value);setOpening('');setCharacter('');setPreset('');setReplyPreset(null);setModel('');}}><option value="">{i18n.t("sessions:chooseWorld")}</option>{worldId&&!worlds.page?.items.some(w=>w.id===worldId)&&<option value={worldId}>{world.value?.item.name??i18n.t("sessions:currentWorld")}</option>}{worlds.page?.items.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</SelectField>
-   <SelectField label={i18n.t("sessions:opening")} value={opening} disabled={busy||world.loading} onChange={e=>setOpening(e.target.value)}><option value="">{i18n.t("sessions:chooseOpening")}</option>{openings.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</SelectField>
-   <SelectField label={i18n.t("sessions:userCharacter")} value={character} disabled={busy||world.loading} onChange={e=>{setCharacter(e.target.value);}}><option value="">{i18n.t("sessions:chooseCharacter")}</option>{roles.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</SelectField></>}
+   <SelectField label={i18n.t("sessions:opening")} value={opening} disabled={busy||world.loading} onChange={e=>changeOpening(e.target.value)}><option value="">{i18n.t("sessions:chooseOpening")}</option>{openings.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</SelectField>
+   <SelectField label={i18n.t("sessions:userCharacter")} value={character} disabled={busy||world.loading||!selectedOpening} onChange={e=>{setCharacter(e.target.value);}}><option value="">{i18n.t("sessions:chooseCharacter")}</option>{roles.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</SelectField></>}
    <SelectField label={narrativeLabel} value={preset} disabled={busy} onChange={e=>setPreset(e.target.value)}><option value="">{i18n.t("sessions:choosePreset")}</option>{presets.presets.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</SelectField>
    <SelectField label={replyLabel} value={replyPreset??''} disabled={busy} onChange={e=>setReplyPreset(e.target.value||null)}>
     <option value="">{i18n.t("sessions:followAppDefault")}</option>

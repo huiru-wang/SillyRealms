@@ -1,6 +1,7 @@
 import { parentPort } from 'node:worker_threads';
 import { getQuickJS } from 'quickjs-emscripten';
 import ejs from 'ejs';
+import { dump } from 'js-yaml';
 import { compileTemplate, maxOutputBytes } from './compiler.mjs';
 
 const engine = await getQuickJS();
@@ -38,6 +39,23 @@ function evaluate(vm, source, label) {
   } finally { error.dispose(); }
 }
 
+function installPresetYaml(vm) {
+  const dumpJson = vm.newFunction('dumpJson', json => {
+    if (vm.typeof(json) !== 'string') throw TypeError('yaml() 需要可序列化的 JSON 值');
+    const text = vm.getString(json);
+    if (Buffer.byteLength(text) > maxOutputBytes) throw Error('yaml() 输入过大');
+    const output = dump(JSON.parse(text), { lineWidth: -1, noRefs: true });
+    if (Buffer.byteLength(output) > maxOutputBytes) throw Error('模板输出过大');
+    return vm.newString(output);
+  });
+  try { vm.setProp(vm.global, '__dumpJson', dumpJson); } finally { dumpJson.dispose(); }
+  // Stringify in the guest so selected material getters run in their own scope.
+  evaluate(vm, `((dumpJson, stringify) => {
+    delete globalThis.__dumpJson;
+    globalThis.yaml = value => dumpJson(stringify(value));
+  })(__dumpJson, JSON.stringify)`, 'EJS').dispose();
+}
+
 function renderJob({ nodes, data, bodies }) {
   const deadline = Date.now() + 1500;
   let total = 0;
@@ -56,6 +74,7 @@ function renderJob({ nodes, data, bodies }) {
       evaluate(vm, 'const {' + keys.join(',') + '} = JSON.parse('
         + JSON.stringify(JSON.stringify(locals)) + '); Object.defineProperty(globalThis,"__srLine",{get:()=>__line});', 'EJS').dispose();
       if (withMaterials) {
+        installPresetYaml(vm);
         const getBody = vm.newFunction('material', key => {
           const index = vm.getNumber(key);
           const item = bodies[index];

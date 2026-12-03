@@ -2,7 +2,7 @@ import {useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import {useTranslation} from 'react-i18next';
 import {History,RefreshCw,ExternalLink} from 'lucide-react';
 import {renderWorldDocument} from '@sillyrealms/sdk/markdown-render';
-import {Button,IconButton,ActionLink} from '../../components/ui/Button';
+import {Button,ActionLink} from '../../components/ui/Button';
 import {Modal} from '../../components/ui/Modal';
 import {ErrorNotice} from '../../app/ui';
 import {ApiError} from '../../api';
@@ -21,7 +21,7 @@ export function WorldUpdateDot({version}:{version:string}){
 /** Author notes allow basic document markup, never styles, embeds or executable HTML. */
 function ReleaseNotes({text}:{text:string}){
   const {html} = useMemo(() => renderWorldDocument(text, {profile:'releaseNotes'}), [text]);
-  return <div className="sr-markdown" dangerouslySetInnerHTML={{__html:html}}/>;
+  return <div data-sr-reading-root="" className="sr-markdown" dangerouslySetInnerHTML={{__html:html}}/>;
 }
 function packageSize(bytes:number){
   const unit=bytes>=1_000_000?'MB':bytes>=1_000?'KB':'B';
@@ -60,7 +60,6 @@ function PublicationContent({world,controller,open,setOpen}:DialogProps & {world
   const refreshing=state.refreshing,applying=!!state.applying,busy=state.loading||refreshing||applying;
   const refreshLabel=t(view?.lastSuccessAt?'publication.refreshVersions':'publication.getVersions');
   const showVersions=()=>{setSelected(null);setOpen(true);};
-  const refresh=()=>{setOpen(true);setSelected(null);void controller.refresh();};
   const close=()=>{setOpen(false);setSelected(null);};
   const apply=async()=>{
     if(!selected)return;
@@ -73,7 +72,7 @@ function PublicationContent({world,controller,open,setOpen}:DialogProps & {world
   return <>
     <div className={styles.summary}>
       <span className={styles.authors} title={publication.authors.map(author=>author.name).join(' · ')}>
-        {publication.authors.map((author,index)=>{
+        {t('publication.authors')}{' '}{publication.authors.map((author,index)=>{
           const href=publicationLink(author.url);
           return <span key={index}>{index>0&&' · '}{href?<a href={href} target="_blank" rel="noopener noreferrer">{author.name}</a>:author.name}</span>;
         })}
@@ -82,8 +81,6 @@ function PublicationContent({world,controller,open,setOpen}:DialogProps & {world
         {'v'+publication.release.version}
         {hasWorldUpdate(summary)&&<WorldUpdateDot version={summary.latestVersion!}/>}
       </Button>
-      <IconButton size="compact" aria-label={refreshLabel} title={hasSource?refreshLabel:t('publication.noSource')}
-        disabled={!hasSource||applying} loading={refreshing} onClick={refresh}><RefreshCw size={14}/></IconButton>
     </div>
     {open&&<Modal title={selected?t('publication.confirmTitle'):t('publication.versions')} size="editor" mobileSheet
       onClose={close} onBeforeClose={()=>!applying}

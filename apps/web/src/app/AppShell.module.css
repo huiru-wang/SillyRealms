@@ -32,6 +32,7 @@
 .handle{position:absolute;right:0;inset-block:0;width:6px;cursor:col-resize;touch-action:none}
 .handle:hover,.handle:focus-visible{background:var(--stroke-strong)}
 .canvas{display:flex;min-width:0;min-height:0;flex-direction:column}.main{min-height:0;flex:1;overflow:auto}
+.main:has(>[data-world-viewport]){overflow:clip}
 .skipLink{position:fixed;z-index:50;transform:translateY(-150%);background:var(--surface);padding:8px}.skipLink:focus{transform:none}
 @media(max-width:760px){
  .layout,.layout[data-open=false]{display:block}.canvas{height:100%}

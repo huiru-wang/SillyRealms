@@ -26,7 +26,7 @@ export function LoreList({entries}:{entries:LoreEntry[]}){
     <span className={styles.loreMetadata}><span title={entry.load?.keywords?.join('、')} aria-label={t('worlds:triggerMode',{mode:t(mode==='always'?'worlds:always':mode==='on_mention'?'worlds:keywords':'worlds:never')})}>{mode==='always'?t('always'):mode==='on_mention'?t('keywords'):t('never')}</span><span title={t('presetLorebookNode')} aria-label={t('insertionPointLorebook')}>{t('lorebook')}</span><span data-enabled={enabled}>{enabled?t('enabled'):t('disabled')}</span></span>
     <ChevronRight size={17} className={open?styles.loreChevronOpen:''}/>
    </RowButton>
-   {open&&<div id={panelId} role="region" aria-labelledby={panelId+'-toggle'} tabIndex={0} className={styles.loreContent} onWheel={event=>event.stopPropagation()} onTouchMove={event=>event.stopPropagation()} onKeyDown={event=>event.stopPropagation()}>
+   {open&&<div id={panelId} role="region" aria-labelledby={panelId+'-toggle'} className={styles.loreContent}>
     {when!==undefined&&<dl className={styles.loreCondition}>
      <dt>{t('linkedState')}</dt>
      <dd>{references?.length?<ul>{references.map(ref=><li key={JSON.stringify(ref)}>

@@ -29,13 +29,13 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
     ['system.language', t('presets:applicationLanguage')],
     ['user.name', t('currentUserCharacterName')],
     ['user.id', t('currentUserCharacterId')],
-    ['JSON.stringify(characters, null, 4)', t('characterRecords')],
+    ['yaml(characters.map(({ name, id, prompt }) => ({ name, id, prompt })))', t('characterRecords')],
     ["characters.find(c => c.id === 'keeper')?.prompt", t('characterContent')],
     ['JSON.stringify(lorebook.entries.map(e => e.prompt))', t('activeLorebook')],
     ["lorebook.entries.find(e => e.id === 'ferry')?.prompt", t('loreById')],
-    ['JSON.stringify(state.global, null, 4)', t('globalStateReadOnly')],
-    ['JSON.stringify(state.session, null, 4)', t('sessionStateReadOnly')],
-    ['JSON.stringify(state.message, null, 4)', t('messageState')],
+    ['yaml(state.global)', t('globalStateReadOnly')],
+    ['yaml(state.session)', t('sessionStateReadOnly')],
+    ['yaml(state.message)', t('messageState')],
   ] as const;
   const [value, setValue] = useState(initialValue);
   const [discard, setDiscard] = useState(false);

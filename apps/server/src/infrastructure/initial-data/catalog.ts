@@ -10,6 +10,7 @@ const filename = z.string().min(1).regex(/^[^/\\:\x00]+$/);
 const manifestSchema = z.object({
   defaultPresetId: id,
   defaultReplyAssistPresetId: id.optional(),
+  themes: z.array(filename.endsWith('.json')).optional(),
   presets: z.array(z.object({ id, file: filename.endsWith('.json') }).strict()).min(1),
   worlds: z.array(z.object({ id, file: filename.endsWith('.zip') }).strict()),
 }).strict();
@@ -19,6 +20,7 @@ export type InitialWorld = Entry & { readBytes: () => Promise<Uint8Array> };
 export type InitialData = {
   defaultPresetId: string;
   defaultReplyAssistPresetId?: string;
+  themes?: {file: string; source: string}[];
   presets: (Entry & { document: unknown })[];
   worlds: InitialWorld[];
 };
@@ -64,6 +66,7 @@ export function loadInitialData(root = bundledRoot): InitialData {
     return {
       defaultReplyAssistPresetId: manifest.defaultReplyAssistPresetId,
       defaultPresetId: manifest.defaultPresetId,
+      themes: manifest.themes?.map(file => ({file, source: join(root, '..', 'styles', 'themes', file)})),
       presets: loadEntries('presets', (entry, path) => ({
         ...entry, document: JSON.parse(readFileSync(path, 'utf8')) as unknown,
       })),

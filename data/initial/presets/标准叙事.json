@@ -19,7 +19,7 @@
         "kind": "system",
         "role": "system",
         "enabled": true,
-        "prompt": "<%- JSON.stringify(characters.map(({ id, name, prompt }) => ({ id, name, prompt })), null, 4) %>"
+        "prompt": "<%- yaml(characters.map(({ name, id, prompt }) => ({ name, id, prompt }))) %>"
       },
       {
         "id": "worldInfo",
@@ -43,7 +43,7 @@
         "kind": "system",
         "role": "system",
         "enabled": true,
-        "prompt": "这些是当前会话已知的状态。涉及时间、地点、物品和人物关系时，以当前值为准；人物的言行仍受各自知情范围限制。\n\n【消息状态】\n<%- JSON.stringify(state.message, null, 4) %>"
+        "prompt": "这些是当前会话已知的状态。涉及时间、地点、物品和人物关系时，以当前值为准；人物的言行仍受各自知情范围限制。\n\n【消息状态】\n<%- yaml(state.message) %>"
       },
       {
         "id": "context",
@@ -93,7 +93,7 @@
     "contextStrategy": {
       "strategy": "rolling_summary",
       "maxContextTokens": 65536,
-      "maxOutputTokens": 4096,
+      "maxOutputTokens": 8192,
       "summaryPrompt": "请将以下聊天历史整理成一份供后续故事续写使用的摘要。\n\n如果历史开头包含已有摘要，请将它与后续对话合并，输出一份完整的新摘要。\n\n摘要要求：\n- 按事件顺序概括重要进展，合并重复信息，省略无关细节。\n- 保留主要人物、人物关系及其重要变化。\n- 保留明确发生的时间、地点、物品和其他关键状态变化；同一信息发生变化时，以最新事实为准。\n- 保留重要约定、当前目标、未解决的冲突和线索。\n- 区分已经发生的事实与计划、猜测、承诺，不把尚未发生的事情写成结果。\n- 不补造信息，不继续故事，不生成行动建议。\n- 使用与聊天历史一致的语言，保持准确、简洁。\n\n只输出摘要正文。"
     },
     "modelParameters": {

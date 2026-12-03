@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { load as loadYaml } from 'js-yaml';
 import { renderTemplates, type MaterialBody } from './index.js';
 
 const data = {
@@ -12,6 +13,27 @@ function render(prompts: string[], bodies: MaterialBody[] = [], signal?: AbortSi
 }
 
 describe('context EJS execution', () => {
+  it('formats JSON data as block YAML and preserves scalar types and multiline text', async () => {
+    const value = { id: '钱袋', value: { coins: 0, codes: ['001', false, null] },
+      rules: {}, items: [], description: '首行\n  次行\n\n' };
+    const [text] = await render(['<%- yaml(' + JSON.stringify(value) + ') %>']);
+    expect(text).toContain('description: |+\n');
+    expect(loadYaml(text!)).toEqual(value);
+    expect(await render(['<%- yaml(characters.map(({id, prompt}) => ({id, prompt}))) %>'])).toEqual(['- id: keeper\n']);
+    await expect(render(['<%- yaml(undefined) %>'])).rejects.toThrow('node-0');
+  });
+
+  it('exposes yaml only to preset nodes and reads material prompts lazily', async () => {
+    const bodies: MaterialBody[] = [
+      { group: 'characters', position: 0, id: 'keeper', prompt: '正文\n<%- typeof yaml %>' },
+      { group: 'lore', position: 0, id: 'hall', prompt: '<% throw Error("not selected for output") %>' },
+    ];
+    expect(await render(['<%- yaml(characters) %>', '<%- yaml(lorebook.entries.map(e => e.id)) %>'], bodies))
+      .toEqual(['- id: keeper\n  prompt: |-\n    正文\n    undefined\n', '- hall\n']);
+    // Older presets can still declare a helper of their own.
+    expect(await render(["<% const yaml = () => 'custom'; %>", '<%- yaml() %>'])).toEqual(['', 'custom']);
+  });
+
   it('shares declarations while collecting each node and discards them after the candidate', async () => {
     expect(await render(['<% const coins = state.message[0].value; let total = 0; %>',
       '<% for (let i = 1; i <= coins; i++) { total += i; } %><%- total %>', '<%= user.name %> / <%- user.input %>']))

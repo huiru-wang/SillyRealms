@@ -52,10 +52,21 @@ describe('Markdown reading styles', () => {
   });
   it('compiles supported typography, binds scheme to SR, limits selectors and reports unsupported CSS',() => {
     const css = compileReadingStyle('@media (prefers-color-scheme: dark){ .sr-markdown > blockquote p:first-child {border-inline-start:2px solid var(--reading-border)} }');
-    expect(css).toContain(':root[data-theme="dark"] .sr-markdown > blockquote p:first-child');
-    expect(css).toContain(':not([data-sr-slot], [data-sr-slot] *)');
+    expect(css).toContain(':root[data-theme="dark"] .sr-markdown[data-sr-reading-root]');
+    expect(css).toMatch(/:scope\s*>\s*blockquote p:first-child/);
+    expect(css).toContain('to (:is([data-sr-slot],.sr-markdown))');
     expect(compileReadingStyle('@media(max-width:480px){pre code {font-family:"宋体", serif}}')).toContain('@media (max-width:480px)');
     for (const source of ['body p{color:red}','p, button{color:blue}','p{background-color:url(test)}','p{color:var(--other)}','@import "local.css";','p{color:red!important}'])
       expect(()=>compileReadingStyle(source)).toThrow('CSS 1:');
+  });
+  it('imports role styles and accepts bounded typography selectors',() => {
+    const source = '.sr-markdown[data-md-role="assistant"] em { font-style:italic }';
+    expect(service.import('角色.css',Buffer.from(source)).source).toBe(source);
+    const rich = '@media print{p + p::first-letter, :is(em,strong):not(:first-child){--md-gap:.5em;margin-inline:clamp(0px,var(--md-gap, 1em),2em);background-image:linear-gradient(red,blue)}}';
+    expect(compileReadingStyle(rich)).toContain('p + p::first-letter');
+    for (const selector of ['.sr-markdown + div','.sr-markdown:hover ~ p','[href]','p:has(a)','[data-md-role="other"]','::before','p:not(body)'])
+      expect(()=>compileReadingStyle(selector+'{color:red}')).toThrow('CSS 1:');
+    for (const decl of ['--md-a:url(a)','color:var(--md-a,url(secret))','background-image:var(--md-a)','font-family:attr(title)','--accent:red'])
+      expect(()=>compileReadingStyle('p{'+decl+'}')).toThrow('CSS 1:');
   });
 });

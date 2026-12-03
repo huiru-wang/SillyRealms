@@ -322,7 +322,7 @@ export default function WorldStory() {
         aria-label={m.role === 'user' ? '玩家' : '故事'}
       >
         {thought && <Reasoning text={thought} live={m.id === live?.id} />}
-        <SR.MessageBody message={m} runId={runId} />
+        <SR.MessageBody styleByRole message={m} runId={runId} />
       </article>
     );
   }

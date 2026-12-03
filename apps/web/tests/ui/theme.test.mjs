@@ -4,15 +4,20 @@ import {readdirSync, readFileSync} from 'node:fs';
 import {resolveTheme,applyTheme,applyAppearance,COLOR_TOKENS,STORY_COLOR_MAP} from '../../src/styles/theme-colors.ts';
 import {createThemeCatalog} from '../../src/styles/theme-catalog.ts';
 
-const files = {};
-for (const group of ['basic','personal']) {
- const directory = new URL('../../src/styles/themes/'+group+'/', import.meta.url);
- for (const file of readdirSync(directory).filter(name=>name.endsWith('.json'))) {
-  files['./themes/'+group+'/'+file] = JSON.parse(readFileSync(new URL(file,directory),'utf8'));
- }
+function themeFiles(path) {
+ const directory = new URL(path,import.meta.url);
+ return readdirSync(directory).filter(file=>file.endsWith('.json')).sort().map(file=>({
+  file,theme:JSON.parse(readFileSync(new URL(file,directory),'utf8'))
+ }));
 }
-const {initializeTheme,themeOptions,builtinTheme,setTheme} = createThemeCatalog(files);
-const schemes = themeOptions.map(option=>option.definition);
+const basic = Object.fromEntries(themeFiles('../../src/styles/themes/basic/').map(({file,theme})=>[file,theme]));
+const catalog = createThemeCatalog(basic);
+// Exercise persisted IDs without making the Web build depend on the user's live theme files.
+catalog.loadThemeFiles(['iris-ink','rock-gray','shell-rose','paper-walnut'].map((id,index)=>({
+ file:id+'.json',theme:{...basic[index<2?'neutral-gray.json':'warm-white.json'],id}
+})));
+const {initializeTheme,builtinTheme,setTheme} = catalog;
+const schemes = catalog.getThemeOptions().map(option=>option.definition);
 
 test('both built-in palettes resolve complete contrast-checked contracts',()=>{
  for(const mode of ['light','dark']){const theme=resolveTheme(builtinTheme(mode));assert.equal(theme.mode,mode);assert.equal(Object.keys(theme.colors).length,COLOR_TOKENS.length);}
@@ -90,16 +95,16 @@ test('file themes resolve and persisted legacy and custom choices restore',()=>{
  }finally{globalThis.document=previous;if(storage)Object.defineProperty(globalThis,'localStorage',storage);else delete globalThis.localStorage;}
 });
 
-test('an additional personal file supplies its own names and colors; invalid catalog entries report their file',()=>{
- const source = files['./themes/basic/neutral-gray.json'];
- const path = './themes/personal/new.json';
- const extra = {...source,id:'new',names:{'zh-CN':'新增',en:'New',ja:'追加'}};
- const catalog = createThemeCatalog({...files,[path]:extra});
- const added = catalog.themeOptions.find(option=>option.definition.id==='new');
- assert.deepEqual(added.names,extra.names);
- assert.equal(resolveTheme(added.definition).colors.accent,source.colors.accent);
- for(const invalid of [source,{...extra,names:{en:'New'}},{...extra,colors:{...source.colors,hover:'bad'}},
-  {...extra,colors:{...source.colors,ink:source.colors.canvas}}]){
-  assert.throws(()=>createThemeCatalog({...files,[path]:invalid}),/personal\/new\.json/);
- }
+test('reloading data themes isolates invalid files, protects basic IDs and removes stale choices',t=>{
+ const warn=t.mock.method(console,'warn',()=>{});
+ const source=basic['neutral-gray.json'];
+ const extra={...source,id:'new',names:{'zh-CN':'新增',en:'New',ja:'追加'}};
+ const catalog=createThemeCatalog(basic);
+ catalog.loadThemeFiles([source,{...extra,colors:{...source.colors,ink:source.colors.canvas}},extra]
+  .map((theme,i)=>({file:i+'.json',theme})));
+ assert.equal(warn.mock.callCount(),2);
+ assert.equal(catalog.getThemeOptions().length,3);
+ assert.deepEqual(catalog.getThemeOptions().at(-1).names,extra.names);
+ catalog.loadThemeFiles([]);
+ assert.equal(catalog.getThemeOptions().length,2);
 });

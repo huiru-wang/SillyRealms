@@ -22,7 +22,7 @@ class ComponentBoundary extends React.Component<{children:React.ReactNode;fallba
   state={failed:false};static getDerivedStateFromError(){return {failed:true};}
   render(){return this.state.failed?<span>{this.props.fallback} <small role="status">{this.props.notice}</small></span>:this.props.children;}
 }
-export const MessageContent = React.memo(function MessageContent({message,runId}:{message:Pick<StageMessage, 'id' | 'role' | 'content'>;runId:string}){
+export const MessageContent = React.memo(function MessageContent({message,runId,styleByRole=false}:{styleByRole?:boolean;message:Pick<StageMessage, 'id' | 'role' | 'content'>;runId:string}){
   const config=useStoryConfiguration();
   const assetBaseUrl=useSRAssetBaseUrl();
   const [matches,setMatches]=useState<MessageMatch[]>([]),[targets,setTargets]=useState<Element[]>([]),[failed,setFailed]=useState(false),[warning,setWarning]=useState(false);
@@ -89,7 +89,7 @@ export const MessageContent = React.memo(function MessageContent({message,runId}
     }
     raw+=plain(cursor,message.content.length);
     const document=renderWorldDocument(raw,{profile:'message',slots:new Set(portals.map(portal=>portal.key)),assetBaseUrl});
-    return {html:document.html,assetErrors:document.assetErrors,portals,structuralWarning,missingComponent,instructions:parsed.instructionText};
+    return {html:document.html,css:document.css,assetErrors:document.assetErrors,portals,structuralWarning,missingComponent,instructions:parsed.instructionText};
   },[message.id,message.role,message.content,matches,config,runId,failed,assetBaseUrl]);
   useLayoutEffect(()=>{
     const container=ref.current;if(!container)return;
@@ -98,9 +98,9 @@ export const MessageContent = React.memo(function MessageContent({message,runId}
     setTargets(Array.from(container.querySelectorAll('[data-sr-slot]')));
   },[rendered]);
   useLayoutEffect(()=>{if(ref.current)localizeDocumentTasks(ref.current,'已完成','未完成');},[rendered]);
-  return <div className="sr-rich"><div className="sr-markdown sr-message-markdown" ref={ref}/>{rendered.assetErrors.length>0&&<small role="status" title={rendered.assetErrors.join('; ')}>{'资源无效'}</small>}{rendered.instructions.length>0&&<div className="sr-rp-instruction-panel"><span>{'指令'}</span>{rendered.instructions.map((text,index)=><p key={index}>{text}</p>)}</div>}{failed&&<small role="status">{'匹配失败'}</small>}{(warning||rendered.structuralWarning)&&<small role="status">{'规则无效'}</small>}{rendered.missingComponent&&<small role="status">{'组件缺失'}</small>}{rendered.portals.map(portal=>{
+  return <div className="sr-rich"><div className="sr-markdown sr-message-markdown" data-sr-reading-root="" data-md-role={styleByRole ? message.role : undefined} ref={ref}/>{rendered.css&&<style>{rendered.css}</style>}{rendered.assetErrors.length>0&&<small role="status" title={rendered.assetErrors.join('; ')}>{'资源无效'}</small>}{rendered.instructions.length>0&&<div className="sr-rp-instruction-panel"><span>{'指令'}</span>{rendered.instructions.map((text,index)=><p key={index}>{text}</p>)}</div>}{failed&&<small role="status">{'匹配失败'}</small>}{(warning||rendered.structuralWarning)&&<small role="status">{'规则无效'}</small>}{rendered.missingComponent&&<small role="status">{'组件缺失'}</small>}{rendered.portals.map(portal=>{
     const target=targets.find(node=>node.getAttribute('data-sr-slot')===portal.key);if(!target)return null;
     const Component=portal.component;return createPortal(<ComponentBoundary fallback={portal.props.match} notice={'组件错误'}><Component {...portal.props}/></ComponentBoundary>,target,portal.key);
   })}</div>;
-}, (previous,next) => previous.runId===next.runId && previous.message.id===next.message.id &&
+}, (previous,next) => previous.styleByRole===next.styleByRole && previous.runId===next.runId && previous.message.id===next.message.id &&
   previous.message.role===next.message.role && previous.message.content===next.message.content);

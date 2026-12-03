@@ -63,15 +63,36 @@ Place.srDisplay = 'inline' as const;
 
 样式文件使用 UTF-8 CSS，最大 256 KiB。在设置中导入，或将普通 CSS 文件放入可写数据目录的 `themes/markdown/`。文件名用作显示名称。重开设置可发现手工添加的文件。默认排版位于 [default.css](../../packages/sr-sdk/src/markdown/default.css)。
 
-规则作用于 `.sr-markdown`、正文标签和任务标记 `.sr-task-marker`。支持逗号分组、后代、直接子元素和 `:first-child`、`:last-child`、`:only-child`、`:hover`。可设置字体、文字颜色、行高、间距、边框、背景色、列表和表格间距。颜色可以引用阅读主题变量，如 `--reading-text`、`--reading-muted`、`--reading-border` 和 `--accent`。宽度条件支持单个 min-width 或 max-width；明暗条件跟随当前 SR 主题。超出支持范围的规则会在导入时指出位置。阅读样式仅使用本地排版声明；其他软件的主题需将选择器调整为 SR 的正文结构。
+世界介绍、角色介绍、开局 Markdown、世界书、发布说明，以及组件内的 SR.Document 与普通 SR.MessageBody 共用一份样式。开局的组件预览沿用作者布局，其中的 SR.Document 应用通用样式。进入会话后的开局正文按 assistant 消息展示。官方 WorldStory 在 SR.MessageBody 调用上显式设置 `styleByRole`，将实际角色写为正文根的 `data-md-role="user"` 或 `"assistant"`。该可选参数默认关闭。
+
+### 公开选择器
+
+| 内容 | 可用选择器 |
+| --- | --- |
+| 正文、WorldStory 角色 | `.sr-markdown`、`.sr-markdown[data-md-role="user"]`、`.sr-markdown[data-md-role="assistant"]` |
+| 段落与强调 | `p br hr h1 h2 h3 h4 h5 h6 em strong del s`（分别为元素名） |
+| 对白引号 | `[data-md-part="quote-mark"]` 选择成对的弯引号（单双）、英文直引号（单双）以及「」和『』，`[data-md-part="quote-text"]` 选择内部文字。范围限于同一段落，可跨行内强调；代码、显式 q 和组件插槽分隔范围。流式内容收到闭引号后生效，默认样式仅将引号及对白文字设为黄色，浅色主题使用较深的金黄色。 |
+| 引用与列表 | `blockquote ul ol li`；嵌套块可直接选择，如 `blockquote blockquote` |
+| 任务 | `[data-md-part="task-list"]`、`li[data-md-checked="true"]` 或 `"false"`、`[data-md-part="task-marker"]`，也可继续使用 `.sr-task-marker` |
+| 表格 | `table thead tbody tr th td`；声明了对齐的单元格带 `data-md-align`，取 left、center 或 right |
+| 代码 | `[data-md-part="inline-code"]`、`pre > code`；围栏指定语言时可用 `pre[data-md-language="js"]`，语言标识转为小写 |
+| 链接与图片 | `a img`，例如 `a:focus-visible` |
+| 经清洗保留的内嵌 HTML | `div span section article header footer b i u small mark sub sup kbd samp var abbr cite q figure figcaption caption tfoot dl dt dd details summary`，例如 `details[open]` |
+
+发布说明和创作者备注只保留标题 h1–h4、段落、换行、强调、删除线、列表、引用、代码、链接与水平线。选用主题不会改变各入口接收的内容格式。普通引号保持原文；行首 `>` 生成 blockquote，Markdown 强调生成 em。
+
+### 编写阅读 CSS
+
+可使用逗号分组、空格、`>`、`+`、`~`，以及公开属性的存在或精确值。支持 `:first-child`、`:last-child`、`:only-child`、`:nth-child()`、`:nth-of-type()`、`:hover`、`:focus-visible`、简单参数的 `:is()`、`:where()`、`:not()` 和 `::first-line`、`::first-letter`、`::marker`、`::selection`。选择器限定在所属正文；组件插槽内新建的 SDK 文档独立应用通用规则。
+
+可调字体、行高、字距、缩进、对齐、装饰线、换行、内外边距、边框与圆角、背景色与本地渐变、宽度与最大宽度、列表和表格间距。图片还可设置 height、max-height 和 object-fit，链接可设置焦点轮廓。支持自定义 `--md-*` 变量、var 回退、calc、min、max、clamp、rgb/hsl、color-mix 以及 linear/radial-gradient。主题颜色可取 `--reading-text`、`--reading-muted`、`--reading-surface`、`--reading-border`、`--reading-bg` 和 `--accent`，会话字号可取 `--sr-story-font-size`。
+
+可用单一 min-width / max-width、print 或 prefers-color-scheme 条件。明暗条件跟随 SR 所选主题。样式表使用本地字体栈，导入时校验声明、变量、选择器及其作用域。正文按默认排版、作品样式、作品行内排版、用户阅读样式的顺序覆盖。
 
 ```css
-p { line-height: 1.9; }
-blockquote {
-  border-inline-start: 3px solid var(--accent);
-  padding-inline-start: 1em;
-}
-@media (prefers-color-scheme: dark) {
-  blockquote { color: var(--reading-text); }
-}
+blockquote { border-inline-start: 3px solid var(--accent); }
+.sr-markdown[data-md-role="user"] { color: var(--reading-muted); }
+.sr-markdown[data-md-role="assistant"] { line-height: 1.9; }
 ```
+
+内置阅读样式只有默认样式。需要自定义时，可在设置中导入自己的 CSS 文件。

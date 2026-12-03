@@ -28,7 +28,11 @@
 .saveState{grid-area:status;display:flex;align-items:center;gap:5px;white-space:nowrap;font-size:12px;color:var(--text-muted)}
 .editorActions{grid-area:actions;display:flex;align-items:center;gap:6px;flex-shrink:0}
 
-.editorContent{min-height:0;min-width:0;overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:thin;scrollbar-color:var(--stroke-strong) transparent;padding:var(--space-4) var(--space-2) var(--space-6) 0}
+.editorContent{
+  min-height:0;min-width:0;overflow-y:auto;overscroll-behavior-y:contain;scrollbar-width:thin;scrollbar-color:var(--stroke-strong) transparent;
+  /* Extend the scrollport into the gutter so focus rings fit and fields align with the header. */
+  margin-inline-start:calc(-1 * var(--space-2));padding:var(--space-4) var(--space-2) var(--space-6);
+}
 .editorContent:focus-visible,.presetList:focus-visible{outline:1px solid var(--focus);outline-offset:-1px}
 .formSection{padding-bottom:var(--space-3);margin-bottom:var(--space-3);border-bottom:1px solid var(--stroke)}
 .formSection:last-child{border-bottom:0;margin-bottom:0;padding-bottom:0}
@@ -144,7 +148,6 @@
  .editorTitle:has(.detailToggle) + .saveState{padding-inline-start:calc(var(--touch-target) + var(--space-2))}
  .editorTitle .detailToggle{display:inline-flex}
  .editorTitle h2{font-size:20px;line-height:28px}
- .editorContent{padding-right:2px}
 }
 
 @media(max-width:1080px){

@@ -114,3 +114,5 @@
 - AI 帮答由 usecases/reply-assist 独立编排，prepareReplyAssistContext 只读构建请求。会话级锁在配置校验之前取得，按身份释放后发送终态；帮答不使用叙事写许可，不写 entry、state 或 usage。
 
 - 世界卡的角色和世界书使用 prompt，开局消息使用 content；两类预设的角色节点读取 characters 数组，主提示使用 user.id 和 user.name 标明扮演者，预设节点 prompt 保持提示词模板语义。世界、角色与开局展示使用 presentation（markdown/text 或 component/component）；状态使用 description，立绘资源使用 prompt。世界内容新增及更新必须整体校验，所有展示组件引用需存在；展示不加入模型材料，开局首条消息仍来自 content。消息渲染 replacement 的 markdown/html 文本载荷使用 text。展示文本中的包内资源沿用导入/导出完整性校验。
+
+- 世界卡导入逐项校验开局 user_character_ids 引用本卡可扮演角色。会话创建事务在准备状态前检查开局与角色组合，非法组合返回 INVALID_SESSION_CHARACTER。

@@ -261,7 +261,7 @@ describe('application initialization', () => {
     const reply = (await prepareReplyAssistContext(deps, replyInput));
     for (const messages of [narrative.request.messages, reply.messages]) {
       const prompt = messages.map(message => message.content).join('\n');
-      expect(prompt).toContain('"id": "时日与场景"');
+      expect(prompt).toContain('- id: 时日与场景');
       expect(prompt).not.toMatch(/GLOBAL_ONLY_MARKER|SESSION_ONLY_MARKER/);
     }
     expect(narrative.request.allowedStateUpdateRoots).toHaveLength(8);

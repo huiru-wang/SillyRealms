@@ -30,7 +30,8 @@ export function createSessionUsecase({ worlds, sessions, state, transaction, eve
       const opening = worlds.requireOpening(world.id, value.openingId);
       const character = world.characters.find(item => item !== null && typeof item === 'object' && !Array.isArray(item)
         && item.id === value.userCharacterId && item.user_selectable === true);
-      if (!character || typeof character !== 'object' || Array.isArray(character) || typeof character.name !== 'string') {
+      if (!character || typeof character !== 'object' || Array.isArray(character) || typeof character.name !== 'string'
+        || (opening.user_character_ids && !opening.user_character_ids.includes(value.userCharacterId))) {
         throw new AppError('INVALID_SESSION_CHARACTER');
       }
       let snapshots;

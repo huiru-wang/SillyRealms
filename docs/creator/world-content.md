@@ -69,6 +69,8 @@
 
 ## 开局：同时定义场景与起点
 
+可用 `user_character_ids` 为单个开局指定角色。假设 `keeper` 和 `traveler` 都已声明 `user_selectable: true`，写 `"user_character_ids": ["keeper"]` 让这个开局专属掌柜，写 `["traveler", "keeper"]` 则按此顺序提供两种身份。省略字段时列出所有可扮演角色。多人共用开局正文与初始状态，请核对每种身份下的人称与设定。
+
 每张卡至少有一个开局。玩家可以从不同地点或进度开始，但仍使用同一份人物和世界书。
 
 ~~~json

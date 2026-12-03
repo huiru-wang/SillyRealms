@@ -52,6 +52,7 @@
 - Reuse semantic tokens in `apps/web/src/styles/theme.ts` and `tokens.css`, and shared primitives in `components/ui`. Pages own placement, not shared control colors, states or dimensions.
 - Send transient platform action feedback through the shared `useNotify` host in the lower-right viewport corner. Keep field validation and actionable recovery at the owning control.
 - All five main pages use `PageHeader`. Mobile uses the same world-grouped sidebar in a drawer. Keep detail panels independently scrollable.
+- Bundle only the two basic interface palettes in Web. Load other interface themes from the writable data root under styles/themes/ through the management API. Initialize a new theme directory from manifest-listed palettes.
 - Theme changes must propagate through the validated appearance contract to official renderers without expanding author permissions.
 - Keep `docs/design` factual and current: standards and contracts only, no change logs, proposals or investigation narratives.
 
@@ -65,9 +66,9 @@
 
 - State `rules` are optional author hints. Validate supplied rule paths and nonblank strings on card import or definition edits; never require root, nested or array coverage. Prompt assembly includes supplied rules with declared records in all three scopes. Rules do not authorize or veto state writes.
 
-- Characters declare selectability with user_selectable. Narrative and reply-assist EJS receive user.id and user.name and an ordered character roster with id, name, optional avatar, selected prompt. Openings, state descriptions and rules retain their exact {{user.name}} replacement.
+- Characters declare selectability with user_selectable. An opening may narrow the playable roster with an ordered, nonempty, unique user_character_ids list referencing selectable characters; omission allows all selectable characters. Enforce the pair when creating a session. Narrative and reply-assist EJS receive user.id and user.name and an ordered character roster with id, name, optional avatar, selected prompt. Openings, state descriptions and rules retain their exact {{user.name}} replacement.
 
-- Use EJS for preset node prompts and selected character/lore prompts. Preserve original sources, validate without execution on save/import, and render in isolated JS environments. Each candidate shares top-level declarations across its enabled prompt nodes with independent message outputs. Each selected material executes lazily once per candidate in its own scope with read-only user identity and all declared state records. Preserve load.when semantics. Treat history, inputs and substituted values as data. Keep native context assembly at the preset marker.
+- Use EJS for preset node prompts and selected character/lore prompts. Narrative and reply-assist preset nodes provide `yaml(value)` for formatting JSON data. Their standard character and message-state nodes use YAML. Preserve original sources, validate without execution on save/import, and render in isolated JS environments. Each candidate shares top-level declarations across its enabled prompt nodes with independent message outputs. Each selected material executes lazily once per candidate in its own scope with read-only user identity and all declared state records. Preserve load.when semantics. Treat history, inputs and substituted values as data. Keep native context assembly at the preset marker.
 
 - Linux single-server deployments use the root `./deploy.sh` on a main-branch clone. Reuse the saved configuration, original data root and credential master key across updates. See [single-server deployment](deploy/README.md).
 - Server startup reads the tracked `data/initial/manifest.json`. Install missing presets and settings in one synchronous transaction, then await each missing world ZIP import before listening. Stable IDs preserve existing user data and identify deleted built-ins for reinstall.
@@ -133,5 +134,6 @@
 
 ## Markdown reading styles
 
-- Use the SDK Markdown parser and shared `.sr-markdown` typography for platform-rendered prose. `SR.MessageBody` owns message rules, component slots and user instructions. Dialogue is ordinary text and quotes retain Markdown semantics.
+- Use the SDK Markdown parser and shared `.sr-markdown` typography for platform-rendered prose. `SR.MessageBody` owns message rules, component slots and user instructions. Paired Chinese and English dialogue delimiters expose quote-mark and quote-text spans after sanitization. The default stylesheet colors the delimiters and enclosed text yellow using only the foreground color; preserve source text, Markdown blockquotes, inline formatting and component slots.
+- Every official Markdown root participates in the common reading stylesheet, including static frames and publication notes. WorldStory opts into message-role selectors on the body. Keep role-specific styles within that root and preserve independent SDK documents inside component slots.
 - Imported styles live under the writable data root in `themes/markdown/`. Selection is client-local. Only the management host accesses the style catalog; validated reading-style updates use the existing frame channels. See [reading styles](docs/sdk/06-rendering.md#阅读样式).

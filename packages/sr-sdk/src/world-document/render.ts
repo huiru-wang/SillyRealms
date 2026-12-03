@@ -1,6 +1,7 @@
+import {markQuoteParts} from '../markdown/quote-parts.js';
 import {publicationLink} from './publication-link.js';
 import DOMPurify from 'dompurify';
-import {markdown} from '../markdown/parser.js';
+import {markdown, taskAttribute} from '../markdown/parser.js';
 import {parseSRAssetBaseUrl, resolveSRAssetUrl, validatePackagePath} from '../asset-url.js';
 
 type Profile='document'|'message'|'releaseNotes';
@@ -51,7 +52,19 @@ function safeUrl(value:string,kind:'link'|'image',assetBaseUrl?:string|null):boo
     return true;
   }catch{return false;}
 }
-export function renderWorldDocument(source:string,options:{profile:Profile;slots?:ReadonlySet<string>;assetBaseUrl?:string|null}):{html:string;head:string;full:boolean;removedStyles:boolean;assetErrors:string[]} {
+let nextStyleId = 0;
+
+function markCode(root: ParentNode) {
+  for (const code of root.querySelectorAll('code')) {
+    if (!code.closest('pre')) code.dataset.mdPart = 'inline-code';
+    else if (code.parentElement?.tagName === 'PRE') {
+      const language = Array.from(code.classList).find(name=>/^language-[a-z0-9][a-z0-9.+#_-]{0,63}$/i.test(name));
+      if (language) code.parentElement.dataset.mdLanguage = language.slice(9).toLowerCase();
+    }
+  }
+}
+
+export function renderWorldDocument(source:string,options:{profile:Profile;slots?:ReadonlySet<string>;assetBaseUrl?:string|null}):{html:string;head:string;css:string;full:boolean;removedStyles:boolean;assetErrors:string[]} {
   const full=/^\s*(?:<!doctype\s+html\b|<html(?:\s|>))/i.test(source);
   const parsed=full?source:String(markdown.parse(source,{async:false,breaks:true}));
   if (options.profile === 'releaseNotes') {
@@ -66,8 +79,10 @@ export function renderWorldDocument(source:string,options:{profile:Profile;slots
       else link.removeAttribute('href');
     }
     const container = document.createElement('div');
+    markCode(fragment);
+    markQuoteParts(fragment);
     container.append(fragment);
-    return {html:container.innerHTML, head:'', full:false, removedStyles:false, assetErrors:[]};
+    return {html:container.innerHTML, head:'', css:'', full:false, removedStyles:false, assetErrors:[]};
   }
   // Keep style only long enough to parse it with CSSOM. Author metadata and executable content never survive.
   const purified=DOMPurify.sanitize(parsed,{WHOLE_DOCUMENT:full,ADD_TAGS:options.profile==='document'?['style']:[],FORBID_TAGS:options.profile==='document'?forbidden:[...forbidden,'style'],FORBID_ATTR:['srcdoc','srcset'],ALLOWED_URI_REGEXP:allowedURI});
@@ -88,10 +103,16 @@ export function renderWorldDocument(source:string,options:{profile:Profile;slots
   let removedStyles=false;
   const assetErrors:string[]=[];
   const seenSlots=new Set<string>();
+  const inlineRules: string[] = [];
+  const tasks: Array<{element:Element; checked:string}> = [];
   for(const el of Array.from(doc.querySelectorAll('*'))){
+    const task = el.getAttribute(taskAttribute);
+    if (el.tagName === 'SPAN' && (task === 'true' || task === 'false')) tasks.push({element:el,checked:task});
+    el.classList.remove('sr-task-marker','sr-markdown','sr-message-markdown');
+    if (!el.classList.length) el.removeAttribute('class');
     for(const attr of Array.from(el.attributes)){
       const name=attr.name.toLowerCase();
-      if(name.startsWith('data-sr-')){
+      if(name.startsWith('data-sr-') || name.startsWith('data-md-')){
         if(name==='data-sr-slot' && options.slots?.has(attr.value) && !seenSlots.has(attr.value)){seenSlots.add(attr.value);continue;}
         el.removeAttribute(attr.name);
       }
@@ -99,7 +120,12 @@ export function renderWorldDocument(source:string,options:{profile:Profile;slots
     if(el.hasAttribute('style')){
       const original=el.getAttribute('style')??'';const safe=declarations((el as HTMLElement).style);
       removedStyles ||= safe.removed || (!!original.trim() && !(el as HTMLElement).style.length);
-      el.removeAttribute('style');if(safe.css)el.setAttribute('style',safe.css);
+      el.removeAttribute('style');
+      if(safe.css){
+        const id = String(++nextStyleId);
+        el.setAttribute('data-sr-inline',id);
+        inlineRules.push('[data-sr-inline="'+id+'"]{'+safe.css+'}');
+      }
     }
     if(el.hasAttribute('href')){
       if(!safeUrl(el.getAttribute('href')??'','link'))el.removeAttribute('href');
@@ -119,14 +145,32 @@ export function renderWorldDocument(source:string,options:{profile:Profile;slots
       }
       if(el.hasAttribute('src')&&!safeUrl(el.getAttribute('src')??'','image',options.assetBaseUrl))el.removeAttribute('src');
     }
+    const align = el.getAttribute('align')?.toLowerCase();
+    if ((el.tagName==='TH' || el.tagName==='TD') && align && ['left','center','right'].includes(align))
+      el.setAttribute('data-md-align',align);
     el.removeAttribute('srcset');
   }
-  let head='';
+  for (const {element,checked} of tasks) {
+    element.classList.add('sr-task-marker');
+    element.setAttribute('data-md-part','task-marker');
+    const item = element.closest('li');
+    if (item) {
+      item.dataset.mdChecked = checked;
+      item.parentElement?.setAttribute('data-md-part','task-list');
+    }
+  }
+  markCode(doc.body);
+  markQuoteParts(doc.body);
+  const inlineCSS = inlineRules.length ? '@layer sr-prose-inline{'+inlineRules.join('')+'}' : '';
+  let authorCSS='';
   if(options.profile==='document'){
-    head=Array.from(doc.querySelectorAll('style')).map(el=>{const result=cleanStylesheet(el.textContent??'');removedStyles ||= result.removed;return result.css;}).filter(Boolean).map(css=>`<style>${css}</style>`).join('');
+    authorCSS=Array.from(doc.querySelectorAll('style')).map(el=>{const result=cleanStylesheet(el.textContent??'');removedStyles ||= result.removed;return result.css;}).filter(Boolean).join('\n');
   }
   doc.querySelectorAll('style').forEach(el=>el.remove());
-  return {html:doc.body.innerHTML,head,full,removedStyles,assetErrors};
+  const css = (authorCSS ? '@layer sr-prose-author{'+authorCSS+'}' : '') + inlineCSS;
+  // Only the static iframe embeds CSS as HTML. React attaches the same CSS as text.
+  const head = css ? '<style>'+css.replaceAll('<','\\3c ')+'</style>' : '';
+  return {html:doc.body.innerHTML,head,css,full,removedStyles,assetErrors};
 }
 
 

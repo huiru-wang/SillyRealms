@@ -10,7 +10,6 @@ import {Range} from '../../components/ui/Range';
 import {PageHeader} from '../../components/ui/PageHeader';
 import {currentLocale} from '../../i18n/instance.ts';
 import {useTheme} from '../../hooks/useTheme';
-import {themeOptions} from '../../styles/theme';
 import {ErrorNotice,Loading} from '../../app/ui';
 import {useManagement,type AppSettings} from '../../app/ManagementData';
 import {usePagedResource} from '../../data';
@@ -26,7 +25,7 @@ export function SettingsPage(){
  const notify=useNotify();
  const {t}=useTranslation('settings');
  const themeLocale=currentLocale();
- const {theme,chooseTheme}=useTheme();
+ const {theme,themeOptions,chooseTheme}=useTheme();
  const {settings,saveSettings,saveLocale,localeSaving,modelsRevision,
   coverMosaicDensity,setCoverMosaicDensity,saveCoverMosaicDensity,coverMosaicSaving,coverMosaicError}=useManagement();
  const presets=usePresetStore(),models=usePagedResource<ModelConfig>('v1/api-model-configs?limit=100',modelsRevision,true);

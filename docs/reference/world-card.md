@@ -186,8 +186,11 @@ publication、authors 各项及 release 均拒绝未知键；其他作者扩展�
 | 字段 | 必填 | 类型 / 含义 |
 | --- | --- | --- |
 | `id/name/content` | 是 | 非空字符串；id 在开局数组内唯一 |
+| `user_character_ids` | 否 | 此开局按顺序可扮演的角色 ID 数组，至少一项且不重复；每项须对应本卡 `user_selectable: true` 的角色 |
 | `state` | 否 | message 开局覆盖数组，每项为 {id,value} |
 | `presentation` | 否 | 开局预览展示对象；省略时展示公开的 content |
+
+省略 `user_character_ids` 时可扮演角色按角色表顺序列出。单项数组表示专属开局。旧版 0.4 客户端会拒绝含此字段的世界卡，发行时请标明需要支持开局选角的客户端。
 
 content 在创建会话时作为第一条助手消息保存，精确 `{{user.name}}` 替换一次；创建会话不生成模型开场。开局 state 数组只能覆盖已声明的 message 根，按整根替换并校验值；没覆盖的根使用定义初值。
 

@@ -26,7 +26,7 @@
         "name": "角色信息",
         "kind": "system",
         "role": "system",
-        "prompt": "<%- JSON.stringify(characters.map(({ id, name, prompt }) => ({ id, name, prompt })), null, 4) %>",
+        "prompt": "<%- yaml(characters.map(({ name, id, prompt }) => ({ name, id, prompt }))) %>",
         "enabled": true
       },
       {
@@ -42,7 +42,7 @@
         "name": "当前状态",
         "kind": "system",
         "role": "system",
-        "prompt": "<%- JSON.stringify(state.message, null, 4) %>",
+        "prompt": "<%- yaml(state.message) %>",
         "enabled": true
       },
       {

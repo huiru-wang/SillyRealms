@@ -1,32 +1,11 @@
-import {DEFAULT_LOCALE, SUPPORTED_LOCALES, type AppLocale} from '@sillyrealms/sdk/locale';
+import {DEFAULT_LOCALE, type AppLocale} from '@sillyrealms/sdk/locale';
+import {parseThemeFile} from '@sillyrealms/sdk/theme-file';
 import {applyTheme, resolveTheme, type ThemeDefinition, type ThemeMode} from './theme-colors.ts';
 
-const colorFields = ['canvas', 'rail', 'surface', 'ink', 'muted', 'line', 'edge', 'selected', 'popup', 'hover', 'accent'] as const;
 type ThemeOption = {definition: ThemeDefinition; names: Record<AppLocale, string>};
 
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
 function readOption(value: unknown): ThemeOption {
-  if (!record(value) || Object.keys(value).some(key => !['id', 'baseMode', 'names', 'colors'].includes(key))) throw Error('无效的主题文件字段');
-  const {id, baseMode, names, colors} = value;
-  if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(id)) throw Error('主题 ID 无效');
-  if (baseMode !== 'light' && baseMode !== 'dark') throw Error('baseMode 必须为 light 或 dark');
-  if (!record(names)) throw Error('缺少多语言名称');
-  const labels = {} as Record<AppLocale, string>;
-  for (const locale of SUPPORTED_LOCALES) {
-    const label = names[locale];
-    if (typeof label !== 'string' || !label.trim() || label.length > 80) throw Error('无效的主题名称：' + locale);
-    labels[locale] = label.trim();
-  }
-  if (!record(colors) || Object.keys(colors).length !== colorFields.length) throw Error('主题需要 11 个配色字段');
-  const s = {} as Record<typeof colorFields[number], string>;
-  for (const field of colorFields) {
-    const hex = colors[field];
-    if (typeof hex !== 'string' || !/^#[a-f\d]{6}$/i.test(hex)) throw Error('无效的六位色值：' + field);
-    s[field] = hex;
-  }
+  const {id, baseMode, names: labels, colors: s} = parseThemeFile(value);
   const definition: ThemeDefinition = {version: 1, id, name: labels[DEFAULT_LOCALE], baseMode, colors: {
     canvas: s.canvas, 'canvas-glow': 'rgba(0,0,0,0)', 'sidebar-bg': s.rail, 'sidebar-edge': s.line,
     surface: s.surface, 'surface-raised': s.popup, 'surface-hover': s.hover, 'surface-active': s.selected,
@@ -51,23 +30,30 @@ const legacyThemes = [
 ] as const;
 
 export function createThemeCatalog(files: Record<string, unknown>) {
-  const themeOptions: ThemeOption[] = [];
-  const definitions = new Map<string, ThemeDefinition>();
+  const basic = Object.entries(files).sort(([a],[b])=>a.localeCompare(b)).map(([,value])=>readOption(value));
+  let themeOptions = basic;
+  let definitions = new Map(basic.map(option=>[option.definition.id, option.definition]));
   const defaults: Partial<Record<ThemeMode, ThemeDefinition>> = {};
-  for (const path of Object.keys(files).sort()) {
-    try {
-      const option = readOption(files[path]);
-      const {id, baseMode} = option.definition;
-      if (definitions.has(id)) throw Error('重复的主题 ID：' + id);
-      if (path.includes('/basic/')) {
-        if (defaults[baseMode]) throw Error('重复的基础主题模式：' + baseMode);
-        defaults[baseMode] = option.definition;
+  for (const {definition} of basic) {
+    if (defaults[definition.baseMode] || definitions.size !== basic.length) throw Error('重复的基础主题');
+    defaults[definition.baseMode] = definition;
+  }
+
+  function loadThemeFiles(items: {file:string; theme:unknown}[]) {
+    const next = [...basic];
+    const byId = new Map(basic.map(option=>[option.definition.id, option.definition]));
+    for (const {file,theme} of items) {
+      try {
+        const option = readOption(theme);
+        if (byId.has(option.definition.id)) throw Error('重复的主题 ID：' + option.definition.id);
+        next.push(option);
+        byId.set(option.definition.id,option.definition);
+      } catch (error) {
+        console.warn('Invalid theme:',file,error);
       }
-      definitions.set(id, option.definition);
-      themeOptions.push(option);
-    } catch (error) {
-      throw Error(path + '：' + (error instanceof Error ? error.message : String(error)));
     }
+    themeOptions = next;
+    definitions = byId;
   }
   if (!defaults.dark || !defaults.light) throw Error('缺少深色或浅色基础主题');
   function builtinTheme(mode: ThemeMode) { return defaults[mode]!; }
@@ -111,5 +97,5 @@ export function createThemeCatalog(files: Record<string, unknown>) {
     try { if (localStorage.getItem('sr-studio-theme') === 'light') mode = 'light'; } catch {}
     applyTheme(builtinTheme(mode));
   }
-  return {themeOptions, builtinTheme, setTheme, initializeTheme};
+  return {getThemeOptions:()=>themeOptions, loadThemeFiles, builtinTheme, setTheme, initializeTheme};
 }

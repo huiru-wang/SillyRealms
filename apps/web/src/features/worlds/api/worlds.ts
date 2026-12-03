@@ -27,7 +27,7 @@ type ContentLoad = {
  when?: string;
 };
 export type Character={id:string;name:string;presentation?:Presentation;prompt?:string;avatar?:string;user_selectable?:boolean;order?:number;load?:ContentLoad};
-export type Opening={presentation?:Presentation;id:string;name:string;content:string;state?:Array<{id:string;value:unknown}>};
+export type Opening={user_character_ids?:string[];presentation?:Presentation;id:string;name:string;content:string;state?:Array<{id:string;value:unknown}>};
 export type LoreEntry={id:string;title?:string;prompt:string;enabled?:boolean;load?:ContentLoad & {order?:number}};
 export type WorldDetail=WorldVersionSummary & {id:string;revision:number;specVersion:string;publication:WorldPublication;name:string;cover:string|null;coverMosaicEnabled:boolean;tags:string[];
  presentation:Presentation|null;characters:Character[];openings:Opening[];
