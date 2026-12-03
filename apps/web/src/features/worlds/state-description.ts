@@ -6,6 +6,7 @@ export type StateDescriptionNode = {
   path: string;
   type: StateDefinition['type'] | 'object' | 'array' | 'null' | 'unknown' | 'mixed';
   description: string;
+  rootRule?: string;
   container: boolean;
   children: StateDescriptionNode[];
 };
@@ -22,11 +23,13 @@ function valueType(value: Json) {
 /** Called after schema validation. Rules describe templates, never individual array values. */
 function describeRoot(name: string, definition: StateDefinition): StateDescriptionNode {
   const root: StateDescriptionNode = {
-    key: name, path: name, type: definition.type, description: definition.type === 'json' && definition.rules && Object.hasOwn(definition.rules, name)
-      ? definition.rules[name] : definition.description,
+    key: name, path: name, type: definition.type, description: definition.description,
     container: definition.type === 'json', children: [],
   };
   if (definition.type !== 'json') return root;
+  if (definition.rules && Object.hasOwn(definition.rules, name) && definition.rules[name] !== root.description) {
+    root.rootRule = definition.rules[name];
+  }
   const nodes = new Map<string, StateDescriptionNode>([[name, root]]);
   const child = (parent: StateDescriptionNode, key: string) => {
     const path = parent.path + (key === '[]' ? key : '.' + key);

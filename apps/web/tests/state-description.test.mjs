@@ -22,7 +22,8 @@ test('declared nested fields remain discoverable with a null initial value and m
   const original = JSON.stringify(state);
   const [root] = describeWorldState(state)[0].nodes;
   const pantry = root.children[0], rice = pantry.children[0];
-  assert.equal(root.description, '经营规则');
+  assert.equal(root.description, '根简介');
+  assert.equal(root.rootRule, '经营规则');
   assert.equal(pantry.container, true);
   assert.equal(pantry.description, '');
   assert.deepEqual(rice.children.map(node => [node.path, node.description]), [
@@ -58,7 +59,8 @@ test('empty objects and scalar JSON roots retain an expandable rule fallback', (
   for (const initial of [{}, null, 0, false, '']) {
     const node = describeWorldState(schema({global: {data: {type: 'json', value: initial, description: '简介', rules: {data: '根规则'}}}}))[0].nodes[0];
     assert.equal(node.container, true);
-    assert.equal(node.description, '根规则');
+    assert.equal(node.description, '简介');
+    assert.equal(node.rootRule, '根规则');
     assert.deepEqual(node.children, []);
   }
   const root = describeWorldState(schema({run: {data: {type: 'json', value: {empty: {}}, description: '简介', rules: {data: '根规则', 'data.empty': '空容器说明'}}}}))[0].nodes[0];

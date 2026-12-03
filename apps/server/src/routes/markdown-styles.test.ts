@@ -28,11 +28,11 @@ describe('Markdown reading styles', () => {
     expect(new MarkdownStyles(root).read('夜读')).toEqual(file);
     expect((await (await api.request('/'+encodeURIComponent('夜读'))).json()).data).toEqual(file);
     expect(()=>service.import('夜读.css',Buffer.from('p{color:red}'))).toThrow('RESOURCE_CONFLICT');
-    expect(readdirSync(join(root,'themes','markdown'))).toEqual(['夜读.css']);
+    expect(readdirSync(join(root,'styles','markdown'))).toEqual(['夜读.css']);
   });
   it('discovers manual files, reports invalid entries independently and detects removal',() => {
     expect(service.list()).toEqual({items:[],invalid:[]});
-    const dir = join(root,'themes','markdown');
+    const dir = join(root,'styles','markdown');
     writeFileSync(join(dir,'Paper.css'),'p{color:brown}');
     writeFileSync(join(dir,'broken.css'),'p {');
     symlinkSync(join(dir,'Paper.css'),join(dir,'link.css'));

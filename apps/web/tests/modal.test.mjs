@@ -79,7 +79,7 @@ test('large activation lists open both groups and put each lore ID above its tit
   assert.match(lore, /<small>12<\/small>/);
   assert.equal((lore.match(/aria-expanded="true"/g) || []).length, 2);
   assert.equal((lore.match(/role="region"/g) || []).length, 2);
-  assert.match(lore, /<code>lore-23<\/code><span>Entry 23<\/span>/);
+  assert.match(lore, /<code title="lore-23">lore-23<\/code><span title="Entry 23">Entry 23<\/span>/);
   assert.match(lore, /person-11/);
   const people = render([]);
   assert.match(people, /person-11/);

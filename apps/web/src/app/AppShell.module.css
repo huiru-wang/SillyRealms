@@ -5,7 +5,8 @@
 .sidebar>header,.sidebar nav,.tree,.settings{width:var(--sidebar-width);box-sizing:border-box}
 .sidebar header{display:flex;align-items:center;justify-content:space-between;padding:24px 14px 16px 20px}
 .sidebar header strong{font-size:22px;letter-spacing:-.045em}
-.sidebar nav{padding:0 10px}
+.sidebar nav{display:flex;flex-direction:column;gap:var(--space-1);padding:0 10px}
+.sidebar nav a,.settings{font-size:var(--font-16)}
 .sidebar nav a,.settings,.sessions a{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 10px;border-radius:var(--radius-control);color:var(--text-secondary)}
 .sidebar a[aria-current=page]{color:var(--text);font-weight:600}
 .sidebar :is(nav a,.settings)[aria-current=page]{background:var(--selection-bg)}

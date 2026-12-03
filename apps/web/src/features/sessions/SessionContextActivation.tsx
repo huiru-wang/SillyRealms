@@ -1,7 +1,9 @@
+import {ErrorNotice} from '../../app/ui';
 import { Fragment, useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BookOpen, ChevronDown, ChevronRight, Users } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
+import { Badge } from '../../components/ui/Field';
 import { SessionToolbarPopover } from './SessionToolbarPopover';
 import { WorldAssetImage } from '../../world-assets';
 import { conditionLines, readContextActivation, type ActivationResult } from './context-activation';
@@ -20,17 +22,26 @@ export function ActivationGroups({ result, worldId }: { result: ActivationResult
     return <Fragment key={group}>
       <Button variant="ghost" className={styles.group} id={buttonId} aria-expanded={expanded}
         aria-controls={expanded ? listId : undefined} onClick={() => setGroups(current => ({ ...current, [group]: !current[group] }))}>
-        <span className={styles.groupLabel}><Icon size={16} aria-hidden="true" />
+        <span className={styles.groupLabel} data-group={group}><Icon size={16} aria-hidden="true" />
           {t(lore ? 'activationLore' : 'activationCharacters')} <small>{result[group].length}</small>
           <Chevron size={16} aria-hidden="true" />
         </span>
       </Button>
       {expanded && <div className={styles.scroll} id={listId} role="region" aria-labelledby={buttonId} tabIndex={0}>
         {!result[group].length ? <p>{t(lore ? 'activationEmptyLore' : 'activationEmptyCharacters')}</p>
-          : lore ? <ul className={styles.entries}>{result.lorebook.map(({ id, title, condition }) => <li key={id}>
-            <span><code>{id}</code>{title?.trim() && <span>{title}</span>}</span>
-            <small>{condition ? conditionLines(condition, t, i18n.resolvedLanguage ?? 'zh-CN').join('\n') : t('activationMissing')}</small>
-          </li>)}</ul>
+          : lore ? <ul className={styles.entries}>{result.lorebook.map(({ id, title, condition }) => {
+            const lines = condition ? conditionLines(condition, t, i18n.resolvedLanguage ?? 'zh-CN') : [];
+            const mechanism = lines.map(line => line.label).join(' · ');
+            const detail = lines.map(line => line.detail).filter(Boolean).join(' · ');
+            return <li key={id}>
+              <code title={id}>{id}</code>
+              <span title={title ?? undefined}>{title}</span>
+              <div className={styles.mechanism} title={mechanism || undefined}>
+                {mechanism ? <Badge>{mechanism}</Badge> : <small>{t('activationMissing')}</small>}
+              </div>
+              <span className={styles.conditionDetail} title={detail || undefined}>{detail}</span>
+            </li>;
+          })}</ul>
           : <ul className={styles.people}>{result.characters.map(({ id, name, avatar }) => <li key={id}>
             <span className={styles.avatar} aria-hidden="true">{[...(name || id)][0]}
               <WorldAssetImage worldId={worldId} source={avatar} alt="" loading="lazy" />
@@ -55,9 +66,9 @@ export function SessionContextActivation({ sessionId, worldId, refreshKey }: {
     void readContextActivation(sessionId, ac.signal, setResult, () => setFailed(true));
     return () => ac.abort();
   }, [sessionId, refreshKey, retry]);
-  return <SessionToolbarPopover label={t('activation')} panelLabel={t('activation')} panelClassName={styles.panel} openOnHover>
-      {failed && <p role="status">{t('activationReadFailed')} <Button size="compact" onClick={() => setRetry(n => n + 1)}>{t('common:retry')}</Button></p>}
+  return <>{failed && <ErrorNotice message={'sessions:activationReadFailed'}/>}<SessionToolbarPopover label={t('activation')} panelLabel={t('activation')} panelClassName={styles.panel} openOnHover>
+      {failed && <p><Button size="compact" onClick={() => setRetry(n => n + 1)}>{t('common:retry')}</Button></p>}
       {result ? <ActivationGroups result={result} worldId={worldId} />
         : result === null ? <p>{t('activationNone')}</p> : !failed && <p role="status">{t('common:loading')}</p>}
-  </SessionToolbarPopover>;
+  </SessionToolbarPopover></>;
 }

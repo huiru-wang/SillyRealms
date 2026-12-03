@@ -54,7 +54,7 @@ describe('character sprite resources', () => {
       { name: assetPath, data: pixels },
     ]));
     const imported = await readImportPackage(staged);
-    await files.publishImport(staged);
+    await files.publishImport(staged, () => {});
     const exported = await buildWorldPackage(files, 'sprite-card', imported);
     try {
       const contents = await unzipBytes(await readFile(exported.path));

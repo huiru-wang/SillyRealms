@@ -25,14 +25,14 @@ function validateBytes(bytes: Uint8Array) {
 }
 
 export class MarkdownStyles {
-  private readonly themes: string;
+  private readonly styles: string;
   private readonly directory: string;
   constructor(dataRoot: string) {
-    this.themes = join(dataRoot,'themes');
-    this.directory = join(this.themes,'markdown');
+    this.styles = join(dataRoot,'styles');
+    this.directory = join(this.styles,'markdown');
   }
   private files() {
-    for (const dir of [this.themes,this.directory]) {
+    for (const dir of [this.styles,this.directory]) {
       mkdirSync(dir,{recursive:true});
       if (!lstatSync(dir).isDirectory()) throw new AppError('INVALID_REQUEST','阅读样式目录无效');
     }

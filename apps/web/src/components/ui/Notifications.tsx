@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Check } from 'lucide-react';
 import { errorMessage } from '../../i18n/errors';
+import { ErrorReporterContext } from '../../../../../packages/sr-sdk/src/error-notification';
 import styles from './Notifications.module.css';
 
 type Message = { key: string; values?: Record<string, string | number> } | { error: unknown };
@@ -19,13 +20,17 @@ function Toast({ notice, dismiss }: { notice: Notice; dismiss: (id: number) => v
   const { t } = useTranslation();
   const { id, message } = notice;
   const failed = 'error' in message;
+  const text = failed ? errorMessage(message.error) : t(message.key, message.values ?? {});
   useEffect(() => {
-    const timer = window.setTimeout(() => dismiss(id), failed ? 7000 : 3200);
+    const timer = window.setTimeout(() => dismiss(id), 7000);
     return () => window.clearTimeout(timer);
-  }, [id, failed, dismiss]);
-  return <div className={styles.toast} data-error={failed || undefined}>
-    {failed ? <AlertCircle size={16} aria-hidden="true"/> : <Check size={16} aria-hidden="true"/>}
-    <span>{'error' in message ? errorMessage(message.error) : t(message.key, message.values ?? {})}</span>
+  }, [id, dismiss]);
+  return <div role={failed ? 'alert' : 'status'} className={styles.item}>
+    <button type="button" className={styles.toast} data-error={failed || undefined}
+      aria-label={t('common:dismissNotification', { message: text })} onClick={() => dismiss(id)}>
+      {failed ? <AlertCircle size={16} aria-hidden="true"/> : <Check size={16} aria-hidden="true"/>}
+      <span>{text}</span>
+    </button>
   </div>;
 }
 
@@ -34,13 +39,49 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const sequence = useRef(0);
   const notify = useCallback((message: Message) => {
     const notice = { id: ++sequence.current, message };
-    setNotices(current => [...current.slice(-2), notice]);
+    setNotices(current => {
+      if ('error' in message) {
+        const text = errorMessage(message.error);
+        const duplicate = current.findIndex(item => 'error' in item.message && errorMessage(item.message.error) === text);
+        if (duplicate >= 0) return current.map((item, index) => index === duplicate ? notice : item);
+      }
+      // Keep visible notices for their full duration and bound bursts from renderer diagnostics.
+      const queued = current.length < 32 ? current : [...current.slice(0, 3), ...current.slice(4)];
+      return [...queued, notice];
+    });
   }, []);
   const dismiss = useCallback((id: number) => setNotices(current => current.filter(notice => notice.id !== id)), []);
+  const report = useCallback((message: string) => notify({ error: message }), [notify]);
+  useEffect(() => {
+    function invalid(event: Event) {
+      const field = event.target;
+      if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement || field instanceof HTMLSelectElement)) return;
+      if (!field.validationMessage) return;
+      event.preventDefault();
+      const label = field.labels?.[0]?.textContent?.trim() || field.getAttribute('aria-label');
+      report(label ? label + ' · ' + field.validationMessage : field.validationMessage);
+      if (field.form?.querySelector(':invalid') === field) field.focus();
+    }
+    const onError = (event: ErrorEvent) => {
+      if (event.message) notify({error: event.error ?? event.message});
+    };
+    const onRejection = (event: PromiseRejectionEvent) => {
+      if (event.reason instanceof Error && event.reason.name === 'AbortError') return;
+      notify({error: event.reason ?? 'errors:unexpected'});
+    };
+    window.addEventListener('error', onError);
+    window.addEventListener('unhandledrejection', onRejection);
+    document.addEventListener('invalid', invalid, true);
+    return () => {
+      window.removeEventListener('error', onError);
+      window.removeEventListener('unhandledrejection', onRejection);
+      document.removeEventListener('invalid', invalid, true);
+    };
+  }, [notify, report]);
   return <Context.Provider value={notify}>
-    {children}
-    {createPortal(<div className={styles.region} role="status" aria-atomic="false" aria-relevant="additions">
-      {notices.map(notice => <Toast key={notice.id} notice={notice} dismiss={dismiss}/>)}
+    <ErrorReporterContext.Provider value={report}>{children}</ErrorReporterContext.Provider>
+    {createPortal(<div className={styles.region}>
+      {notices.slice(0, 3).map(notice => <Toast key={notice.id} notice={notice} dismiss={dismiss}/>)}
     </div>, document.body)}
   </Context.Provider>;
 }

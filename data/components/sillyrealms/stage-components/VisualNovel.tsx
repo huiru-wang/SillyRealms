@@ -1,5 +1,5 @@
 import React from 'react';
-import { compileVN, useSRWorld, type VNPlayerElement, type VNScene } from '@sillyrealms/sdk';
+import { SR, compileVN, useSRWorld, type VNPlayerElement, type VNScene } from '@sillyrealms/sdk';
 
 type Actions = { onEndedChange?: (ended: boolean) => void; suggestions?: readonly string[]; onAction?: (text: string) => void };
 type Props = Actions & ({ xml: string; scene?: never } | { scene: VNScene; xml?: string });
@@ -50,7 +50,7 @@ function WorldScene({ xml, ...actions }: Actions & { xml: string }) {
   }, [world, xml]);
   return result.scene
     ? <Player scene={result.scene} xml={xml} {...actions} />
-    : <p role="status">{result.error}</p>;
+    : <SR.ErrorNotification message={result.error}/>;
 }
 
 export default function VisualNovel({ scene, xml, ...actions }: Props) {

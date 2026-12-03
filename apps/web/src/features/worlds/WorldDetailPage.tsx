@@ -1,5 +1,7 @@
+import {ErrorNotice} from '../../app/ui';
 import {Loading} from '../../components/ui/Loading';
 import {PageHeader} from '../../components/ui/PageHeader';
+import {Badge} from '../../components/ui/Field';
 import {useTranslation} from 'react-i18next';
 import {Button,IconButton} from '../../components/ui/Button';
 import {WorldComponentCache} from './WorldComponentCache';
@@ -171,8 +173,8 @@ export function WorldDetailPage(){
   };
   if(worldId&&query.get('tab')==='sessions')return <Navigate replace to={'/sessions?'+new URLSearchParams({worldId})}/>;
   if(!world)return <div className={styles.overview}>
-   <PageHeader title={resource.error?t('couldNotLoadWorld'):t('worlds')}/>
-   {resource.error?<><p>{resource.error}</p><Button onClick={resource.reload}>{t('retry')}</Button> <Link to={libraryReturn(query.get('library'))}>{t('backToWorlds')}</Link></>:<Loading text={t('loadingWorlds')}/>}
+   <PageHeader title={t('worlds')}/>
+   {resource.error?<><ErrorNotice message={resource.error} onRetry={resource.reload}/> <Link to={libraryReturn(query.get('library'))}>{t('backToWorlds')}</Link></>:<Loading text={t('loadingWorlds')}/>}
   </div>;
   return <WorldAssetsProvider worldId={world.id}><WorldDetailView key={world.id} world={world} onSaved={saved} onSummary={summarize}/></WorldAssetsProvider>;
 }
@@ -187,7 +189,6 @@ function WorldDetailView({world,onSaved,onSummary}:{world:WorldDetail;onSaved:(w
   const content=useRef<HTMLElement>(null);
   useLayoutEffect(()=>{content.current?.scrollTo(0,0);},[section]);
   const cover=safeImage(world.cover,assetBaseUrl);
-  const tags=world.tags.join(' · ');
   return <div className={styles.page} data-world-viewport>
    <div className={styles.overview} data-world-overview>
     <PageHeader title={world.name} titleHint={world.name} identityClassName={styles.identity}
@@ -195,7 +196,9 @@ function WorldDetailView({world,onSaved,onSummary}:{world:WorldDetail;onSaved:(w
     <div className={styles.summary}>
      {cover?<img className={styles.cover} src={cover} alt=""/>:<span className={styles.cover} aria-hidden="true"/>}
      <div className={styles.metadata}>
-      {tags&&<p className={styles.tags} title={tags}>{tags}</p>}
+      {world.tags.length > 0 && <ul className={styles.tags} aria-label={t('tags')}>
+       {world.tags.map((tag, index) => <li key={index}><Badge>{tag}</Badge></li>)}
+      </ul>}
       <WorldPublication world={world} onSummary={onSummary} onApplied={onSaved} open={versionsOpen} setOpen={setVersionsOpen}/>
      </div>
     </div>

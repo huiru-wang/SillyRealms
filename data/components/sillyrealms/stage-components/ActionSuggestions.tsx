@@ -1,5 +1,5 @@
 import React from 'react';
-import { useSRActionSuggestions, useSRSession } from '@sillyrealms/sdk';
+import { SR, useSRActionSuggestions, useSRSession } from '@sillyrealms/sdk';
 const styles = `/* Optional official actions. The author or default Stage owns placement and scrolling. */
 .sr-action-suggestions {
   box-sizing: border-box; width: min(100% - 48px, 740px); margin: 16px auto 0;
@@ -23,7 +23,6 @@ const styles = `/* Optional official actions. The author or default Stage owns p
 }
 .sr-action-suggestions .sr-action-suggestion:disabled { opacity: .5; cursor: default; box-shadow: none; }
 .sr-action-suggestions .sr-action-suggestion:focus-visible { outline: 2px solid var(--focus, var(--sr-story-focus, Highlight)); outline-offset: 3px; }
-.sr-action-suggestions-error { margin: var(--space-2, 8px) 0 0; color: var(--danger, var(--sr-story-danger, CanvasText)); font-size: 13px; overflow-wrap: anywhere; }
 @media (hover: hover) {
   .sr-action-suggestions .sr-action-suggestion:not(:disabled):not(:active):hover {
     border-color: var(--reading-border, var(--sr-story-line, GrayText));
@@ -64,7 +63,7 @@ export default function ActionSuggestions() {
           </button>
         ))}
       </div>
-      {error && <small>{error}</small>}
+      {error && <SR.ErrorNotification message={error}/>}
     </div>
   );
 }

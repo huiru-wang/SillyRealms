@@ -97,8 +97,8 @@
 .emptyEditor{display:flex;flex:1;align-items:center;justify-content:center;flex-direction:column;gap:13px;color:var(--text-muted);padding:24px;text-align:center}
 .emptyEditor h2{font-size:17px;font-weight:500;margin:0;color:var(--text-secondary)}
 .emptyEditor p{font-size:13px;margin:0 0 10px;line-height:1.7}
-.formError{padding:12px;border:1px solid var(--danger);border-radius:var(--radius-sm);font-size:13px;line-height:1.6;color:var(--danger);background:var(--danger-bg);margin:0}
-.editorContent>.formError{margin-bottom:var(--space-3)}
+
+.editorContent>
 .dialogActions{display:flex;align-items:center;justify-content:flex-end;gap:var(--space-2);min-width:0;width:100%}
 
 .dialogHint{margin-right:auto;font-size:12px;color:var(--text-muted)}

@@ -324,8 +324,8 @@ export class WorldFileStore {
     }
   }
 
-  async publishImport(stage: ImportFileStage): Promise<void> {
-    await withWorldWrite(this.paths(stage.worldId).root, async () => {
+  async publishImport<T>(stage: ImportFileStage, commit: () => T, checkMissing?: () => void): Promise<T> {
+    return withWorldWrite(this.paths(stage.worldId).root, async () => {
       if (stage.published) throw new AppError('RESOURCE_CONFLICT');
       const staging = await this.stagingRoot();
       if (dirname(stage.root) !== staging) throw new AppError('INVALID_WORLD_DIRECTORY');
@@ -340,10 +340,39 @@ export class WorldFileStore {
       if (!parent.isDirectory() || parent.isSymbolicLink()) throw new AppError('INVALID_WORLD_DIRECTORY');
       const target = join(worlds, stage.worldId);
       const existing = await lstat(target).catch(error => { if (missing(error)) return null; throw error; });
-      if (existing) throw new AppError('RESOURCE_CONFLICT');
-      await rename(stage.root, target);
-      stage.root = target;
-      stage.published = true;
+      checkMissing?.();
+      let backup: string | undefined;
+      if (existing) {
+        if (!checkMissing) throw new AppError('RESOURCE_CONFLICT');
+        if (!existing.isDirectory() || existing.isSymbolicLink()) throw new AppError('INVALID_WORLD_DIRECTORY');
+        backup = join(staging, 'world-orphan-' + randomUUID());
+        await rename(target, backup);
+      }
+      const stagedRoot = stage.root;
+      let result: T;
+      try {
+        await rename(stagedRoot, target);
+        stage.root = target;
+        stage.published = true;
+        result = commit();
+      } catch (error) {
+        if (backup) {
+          try {
+            if (stage.published) {
+              await rename(target, stagedRoot);
+              stage.root = stagedRoot;
+              stage.published = false;
+            }
+            await rename(backup, target);
+          } catch { throw new AppError('WORLD_IMPORT_CLEANUP_FAILED'); }
+        }
+        throw error;
+      }
+      if (backup) {
+        try { await rm(backup, { recursive: true, force: true }); }
+        catch { console.warn('WORLD_IMPORT_BACKUP_CLEANUP_FAILED', { worldId: stage.worldId, backup }); }
+      }
+      return result;
     });
   }
 

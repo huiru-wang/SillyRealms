@@ -1,3 +1,4 @@
+import {ErrorNotice} from '../../app/ui';
 import { systemNodeCanDisable } from '@sillyrealms/sdk/preset-nodes';
 import { InfoHelp } from '../../components/ui/InfoHelp';
 import {useNotify} from '../../components/ui/Notifications';
@@ -69,7 +70,6 @@ export function PresetLibraryPage() {
   useEffect(()=>{if(selectedId)void store.loadDetail(selectedId);},[selectedId,store.loadDetail]);
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [error, setError] = useState<Error|string>('');
   const [dragId, setDragId] = useState<string | null>(null);
   const [drop, setDrop] = useState<DropTarget | null>(null);
   const contentRef = useRef<HTMLFormElement>(null);
@@ -87,13 +87,9 @@ export function PresetLibraryPage() {
     cancelCurrentDrag();
     const element = contentRef.current;
     if (element) element.scrollTop = positions.current.get(selectedId ?? '') ?? 0;
-    setDialog(null); setError('');
+    setDialog(null);
     return () => { if (element && selectedId) positions.current.set(selectedId, element.scrollTop); };
   }, [selectedId]);
-  useEffect(() => {
-    if (!error) return;
-    contentRef.current?.scrollTo({ top: 0, behavior: 'instant' });
-  }, [error]);
   useEffect(() => {
     const cancel = () => cancelCurrentDrag();
     window.addEventListener('blur', cancel);
@@ -112,16 +108,15 @@ export function PresetLibraryPage() {
 
   function update(patch: Partial<WebPreset>) {
     if (preset) editPreset(preset.id, current => ({ ...current, ...patch }));
-    setError('');
   }
   async function perform(fn:()=>Promise<unknown>){try{await fn();}catch(error){notify({error:error instanceof Error?error:t('operationFailed')});}}
   async function save(event: FormEvent) {
     event.preventDefault();if(!preset)return;
-    const validation=getPresetValidationError(preset);if(validation){setError(validation);return;}
-    await perform(async()=>{await savePreset(preset.id);setError('');notify({key:'presets:presetSaved'});});
+    const validation=getPresetValidationError(preset);if(validation){notify({error:validation});return;}
+    await perform(async()=>{await savePreset(preset.id);notify({key:'presets:presetSaved'});});
   }
   function select(id:string){navigate('/presets/'+encodeURIComponent(id));}
-  function create(){setError('');setDialog({kind:'createPreset'});}
+  function create(){setDialog({kind:'createPreset'});}
   function createForType(type:PresetType){void perform(async()=>{const id=await createPreset(type);setDialog(null);select(id);requestAnimationFrame(()=>nameRef.current?.select());});}
   function changeNode(id: string, transform: (node: PromptNode) => PromptNode) {
     if (preset) editPreset(preset.id, current => ({ ...current, nodes: current.nodes.map(node => node.kind !== 'context' && node.id === id ? transform(node) : node) }));
@@ -297,8 +292,8 @@ export function PresetLibraryPage() {
     <div className={styles.workspace}>
       <section className={styles.library} aria-label={t('presetLibrary')}>
         {loading&&<Loading text={t('loadingPresets')}/>}
-        {store.error&&<p role="alert">{t('sessions:narrativePreset')}: {errorMessage(store.error)}<Button size="compact" onClick={()=>store.reload()}>{t('retry')}</Button></p>}
-        {store.replyCatalog.error&&<p role="alert">{t('sessions:assistPreset')}: {errorMessage(store.replyCatalog.error)}<Button size="compact" onClick={()=>store.replyCatalog.reload()}>{t('retry')}</Button></p>}
+        {store.error&&<ErrorNotice message={t('sessions:narrativePreset')+' · '+errorMessage(store.error)} onRetry={()=>store.reload()}/>}
+        {store.replyCatalog.error&&<ErrorNotice message={t('sessions:assistPreset')+' · '+errorMessage(store.replyCatalog.error)} onRetry={()=>store.replyCatalog.reload()}/>}
         <div className={styles.presetList} data-preset-list tabIndex={0} aria-label={t('presetList')}>
           {presets.map(item => <WorkspaceItem key={item.id} to={'/presets/'+encodeURIComponent(item.id)} selected={item.id===selectedId} data-preset-item={item.id}>
             <span className={styles.itemHeading}><strong data-preset-title title={item.name}>{item.name || t('untitledPreset')}</strong>
@@ -318,8 +313,8 @@ export function PresetLibraryPage() {
 
       <section className={styles.editor} aria-label={t('presetConfiguration')}>
         {selectedId&&store.detailsLoading[selectedId]&&<Loading text={t('loadingPresetDetails')}/>}
-        {selectedId&&store.detailErrors[selectedId]&&<p role="alert">{errorMessage(store.detailErrors[selectedId])}<Button onClick={()=>void store.loadDetail(selectedId,true)}>{t('retry')}</Button></p>}
-        {preset&&store.conflicts[preset.id]&&<div role="alert"><p>{t('thisPresetChangedElsewhereYourDraftIs')}</p><Button onClick={()=>setDialog({kind:'reloadPreset'})}>{t('loadServerVersion')}</Button></div>}
+        {selectedId&&store.detailErrors[selectedId]&&<ErrorNotice message={store.detailErrors[selectedId]} onRetry={()=>void store.loadDetail(selectedId,true)}/>}
+        {preset&&store.conflicts[preset.id]&&<div><ErrorNotice message={t('thisPresetChangedElsewhereYourDraftIs')}/><Button onClick={()=>setDialog({kind:'reloadPreset'})}>{t('loadServerVersion')}</Button></div>}
         <div className={styles.editorHeader}>
           <div className={styles.editorTitle}>
             <SidebarToggle className={styles.detailToggle}/>
@@ -330,7 +325,7 @@ export function PresetLibraryPage() {
             <Menu key={preset.id} label={t('morePresetActions')} items={[
               {label:t('setAsDefault'),icon:<Star size={14}/>,disabled:preset.id===defaultPresetId,onSelect:()=>void perform(async()=>{await setDefaultPreset(preset.id);notify({key:'presets:setAsTheDefaultPreset'});})},
               {label:t('duplicatePreset'),icon:<Copy size={14}/>,onSelect:()=>void perform(async()=>select(await duplicatePreset(preset.id)))},
-              {label:t('discardChanges'),icon:<Undo2 size={14}/>,disabled:!dirty,onSelect:()=>{revertPreset(preset.id);setError('');notify({key:'presets:restoredTheSavedVersion'});}},
+              {label:t('discardChanges'),icon:<Undo2 size={14}/>,disabled:!dirty,onSelect:()=>{revertPreset(preset.id);notify({key:'presets:restoredTheSavedVersion'});}},
               {label:t('exportSavedPreset'),href:'/api/v1/presets/'+encodeURIComponent(preset.id)+'/export'},
               {label:t('deletePreset'),icon:<Trash2 size={14}/>,danger:true,separatorBefore:true,onSelect:()=>setDialog({kind:'deletePreset'})}
             ]}/>
@@ -338,7 +333,7 @@ export function PresetLibraryPage() {
           </div>}
         </div>
         {preset ? <form id={formId} key={preset.id} ref={contentRef} noValidate onSubmit={save} className={styles.editorContent} data-preset-content tabIndex={0} aria-label={t('presetConfigurationContent')}>
-          {error && <p className={styles.formError} role="alert">{errorMessage(error)}</p>}
+
           <section className={styles.formSection} aria-labelledby={formId + '-basic'} data-preset-section="basic">
             <div className={styles.sectionHeading}><h3 id={formId + '-basic'}>{t('basicInformation')}</h3></div>
             <div className={styles.basicFields}>
@@ -420,7 +415,7 @@ export function PresetLibraryPage() {
         : dialog.node.kind === 'custom' ? t('chooseAMessageRoleWriteThePrompt') : t('editThisNodeSPromptSystemVariables')}
       onRestore={dialog.kind === 'node' && dialog.node.kind !== 'custom' ? () => getDefaultPrompt(dialog.node.id,type) : undefined}
       onApply={applyPrompt} onClose={() => setDialog(null)} />}
-    {preset&&dialog?.kind==='reloadPreset'&&<Modal title={t('loadServerVersion')} onClose={()=>setDialog(null)} footer={<><Button onClick={()=>setDialog(null)}>{t('cancel')}</Button><Button variant="primary" onClick={()=>{void store.loadDetail(preset.id,true);setDialog(null);setError('');}}>{t('discardDraftAndLoad')}</Button></>}><p>{t('unsavedEditsToThisPresetWillBe')}</p></Modal>}
+    {preset&&dialog?.kind==='reloadPreset'&&<Modal title={t('loadServerVersion')} onClose={()=>setDialog(null)} footer={<><Button onClick={()=>setDialog(null)}>{t('cancel')}</Button><Button variant="primary" onClick={()=>{void store.loadDetail(preset.id,true);setDialog(null);}}>{t('discardDraftAndLoad')}</Button></>}><p>{t('unsavedEditsToThisPresetWillBe')}</p></Modal>}
     {preset && dialog?.kind === 'deletePreset'  && <Modal title={t('deletePreset')} onClose={() => setDialog(null)}
       footer={<div className={styles.dialogActions}><Button onClick={() => setDialog(null)}>{t('cancel')}</Button><Button variant="primary" intent="danger" onClick={() => {
         const remaining = presets.filter(item => item.id !== preset.id);

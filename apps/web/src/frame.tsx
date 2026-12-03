@@ -1,3 +1,5 @@
+import { ErrorNotification, ErrorReporterContext } from '../../../packages/sr-sdk/src/error-notification';
+import { NotificationProvider } from './components/ui/Notifications';
 import {receiveReadingStyle} from '@sillyrealms/sdk/reading-style-dom';
 import '../../../packages/sr-sdk/src/markdown/default.css';
 import { FrameReady } from './frame/FrameReady';
@@ -49,7 +51,7 @@ const report = (type: string, error: string, component?: string) => port?.postMe
 
 function FrameStatus({ message }: { message: string }) {
   const { t } = useTranslation('stage');
-  return <p>{t(message)}</p>;
+  return <ErrorNotification message={t(message)}/>;
 }
 class Boundary extends React.Component<{ children: React.ReactNode }, { error: boolean }> {
   state = { error: false };
@@ -60,7 +62,7 @@ class Boundary extends React.Component<{ children: React.ReactNode }, { error: b
     report('root-error', error.message);
   }
   render() {
-    return this.state.error ? <FrameStatus message="frame.pageError" /> : this.props.children;
+    return this.state.error ? null : this.props.children;
   }
 }
 function disconnect() {
@@ -145,6 +147,7 @@ function render(payload: StageRender, r: SessionRuntime, initial: FrameStartup, 
   const currentMatcher = matcher!;
   root.render(
     <I18nextProvider i18n={i18n}>
+      <ErrorReporterContext.Provider value={message => channel.postMessage({ type: 'notice-error', error: message })}>
       <SRAssetProvider baseUrl={payload.assetBaseUrl}>
         <RuntimeContext.Provider value={r}>
           <WorldContext.Provider value={world}>
@@ -173,6 +176,7 @@ function render(payload: StageRender, r: SessionRuntime, initial: FrameStartup, 
           </WorldContext.Provider>
         </RuntimeContext.Provider>
       </SRAssetProvider>
+      </ErrorReporterContext.Provider>
     </I18nextProvider>
   );
 }
@@ -180,7 +184,7 @@ function render(payload: StageRender, r: SessionRuntime, initial: FrameStartup, 
 if (!hostOrigin || !nonce || window.parent === window) {
   root.render(
     <I18nextProvider i18n={i18n}>
-      <FrameStatus message="frame.notConnected" />
+      <NotificationProvider><FrameStatus message="frame.notConnected" /></NotificationProvider>
     </I18nextProvider>
   );
 }

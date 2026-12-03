@@ -1,12 +1,11 @@
+import {Modal} from '../../components/ui/Modal';
 import {ActionSuggestionsField} from './ActionSuggestionsField';
 import {useTranslation} from 'react-i18next';
 import {i18n} from '../../i18n/instance.ts';
-import {Button,IconButton} from '../../components/ui/Button';
+import {Button} from '../../components/ui/Button';
 import {Input,Textarea} from '../../components/ui/Field';
 import {SelectField} from '../../components/ui/SelectField';
 import {Range} from '../../components/ui/Range';
-import React,{useEffect,useRef} from 'react';
-import {X} from 'lucide-react';
 
 type Option={id:string;name:string;modelId?:string};
 type Props={
@@ -16,26 +15,16 @@ type Props={
   narrativeLabel:string;replyLabel:string;
   title:string;preset:string;model:string;
   presets:Option[];models:Option[];
-  fontSize:number;saving:boolean;error:string;disabled:boolean;canSave:boolean;
+  fontSize:number;saving:boolean;disabled:boolean;canSave:boolean;
   onTitleChange:(value:string)=>void;onPresetChange:(value:string)=>void;onModelChange:(value:string)=>void;
   onFontSizeChange:(value:number)=>void;onCancel:()=>void;onSave:()=>void;
 };
 export function SessionSettingsDialog(props:Props){
   useTranslation();
-  const dialog=useRef<HTMLDialogElement>(null);
-  useEffect(()=>{
-    const element=dialog.current;
-    if(!element)return;
-    element.showModal();
-    return()=>{if(element.open)element.close();};
-  },[]);
-  return <dialog ref={dialog} className="host-settings-dialog" aria-labelledby="host-settings-title"
-    onCancel={event=>{event.preventDefault();props.onCancel();}}
-    onClick={event=>{if(event.target===event.currentTarget)props.onCancel();}}>
-    <header className="host-settings-dialog-header">
-      <div><span className="host-settings-eyebrow">SESSION</span><h2 id="host-settings-title">{i18n.t("sessions:settings")}</h2></div>
-      <IconButton aria-label={i18n.t("sessions:closeSettings")} onClick={props.onCancel}><X size={17}/></IconButton>
-    </header>
+  return <Modal title={i18n.t("sessions:settings")} onClose={props.onCancel} onBeforeClose={()=>!props.saving} footer={<>
+      <Button type="button" variant="secondary" onClick={props.onCancel}>{i18n.t("common:cancel")}</Button>
+      <Button type="button" variant="primary" disabled={!props.canSave} onClick={props.onSave}>{props.saving?i18n.t("sessions:saving"):i18n.t("sessions:saveSettings")}</Button>
+    </>}>
     <div className="host-settings-fields">
       <ActionSuggestionsField checked={props.actionSuggestions} onChange={props.onActionSuggestions} disabled={props.disabled}/>
       <label>{i18n.t("sessions:title")}<Input value={props.title} onChange={event=>props.onTitleChange(event.target.value)} maxLength={120} disabled={props.disabled}/></label>
@@ -54,10 +43,5 @@ export function SessionSettingsDialog(props:Props){
         aria-valuetext={props.fontSize+" " + i18n.t("sessions:pixels")}/>
       <span className="host-reading-preview" style={{fontSize:props.fontSize+'px'}}>{i18n.t("sessions:fontPreview")}</span>
     </section>
-    {props.error&&<p className="host-settings-error" role="alert">{props.error}</p>}
-    <footer className="host-settings-dialog-footer">
-      <Button type="button" variant="secondary" onClick={props.onCancel}>{i18n.t("common:cancel")}</Button>
-      <Button type="button" variant="primary" disabled={!props.canSave} onClick={props.onSave}>{props.saving?i18n.t("sessions:saving"):i18n.t("sessions:saveSettings")}</Button>
-    </footer>
-  </dialog>;
+  </Modal>;
 }

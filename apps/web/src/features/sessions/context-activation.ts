@@ -30,17 +30,17 @@ export async function readContextActivation(
 }
 
 export function conditionLines(rule: ActivationCondition, t: (key: string) => string, locale: string) {
-  const lines: string[] = [];
+  const lines: { label: string; detail?: string }[] = [];
   const format = (words: string[], all = false) =>
     new Intl.ListFormat(locale, { type: all ? 'conjunction' : 'disjunction' }).format(words);
-  if (rule.enabled === false) lines.push(t('worlds:disabled'));
+  if (rule.enabled === false) lines.push({ label: t('worlds:disabled') });
   if (rule.mode === 'on_mention') {
     const label = t(rule.keywordLogic === 'all' ? 'activationAll' : 'activationAny');
-    lines.push(label + ' ' + format(rule.keywords ?? [], rule.keywordLogic === 'all'));
-    if (rule.excludeKeywords?.length) lines.push(t('activationExclude') + ' ' + format(rule.excludeKeywords));
+    lines.push({ label, detail: format(rule.keywords ?? [], rule.keywordLogic === 'all') });
+    if (rule.excludeKeywords?.length) lines.push({ label: t('activationExclude'), detail: format(rule.excludeKeywords) });
   } else if (rule.mode === 'never' || !rule.when) {
-    lines.push(t(rule.mode === 'never' ? 'worlds:never' : 'worlds:always'));
+    lines.push({ label: t(rule.mode === 'never' ? 'worlds:never' : 'worlds:always') });
   }
-  if (rule.when) lines.push(rule.when);
+  if (rule.when) lines.push({ label: t('worlds:originalExpression'), detail: rule.when });
   return lines;
 }

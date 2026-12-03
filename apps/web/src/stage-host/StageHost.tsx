@@ -104,6 +104,10 @@ export function StageHost(props: Props) {
           return;
         }
         if (!ready) return;
+        if (data.type === 'notice-error' || data.type === 'message-error') {
+          if (typeof data.error === 'string' && data.error) notify({error: data.error.slice(0, 2048)});
+          return;
+        }
         if (data.type === 'mounted') {
           clearTimeout(timer);
           latest.current.onReadyChange(true);

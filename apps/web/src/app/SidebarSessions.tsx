@@ -1,3 +1,4 @@
+import {ErrorNotice} from './ui';
 import {useState} from 'react';
 import {NavLink} from 'react-router-dom';
 import {useTranslation} from 'react-i18next';
@@ -67,7 +68,7 @@ export function SidebarSessions() {
         </div>}
       </div>;
     })}
-    {groups.error && <Button size="compact" onClick={() => groups.page ? void groups.more() : groups.reload()}>{t('retry')}</Button>}
+    {groups.error && <ErrorNotice message={groups.error} onRetry={() => groups.page ? void groups.more() : groups.reload()}/>}
     {!groups.error && groups.page?.hasMore && <Button size="compact" disabled={groups.loading} onClick={() => void groups.more()}>{t('loadMore')}</Button>}
     {action && <SessionActionDialog action={action} onClose={() => setAction(null)}/>}
   </section>;

@@ -2,15 +2,24 @@
 .group{flex:none;width:100%;justify-content:flex-start}
 .group :global(.sr-button-label){width:100%}
 .groupLabel{display:flex;align-items:center;gap:var(--space-2);font-weight:var(--weight-strong)}
-.groupLabel svg:last-child{margin-inline-start:auto}
+.groupLabel[data-group="lorebook"]{color:var(--accent)}
+.groupLabel[data-group="characters"]{color:var(--info)}
+.groupLabel svg:last-child{margin-inline-start:auto;color:var(--text-muted)}
 .groupLabel small,.scroll code,.scroll small{color:var(--text-muted);font-size:var(--font-12)}
-.scroll{min-height:min(3rem,8dvh);overflow:auto;overscroll-behavior:contain;padding:0 var(--space-2);scrollbar-gutter:stable;overflow-wrap:anywhere}
+.scroll{min-height:min(3rem,8dvh);overflow:auto;overscroll-behavior:contain;padding-inline:var(--space-2) var(--space-5);scrollbar-gutter:stable;overflow-wrap:anywhere}
 .scroll p{margin:var(--space-2) 0}
 .scroll ul{margin:0;padding:0;list-style:none}
 .scroll li{padding:var(--space-2) 0}
 .scroll code{display:block}
-.entries li{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:var(--space-3);border-bottom:1px solid var(--stroke)}
-.entries small{text-align:end;white-space:pre-wrap}
+.entries li{
+  display:grid;grid-auto-flow:column;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  grid-template-rows:minmax(calc(1.5 * var(--font-12) + 2 * var(--space-1)),auto) 1.6em;
+  align-items:center;column-gap:var(--space-3);row-gap:var(--space-1);border-bottom:1px solid var(--stroke)
+}
+.entries li>*,.mechanism :global(.sr-badge){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mechanism,.conditionDetail{text-align:end}
+.mechanism :global(.sr-badge){display:inline-block;max-width:100%;box-sizing:border-box;vertical-align:middle}
+.conditionDetail{color:var(--text-secondary)}
 .people{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 var(--space-2)}
 .people li{display:flex;gap:var(--space-2);align-items:center;min-width:0}
 .avatar{position:relative;flex:none;display:grid;place-items:center;width:var(--control-height);height:var(--control-height);border-radius:50%;overflow:hidden;background:var(--surface-hover)}

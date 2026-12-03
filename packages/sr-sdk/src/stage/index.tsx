@@ -1,3 +1,4 @@
+import { ErrorNotification } from '../error-notification.js';
 import { MessageContent } from '../message-content.js';
 import { WorldDocumentRenderer } from './document.js';
 export {
@@ -41,4 +42,4 @@ export type {
   WriteResult,
 } from '../stage-contract.js';
 export { compileVN, type VNScene, type VNPlayerElement, type VNPlayerOptions } from '../vn/index.js';
-export const SR = Object.freeze({ MessageBody: MessageContent, Document: WorldDocumentRenderer });
+export const SR = Object.freeze({ ErrorNotification, MessageBody: MessageContent, Document: WorldDocumentRenderer });

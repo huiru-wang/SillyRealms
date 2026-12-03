@@ -1,3 +1,4 @@
+import {ErrorNotification} from '../error-notification.js';
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {localizeDocumentTasks,renderWorldDocument} from './render.js';
@@ -69,7 +70,7 @@ export function WorldDocumentRenderer({content,title,presentation='isolated',den
     update();element?.addEventListener('load',update);
     return()=>element?.removeEventListener('load',update);
   },[rendered,presentation,t,i18n]);
-  const assetNotice=rendered.assetErrors.length>0?<p role="status" style={{fontSize:'0.8rem',opacity:0.75}} title={rendered.assetErrors.join('; ')}>{t('document.invalidAsset')}</p>:null;
+  const assetNotice=rendered.assetErrors.length>0?<ErrorNotification message={t('document.invalidAsset')+' · '+rendered.assetErrors.join('；')}/>:null;
   if(presentation==='inline')return <>{assetNotice}{rendered.css&&<style>{rendered.css}</style>}<div ref={inline} data-sr-reading-root="" className={`sr-rich sr-markdown ${className}`} data-density={density} dangerouslySetInnerHTML={{__html:rendered.html}}/></>;
-  return <>{assetNotice}{showStyleWarning&&rendered.removedStyles&&<p role="status" style={{fontSize:"0.8rem",opacity:0.75}}>{t('document.stylesHidden')}</p>}<iframe ref={frame} title={title??t('document.title')} className={`character-document ${className}`} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcDoc={srcDoc} style={{display:'block',width:'100%',border:0}}/></>;
+  return <>{assetNotice}{showStyleWarning&&rendered.removedStyles&&<ErrorNotification message={t('document.stylesHidden')}/>}<iframe ref={frame} title={title??t('document.title')} className={`character-document ${className}`} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcDoc={srcDoc} style={{display:'block',width:'100%',border:0}}/></>;
 }

@@ -1,4 +1,4 @@
-import {errorMessage} from '../../i18n/errors.ts';
+import {useNotify} from '../../components/ui/Notifications';
 import {i18n} from '../../i18n/instance.ts';
 import {useTranslation} from 'react-i18next';
 import {Input,Textarea} from '../../components/ui/Field';
@@ -25,6 +25,7 @@ type Props = {
 
 export function PromptEditorDialog({title, initialValue, metadata = false, replyAssist = false, description, nodeId, onRestore, onApply, onClose}: Props) {
   const {t} = useTranslation('presets');
+  const notify=useNotify();
   const textVariables = [
     ['system.language', t('presets:applicationLanguage')],
     ['user.name', t('currentUserCharacterName')],
@@ -39,7 +40,6 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
   ] as const;
   const [value, setValue] = useState(initialValue);
   const [discard, setDiscard] = useState(false);
-  const [error, setError] = useState<Error|string>('');
   const [restoring, setRestoring] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const alive = useRef(true);
@@ -65,12 +65,12 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
   const cancel = () => {if (requestClose()) onClose();};
   async function restore() {
     if (!onRestore || restoring) return;
-    setRestoring(true); setError('');
+    setRestoring(true);
     try {
       const prompt = await onRestore();
       if (alive.current) {setValue(current => ({...current, prompt})); setDiscard(false);}
     } catch (reason) {
-      if (alive.current) setError(reason instanceof Error?reason: t('couldNotLoadTheDefaultPromptTry'));
+      if (alive.current) notify({error:reason instanceof Error?reason:t('couldNotLoadTheDefaultPromptTry')});
     } finally {
       if (alive.current) setRestoring(false);
     }
@@ -80,13 +80,13 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
     if (!input) return;
     const start = input.selectionStart, end = input.selectionEnd, token = '<%- ' + name + ' %>';
     setValue(current => ({...current, prompt: current.prompt.slice(0, start) + token + current.prompt.slice(end)}));
-    setDiscard(false); setError('');
+    setDiscard(false);
     requestAnimationFrame(() => {input.focus(); input.setSelectionRange(start + token.length, start + token.length);});
   }
   function apply(event: FormEvent) {
     event.preventDefault();
     if (restoring) return;
-    if (metadata && !value.name.trim()) {setError(t('enterANodeName')); return;}
+    if (metadata && !value.name.trim()) {notify({error:t('enterANodeName')}); return;}
     onApply({...value, name: value.name.trim()});
     onClose();
   }
@@ -107,17 +107,17 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
         <p className={styles.dialogDescription}>{description}</p>
         {onRestore && <Button size="compact" type="button" disabled={restoring} onClick={() => void restore()}>{restoring ? t('restoring') : t('restoreDefaultPrompt')}</Button>}
       </div>
-      {error && <p className={styles.formError} role="alert">{errorMessage(error)}</p>}
+
       {metadata && <div className={styles.nodeFields}>
         <label className={styles.field}>{t('nodeName')}<Input aria-label={t('nodeName')} required maxLength={80} value={value.name}
-            onChange={event => {setValue({...value, name: event.target.value}); setDiscard(false); setError('');}}/>
+            onChange={event => {setValue({...value, name: event.target.value}); setDiscard(false); }}/>
         </label>
         <SelectField fieldClassName={styles.field} label={t('messageRole')} value={value.role}
             onChange={event => setValue({...value, role: event.target.value as PresetRole})}>
             <option value="system">System</option><option value="user">User</option><option value="assistant">Assistant</option>
           </SelectField>
       </div>}
-      <label className={styles.field}>{t('promptText')}<Textarea ref={inputRef} className={styles.promptInput} aria-label={t('promptText')} rows={14} disabled={restoring}
+      <label className={styles.field}>{t('promptText')}<Textarea ref={inputRef} className={styles.promptInput} aria-label={t('promptText')} rows={12} disabled={restoring}
           placeholder={t('writeYourPromptHere')} value={value.prompt}
           onChange={event => {setValue({...value, prompt: event.target.value}); setDiscard(false);}}
           onKeyDown={event => {

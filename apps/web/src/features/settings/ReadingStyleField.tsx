@@ -45,6 +45,6 @@ export function ReadingStyleField() {
       {catalog.items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
     </SelectField>
     {error != null && <ErrorNotice message={error} onRetry={()=>setReload(n=>n+1)}/>}
-    {catalog.invalid.map(item=><div key={item.file} className={styles.mosaicNotice}><ErrorNotice message={item.file+' · '+item.reason}/></div>)}
+    {catalog.invalid.map(item=><ErrorNotice key={item.file} message={item.file+' · '+item.reason}/>)}
   </>;
 }

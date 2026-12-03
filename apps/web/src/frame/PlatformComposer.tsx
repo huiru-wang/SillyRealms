@@ -1,5 +1,6 @@
+import { ErrorReporterContext } from '../../../../packages/sr-sdk/src/error-notification';
 import { ArrowDown, ChevronDown, ChevronUp, Eye, EyeClosed, Send, Square, ToggleLeft, ToggleRight } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RoleplayComposer } from '../features/sessions/composer/RoleplayComposer';
 import { ComposerMoreMenu } from '../features/sessions/ComposerMoreMenu';
@@ -16,25 +17,16 @@ function CapsuleIcon({ pressed, toggleIcon }: Pick<ComposerButton, 'pressed' | '
 }
 
 export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const report = useContext(ErrorReporterContext)!;
   useSyncExternalStore(r.watch, r.version);
   const [expanded, expand] = useState(true),
-    [pending, setPending] = useState(false),
-    [error, setError] = useState('');
+    [pending, setPending] = useState(false);
   const lock = useRef(false),
     editor = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
   const draft = r.draft;
   useLayoutEffect(() => { expand(true); }, [draft]);
-  const assistRequest = useRef<string | null>(null);
-  useEffect(() => r.events.subscribe(['reply_assist.stopped', 'reply_assist.completed'], event => {
-    if (event.data.requestId !== assistRequest.current) return;
-    assistRequest.current = null;
-    if (event.event === 'reply_assist.stopped' && event.data.stop_reason !== 'cancelled') {
-      const reason = event.data.stop_reason;
-      setError(i18n.exists('stage:notices.' + reason) ? 'stage:notices.' + reason : reason);
-    }
-  }), [r, i18n]);
   useLayoutEffect(() => {
     const element = overlay.current;
     const shell = element?.parentElement;
@@ -59,11 +51,10 @@ export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
     if (lock.current) return;
     lock.current = true;
     setPending(true);
-    setError('');
     try {
       await fn();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      report(reason instanceof Error ? reason.message : String(reason));
     } finally {
       lock.current = false;
       setPending(false);
@@ -79,19 +70,11 @@ export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
     });
   }
   function assist() {
-    if (r.assistId) return setError('errors:codes.REPLY_ASSIST_ALREADY_ACTIVE');
-    if (lock.current) return setError('sessions:composerRequestPending');
-    if (!r.connected) return setError('stage:bridge.notConnected');
+    if (r.assistId) return report('errors:codes.REPLY_ASSIST_ALREADY_ACTIVE');
+    if (lock.current) return report('sessions:composerRequestPending');
+    if (!r.connected) return report('stage:bridge.notConnected');
     const requestId = randomId();
-    assistRequest.current = requestId;
-    void act(async () => {
-      try {
-        await r.startAssist(requestId);
-      } catch (reason) {
-        assistRequest.current = null;
-        throw reason;
-      }
-    });
+    void act(() => r.startAssist(requestId));
   }
   function stop() {
     if (r.assistId) return r.command('assist.stop', { requestId: r.assistId });
@@ -101,11 +84,6 @@ export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
   const jumpToLatest = [...r.jumpToLatestActions].at(-1);
   return (
     <div ref={overlay} className="frame-composer">
-      {error && (
-        <div role="alert">
-          {t(i18n.exists('errors:codes.' + error) ? 'errors:codes.' + error : error, { defaultValue: error })} <button onClick={() => setError('')}>×</button>
-        </div>
-      )}
       {(buttons.length > 0 || jumpToLatest) && (
         <div className="frame-composer-toolbar">
           {buttons.length > 0 && (
@@ -119,7 +97,7 @@ export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
                     onClick={() => {
                       void Promise.resolve()
                         .then(() => b.onClick())
-                        .catch((e) => setError(String(e)));
+                        .catch((e) => report(e instanceof Error ? e.message : String(e)));
                     }}
                   >
                     <CapsuleIcon pressed={b.pressed} toggleIcon={b.toggleIcon} />

@@ -1,5 +1,6 @@
 import {useNotify} from '../../components/ui/Notifications';
-import {errorKey,errorMessage} from '../../i18n/errors.ts';
+import {ErrorNotice} from '../../app/ui';
+import {errorKey} from '../../i18n/errors.ts';
 import {useTranslation} from 'react-i18next';
 import {i18n} from '../../i18n/instance.ts';
 import {useRef,useState} from 'react';
@@ -24,7 +25,7 @@ export function SessionConfiguration(props:Props){
   const [actionSuggestions,setActionSuggestions]=useState(config.actionSuggestions);
   const [goal,setGoal]=useState(config.replyAssistGoal);
   const [title,setTitle]=useState(session.title??''),[preset,setPreset]=useState(config.narrativePresetId),[model,setModel]=useState(config.apiModelConfigId??'');
-  const [font,setFont]=useState(config.fontSize),[saving,setSaving]=useState(false),[error,setError]=useState('');
+  const [font,setFont]=useState(config.fontSize),[saving,setSaving]=useState(false);
   const pending=useRef(false);
   const save=async()=>{
     if(pending.current)return;
@@ -38,9 +39,9 @@ export function SessionConfiguration(props:Props){
     if((model||null)!==config.apiModelConfigId)changes.apiModelConfigId=model||null;
     if(font!==config.fontSize)changes.fontSize=font;
     if(Object.keys(changes).length)patch.runtimeConfig=changes;
-    if(Object.keys(patch).length&&props.disabled){setError('sessions:waitToConfigure');return;}
-    if(!preset){setError('sessions:choosePreset');return;}
-    pending.current=true;setSaving(true);setError('');
+    if(Object.keys(patch).length&&props.disabled){notify({error:'sessions:waitToConfigure'});return;}
+    if(!preset){notify({error:'sessions:choosePreset'});return;}
+    pending.current=true;setSaving(true);
     try{
       if(Object.keys(patch).length){const updated=await updateSession(session.id,patch);props.onSaved(updated);refreshSessions();}
       props.onClose();
@@ -55,13 +56,18 @@ export function SessionConfiguration(props:Props){
   }
   const modelOptions=(models.page?.items??[]).map(item=>({id:item.id,name:item.name,modelId:item.modelId}));
   if(config.apiModelConfigId&&!modelOptions.some(item=>item.id===config.apiModelConfigId))modelOptions.unshift({id:config.apiModelConfigId,name:i18n.t("sessions:currentModel"),modelId:''});
-  return <SessionSettingsDialog actionSuggestions={actionSuggestions} onActionSuggestions={setActionSuggestions} goal={goal} onGoalChange={setGoal} title={title} preset={preset} model={model} presets={presetOptions} models={modelOptions}
+  return <>
+    {presets.error&&<ErrorNotice message={presets.error}/>}
+    {presets.replyCatalog.error&&<ErrorNotice message={presets.replyCatalog.error}/>}
+    {models.error&&<ErrorNotice message={models.error}/>}
+    <SessionSettingsDialog actionSuggestions={actionSuggestions} onActionSuggestions={setActionSuggestions} goal={goal} onGoalChange={setGoal} title={title} preset={preset} model={model} presets={presetOptions} models={modelOptions}
     narrativeLabel={presetLabel('narrativePreset',presets.presets.find(item=>item.id===preset))}
     replyLabel={presetLabel('assistPreset',presets.replyPresets.find(item=>item.id===(replyPreset??presets.replyDefaultId)))}
     replyPreset={replyPreset} replyPresets={replyOptions} onReplyPresetChange={setReplyPreset}
-    fontSize={font} saving={saving} error={errorMessage(error||presets.error||presets.replyCatalog.error||models.error)} disabled={saving||props.disabled} canSave={!saving&&!props.disabled&&!!preset}
+    fontSize={font} saving={saving} disabled={saving||props.disabled} canSave={!saving&&!props.disabled&&!!preset}
     onTitleChange={setTitle} onPresetChange={setPreset} onModelChange={setModel}
     onFontSizeChange={value=>{setFont(value);props.onFontSize(value);}}
     onCancel={()=>{if(pending.current)return;props.onClose();}}
-    onSave={()=>void save()}/>;
+    onSave={()=>void save()}/>
+  </>;
 }

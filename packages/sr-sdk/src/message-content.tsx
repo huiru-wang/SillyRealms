@@ -1,4 +1,5 @@
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {ErrorNotification} from './error-notification.js';
 import {createPortal} from 'react-dom';
 import {parseRoleplay} from '@sillyrealms/roleplay';
 import {localizeDocumentTasks,renderWorldDocument} from './world-document/render.js';
@@ -20,7 +21,7 @@ function substitute(template:string,match:MessageMatch){
 function escapeHtml(text:string){return text.replace(/[&<>]/g,char=>char==='&'?'&amp;':char==='<'?'&lt;':'&gt;');}
 class ComponentBoundary extends React.Component<{children:React.ReactNode;fallback:string;notice:string},{failed:boolean}>{
   state={failed:false};static getDerivedStateFromError(){return {failed:true};}
-  render(){return this.state.failed?<span>{this.props.fallback} <small role="status">{this.props.notice}</small></span>:this.props.children;}
+  render(){return this.state.failed?<span>{this.props.fallback} <ErrorNotification message={this.props.notice}/></span>:this.props.children;}
 }
 export const MessageContent = React.memo(function MessageContent({message,runId,styleByRole=false}:{styleByRole?:boolean;message:Pick<StageMessage, 'id' | 'role' | 'content'>;runId:string}){
   const config=useStoryConfiguration();
@@ -98,7 +99,7 @@ export const MessageContent = React.memo(function MessageContent({message,runId,
     setTargets(Array.from(container.querySelectorAll('[data-sr-slot]')));
   },[rendered]);
   useLayoutEffect(()=>{if(ref.current)localizeDocumentTasks(ref.current,'已完成','未完成');},[rendered]);
-  return <div className="sr-rich"><div className="sr-markdown sr-message-markdown" data-sr-reading-root="" data-md-role={styleByRole ? message.role : undefined} ref={ref}/>{rendered.css&&<style>{rendered.css}</style>}{rendered.assetErrors.length>0&&<small role="status" title={rendered.assetErrors.join('; ')}>{'资源无效'}</small>}{rendered.instructions.length>0&&<div className="sr-rp-instruction-panel"><span>{'指令'}</span>{rendered.instructions.map((text,index)=><p key={index}>{text}</p>)}</div>}{failed&&<small role="status">{'匹配失败'}</small>}{(warning||rendered.structuralWarning)&&<small role="status">{'规则无效'}</small>}{rendered.missingComponent&&<small role="status">{'组件缺失'}</small>}{rendered.portals.map(portal=>{
+  return <div className="sr-rich"><div className="sr-markdown sr-message-markdown" data-sr-reading-root="" data-md-role={styleByRole ? message.role : undefined} ref={ref}/>{rendered.css&&<style>{rendered.css}</style>}{rendered.assetErrors.length>0&&<ErrorNotification message={'资源无效 · '+rendered.assetErrors.join('；')}/>}{rendered.instructions.length>0&&<div className="sr-rp-instruction-panel"><span>{'指令'}</span>{rendered.instructions.map((text,index)=><p key={index}>{text}</p>)}</div>}{failed&&<ErrorNotification message="匹配失败"/>}{(warning||rendered.structuralWarning)&&<ErrorNotification message="规则无效"/>}{rendered.missingComponent&&<ErrorNotification message="组件缺失"/>}{rendered.portals.map(portal=>{
     const target=targets.find(node=>node.getAttribute('data-sr-slot')===portal.key);if(!target)return null;
     const Component=portal.component;return createPortal(<ComponentBoundary fallback={portal.props.match} notice={'组件错误'}><Component {...portal.props}/></ComponentBoundary>,target,portal.key);
   })}</div>;

@@ -1,3 +1,5 @@
+import {Component, type ReactNode} from 'react';
+import {ErrorNotice} from './ui';
 import {NotificationProvider} from '../components/ui/Notifications';
 import {Navigate,Route,Routes} from 'react-router-dom';
 import {WorldLibraryPage} from '../features/worlds/WorldLibraryPage';
@@ -10,8 +12,17 @@ import {ManagementProvider} from './ManagementData';
 import {PresetProvider} from '../features/presets/PresetStore';
 import {PresetLibraryPage} from '../features/presets/PresetLibraryPage';
 import {SessionDetailPage,SessionListPage} from '../features/sessions/Sessions';
+class AppErrorBoundary extends Component<{children: ReactNode}, {failure: {reason: unknown} | null}> {
+  state: {failure: {reason: unknown} | null} = {failure: null};
+  static getDerivedStateFromError(reason: unknown) { return {failure: {reason}}; }
+  render() {
+    if (this.state.failure) return <ErrorNotice message={this.state.failure.reason} onRetry={()=>location.reload()}/>;
+    return this.props.children;
+  }
+}
+
 export default function App(){
-  return <NotificationProvider><ManagementProvider><PresetProvider><Routes>
+  return <NotificationProvider><AppErrorBoundary><ManagementProvider><PresetProvider><Routes>
     <Route element={<AppShell/>}>
       <Route path="/" element={<Navigate to="/presets" replace/>}/>
       <Route path="/worlds" element={<WorldLibraryPage/>}/><Route path="/worlds/:worldId" element={<WorldDetailPage/>}/>
@@ -22,5 +33,5 @@ export default function App(){
       <Route path="/settings" element={<SettingsPage/>}/>
       <Route path="*" element={<Navigate to="/presets" replace/>}/>
     </Route>
-  </Routes></PresetProvider></ManagementProvider></NotificationProvider>;
+  </Routes></PresetProvider></ManagementProvider></AppErrorBoundary></NotificationProvider>;
 }

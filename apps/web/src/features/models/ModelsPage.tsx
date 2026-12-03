@@ -34,7 +34,7 @@ export function ModelsPage(){
  const selectedId=modelId??configs.page?.items[0]?.id;
  const detail=useResource<{item:ModelConfig}>(selectedId?'v1/api-model-configs/'+encodeURIComponent(selectedId):null,modelsRevision);
  const selected=detail.value?.item;
- const [draft,setDraft]=useState<ModelDraft|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState<Error|string>('');
+ const [draft,setDraft]=useState<ModelDraft|null>(null),[busy,setBusy]=useState(false);
  const [deleting,setDeleting]=useState<ModelConfig|null>(null);
  const pending=useRef(false);
  const items=configs.page?.items??[],defaultId=settings.value?.item.defaultApiModelConfigId;
@@ -48,9 +48,9 @@ export function ModelsPage(){
   :null;
 
  const persist=async()=>{
-  if(!draft||pending.current)return;setError('');
+  if(!draft||pending.current)return;
   const validation=modelDraftError(draft,catalog.value?.items??null);
-  if(validation){setError(validation);return;}
+  if(validation){notify({error:validation});return;}
   pending.current=true;setBusy(true);
   try{
    const body={name:connectionName(draft,draftModel),providerId:draft.providerId,modelId:draft.modelId,...(draft.apiKey.trim()?{apiKey:draft.apiKey.trim()}:{})};
@@ -60,25 +60,25 @@ export function ModelsPage(){
   finally{pending.current=false;setBusy(false);}
  };
  const selectDefault=async(id:string)=>{
-  if(pending.current)return;pending.current=true;setBusy(true);setError('');
+  if(pending.current)return;pending.current=true;setBusy(true);
   try{await saveSettings({defaultApiModelConfigId:id});notify({key:'models:setAsTheApplicationDefaultModel'});}
   catch(reason){notify({error:reason instanceof Error?reason:t('couldNotSave')});}
   finally{pending.current=false;setBusy(false);}
  };
  const remove=async()=>{
-  if(!deleting||pending.current)return;pending.current=true;setBusy(true);setError('');
+  if(!deleting||pending.current)return;pending.current=true;setBusy(true);
   try{await api('v1/api-model-configs/'+encodeURIComponent(deleting.id),{method:'DELETE'});setDeleting(null);refreshModels();navigate('/models');notify({key:'models:modelConfigurationAndCredentialsDeleted'});}
   catch(reason){notify({error:reason instanceof Error?reason:t('couldNotDelete')});if(reason instanceof ApiError&&reason.errorCode==='CREDENTIAL_DELETE_FAILED')refreshModels();}
   finally{pending.current=false;setBusy(false);}
  };
- const openCreate=()=>{setError('');setDraft(modelDraft());};
+ const openCreate=()=>{setDraft(modelDraft());};
  return <section className={styles.page} data-model-workspace data-detail={!!modelId}>
   <PageHeader title={t('models:pageTitle')} actions={<Button variant="primary" icon={<Plus size={17}/>} disabled={busy} onClick={openCreate}>{t('addModel')}</Button>}/>
   <div className={styles.workspace}>
    <section className={styles.library} aria-label={t('modelConfigurationList')}>
     {configs.error&&<ErrorNotice message={configs.error} onRetry={()=>configs.page?void configs.more():configs.reload()}/>}
     {!configs.page&&configs.loading?<Loading text={t('loadingModelConfigurations')}/>:<div className={styles.list} data-model-list>
-     {items.map(item=><WorkspaceItem key={item.id} to={'/models/'+encodeURIComponent(item.id)} data-model-item={item.id} selected={selectedId===item.id} onClick={()=>{setError('');}}>
+     {items.map(item=><WorkspaceItem key={item.id} to={'/models/'+encodeURIComponent(item.id)} data-model-item={item.id} selected={selectedId===item.id}>
       <span className={styles.itemHeading}><strong title={item.name}>{item.name}</strong>{defaultId===item.id&&<span className={styles.defaultLabel}>{t('default')}</span>}</span>
       <span className={styles.itemMeta}>{item.providerId} / {item.modelId}</span>
       <ModelTags tags={item.taskTags}/>
@@ -100,8 +100,8 @@ export function ModelsPage(){
       <div className={styles.detailActions} role="group" aria-label={t('modelConfigurationActions')}>
        <ModelConnectionTest key={selected.id+":"+selected.updatedAt+":"+selected.credentialStatus} model={selected} disabled={busy||!!draft}/>
        <Button size="compact" icon={defaultId===selected.id?<Check size={16}/>:<Star size={16}/>} disabled={busy||!settings.value||defaultId===selected.id} aria-label={defaultId===selected.id?t('currentDefaultModel'):t('setAsDefaultModel')} title={defaultId===selected.id?t('currentApplicationDefaultModel'):t('useAsTheApplicationDefaultForWorlds')} onClick={()=>void selectDefault(selected.id)}>{defaultId===selected.id?t('currentDefault'):t('default')}</Button>
-       <IconButton size="compact" icon={<Settings2 size={16}/>} aria-label={t('editModelConfiguration')} title={t('editModelConfiguration')} disabled={busy} onClick={()=>{setError('');setDraft(modelDraft(selected));}}/>
-       <IconButton size="compact" intent="danger" icon={<Trash2 size={16}/>} aria-label={t('deleteModelConfiguration')} title={t('deleteModelConfiguration')} disabled={busy} onClick={()=>{setError('');setDeleting(selected);}}/>
+       <IconButton size="compact" icon={<Settings2 size={16}/>} aria-label={t('editModelConfiguration')} title={t('editModelConfiguration')} disabled={busy} onClick={()=>{setDraft(modelDraft(selected));}}/>
+       <IconButton size="compact" intent="danger" icon={<Trash2 size={16}/>} aria-label={t('deleteModelConfiguration')} title={t('deleteModelConfiguration')} disabled={busy} onClick={()=>{setDeleting(selected);}}/>
       </div>
      </header>
      <div className={styles.detailBody}>
@@ -121,16 +121,16 @@ export function ModelsPage(){
    </section>
   </div>
   {draft&&<Modal title={draft.id?t('editModelConnection'):t('addModelConnection')} onBeforeClose={()=>!pending.current} onClose={()=>setDraft(null)} footer={<><Button disabled={busy} onClick={()=>setDraft(null)}>{t('cancel')}</Button><Button variant="primary" loading={busy} disabled={!keepsSavedSelection(draft)&&!draftModel} onClick={()=>void persist()}>{t('saveModel')}</Button></>}>
-   {error&&<ErrorNotice message={error}/>}
+
    <div className="editor-form">
     <div className={styles.catalogFields}>
      {catalogStatus}
-     <SelectField label={t('provider')} searchable disabled={busy||catalog.loading||!providers.length} value={draft.providerId} onChange={event=>{const providerId=event.target.value;setError('');setDraft(current=>current?changeProvider(current,providerId):null);}}>
+     <SelectField label={t('provider')} searchable disabled={busy||catalog.loading||!providers.length} value={draft.providerId} onChange={event=>{const providerId=event.target.value;setDraft(current=>current?changeProvider(current,providerId):null);}}>
       <option value="">{t('selectAProvider')}</option>
       {draft.providerId&&!draftProvider&&<option value={draft.providerId} disabled>{draft.providerId} ({catalog.value?t('notInCatalog'):t('saved')})</option>}
       {providers.map(provider=><option key={provider.providerId} value={provider.providerId}>{provider.name===provider.providerId?provider.name:provider.name+' · '+provider.providerId}</option>)}
      </SelectField>
-     <SelectField label={t('model')} searchable disabled={busy||catalog.loading||!draftProvider?.models.length} value={draft.modelId} onChange={event=>{const selectedModelId=event.target.value;setError('');setDraft(current=>current?{...current,modelId:selectedModelId}:null);}}>
+     <SelectField label={t('model')} searchable disabled={busy||catalog.loading||!draftProvider?.models.length} value={draft.modelId} onChange={event=>{const selectedModelId=event.target.value;setDraft(current=>current?{...current,modelId:selectedModelId}:null);}}>
       <option value="">{draft.providerId?t('selectAModel'):t('selectAProviderFirst')}</option>
       {draft.modelId&&!draftModel&&<option value={draft.modelId} disabled>{draft.modelId} ({catalog.value?t('notInCatalog'):t('saved')})</option>}
       {draftProvider?.models.map(model=><option key={model.modelId} value={model.modelId}>{model.name===model.modelId?model.name:model.name+' · '+model.modelId}</option>)}

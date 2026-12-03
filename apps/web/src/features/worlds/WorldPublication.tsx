@@ -28,13 +28,10 @@ function packageSize(bytes:number){
   return formatNumber(bytes/(unit==='MB'?1_000_000:unit==='KB'?1_000:1),{maximumFractionDigits:1})+' '+unit;
 }
 function VersionError({reason}:{reason:unknown}){
-  const {t}=useTranslation('worlds');
   if(!reason)return null;
   const detail=reason instanceof ApiError&&reason.status!==undefined&&reason.status>=400&&reason.status<500&&
     reason.errorCode.startsWith('WORLD_')&&reason.errorMessage!==errorMessage(reason)?reason.errorMessage:null;
-  return <div className={styles.failure}><ErrorNotice message={reason}/>
-    {detail&&<details><summary>{t('publication.errorDetails')}</summary><p>{detail}</p></details>}
-  </div>;
+  return <ErrorNotice message={detail ? errorMessage(reason)+' · '+detail : reason}/>;
 }
 
 type DialogProps={open:boolean;setOpen:(open:boolean)=>void};

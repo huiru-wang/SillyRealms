@@ -409,11 +409,14 @@ export class WorldService {
     }
   }
 
-  async publishImport(stage: PreparedWorldImport): Promise<void> {
+  async publishImport(stage: PreparedWorldImport, create: () => World, replaceOrphan = false): Promise<World> {
     const files = this.importFiles(stage);
-    this.#dependencies.cache.assertWorldWrite(stage.id);
-    if (this.get(stage.id)) throw new AppError('RESOURCE_CONFLICT');
-    try { await this.#files.publishImport(files); }
+    const checkMissing = () => {
+      this.#dependencies.cache.assertWorldWrite(stage.id);
+      if (this.get(stage.id)) throw new AppError('RESOURCE_CONFLICT');
+    };
+    checkMissing();
+    try { return await this.#files.publishImport(files, create, replaceOrphan ? checkMissing : undefined); }
     catch (error) {
       if (error instanceof AppError) throw error;
       throw new AppError('WORLD_IMPORT_FAILED');

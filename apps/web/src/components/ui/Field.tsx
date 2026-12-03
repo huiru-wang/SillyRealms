@@ -1,9 +1,10 @@
 import {cloneElement,useId,type ReactElement,type InputHTMLAttributes,type TextareaHTMLAttributes,type HTMLAttributes,type Ref,type ReactNode} from 'react';
+import {ErrorNotification} from '../../../../../packages/sr-sdk/src/error-notification';
 type ControlProps={id?:string;'aria-describedby'?:string;'aria-invalid'?:boolean};
 export function Field({label,description,error,children}:{label:string;description?:string;error?:string;children:ReactElement<ControlProps>}){
  const generated=useId(),id=children.props.id??generated;
  const described=[children.props['aria-describedby'],description?id+'-description':null,error?id+'-error':null].filter(Boolean).join(' ')||undefined;
- return <div className="sr-field"><label htmlFor={id}>{label}</label>{cloneElement(children,{id,'aria-describedby':described,'aria-invalid':!!error})}{description&&<p id={id+'-description'} className="sr-field-description">{description}</p>}{error&&<p id={id+'-error'} className="sr-field-error" role="alert">{error}</p>}</div>;
+ return <div className="sr-field"><label htmlFor={id}>{label}</label>{cloneElement(children,{id,'aria-describedby':described,'aria-invalid':!!error})}{description&&<p id={id+'-description'} className="sr-field-description">{description}</p>}{error&&<><span hidden id={id+'-error'}>{error}</span><ErrorNotification message={label+' · '+error}/></>}</div>;
 }
 export function Input({className='',...props}:InputHTMLAttributes<HTMLInputElement>&{ref?:Ref<HTMLInputElement>}){return <input {...props} className={'sr-input '+className}/>;}
 export function Textarea({className='',...props}:TextareaHTMLAttributes<HTMLTextAreaElement>&{ref?:Ref<HTMLTextAreaElement>}){return <textarea {...props} className={'sr-input sr-textarea '+className}/>;}

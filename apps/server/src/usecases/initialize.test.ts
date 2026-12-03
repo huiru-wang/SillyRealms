@@ -1,6 +1,5 @@
 import { prepareContext, prepareReplyAssistContext, type ContextDependencies } from './context/index.js';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { Server } from 'node:http';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
@@ -10,7 +9,6 @@ import { bindTransaction } from '../infrastructure/database/transaction.js';
 import { EventHub } from '../infrastructure/events/event-hub.js';
 import { loadInitialData } from '../infrastructure/initial-data/catalog.js';
 import { createUsecases } from '../usecases.js';
-import { startServer } from '../server.js';
 import { createServices, type Services } from '../services.js';
 import { memoryCredentials } from '../testing/credentials.js';
 import { promptNode, narrativePreset } from '../testing/fixtures.js';
@@ -336,16 +334,34 @@ describe('application initialization', () => {
     expect(services.worlds.list().map(item => item.id).sort()).toEqual([...installedIds, broken.id].sort());
   });
 
-  it('reports the install target and retains existing files when the database record is absent', async () => {
-    const id = services.initialWorlds[0]!.id;
-    const directory = join(dataRoot, 'worlds', id);
+  it('replaces an orphan directory only when the built-in world is missing from the database', async () => {
+    const builtin = services.initialWorlds[0]!;
+    const directory = join(dataRoot, 'worlds', builtin.id);
+    const marker = join(directory, 'local-file');
     mkdirSync(directory, { recursive: true });
-    writeFileSync(join(directory, 'retained'), 'original bytes');
-    const listen = vi.spyOn(Server.prototype, 'listen').mockImplementation(() => { throw new Error('unexpected listen'); });
-    await expect(startServer({ dataRoot, credentialStore: memoryCredentials() }))
-      .rejects.toThrow('data path worlds/' + id + '): RESOURCE_CONFLICT');
-    expect(listen).not.toHaveBeenCalled();
-    expect(readFileSync(join(directory, 'retained'), 'utf8')).toBe('original bytes');
-    expect(services.worlds.get(id)).toBeNull();
+    writeFileSync(marker, 'old');
+    const init = createInitialize({ ...dependencies(), initialWorlds: [builtin] });
+    await init();
+    expect(services.worlds.get(builtin.id)).toBeTruthy();
+    expect(existsSync(marker)).toBe(false);
+    expect(readFileSync(join(directory, 'source', 'original.zip'))).toEqual(Buffer.from(await builtin.readBytes()));
+
+    writeFileSync(marker, 'keep');
+    await init();
+    expect(readFileSync(marker, 'utf8')).toBe('keep');
+  });
+
+  it('restores the orphan directory if creating the database record fails', async () => {
+    const builtin = services.initialWorlds[0]!;
+    const directory = join(dataRoot, 'worlds', builtin.id);
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, 'local-file'), 'keep');
+    vi.spyOn(services.worlds, 'create').mockImplementationOnce(() => { throw new Error('write failed'); });
+    const init = createInitialize({ ...dependencies(), initialWorlds: [builtin] });
+    await expect(init()).rejects.toThrow();
+    expect(services.worlds.get(builtin.id)).toBeNull();
+    expect(readFileSync(join(directory, 'local-file'), 'utf8')).toBe('keep');
+    await init();
+    expect(services.worlds.get(builtin.id)).toBeTruthy();
   });
 });

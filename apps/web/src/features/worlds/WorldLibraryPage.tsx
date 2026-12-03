@@ -4,6 +4,7 @@ import {useNavigate,useSearchParams} from 'react-router-dom';
 import {Info,Upload} from 'lucide-react';
 import {PageHeader} from '../../components/ui/PageHeader';
 import {Button,UploadButton} from '../../components/ui/Button';
+import {useNotify} from '../../components/ui/Notifications';
 import {api,ApiError} from '../../api';
 import {usePagedResource,useResource} from '../../data';
 import {useManagement} from '../../app/ManagementData';
@@ -17,22 +18,27 @@ export function WorldLibraryPage(){
   const {t} = useTranslation('worlds');
  const [query,setQuery]=useSearchParams(),navigate=useNavigate();
  const tag=query.get('tag')??'';
- const [importing,setImporting]=useState(false),[error,setError]=useState<Error|string>('');
+ const [importing,setImporting]=useState(false), [unconfirmed,setUnconfirmed]=useState(false);
+ const notify=useNotify();
  const pending=useRef(false);const {worldsRevision,sessionsRevision,refreshWorlds}=useManagement();
  const params=new URLSearchParams({limit:'24',...(tag?{tag}:{})});
  const list=usePagedResource<WorldListItem>('v1/worlds?'+params,worldsRevision+sessionsRevision);
  const tags=useResource<{items:Tag[]}>('v1/worlds/tags',worldsRevision);
  const filter=(tag:string)=>setQuery(tag?{tag}:{});
  async function importWorld(file:File){
-  if(pending.current)return;pending.current=true;setImporting(true);setError('');
+  if(pending.current)return;pending.current=true;setImporting(true);setUnconfirmed(false);
   try{const body=new FormData();body.set('file',file);const {item}=await api<{item:WorldDetail}>('v1/worlds/import',{method:'POST',body});refreshWorlds();navigate('/worlds/'+encodeURIComponent(item.id));}
-  catch(reason){setError(reason instanceof ApiError&&['SERVER_UNAVAILABLE','INVALID_RESPONSE'].includes(reason.errorCode)?t('theImportResultCouldNotBeConfirmed'):reason instanceof Error?reason:t('importFailed'));}
+  catch(reason){
+    const unknownResult=reason instanceof ApiError&&['SERVER_UNAVAILABLE','INVALID_RESPONSE'].includes(reason.errorCode);
+    setUnconfirmed(unknownResult);
+    notify({error:unknownResult?t('theImportResultCouldNotBeConfirmed'):reason});
+  }
   finally{pending.current=false;setImporting(false);}
  }
  return <section className={styles.page}>
   <PageHeader title={t('worlds')} actions={<UploadButton variant="primary" icon={<Upload size={16}/>} loading={importing} aria-label={t('importWorld')} accept=".json,.zip,application/json,application/zip,application/x-zip-compressed" onChange={e=>{const file=e.target.files?.[0];if(file)void importWorld(file);}}>{t('importWorld')}</UploadButton>}/>
   <WorldCleanupNotice/>
-  {error&&<div className={styles.importError}><ErrorNotice message={error}/><Button onClick={()=>{refreshWorlds();setError('');}}>{t('refreshList')}</Button></div>}
+  {unconfirmed&&<div className={styles.importError}><Button onClick={()=>{refreshWorlds();setUnconfirmed(false);}}>{t('refreshList')}</Button></div>}
 
   <div className={styles.body}>
    <nav className={styles.categories} aria-label={t('worldTags')}>

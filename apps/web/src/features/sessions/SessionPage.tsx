@@ -1,3 +1,4 @@
+import {ErrorNotice} from '../../app/ui';
 import {useManagement} from '../../app/ManagementData';
 import {Loading} from '../../components/ui/Loading';
 import {useNotify} from '../../components/ui/Notifications';
@@ -178,8 +179,8 @@ function SessionScreen({ id }: { id: string }) {
         </div>
       </header>
       {(error || rootError) && (
-        <div role="alert">
-          {error || rootError} <Button onClick={() => reload(false)}>{t('common:retry')}</Button>{' '}
+        <div>
+          <ErrorNotice message={error || rootError}/> <Button onClick={() => reload(false)}>{t('common:retry')}</Button>{' '}
           <Button onClick={() => reload(true)}>使用默认舞台</Button>
         </div>
       )}

@@ -22,7 +22,6 @@ button,textarea,input{font:inherit}
   .frame-jump{background:var(--glass-fallback);-webkit-backdrop-filter:none;backdrop-filter:none}
 }
 
-.frame-composer>[role="alert"]{pointer-events:auto;width:fit-content;max-width:100%;margin:0 auto 6px;padding:4px 12px;overflow-wrap:anywhere;border-radius:8px;background:var(--surface);color:var(--text)}
 .frame-capsules button[aria-pressed]{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1)}
 .frame-capsules button svg{flex:none}
 .frame-capsules button[aria-pressed="true"] svg{color:var(--accent)}

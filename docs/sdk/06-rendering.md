@@ -12,6 +12,8 @@
 
 例如 `<SR.Document content="## 小饭馆\n今日供应麻婆豆腐。" />`。此组件只需要一段文档文本。
 
+会话舞台组件可以渲染 `<SR.ErrorNotification message={message} />`，由宿主在右下角展示错误。该组件不占用内容布局。
+
 ## SR.MessageBody
 
 会话内自定义阅读器可直接渲染已查询的消息，也可以传入本次执行累计的流式正文。必填 props 为 `message: Pick<Message, 'id' | 'role' | 'content'>` 和所属轮次的 `runId: string`。组件按角色处理正文、Markdown、用户指令和世界卡声明的消息规则。思考文本可由外层单独呈现。
@@ -61,7 +63,7 @@ Place.srDisplay = 'inline' as const;
 
 官方 Markdown 入口共用 GFM 解析和默认排版。中英文引号照原文显示，行首 `>` 渲染为引用，支持嵌套列表、标题和引用。会话中的世界卡替换规则、用户指令与组件插槽由 SR.MessageBody 处理。
 
-样式文件使用 UTF-8 CSS，最大 256 KiB。在设置中导入，或将普通 CSS 文件放入可写数据目录的 `themes/markdown/`。文件名用作显示名称。重开设置可发现手工添加的文件。默认排版位于 [default.css](../../packages/sr-sdk/src/markdown/default.css)。
+样式文件使用 UTF-8 CSS，最大 256 KiB。在设置中导入，或将普通 CSS 文件放入可写数据目录的 `styles/markdown/`。文件名用作显示名称。重开设置可发现手工添加的文件。默认排版位于 [default.css](../../packages/sr-sdk/src/markdown/default.css)。
 
 世界介绍、角色介绍、开局 Markdown、世界书、发布说明，以及组件内的 SR.Document 与普通 SR.MessageBody 共用一份样式。开局的组件预览沿用作者布局，其中的 SR.Document 应用通用样式。进入会话后的开局正文按 assistant 消息展示。官方 WorldStory 在 SR.MessageBody 调用上显式设置 `styleByRole`，将实际角色写为正文根的 `data-md-role="user"` 或 `"assistant"`。该可选参数默认关闭。
 

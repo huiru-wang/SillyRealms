@@ -15,13 +15,12 @@ export function createImportWorld({ worlds, settings }: ImportWorldServices) {
     let created: World | undefined;
     try {
       const defaults = settings.get();
-      await worlds.publishImport(stage);
-      const world = worlds.create({
+      const world = await worlds.publishImport(stage, () => worlds.create({
         ...stage.content, id: stage.id,
         defaultPresetId: defaults.defaultPresetId,
         defaultReplyAssistPresetId: defaults.defaultReplyAssistPresetId,
         defaultApiModelConfigId: defaults.defaultApiModelConfigId,
-      });
+      }), targetId !== undefined);
       created = world;
       worlds.finishImport(stage);
       return world;

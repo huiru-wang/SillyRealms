@@ -1,5 +1,5 @@
 import React from 'react';
-import { compileVN, useSRComposerButtons, useSRJumpToLatest, useSRSession, useSRWorld, type VNScene } from '@sillyrealms/sdk';
+import { SR, compileVN, useSRComposerButtons, useSRJumpToLatest, useSRSession, useSRWorld, type VNScene } from '@sillyrealms/sdk';
 import VisualNovel from './VisualNovel';
 
 const styles = `
@@ -159,12 +159,12 @@ export default function ReadingPane({ children, vnMode = true }: { children: Rea
         setAway(!following.current);
       }}>
         <div className="sr-reading-flow" ref={flow}>{children}
-          {!act && vn.error && <div className="sr-vn-notice" role="status">{vn.error}<button onClick={vn.retry}>重试读取演出</button></div>}
+          {!act && vn.error && <div className="sr-vn-notice"><SR.ErrorNotification message={vn.error}/><button onClick={vn.retry}>重试读取演出</button></div>}
         </div>
       </div>
       {act && <section className="sr-vn-reading" key={act.id} aria-label="视觉小说">
         {vn.next && <div className="sr-vn-notice"><button onClick={vn.playNext}>播放新一幕</button></div>}
-        {vn.error && <div className="sr-vn-notice" role="status">{vn.error}<button onClick={vn.retry}>重试读取演出</button></div>}
+        {vn.error && <div className="sr-vn-notice"><SR.ErrorNotification message={vn.error}/><button onClick={vn.retry}>重试读取演出</button></div>}
         <VisualNovel scene={act.scene} xml={act.xml} onEndedChange={ended => vn.setEnded(act.id, ended)} />
       </section>}
     </div>

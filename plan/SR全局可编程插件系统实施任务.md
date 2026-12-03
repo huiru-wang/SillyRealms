@@ -4,58 +4,55 @@
 
 | 任务 | 依赖 | 实施内容 | 完成条件 |
 | --- | --- | --- | --- |
-| T1 契约与基线 | 无 | 定义清单、context.afterRender、run.afterGenerate、单块 decode、工作上下文与插件级草稿类型；录制当前 v4 预设、受支持版本存档、五类输入和四项官方功能样本 | 以输入样例核对插件收到的 ctx.nodes 和消息 ID；记录无插件、纯全文监听、有正则三种注册情形的期望结果。区分当前行为与新版有意改变的行为 |
-| T2 节点与管理页 | T1、T9 | 加入 kind=plugin、预设类型、默认角色和 before/after 位置；实现编辑器可见、添加、移动、启停、缺包往返；转换旧预设 | 两种插入方向、同锚多节点、缺锚点、用户改位置后升级均可预测。旧四节点保留作者 prompt/位置/启停并迁移已知标签名，同名 custom 不误迁。正式页面不再提供后处理节点 |
-| T3 沙箱与资源桥 | T1、T9 | 建立安装身份、隔离执行器、凭证隔离、插件自有文件根、owner KV、受控网络代理和前端桥，完成取消回收 | 两个 owner 互隔离、同一经验证 owner 的两个插件共享 KV 且文件仍隔离；验证冒用 owner、路径链接、重定向、回环和跨 iframe。测试凭证标记不进入 IPC、公开事件或日志。各端报告实际支持范围 |
-| T4 可写上下文 | T2、T3 | 在渲染后、组装前构建 ctx.nodes，包含 context 历史组和独立 userInput 节点。顺序执行 Hook、采纳新工作副本，按修改后结果算预算并重建诊断 | 无预设节点的插件也可工作，节点停用和插件停用分别验收；比对六节点完整 JSON、摘要首位和无输入情形。可读写完整系统文本、移动输入消息、清空 worldState、删除 context、添加 system；第二插件看到第一插件修改。候选重算无累积，超时仅回退本次副本；实际发送、数据库和摘要三者分别核对 |
-| T5 扁平标签分流与异步匹配 | T1、T3 | 增量状态机识别保留前缀、精确查表并在闭标签到达时调度匹配和纯 decode；在 run.afterGenerate 前核对权威快照。设执行身份、工作队列上限和最终补跑路径 | 两标签跨所有切点、未知/近似名、带引号属性 VN、坏块恢复、空正文、队列满、取消和权威快照增加/删除/修改记录均可验证。解码完成先后不改变最终顺序；无插件时仍隐藏整个尾部 |
-| T6 存储及官方纵向验收 | T4、T5、T10 | 先迁行动建议，贯通存储、提交后 SSE、组件按 ID 读取与重连；再以叙事状态更新验证事务和继承。新插件数据、KV 和旧存档读取分离 | 预留助手消息正文与建议一次提交；重生成后不显示旧按钮。模拟提交失败保留原状态，越界状态路径逐行拒绝；卸载后历史可读。事务内无 RPC。构造 Agent 工具回执，验证同一助手只结算一次 |
-| T7 官方包与旧链路退役 | T6 | 迁移立绘、VN、官方组件和存档只读适配；切换预设初始化、UI 与运行时后，保留并验证前缀流式分离器，移除旧硬编码业务标签、处理器及重复旁注 | 安装独立第三方包无需修改宿主即可输出、裁切和展示。验证合法空立绘、历史素材变更、VN 原 XML、世界旧组件导入、损坏存档局部降级。启停节点对自发标签的行为符合新版契约 |
-| T8 发行与性能 | T3–T7、T9、T10 | 完成 Linux、桌面和 Android 打包，验证数据目录与资源桥；更新 SDK、运行文档和 AGENTS.md，演练数据备份恢复 | 记录插件数、候选数、RPC 次数、正则耗时、缓冲内存峰值、首段可见时间和取消延迟；分别报告桌面实包、Android 宿主检查与真机结果。通过对应平台验证后开放外部代码执行 |
-| T9 包目录、注册与管理生命周期 | T1 | 落实第 2、3、6 节的清单、五张表中的注册三表、包安装事务、注册表代次、禁用/升级/卸载及重启重建。管理页读取统一详情 | 覆盖纯 Hook 包、纯组件包、同版幂等与摘要冲突、第二个 handler 注册失败不发布半份注册、升级失败仍用旧版、撤权迟到回包、恢复遗留 staging、缺包修复和同 owner 重装 |
-| T10 两类数据与调用完成规则 | T3、T9 | 同库建立 owner KV、消息附属数据两表及受限读写入口，实现 invocationId、期限、完成槽、暂存和提交收据 | 验证同 owner 共享、跨 owner 隔离、并发 revision、卸载保留、删消息/会话级联、跨会话拒读和数据版本；用可控 Promise 覆盖同步/异步成功、异常、无效数据、超时、重复回包、停用与提交竞争、事务回滚无 SSE |
+| T1 契约与基线 | 无 | 定义 capabilities、只读 ctx、文本 edits、扁平标签、Run 草稿及事件。基线为 v5 预设、v24 数据库和世界卡 0.5 | 从真实发送、重做和停止入口固定相同 runId、不同执行身份及旧档读取样本 |
+| T2 节点与管理页面 | T1、T9 | 新增 kind=plugin 和默认位置，保留作者排序、角色及 prompt。插件列表和详情的行为摘要仅展示 presetNodeScope 对应的节点名；详情按需挂载 contributes.overview 的 iframe，通过 usePluginState 绑定 owner KV | 无范围显示「未干预预设节点」；不显示模型输出读取范围。停用时仍可配置；验证缺省入口、关闭详情、换版和卸载时的端口回收 |
+| T3 隔离桥 | T1 | 实现分阶段隔离调用、执行身份、文件、owner KV 单键 get/set 与网络代理，隔离安装检查不需要会话 | 两 owner 隔离，同 owner 文件仍按包隔离，凭据不进入桥；停止和超时能回收 runner |
+| T4 上下文文本编辑 | T2、T3、T9 | 宿主按 presetNodeScope 投影节点；只有 edits 中指定消息的 content 可变 | 未声明节点不投递；无输入时 run.input 为 null，存在时保留 input.text。返回整 ctx、增删重排、越界、重复目标、改角色或 runId 时整批丢弃。允许空文本且本候选下标不漂移 |
+| T5 块间正文流 | T1、T3 | 分流器及测试迁至 usecases/narrative/，更新 model-call.ts 的导入；支持块外 → 块内 → 块外循环，闭合即投递异步任务，同一 chunk 恢复 SSE；最终快照复核 | 逐字符、所有二段切分、多块、未知标签、错闭合、中断及迟到结果均有断言，快照修订后草稿只结算一次 |
+| T6 官方插件纵向验收 | T4、T5、T10 | 先迁行动建议，贯通按 runId 查询和提交后事件，状态提议接口定案后再迁状态更新 | 插件结果和 runs.state 同事务。重做立即失效旧建议，同一 runId 上新轮次尝试无建议时显示空。Agent 工具草稿和模型标签产物用同一读桥 |
+| T7 其余迁移及退役 | T6 | 迁移立绘、VN、官方组件、v5 预设与旧 Run 输出适配，业务解析及回归样本随官方插件迁移，删除整个旧 postprocess/ 目录及旧调度测试 | 叙事运行时无旧目录导入，既有成功/损坏/空立绘、VN XML 及旧组件导入可回放；官方与第三方均按 contributes.components 的公开名称加载，未导出及深路径引用拒绝 |
+| T8 发行、运营与性能 | T4–T7、T9、T10 | 各端部署验证；发布 SDK、运行文档和 AGENTS.md；演练备份回退 | 独立报告 Linux、桌面实包和 Android 真机，记录闭合到开始解码延迟、首段可见时间、候选读写量、峰值内存及故障回收 |
+| T9 安装检查与生命周期 | T1、T3 | plugins 只存 id、version、enabled、sort_order。安装器保存受信 owner 绑定及不可变版本校验记录；安装/升级时校验声明、组件入口和公开导出 | 未披露 Hook、标签、错误模式及同版摘要冲突拒绝安装，旧选中版本继续服务；冷启动、启用、每轮调用和回退不重做行为审查；覆盖无节点插件、纯组件包、卸载删除注册行且保留受信 owner 绑定、同 owner 冒用、恢复与并发切换 |
+| T10 两类业务数据与结算 | T3、T9 | 建 plugin_kv、plugin_run_data；复用 run 状态与写锁，重置、查询、SSE 和过期回包统一走 Run 语义 | 验证插件表仅三张及注册表四列、详情与 Hook 读写同一 owner KV、JSON 值类型往返、Run 级联、会话删除清理、卸载保留 KV 与历史轮次数据、同一 Run 重做失败/取消、迟到旧回包、显式 JSON null、跨会话拒读，事务失败无提交事件 |
 
-建议实施顺序为 T1 → T9 → T2/T3。随后并行推进 T4、T5、T10，汇合到 T6，再完成 T7、T8。T9/T10 延续原任务编号，依赖关系以上表为准。
+## 小饭馆验收样本
 
-## 小饭馆验收数据
-
-上下文契约以技术方案第 4 节的六节点 JSON 为准。无节点插件在 m4 发出后能读写 m3 历史；再用四条历史加一次新输入覆盖原回归样本。固定输出如下：
-
-```text
-老板端来一碗面。<sr_ext_actions>["尝一口","问价钱"]</sr_ext_actions>
-<sr_ext_state_update>{"path":"coins","value":12}</sr_ext_state_update>这句也隐藏。
-```
-
-1. 逐字和按所有二段切点投喂。句子可提前显示，在前缀最后的下划线到达时已经隐藏。未知/非法后缀不会恢复可见；大小写、相似标签、孤立闭标签、半前缀失配释放与中断分别验证。消息保存与最终权威快照一致。
-2. 用可控制的 Promise 暂停 actions 的 decode，在状态块仍未完成、模型尚未结束时验证 actions 已开始匹配；继续喂入第二块并独立解析，证明模型读取不等待插件回包。记录首次隐藏、闭标签、首个解码开始及终态回调四个时间点。对无正则与有正则的订阅分别测量。
-3. 篡改最终快照的第一块、删除一块、插入相同内容的重复块、只给最终快照，各验一次。核对 Hit.text/UTF-16 偏移、最终匹配顺序、全文观察者一次交付、无数据时空数组和仅一次原子提交。队列满应在终态补算；超时、取消、再生后的旧回包不能进入草稿。
-4. 依次停用「提示节点」和「插件」；前者保留 Hook，后者停止本包 Hook，两者都保留可见正文分界。覆盖无节点纯观察插件、同名标签多订阅、跨插件相同本地节点名，SSE 与 messageData 只按插件/消息归属。以带属性和子元素的 VN 验证改外层标签后仍能被原播放器读取。
-5. 对比只做流式分界、单标签监听、多包多标签、连续小分片和长 VN 文本的吞吐、队列峰值及「闭标签到开始解码」p50/p95。记录候选数及 RPC 数，明确这是待实测的性能目标。
-
-为上下文提供两个预算候选。第一个可见 m4 及其行动建议，第二个裁掉 m4；另构造由关键词截断导致的激活变化，以及滚动摘要的占位候选和真实摘要候选。逐次记录渲染文本、插件收到的节点、修改后扁平消息、预算和最终选中候选。快照、存档原文与消息所属关系允许独立核对，不把插件主动执行的外部 I/O 当作候选级可回滚事务。
+- **渲染。** 宿主候选有六个节点，行动建议声明仅干预 context。历史 m3 属于 r1，用户 m4 属于本轮 r2。Hook 只收到 context，仍可通过 run.input.text 读到 m4 原文；通过 runData.get("r1") 取历史建议，仅回传下标 2 的新文本。第二个订阅者看到新值，未订阅 userInput 的插件不能编辑它。换候选时复测，前次下标和 edits 不复用。
+- **流式。** 投喂 `店主把面端上桌。<sr_ext_actions>["尝一口"]</sr_ext_actions>窗外的雨停了。<sr_ext_state_update>{"path":"coins","value":12}</sr_ext_state_update>客人起身。`。公开文本严格等于「店主把面端上桌。窗外的雨停了。客人起身。」。暂停第一个 decode 的 Promise，仍须收到中间正文并开始处理第二块。替换成未知合法块、错闭标签、未闭块、半前缀停机及供应商改写最终快照，分别核对 UI、入参与存档。
+- **重做。** 首次提交 r2 建议后，重做保持 r2、预留新助手 ID。重置事务成功即清掉 r2 的全部旧插件结果并通知 UI 失效；重置事务失败则保留。新尝试停止、提交失败或未返回 data 时不复活旧行。按相同 runId 重查，忽略旧请求返回的 UI 数据和已撤销的插件草稿。
+- **安装与展示。** 清单不含模型输出读取量字段。只在安装/升级新版本时校验 hooks、modes 与 outputTags；详情在空范围/单节点/多节点下只说明干预节点。计数验证再启用与多轮生成不会重复做静态审查，运行时仍拒绝越界 edits。
+- **管理页面。** 从桌面侧栏和手机抽屉打开「插件」，导入本地包后默认停用并定位到详情。覆盖窄屏返回保留列表位置、启用失败重试、overview 失败时宿主操作仍可用、升级显示版本变化、卸载提示数据保留，以及调整执行顺序只影响新 Run。
+- **预设与会话。** 从预设节点的来源跳转到插件详情，分别操作「启用此提示词」和「启用插件」，验证对 prompt 与 Hook 的影响。卸载后检查原节点与编辑文本仍在。用小饭馆会话验证行动建议出现在回复下方。
+- **详情配置。** 已安装的行动建议插件保持停用。打开详情，缺失键显示默认值 3，数据库无新增行；选择 5，同页绑定该键的控件同时更新。保存成功后重新打开及启用插件，详情与服务端 Hook 都读到 5。分别验证两项解构和带 status 的三项解构，覆盖 loading、saving、读写错误、保存失败回退、连续写入时旧响应晚到，以及显式恢复默认值。对 false、0、空字符串和 JSON null 验证原值往返。
+- **详情端口。** 绕过 React Hook 向端口发送请求，合法单键写入只落在绑定 owner。验证伪造 owner 无法跨域、未注册操作被拒、直接请求管理 HTTP 无管理身份、直接联网受限，关闭详情、换版本或卸载后旧端口写入无效。未声明 overview 的包仍可打开宿主详情。
+- **世界卡导入。** 从舞台和作者预览分别导入 `sillyrealms/action-suggestions/ActionList`，验证使用各自的 SDK。导入同包未导出的 Overview 或直接引用 TSX 路径均失败。测试同一文件同时作为 overview 和公开组件时，世界卡调用 usePluginState 报缺少详情页环境，拿不到 KV 端口。切换到移除该导出的新版本或停用插件后，再次导入不能命中旧缓存。安装阶段覆盖不存在的入口、重复公开名和越界依赖。
 
 ## 计划变更文件树
 
 ```text
 packages/
 ├── sr-plugin-sdk/src/{manifest,hooks,bridge}.ts                   [新增] 包和 RPC 公共协议
-├── sr-sdk/src/{preset-nodes,stage-contract}.ts                   [修改] 插件节点与组件消息数据
-└── sr-ui-compiler/src/                                           [修改] 版本化组件解析
+├── sr-plugin-sdk/src/react/usePluginState.ts                     [新增] 详情配置 Hook、挂载内共享状态与异步读写
+├── sr-sdk/src/{preset-nodes,stage-contract}.ts                   [修改] 插件节点与组件 Run 数据
+└── sr-ui-compiler/src/                                           [修改] 按插件 ID、版本摘要与公开名解析模块
 apps/server/src/
 ├── infrastructure/plugin-runtime/                                [新增] runner、资源桥和隔离匹配器
-├── infrastructure/{database,initial-data}/                       [修改] 五张表、精确 schema 校验、迁移和预置包
+├── infrastructure/{database,initial-data}/                       [修改] 三张表、精确 schema 校验、迁移和预置包
 ├── modules/plugins/{manifest,registry,storage}.ts                 [新增] 元数据、注册描述和持久化读写
 ├── usecases/plugins/{install,activation,uninstall}.ts             [新增] 安装、启停、升级/回退、卸载与重建
-├── modules/{presets,plugins,sessions,state}/                     [修改/新增] 预设转换、KV、消息记录和状态裁决
+├── modules/{presets,plugins,sessions,state}/                     [修改/新增] 预设转换、KV、Run 记录和状态裁决
 ├── usecases/context/{capture,candidate,prepare,diagnostics}.ts    [修改] 快照、候选、预算收据
 ├── usecases/context/{lib/preset-prompts,stages/assemble/index}.ts [修改] 渲染后 Hook 与最终组装
 ├── usecases/context/stages/model-notes/                          [迁/删] 同步替换为官方插件回注；保留必要源数据读取
-├── usecases/narrative/{model-call,execute,start,events}.ts        [修改] 流式分流、输出冻结、停止和结算
+├── usecases/narrative/{model-call,execute,start,events,regenerate}.ts        [修改] 流式分流、输出冻结、停止和结算
 ├── usecases/narrative/output-hooks.ts                            [新增] 精确路由、闭合块队列、预解码与终态核对
-├── usecases/narrative/postprocess/stream-splitter{,.test}.ts     [修改] 保留流式状态机、更新保留前缀、标签识别与分片测试
-├── usecases/narrative/postprocess/ 其余业务处理与被替代测试        [删除] 迁移至官方包后清理
+├── usecases/narrative/stream-splitter{,.test}.ts                 [迁移并修改] 增量和快照分流、标签边界与分片测试
+├── usecases/narrative/postprocess/                               [删除] T7 整目录移除
+├── usecases/narrative/postprocess.test.ts                        [删除] 已迁移的官方协议及叙事结算回归样本
 └── routes/                                                       [修改] 插件数据与管理接口
 data/initial/{manifest.json,plugins/,presets/}                     [修改/新增] 官方包、节点及默认预设
+apps/web/src/app/{App,AppShell}.tsx                               [修改] 插件页路由与导航
+apps/web/src/features/plugins/                                    [新增] 已安装列表、详情、排序、安装管理与隔离配置区
 apps/web/src/{features/presets,stage-host}/                       [修改] 预设编辑、组件及状态反馈
 apps/{desktop,android}/、scripts/、deploy/                         [修改] 可信宿主打包、启动和升级
 docs/{sdk,reference,runtime}/、AGENTS.md                           [修改] 实施后交付的开发与维护文档

@@ -1,3 +1,4 @@
+import {ErrorNotice} from '../../app/ui';
 import {IconButton} from '../../components/ui/Button';
 import {useTranslation} from 'react-i18next';
 import {i18n} from '../../i18n/instance.ts';
@@ -39,8 +40,8 @@ export function SessionTokenUsage({ sessionId, refreshKey }: {
   const cumulativeParts = useMemo(() => cumulative ? cumulativeSegments(cumulative) : [], [cumulative,i18n.resolvedLanguage]);
   const hitRate = usage ? cacheHitRate(usage) : null;
 
-  return <SessionToolbarPopover key={sessionId} openOnHover label={i18n.t("sessions:usage")} sectionLabel={i18n.t("sessions:tokenUsage")} panelLabel={i18n.t("sessions:usageDetails")}>
-      {error && <div className="host-usage-error" role="status">{usage ? i18n.t("sessions:usageRefreshFailed") : i18n.t("sessions:usageUnavailable")} <IconButton onClick={() => setRetry(value => value + 1)} aria-label={i18n.t("sessions:retryUsage")}><RefreshCw size={13} /></IconButton></div>}
+  return <>{error && <ErrorNotice message={usage ? 'sessions:usageRefreshFailed' : 'sessions:usageUnavailable'}/>}<SessionToolbarPopover key={sessionId} openOnHover label={i18n.t("sessions:usage")} sectionLabel={i18n.t("sessions:tokenUsage")} panelLabel={i18n.t("sessions:usageDetails")}>
+      {error && <div><IconButton onClick={() => setRetry(value => value + 1)} aria-label={i18n.t("sessions:retryUsage")}><RefreshCw size={13} /></IconButton></div>}
       {loading && !usage ? <div className="host-usage-loading" role="status">{i18n.t("sessions:loadingUsage")}</div> : usage && <>
         <section className="host-usage-context" aria-label={i18n.t("sessions:recentContext")}>
           <div className="host-usage-heading">
@@ -74,5 +75,5 @@ export function SessionTokenUsage({ sessionId, refreshKey }: {
           {usage.unknownUsageRequestCount > 0 && <div className="host-usage-caption incomplete">{i18n.t("sessions:unknownRequests",{count:usage.unknownUsageRequestCount})}</div>}
         </section>
       </>}
-  </SessionToolbarPopover>;
+  </SessionToolbarPopover></>;
 }

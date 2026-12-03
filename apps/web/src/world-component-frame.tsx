@@ -1,3 +1,5 @@
+import { ErrorNotification, ErrorReporterContext } from '../../../packages/sr-sdk/src/error-notification';
+import { NotificationProvider } from './components/ui/Notifications';
 import {receiveReadingStyle} from '@sillyrealms/sdk/reading-style-dom';
 import '../../../packages/sr-sdk/src/markdown/default.css';
 import { FrameReady } from './frame/FrameReady';
@@ -50,12 +52,12 @@ const hostOrigin = stageHostOrigin(
 );
 function Disconnected() {
   const { t } = useTranslation('stage');
-  return <p>{t('preview.notConnected')}</p>;
+  return <ErrorNotification message={t('preview.notConnected')}/>;
 }
 if (!hostOrigin || window.parent === window)
   root.render(
     <I18nextProvider i18n={i18n}>
-      <Disconnected />
+      <NotificationProvider><Disconnected /></NotificationProvider>
     </I18nextProvider>
   );
 let lastHeight = 0;
@@ -136,6 +138,7 @@ window.addEventListener('message', (event) => {
           root.render(
             <I18nextProvider i18n={i18n}>
               <Boundary>
+                <ErrorReporterContext.Provider value={message => channel.postMessage({ type: 'notice-error', error: message })}>
                 <SRAssetProvider baseUrl={data.assetBaseUrl ?? null}>
                   <WorldContext.Provider value={world}>
                     <FrameReady startup={startup} onReady={() => {
@@ -144,6 +147,7 @@ window.addEventListener('message', (event) => {
                     }}><Component /></FrameReady>
                   </WorldContext.Provider>
                 </SRAssetProvider>
+                </ErrorReporterContext.Provider>
               </Boundary>
             </I18nextProvider>
           );

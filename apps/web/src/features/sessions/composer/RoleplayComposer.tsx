@@ -1,3 +1,4 @@
+import {ErrorNotification} from '../../../../../../packages/sr-sdk/src/error-notification';
 import {useTranslation} from 'react-i18next';
 import {i18n} from '../../../i18n/instance.ts';
 import React, {useCallback, useEffect, useRef} from 'react';
@@ -170,7 +171,7 @@ function Controls({value, disabled, onChange, onSubmit}: {
 
   return <>
     <OnChangePlugin onChange={changed} ignoreSelectionChange />
-    {value.length > MAX_LENGTH && <p className="sr-composer-error" role="alert">{i18n.t("sessions:messageTooLong")}</p>}
+    {value.length > MAX_LENGTH && <ErrorNotification message="sessions:messageTooLong"/>}
   </>;
 }
 

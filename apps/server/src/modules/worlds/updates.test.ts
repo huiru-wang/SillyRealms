@@ -46,8 +46,7 @@ afterEach(async () => {
 async function install(format: 'json' | 'zip' = 'json', source = card()) {
   const content = format === 'zip' ? await zipBytes([{ name: 'world.json', data: bytes(source) }]) : bytes(source);
   const stage = await services.worlds.prepareImport({ format, bytes: content }, 'installed');
-  await services.worlds.publishImport(stage);
-  const world = services.worlds.create({ ...stage.content, id: stage.id });
+  const world = await services.worlds.publishImport(stage, () => services.worlds.create({ ...stage.content, id: stage.id }));
   services.worlds.finishImport(stage);
   return world;
 }

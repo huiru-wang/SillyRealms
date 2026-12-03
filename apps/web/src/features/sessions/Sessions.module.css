@@ -55,7 +55,7 @@
 .editor :global(.sr-composer-block){border-left:2px solid var(--accent);padding-left:10px}
 .editor :global(.sr-composer-block)::before{content:attr(data-label);margin-right:8px;color:var(--text-muted);font-size:11px}
 .editor :global(.sr-composer-instruction){color:var(--text-secondary)}
-.editor :global(.sr-composer-error){margin:4px 5px;font-size:12px;line-height:1.6;color:var(--text-secondary)}
+
 .collapse,.send,.expand{display:grid;place-items:center;width:var(--control-prominent-height);height:var(--control-prominent-height);min-width:var(--control-prominent-height);min-height:44px;flex:none;padding:0;border-radius:17px;color:var(--text-secondary)}
 .collapse{width:var(--touch-target);min-width:var(--touch-target)}
 .collapse:hover{background:color-mix(in srgb,var(--text) 7%,transparent);color:var(--text)}

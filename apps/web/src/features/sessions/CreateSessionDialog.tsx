@@ -92,7 +92,7 @@ export function CreateSessionDialog({onClose,worldId:initialWorldId,lockedWorld=
    </SelectField>
    <SelectField label={i18n.t("common:models")} clearLabel={i18n.t("sessions:clearSessionModel")} value={model} disabled={busy} onChange={e=>setModel(e.target.value)}><option value="">{i18n.t("sessions:followNarrativePreset")}</option>{models.page?.items.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</SelectField>
   </div>
-  {missingModel&&<p>{i18n.t("errors:codes.NARRATIVE_MODEL_NOT_CONFIGURED")}</p>}
+  {missingModel&&<ErrorNotice message="errors:codes.NARRATIVE_MODEL_NOT_CONFIGURED"/>}
   {worlds.page?.items.length===0&&<p>{i18n.t("sessions:noWorlds")}</p>}
   {(worlds.loading||world.loading||models.loading||presets.loading)&&<Loading/>}
   {presets.replyCatalog.error&&<ErrorNotice message={presets.replyCatalog.error} onRetry={presets.replyCatalog.reload}/>}

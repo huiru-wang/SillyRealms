@@ -1,3 +1,4 @@
+import {ErrorNotice} from '../../app/ui';
 import {errorMessage} from '../../i18n/errors.ts';
 import {useTranslation} from 'react-i18next';
 import {useEffect, useMemo, useState, type ReactNode} from 'react';
@@ -82,6 +83,6 @@ export function OpeningState({state, override, openingName}: {state: StateSchema
     try {return {rows: openingStateRows(state, override), error: null};}
     catch (reason) {return {rows: [], error: {reason}};}
   }, [state, override]);
-  if (result.error) return <div role="alert"><p>{t('theInitialStateForThisOpeningIs')}</p><details><summary>{t('viewErrorDetails')}</summary>{errorMessage(result.error.reason,'worlds:couldNotValidateState')}</details></div>;
+  if (result.error) return <ErrorNotice message={t('theInitialStateForThisOpeningIs')+' · '+errorMessage(result.error.reason,'worlds:couldNotValidateState')}/>;
   return <InitialValues rows={result.rows} openingName={openingName}/>;
 }

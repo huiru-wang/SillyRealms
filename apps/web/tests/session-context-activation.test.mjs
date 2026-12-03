@@ -4,9 +4,14 @@ import { conditionLines, readContextActivation } from '../src/features/sessions/
 import { contextActivationEvent, SessionChannel } from '../src/transport/session-events.ts';
 
 test('keeps author conditions visible', () => {
-  assert.deepEqual(conditionLines({ mode: 'always', when: 'true' }, k => k, 'en'), ['true']);
+  assert.deepEqual(conditionLines({ mode: 'always', when: 'true' }, k => k, 'en'), [
+    { label: 'worlds:originalExpression', detail: 'true' },
+  ]);
   assert.deepEqual(conditionLines({ mode: 'on_mention', enabled: false, keywords: ['port'], excludeKeywords: ['dream'], when: 'false' },
-    k => k, 'en'), ['worlds:disabled', 'activationAny port', 'activationExclude dream', 'false']);
+    k => k, 'en'), [
+    { label: 'worlds:disabled' }, { label: 'activationAny', detail: 'port' },
+    { label: 'activationExclude', detail: 'dream' }, { label: 'worlds:originalExpression', detail: 'false' },
+  ]);
 });
 
 test('ignores late reads and keeps the last successful value on a refresh error', async t => {

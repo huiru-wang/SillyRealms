@@ -226,7 +226,7 @@ export default function WorldStory() {
           };
         });
       } catch (reason) {
-        if (!ac.signal.aborted) setError(String(reason));
+        if (!ac.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
       } finally {
         if (!ac.signal.aborted) setLoading(false);
       }
@@ -300,7 +300,7 @@ export default function WorldStory() {
       }));
       setError('');
     } catch (reason) {
-      if (!ac.signal.aborted) setError(String(reason));
+      if (!ac.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       if (!ac.signal.aborted) setLoading(false);
     }
@@ -336,7 +336,7 @@ export default function WorldStory() {
             更早的轮次
           </button>
         )}
-        {error && <button onClick={() => retry((n) => n + 1)}>{error} · 重试</button>}
+        {error && <><SR.ErrorNotification message={error}/><button onClick={() => retry((n) => n + 1)}>重试</button></>}
         {page.items.map((r) => (
           <React.Fragment key={r.id}>
             {r.messages.map((m) => message(m, r.id, m.role === 'assistant' ? m.reasoning_content : undefined))}

@@ -66,7 +66,7 @@ Server 在监听前读取仓库的 [初始化资源清单](../../data/initial/ma
 
 增加资源时，把导出的预设 JSON 放入 `data/initial/presets/`，或把世界卡 ZIP 放入 `data/initial/worlds/`，在清单对应数组中填写固定的 `id` 和文件名 `file`，并将两者一同提交。ID 使用小写字母、数字、下划线或连字符，以小写字母或数字开头。顶层 `defaultPresetId` 和 `defaultReplyAssistPresetId` 指定默认预设。仓库的 `data/components/sillyrealms/stage-components/` 保存随应用发行的舞台组件；自定义 `SERVER_DATA_ROOT` 时，启动会将该包的发行文件同步到对应组件目录。更换同一 ID 的资源文件只影响后续新装或补建的副本。
 
-启动错误会标出失败条目。修复文件后重启即可继续。如果数据库缺少世界记录，但数据根目录已存在同 ID 的世界目录，先备份数据库和目录，核对后移开残留目录再重启。
+启动错误会标出失败条目。修复文件后重启即可继续。数据库中已有清单 ID 的世界会直接跳过。缺少记录时，Server 从清单中的 ZIP 安装该世界，整体替换同 ID 的残留目录。写入世界记录失败时会恢复原目录。
 
 ## 配置与检查
 

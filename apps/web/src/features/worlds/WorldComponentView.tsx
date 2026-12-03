@@ -1,3 +1,5 @@
+import {useNotify} from '../../components/ui/Notifications';
+import {ErrorNotice} from '../../app/ui';
 import {connectReadingStyle} from '../../styles/reading-style';
 import type { WorldInfo } from '../../../../../packages/sr-sdk/src/stage/context';
 import { errorKey } from '../../i18n/errors';
@@ -6,7 +8,6 @@ import { DEFAULT_LOCALE, isAppLocale } from '@sillyrealms/sdk/locale';
 import { localOrigin } from '../../local-origin';
 import { readAppearance } from '../../styles/theme';
 import { Loading } from '../../components/ui/Loading';
-import { Button } from '../../components/ui/Button';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../api';
 import { randomId } from '../../random-id';
@@ -64,6 +65,7 @@ function MountedWorldComponent({
     [height, setHeight] = useState(1);
   const [source, setSource] = useState<string>(),
     onFrameLoad = useRef<(() => void) | undefined>(undefined);
+  const notify = useNotify();
   const visible = useRef(active),
     dialogEnabled = useRef(dialog),
     notifyVisibility = useRef<(() => void) | undefined>(undefined);
@@ -176,6 +178,8 @@ function MountedWorldComponent({
         } else if (data.type === 'mounted') {
           clearTimeout(timer);
           setLoaded(true);
+        } else if (data.type === 'notice-error') {
+          if (ready && visible.current && typeof data.error === 'string' && data.error) notify({error:data.error.slice(0, 2048)});
         } else if (data.type === 'ui-error') fail(data.message);
         else if (
           data.type === 'resize' &&
@@ -262,21 +266,10 @@ function MountedWorldComponent({
       notifyAppearance.current = undefined;
       window.removeEventListener('message', listener);
     };
-  }, [worldId, entry, load, refresh]);
+  }, [worldId, entry, load, refresh, notify]);
   if (error)
     return (
-      <div role="alert">
-        <p>
-          {stageErrorMessage(
-            error,
-            (key) => t(key),
-            (key) => i18n.exists(key, { ns: 'stage' })
-          )}
-        </p>
-        <Button variant="secondary" onClick={retry}>
-          {t('common.retry')}
-        </Button>
-      </div>
+      <ErrorNotice message={stageErrorMessage(error, key => t(key), key => i18n.exists(key, { ns: 'stage' }))} onRetry={retry}/>
     );
   return (
     <>

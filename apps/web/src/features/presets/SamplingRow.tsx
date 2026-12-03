@@ -1,3 +1,4 @@
+import {ErrorNotice} from '../../app/ui';
 import { InfoHelp } from '../../components/ui/InfoHelp';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -79,7 +80,7 @@ export function SamplingRow({ field, value, onChange }: Props) {
                 }
               }} />}
       </div>
-      {error && <p id={errorId} className="sr-field-error">{error}</p>}
+      {error && <><span hidden id={errorId}>{error}</span><ErrorNotice message={field.label+' · '+error}/></>}
     </div> : <span id={id + '-default'} className={styles.samplingDefault}>{t('modelDefault')}</span>}
   </div>;
 }

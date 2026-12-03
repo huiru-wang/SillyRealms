@@ -61,5 +61,5 @@ export function WorldCleanupNotice(){
   catch(reason){if(reason instanceof ApiError&&reason.errorCode==='WORLD_NOT_FOUND')forgetWorldCleanup(id);else notify({error:reason instanceof Error?reason:t('cleanupFailed')});}
   finally{pending.current=false;setBusy('');}
  }
- return <>{worldCleanup.map(item=><div key={item.id} role="alert"><p>{t('worlds:cleanupIncomplete',{name:item.name})}</p><Button disabled={!!busy} loading={busy===item.id} onClick={()=>void retry(item.id)}>{t('retryFileCleanup')}</Button></div>)}</>;
+ return <>{worldCleanup.map(item=><div key={item.id}><ErrorNotice message={t('worlds:cleanupIncomplete',{name:item.name})}/><Button disabled={!!busy} loading={busy===item.id} onClick={()=>void retry(item.id)}>{t('retryFileCleanup')} · {item.name}</Button></div>)}</>;
 }
