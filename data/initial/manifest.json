@@ -14,17 +14,12 @@
   "worlds": [
     {
       "id": "sr-world-xiaofanguan",
-      "file": "小饭馆-SR-1.0.10.zip"
+      "file": "小饭馆-SR-1.0.11.zip"
     },
     {
       "id": "sr-world-lian",
       "file": "黎安世界卡-1.0.4.zip"
     }
   ],
-  "themes": [
-    "iris-ink.json",
-    "paper-walnut.json",
-    "rock-gray.json",
-    "shell-rose.json"
-  ]
+  "interfaceThemes": ["neutral-gray", "warm-white"]
 }

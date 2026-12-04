@@ -70,7 +70,7 @@ test('draft nodes do not mutate a saved server object',()=>{
  const saved=detail(),draft=fromServer(saved);draft.nodes[0].prompt='Changed';
  assert.equal(saved.config.nodes[0].prompt,'');
 });
-test('saving model defaults preserves the standard preset nodes including the optional VN node',()=>{
+test('saving model defaults preserves the standard preset nodes',()=>{
  const saved=detail();
  saved.config.nodes=standardPreset.config.nodes;
  const draft=fromServer(saved);
@@ -78,33 +78,12 @@ test('saving model defaults preserves the standard preset nodes including the op
  assert.equal(getPresetValidationError(draft),null);
  assert.deepEqual(presetInput(draft).config.nodes,saved.config.nodes);
 
- const vn=draft.nodes.find(node=>node.id==='vn');
- assert.ok(vn);
- draft.nodes.splice(draft.nodes.indexOf(vn),1);
- draft.nodes.splice(1,0,vn);
- assert.equal(getPresetValidationError(draft),null);
- assert.equal(presetInput(draft).config.nodes[1].id,'vn');
- vn.enabled=false;
- assert.equal(getPresetValidationError(draft),null);
- vn.role='assistant';
- assert.ok(getPresetValidationError(draft));
- draft.nodes=draft.nodes.filter(node=>node.id!=='vn');
- assert.equal(getPresetValidationError(draft),null);
- assert.equal(presetInput(draft).config.nodes.some(node=>node.id==='vn'),false);
 });
-test('the state facts are fixed while state updates can be edited, disabled or omitted',()=>{
+test('the state facts node is required',()=>{
  const saved=detail();
  saved.config.nodes=standardPreset.config.nodes;
  const draft=fromServer(saved);
  const facts=draft.nodes.find(n=>n.id==='worldState');
- const update=draft.nodes.find(n=>n.id==='stateUpdate');
- assert.equal(update.enabled,true);
- update.enabled=false;
- update.prompt='Update existing message paths only.';
- assert.equal(getPresetValidationError(draft),null);
- assert.deepEqual(presetInput(draft).config.nodes.find(n=>n.id==='stateUpdate'),update);
- draft.nodes=draft.nodes.filter(n=>n!==update);
- assert.equal(getPresetValidationError(draft),null);
  assert.deepEqual(presetInput(draft).config.nodes.find(n=>n.id==='worldState'),facts);
  facts.enabled=false;
  assert.ok(getPresetValidationError(draft));

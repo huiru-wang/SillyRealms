@@ -4,7 +4,7 @@ import { openDatabase } from '../../infrastructure/database/connection.js';
 import { loadInitialData } from '../../infrastructure/initial-data/catalog.js';
 import { ModelService } from '../models/service.js';
 import { SettingsService } from '../settings/service.js';
-import { PresetService, capabilityEnabled, type CreatePresetInput } from './service.js';
+import { PresetService, type CreatePresetInput } from './service.js';
 import { promptNode, narrativePreset as preset } from '../../testing/fixtures.js';
 
 let db: DatabaseSync;
@@ -280,61 +280,7 @@ describe('model configurations and application defaults', () => {
   });
 });
 
-describe('declared postprocess prompt resolution', () => {
-  it('provides explicit default nodes and variables without hardcoding capabilities into main', () => {
-    const config = presets.require(presets.ensureBuiltins()).config;
-    const prompts = Object.fromEntries(config.nodes.filter(node => node.kind !== 'context').map(node => [node.id, node.prompt]));
-    const facts = promptNode(config.nodes, 'worldState');
-    expect(facts).toMatchObject({ kind: 'system', enabled: true });
-    expect(facts.prompt).toContain('【轮次状态】\n<%- yaml(state.run) %>');
-    expect(prompts.stateUpdate).not.toContain('{{');
-    expect(prompts.actionSuggestions).toContain('优先生成三个');
-    expect(config.nodes.filter(node => node.kind === 'postprocess').map(node => node.id))
-      .toEqual(['stateUpdate', 'actionSuggestions', 'vn']);
-    const main = promptNode(config.nodes, 'main').prompt;
-    expect(main).toContain('本轮实际构建的能力');
-    expect(main).not.toMatch(/state_update|action_suggestions|character_sprite/);
-  });
-
-  it('removes the retired node from installed presets once and preserves the other edits', () => {
-    const installed = presets.create({ ...preset('Edited preset'), id: 'edited' });
-    const config = structuredClone(installed.config);
-    promptNode(config.nodes, 'main').prompt = 'Keep my prompt';
-    db.prepare('UPDATE presets SET config_json=? WHERE id=?').run(JSON.stringify({
-      ...config, nodes: [config.nodes[0], { id: 'characterSprite', kind: 'postprocess', role: 'system',
-        name: 'Retired', prompt: 'Old protocol', enabled: true }, ...config.nodes.slice(1)],
-    }), installed.id);
-    presets.ensureBuiltins();
-    const cleaned = presets.require(installed.id);
-    expect(cleaned.config).toEqual(config);
-    expect(cleaned.revision).toBe(installed.revision + 1);
-    presets.ensureBuiltins();
-    expect(presets.require(installed.id)).toEqual(cleaned);
-  });
-
-  it('refreshes the original standard description once and respects a user-edited description', () => {
-    const installed = presets.require(presets.ensureBuiltins());
-    const previous = '基于会话绑定的预设构建上下文。默认使用滚动摘要，按已启用节点生成世界状态更新、行动建议，并在世界提供立绘时输出完整立绘快照。';
-    db.prepare('UPDATE presets SET description=? WHERE id=?').run(previous, installed.id);
-    presets.ensureBuiltins();
-    expect(presets.require(installed.id)).toMatchObject({ description: installed.description, revision: installed.revision + 1 });
-    const edited = presets.update(installed.id, { description: '我的说明' });
-    presets.ensureBuiltins();
-    expect(presets.require(installed.id)).toEqual(edited);
-  });
-
-  it('honors disabled and absent nodes without rewriting the preset or injecting defaults', () => {
-    const current = presets.require(presets.ensureBuiltins());
-    const config = structuredClone(current.config);
-    config.nodes = config.nodes.filter(node => node.id !== 'stateUpdate');
-    promptNode(config.nodes, 'actionSuggestions').enabled = false;
-    const stored = presets.update(current.id, { config }, current.revision)!;
-    const before = structuredClone(stored);
-    expect(capabilityEnabled(stored.config, 'stateUpdate')).toBe(false);
-    expect(capabilityEnabled(stored.config, 'actionSuggestions')).toBe(false);
-    expect(presets.require(stored.id)).toEqual(before);
-  });
-
+describe('preset prompt validation', () => {
   it('rejects legacy variables rather than migrating them and preserves escaped literals', () => {
     const document = presets.toDocument(preset());
     const node = promptNode(document.config.nodes, 'main');
@@ -349,18 +295,7 @@ describe('declared postprocess prompt resolution', () => {
     expect(() => presets.importDocument(document)).toThrow();
   });
 
-  it.each(['stateUpdate', 'actionSuggestions'] as const)('stores a blank %s prompt independently of enablement', id => {
-    const config = presets.getDefault().config;
-    const node = promptNode(config.nodes, id);
-    node.prompt = ' \n\t';
-    expect(promptNode(presets.create({ ...preset('Enabled'), config }).config.nodes, id).prompt).toBe(node.prompt);
-    expect(capabilityEnabled(config, id)).toBe(true);
-    node.enabled = false;
-    expect(promptNode(presets.create({ ...preset(), config }).config.nodes, id).prompt).toBe(node.prompt);
-    expect(capabilityEnabled(config, id)).toBe(false);
-  });
-
-  it.each(['stateUpdate', 'main', 'worldState', 'actionSuggestions'])('rejects malformed JavaScript in %s on save and import', id => {
+  it.each(['main', 'worldState'])('rejects malformed JavaScript in %s on save and import', id => {
     const value = presets.getDefault();
     promptNode(value.config.nodes, id).prompt = '<%- state..message %>';
     expect(() => presets.create(value)).toThrow();
@@ -390,11 +325,4 @@ describe('declared postprocess prompt resolution', () => {
     expect(presets.importDocument(doc).config.nodes).toEqual(nodes);
   });
 
-  it('round-trips the configured capability order', () => {
-    const config = presets.getDefault().config;
-    const character = config.nodes.pop()!;
-    config.nodes.splice(config.nodes.findIndex(node => node.id === 'actionSuggestions'), 0, character);
-    const saved = presets.create({ ...preset(), config });
-    expect(presets.importDocument(presets.toDocument(saved)).config.nodes).toEqual(config.nodes);
-  });
 });

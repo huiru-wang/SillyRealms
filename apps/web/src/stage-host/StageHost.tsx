@@ -5,7 +5,6 @@ import { readAppearance } from '../styles/theme';
 import { stageURL } from '../stage-url';
 import { randomId } from '../random-id';
 import type { SessionChannel } from '../transport/session-events';
-import type { SessionCapabilities } from '../../../../packages/sr-sdk/src/stage-contract';
 import type { WorldInfo } from '../../../../packages/sr-sdk/src/stage/context';
 import type { StageWorld } from '../features/worlds/stage-world';
 import { sessionOperations } from './commands';
@@ -29,7 +28,6 @@ type Props = {
   render: StageRender;
   channel: SessionChannel;
   sessionId: string;
-  capabilities: SessionCapabilities;
   fontSize: number;
   onReadyChange: (ready: boolean) => void;
   onFailure: (error: string) => void;
@@ -88,7 +86,7 @@ export function StageHost(props: Props) {
         return;
       const { port1, port2 } = new MessageChannel();
       current.current = port1;
-      const ops = sessionOperations(props.sessionId, props.render.world.id, () => latest.current.capabilities);
+      const ops = sessionOperations(props.sessionId, props.render.world.id);
       port1.onmessage = async ({ data }) => {
         if (current.current !== port1 || !data || typeof data !== 'object') return;
         if (data.type === 'ready-ack' && !ready) {
@@ -98,7 +96,6 @@ export function StageHost(props: Props) {
           port1.postMessage({
             type: 'init',
             render: props.render,
-            capabilities: latest.current.capabilities,
             connected: props.channel.connected,
           });
           return;
@@ -173,9 +170,7 @@ export function StageHost(props: Props) {
     };
   }, [props.render, props.config, props.sessionId, props.channel, notify]);
   useEffect(appearance, [props.fontSize]);
-  useEffect(() => {
-    current.current?.postMessage({ type: 'configuration', capabilities: props.capabilities });
-  }, [props.capabilities]);
+
   return source ? (
     <iframe
       ref={frame}

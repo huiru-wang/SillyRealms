@@ -14,7 +14,7 @@ import type {
 } from '../../infrastructure/model/client.js';
 import { createServices, type Services } from '../../services.js';
 import { memoryCredentials } from '../../testing/credentials.js';
-import { narrativePreset, withEmptyModelNotes } from '../../testing/fixtures.js';
+import { narrativePreset } from '../../testing/fixtures.js';
 import type { NarrativeEvent, NarrativeTerminalEvent } from './events.js';
 import { createNarrativeUsecases, type NarrativeUsecases, type SubmitInput } from './index.js';
 
@@ -203,9 +203,7 @@ describe('unified narrative events and independent persistence', () => {
       parentId: accepted.userEntryId, extData: {}, status: 'complete',
       payload: { message: snapshot('完整正文') },
     });
-    expect(services.sessions.getRun('session', accepted.runId).capabilities).toMatchObject({
-      stateUpdate: { status: 'no_updates', updates: [] }, actionSuggestions: { status: 'no_suggestions', items: [] },
-    });
+    expect(services.sessions.getRun('session', accepted.runId)).not.toHaveProperty('capabilities');
     expect(storedMetrics(db, history()[1]!.runId).main!.requests[0]!.requestId).not.toBe(accepted.runId);
     expect(seen.map(event => event.event)).toEqual(['run.created', 'run.delta', 'run.delta', 'run.delta', 'session.context_activation.updated', 'run.usage', 'run.completed']);
     expect(deltas().slice(0, -1).map(event => event.data.messages[0].delta.content)).toEqual(['完整', '正文']);
@@ -330,7 +328,7 @@ describe('unified narrative events and independent persistence', () => {
     const { accepted, finished } = submit('继续');
     expect(await finished).toMatchObject({ event: 'run.completed', data: { tipEntryId: accepted.assistantEntryId } });
     expect(stream.mock.calls[1]![1].filter(message => message.role !== 'system').map(message => [message.role, message.content])).toEqual([
-      ['user', '上一轮输入'], ['assistant', withEmptyModelNotes('之前的半截故事')], ['user', '继续'],
+      ['user', '上一轮输入'], ['assistant', '之前的半截故事'], ['user', '继续'],
     ]);
   });
 
@@ -813,9 +811,8 @@ describe('run diagnostic logs', () => {
     const terminalEvent = await finished;
     const logs = readLogs(accepted.runId);
     expect(logs.map(item => item.event)).toEqual([
-      'run.created', 'context.completed', 'model.request', 'model.response', 'postprocess.started',
-      'state_update.raw', 'state_update.result', 'action_suggestions.raw', 'action_suggestions.result',
-      'postprocess.completed', 'session.context_activation.updated', 'run.usage', 'run.completed',
+      'run.created', 'context.completed', 'model.request', 'model.response',
+      'session.context_activation.updated', 'run.usage', 'run.completed',
     ]);
     expect(logs[0]!.data).toMatchObject({ runId: accepted.runId, sessionId: 'session',
       messages: [{ content: '第一行\n第二行' }] });

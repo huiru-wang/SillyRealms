@@ -8,7 +8,6 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './app/App';
 import './styles/reset.css';
 import './styles/tokens.css';
-import './styles/themes.css';
 import {refreshThemes} from './styles/load-themes';
 import {initializeTheme} from './styles/theme';
 import './styles/globals.css';

@@ -1,0 +1,23 @@
+.theme-light {
+  --canvas: #F6F4EF;
+  --sidebar-bg: #EDEBE5;
+  --sidebar-edge: #D8D5CD;
+  --surface: #F1EFEA;
+  --surface-raised: #FAF9F5;
+  --surface-hover: #EBE8E1;
+  --surface-active: #E3E0D8;
+  --stroke: #D8D5CD;
+  --stroke-strong: #ABA89F;
+  --text: #343330;
+  --text-secondary: #625F58;
+  --text-muted: #625F58;
+  --accent: #504D48;
+  --focus: #504D48;
+  --accent-soft: #F1EFEA;
+  --accent-selected: #E3E0D8;
+  --selection-bg: #E3E0D8;
+  --selection-border: #ABA89F;
+  --glass-bg: #EDEBE5;
+  --canvas-glow: rgba(0,0,0,0);
+  --shade: rgba(24,25,26,.32);
+}

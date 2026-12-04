@@ -34,7 +34,7 @@
         "name": "世界书",
         "kind": "system",
         "role": "system",
-        "prompt": "<%- JSON.stringify(lorebook.entries.map(e => e.prompt), null, 4) %>",
+        "prompt": "<%- lorebook.entries.map(e => e.prompt.trim().replace(/[\\r\\n\\u2028\\u2029]+/g, ' ')).filter(Boolean).join('\\n') %>",
         "enabled": true
       },
       {

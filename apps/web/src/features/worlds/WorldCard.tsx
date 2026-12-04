@@ -11,7 +11,7 @@ export function WorldCard({world,onClick}:{world:WorldListItem;onClick:()=>void}
   const {coverMosaicDensity}=useManagement();
   const tags=world.tags.join(' · ');
   const updated=hasWorldUpdate(world);
-  return <button className={styles.card} type="button" onClick={onClick} aria-label={t('worlds:viewWorld',{name:world.name})+(updated?' · '+t('publication.updateAvailable',{version:world.latestVersion}):'')}>
+  return <button className={styles.card+' sr-world-card'} type="button" onClick={onClick} aria-label={t('worlds:viewWorld',{name:world.name})+(updated?' · '+t('publication.updateAvailable',{version:world.latestVersion}):'')}>
     <WorldCover key={worldReleaseIdentity(world)} className={styles.cover} source={world.cover} worldId={world.id} mosaicEnabled={world.coverMosaicEnabled} density={coverMosaicDensity}/>
     <span className={styles.cardScrim} aria-hidden="true"/>
     <span className={styles.cardText}>

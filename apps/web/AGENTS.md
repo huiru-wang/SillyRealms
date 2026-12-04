@@ -2,11 +2,12 @@
 
 - 本项目仅对接 Server：世界内容库、预设、模型配置、设置、会话运行。世界详情只允许名称、标签、默认配置及封面马赛克开关管理；角色、开局、世界书、状态定义和组件只读。会话路由挂载 SessionPage，只调用 Server 已实现的接口。
 - 复用本项目的 components/ui、styles/theme.ts 和 tokens.css，遵守 docs/design/UI-SPEC.md。业务对接不顺带重做视觉系统。平台错误统一由右下角通知展示，包括字段校验和隔离舞台、预览的错误；重试按钮与输入定位保留在原控件。
-- 基础深浅主题由 styles/themes/basic 各一份 JSON 提供。其余配色在可写数据目录 styles/themes/ 中按文件名排序，通过管理端 GET /api/v1/themes 动态加载。舞台只接收已校验的外观。
+- 内置的「暗色」和「亮色」使用 data/initial/interface-themes 中的 manifest.json 和 theme.css。每个主题 ID 只有一种固定外观，亮暗版分别打包。设置支持 ZIP 主题和旧 JSON 配色。管理端通过 /api/v1/themes 加载、导入和删除。主题包可选配套 reading.css。成功后在当前客户端选中主题及随包样式，无配套样式时保留现有阅读选择。单独导入 CSS 也立即启用。两者单独管理。导入项在下拉选项行内提供删除按钮，复用 ConfirmDeleteDialog。删除当前项后，主题回退至同模式内置主题，阅读样式回退至默认。舞台再次校验外观，组件规则限定在平台界面。
+- 主题通过 Button 的 data-variant 统一设置操作层级。开局、预设和模型操作的公开 data-action 与 data-status 见 UI-SPEC；在宿主和隔离渲染器沿用同一选择器校验。
 - 管理控件跨桌面/移动/粗指针保持标准 36px、compact/图标 32px，禁止移动端或 pointer:coarse 统一放大到 44px。页面工具栏、分类与菜单使用共享尺寸 token；移动端页边距/面板留白为 12px，操作间距复用 --control-gap（4px）。显式 prominent、会话输入条、主导航和安全区按原契约保留，完整尺寸表见 UI-SPEC。
 - API 使用 /api/v1、驼峰 CRUD 结构、data.item 单项和 items/hasMore/nextCursor 分页。预设文件协议仅用于导入导出，不渗透编辑器状态。
 - 列表读取摘要；详情按需加载。分页错误可重试，切换查询时取消过期请求；不使用详情 N+1 或把第一页当完整选择目录。
-- 世界状态是历史前的固定系统节点；状态更新和行动建议节点可按作者需要拖动或用键盘移动，所有节点编辑器列出所属预设的变量，允许省略和重复引用。保存与复制须保留节点的启停和顺序。两类预设使用 v4，只读 context 行不可点击、聚焦、编辑或拖动。用户新增节点使用 custom。提示词编辑器提供身份、角色记录、世界资源和世界书变量。
+- 世界状态是历史前的固定系统节点；所有节点编辑器列出所属预设的变量，允许省略和重复引用。保存与复制须保留节点的启停和顺序。两类预设使用 v5，只读 context 行不可点击、聚焦、编辑或拖动。用户新增节点使用 custom。提示词编辑器提供身份、角色记录、世界资源和世界书变量。
 - 预设草稿与已保存基线分离，导航保留草稿；保存提交 expectedRevision，冲突时保留草稿并明确提示，重新读取需确认丢弃修改。
 - 预设采样项在模型默认与自定义之间切换。滑动步长只影响拖动与键盘操作，精确输入和导入值保持原精度；未完成输入留在草稿，保存与复制均校验。模型适配由 Server 负责。
 - 模型密钥只在输入时提交，不读取、存入 localStorage 或模拟连通性；默认值通过 ManagementData 统一同步。设置允许 null，PATCH 只提交变化字段。
@@ -36,7 +37,7 @@
 - 打开会话时，叙事和帮答的失败终态、用户会话命令的拒绝由 Web 宿主通过 useNotify 提示。订阅复用当前 SessionChannel，按执行身份去重，主动取消静默。
 - 会话顶栏的「上下文激活」位于用量左侧。首次读取、重连、世界更新及 session.context_activation.updated 均校准专用 GET。此事件仅供平台，Stage 转发时过滤。面板锚定入口，支持鼠标悬停、触屏点击及键盘激活。两组默认展开，可独立折叠和滚动。
 - 会话舞台和世界组件预览共用 Loading 与首屏就绪检查。首批 SDK 读取、消息替换及首屏资源结算后才通过当前端口报告 mounted。后续刷新沿已展示的 frame 更新。
-- 会话 Host 负责端口生命周期、绑定命令代理、原生 SSE 转发及外观。frame 管理草稿、悬浮的平台 Composer 和作者按钮，通过 CSS 长度 `--sr-composer-inset` 提供实时底部遮挡高度。作品将 WorldStory 和 ActionSuggestions 依次挂在同一阅读滚动区。阅读区在全部内容之后留出尾距，状态栏独立滚动并保留自己的余量。阅读器和作者组件使用公开 SDK，按执行身份归并临时与持久内容。
+- 会话 Host 负责端口生命周期、绑定命令代理、原生 SSE 转发及外观。frame 管理草稿、悬浮的平台 Composer 和作者按钮，通过 CSS 长度 `--sr-composer-inset` 提供实时底部遮挡高度。作品将 WorldStory 挂在同一阅读滚动区。阅读区在全部内容之后留出尾距，状态栏独立滚动并保留自己的余量。阅读器和作者组件使用公开 SDK，按执行身份归并临时与持久内容。
 - 默认根从组件目录的 sillyrealms/stage-components/Stage 加载。包限定导入与卡内相对导入保持命名空间隔离，运行权限相同。预览仅开放显式 global 读取。详见 [运行契约](../../docs/runtime/web-runtime.md) 与 [作者 SDK](../../docs/sdk/README.md)。
 
 - 世界、角色和开局的作者展示统一为 presentation（markdown.text / component.component）；角色正文仅为 prompt，介绍缺省不回退角色正文。开局缺省展示可使用公开 content，组件不替代首条会话消息。角色组件弹窗复用同一 FIFO 预览池与源码请求；Modal open=false 保留 portal/iframe DOM，但释放焦点、Escape/Tab 监听及 root inert，隐藏弹窗移除 dialog/aria-modal 并 inert；只有前台预览保持活跃。消息替换 markdown/html 载荷使用 text。

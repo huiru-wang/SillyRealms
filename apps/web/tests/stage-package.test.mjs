@@ -24,17 +24,19 @@ test('installed stage resolves its own components when the world uses the same l
   const children = React.Children.toArray(root.props.children);
   assert.equal(children.length, 1);
   const [pane] = children;
-  const [story, actions] = React.Children.toArray(pane.props.children);
+  const [story] = React.Children.toArray(pane.props.children);
   assert.equal(story.type, load('Custom'));
   assert.notEqual(story.type, load('WorldStory'));
-  assert.equal(actions.type, load(stagePackage + '/ActionSuggestions'));
+  assert.equal(React.Children.count(pane.props.children), 1);
   assert.throws(() => inspectModule("import X from 'sillyrealms/stage-components/StatePanel';export default X"));
+  assert.throws(() => inspectModule("import X from 'sillyrealms/stage-components/VisualNovel';export default X"),
+    /不支持的依赖：sillyrealms\/stage-components\/VisualNovel/);
 });
 
-test('an installed stage with the retired default import still renders its other children', () => {
-  const path = stagePackage + '/CharacterSprites';
+for (const name of ['CharacterSprites', 'ActionSuggestions']) test('an installed stage with retired ' + name + ' still renders its other children', () => {
+  const path = stagePackage + '/' + name;
   const source = `import React from 'react';import Slot from '${path}';export default function Stage(){return <main><p>Story</p><Slot/></main>}`;
-  assert.ok(!stageExports.includes('CharacterSprites'));
+  assert.ok(!stageExports.includes(name));
   assert.deepEqual(inspectModule(source), []);
   const code = ts.transpileModule(source, {fileName:'Stage.tsx', compilerOptions:{
     jsx:ts.JsxEmit.React, module:ts.ModuleKind.CommonJS, esModuleInterop:true,

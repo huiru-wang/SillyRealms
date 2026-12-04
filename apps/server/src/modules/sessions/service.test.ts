@@ -108,21 +108,21 @@ describe('run metrics, integrity and settlement', () => {
     create();
     const {permit,user,assistantId} = begin('r');
     const answer = body(assistantId,'assistant',user.id);
-    expect(() => sessions.settleRun('session','foreign',assistantId,null,answer,null,main,permit)).toThrow('SESSION_WRITE_LOCKED');
-    expect(() => sessions.settleRun('session','r','stale',null,answer,null,main,permit)).toThrow('RUN_NOT_FOUND');
-    expect(() => sessions.settleRun('session','r',assistantId,null,{...answer,parentId:null},null,main,permit)).toThrow('TIP_CONFLICT');
-    expect(() => sessions.settleRun('session','r',assistantId,null,body(assistantId,'user',user.id),null,main,permit)).toThrow();
-    expect(() => sessions.settleRun('session','r',assistantId,null,answer,null,
+    expect(() => sessions.settleRun('session','foreign',assistantId,null,answer,main,permit)).toThrow('SESSION_WRITE_LOCKED');
+    expect(() => sessions.settleRun('session','r','stale',null,answer,main,permit)).toThrow('RUN_NOT_FOUND');
+    expect(() => sessions.settleRun('session','r',assistantId,null,{...answer,parentId:null},main,permit)).toThrow('TIP_CONFLICT');
+    expect(() => sessions.settleRun('session','r',assistantId,null,body(assistantId,'user',user.id),main,permit)).toThrow();
+    expect(() => sessions.settleRun('session','r',assistantId,null,answer,
       {...main,context:{...main.context,requestId:'unowned'}},permit)).toThrow('INVALID_REQUEST_METRICS');
     expect(sessions.getHistory('session').map(e=>e.id)).toEqual([user.id]);
     expect(sessions.getRun('session','r')).toMatchObject({status:'running',usage:{recordedRequestCount:0}});
     const injected = {...answer,extData:{output:{forged:true}}};
-    sessions.settleRun('session','r',assistantId,null,injected,null,main,permit);
+    sessions.settleRun('session','r',assistantId,null,injected,main,permit);
     services.cache.releaseRun(permit);
     expect(sessions.getEntry('session',assistantId)).toMatchObject({extData:{},status:'complete',seq:2});
     const next = begin('r2');
-    expect(() => sessions.settleRun('session','r2',next.assistantId,'cancelled',null,null,main,next.permit)).toThrow('DUPLICATE_REQUEST_METRICS');
-    sessions.settleRun('session','r2',next.assistantId,'cancelled',null,null,null,next.permit);
+    expect(() => sessions.settleRun('session','r2',next.assistantId,'cancelled',null,main,next.permit)).toThrow('DUPLICATE_REQUEST_METRICS');
+    sessions.settleRun('session','r2',next.assistantId,'cancelled',null,null,next.permit);
     services.cache.releaseRun(next.permit);
   });
 
@@ -131,7 +131,7 @@ describe('run metrics, integrity and settlement', () => {
     const {permit,user,assistantId} = begin('r');
     sessions.appendSummary('session',{id:'c',parentId:user.id,runId:'r',text:'summary',coveredThroughEntryId:user.id,
       sourceHash:'0'.repeat(64),metrics:{requests:[{...main.requests[0]!,requestId:'summary-call'}]}},permit);
-    sessions.settleRun('session','r',assistantId,null,body(assistantId,'assistant','c'),null,main,permit);
+    sessions.settleRun('session','r',assistantId,null,body(assistantId,'assistant','c'),main,permit);
     services.cache.releaseRun(permit);
     expect(sessions.recordedUsage('session')).toMatchObject({recordedRequestCount:2,unknownUsageRequestCount:2,
       latestContext:{stale:false,modelId:'actual-model',inputTokens:null,contextWindowTokens:8192}});
@@ -140,11 +140,11 @@ describe('run metrics, integrity and settlement', () => {
     const retry = services.cache.acquireRun({sessionId:'session',worldId:'world',runId:'r'});
     sessions.restartRun('new-ai',retry);
     expect(sessions.recordedUsage('session')).toMatchObject({recordedRequestCount:1,latestContext:null});
-    expect(() => sessions.settleRun('session','r',assistantId,'cancelled',null,null,null,retry)).toThrow('RUN_NOT_FOUND');
-    sessions.settleRun('session','r','new-ai','provider_error',null,null,main,retry);
+    expect(() => sessions.settleRun('session','r',assistantId,'cancelled',null,null,retry)).toThrow('RUN_NOT_FOUND');
+    sessions.settleRun('session','r','new-ai','provider_error',null,main,retry);
     services.cache.releaseRun(retry);
     expect(sessions.recordedUsage('session')).toMatchObject({recordedRequestCount:2,unknownUsageRequestCount:2,latestContext:null});
     expect(sessions.getEntry('session','c')).toMatchObject({status:null});
-    expect(sessions.getRun('session','r')).toMatchObject({messages:[{id:user.id}],capabilities:{}});
+    expect(sessions.getRun('session','r')).toMatchObject({messages:[{id:user.id}]});
   });
 });

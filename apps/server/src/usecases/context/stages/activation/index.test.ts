@@ -4,11 +4,11 @@ import { StateService } from '../../../../modules/state/service.js';
 import { prepareStateMaterial } from '../capture/state-material.js';
 import type { StateViews } from '../../../../modules/state/service.js';
 import { renderMaterialNodes } from '../render/preset-prompts.js';
-import { selectNarrativeMaterials as select, type MaterialSources as PreparedSources } from './index.js';
+import { selectContextMaterials as select, type MaterialSources as PreparedSources } from './index.js';
 
 const conditions = { evaluateWhen: StateService.prototype.evaluateWhen };
 type MaterialSources = Omit<PreparedSources, 'state'> & { views: StateViews };
-function selectNarrativeMaterials(input: MaterialSources, evaluator: typeof conditions) {
+function selectContextMaterials(input: MaterialSources, evaluator: typeof conditions) {
   const state = prepareStateMaterial(input.world, input.views, input.userCharacterId);
   return { ...select({ ...input, state }, evaluator), state };
 }
@@ -37,8 +37,7 @@ describe('narrative material selection', () => {
     const input = sources();
     const field = { type: 'json', value: { items: [] }, description: 'Inventory' };
     input.world.stateDefinition = { run: [{ id: "bag", ...field }, { id: "box", ...field, rules: {} }, { id: "pack", ...field, rules: { 'pack.items[]': 'Item' } }] };
-    const materials = selectNarrativeMaterials(input, conditions);
-    expect(materials.state.runRootsWithValue).toEqual([]);
+    const materials = selectContextMaterials(input, conditions);
     expect(materials.state.records.run.map(field => field.rules)).toEqual([undefined, {}, { 'pack.items[]': 'Item' }]);
     expect(materials.state.records.run[0]).not.toHaveProperty('value');
   });
@@ -57,7 +56,7 @@ describe('narrative material selection', () => {
       run: Object.entries(fields).map(([id, field]) => ({ id, ...field })),
     };
     for (const snapshot of Object.values(input.views)) Object.assign(snapshot, { coins: 0, open: false, box: null, note: '' });
-    const { data } = selectNarrativeMaterials(input, conditions);
+    const { data } = selectContextMaterials(input, conditions);
     for (const scope of ['global', 'session', 'run'] as const) {
       const rows = data.state[scope];
       expect(rows.map(row => row.value)).toEqual([0, false, null, '']);
@@ -72,10 +71,9 @@ describe('narrative material selection', () => {
     input.world.characters = [{ id: 'traveler', name: 'Robin', user_selectable: true, prompt: "Read=<%- state.run.find(r => r.id === 'orphan')?.value %>" }];
     input.world.lorebook = { entries: [{ id: 'stale', prompt: 'Never matched',
       load: { when: "state.run['orphan'].value === 17" } }] };
-    const materials = selectNarrativeMaterials(input, conditions);
+    const materials = selectContextMaterials(input, conditions);
     expect(await renderMaterialNodes(materials, [{ id: 'role', prompt: '<%- characters[0].prompt %>' }], { input: '' })).toEqual(['Read=']);
     expect(materials.activation.lorebook).not.toContain('stale');
-    expect(materials.state.runRootsWithValue).toEqual(['coins']);
     expect(materials.state.views.run).toEqual({ coins: 5 });
   });
 
@@ -88,7 +86,7 @@ describe('narrative material selection', () => {
   it('renders scope records consistently in author and preset templates', async () => {
     const input = sources();
     input.world.characters = [{ id: 'traveler', name: 'Robin', user_selectable: true, prompt: '<%- JSON.stringify(state.run) %>' }];
-    const rows = await renderMaterialNodes(selectNarrativeMaterials(input, conditions), [
+    const rows = await renderMaterialNodes(selectContextMaterials(input, conditions), [
       { id: 'role', prompt: '<%- characters[0].prompt %>' }, { id: 'state', prompt: '<%- JSON.stringify(state.run) %>' },
     ], { input: '' });
     expect(rows[0]).toBe(rows[1]);
@@ -104,7 +102,7 @@ describe('narrative material selection', () => {
       { id: 'masked', prompt: 'PRIVATE', load: { mode: 'on_mention', keywords: ['secret'] } },
     ] };
     input.inputText = '<sr_instruction>\nsecret\n</sr_instruction>\n\nharbor';
-    const material = selectNarrativeMaterials(input, conditions);
+    const material = selectContextMaterials(input, conditions);
     const [roles, lore] = await renderMaterialNodes(material, [
       { id: 'roles', prompt: '<%- JSON.stringify(characters) %>' },
       { id: 'lore', prompt: '<%- lorebook.entries.map(e => e.prompt).join("/") %>' },
@@ -130,7 +128,7 @@ describe('narrative material selection', () => {
       { id: 'bad', prompt: 'PRIVATE_BAD_LORE', load: { when: 'state.run["missing"].value > 0' } },
     ] };
     const evaluateWhen = vi.fn(conditions.evaluateWhen);
-    const result = selectNarrativeMaterials(input, { evaluateWhen });
+    const result = selectContextMaterials(input, { evaluateWhen });
     expect(evaluateWhen).toHaveBeenCalledTimes(3);
     expect(result.selection.characters).toMatchObject([
       { id: 'traveler', name: 'Robin', role: 'user', matched: true, reason: 'matched' },
@@ -158,7 +156,7 @@ it('makes only public model fields available when rendering whole records', asyn
   const input = sources();
   input.world.characters = [{ id: 'traveler', name: 'Robin', user_selectable: true,
     presentation: { type: 'markdown', text: 'DISPLAY_ONLY' }, prompt: '<%- user.name %>' }];
-  const [text] = await renderMaterialNodes(selectNarrativeMaterials(input, conditions),
+  const [text] = await renderMaterialNodes(selectContextMaterials(input, conditions),
     [{ id: 'characters', prompt: '<%- JSON.stringify(characters) %>' }], { input: '' });
   expect(JSON.parse(text!)).toEqual([{ id: 'traveler', name: 'Robin', prompt: 'Robin' }]);
 });

@@ -16,5 +16,6 @@ export function createMarkdownStyleRoutes(styles: MarkdownStyles) {
       throw new AppError('INVALID_REQUEST','请选择一个 CSS 文件');
     return success(c,styles.import(file.name,new Uint8Array(await file.arrayBuffer())));
   });
+  routes.delete('/:id', c => success(c, styles.remove(c.req.param('id'))));
   return routes;
 }

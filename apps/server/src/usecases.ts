@@ -13,6 +13,7 @@ import { createModelConfigUsecases } from './usecases/model-config.js';
 import { createDeletePreset } from './usecases/delete-preset.js';
 import { createDeleteWorld } from './usecases/delete-world.js';
 import { createExportWorld } from './usecases/export-world.js';
+import { createImportTheme } from './usecases/import-theme.js';
 import { createImportWorld } from './usecases/import-world.js';
 import { createInitialize } from './usecases/initialize.js';
 import { createStateUsecase } from './usecases/state.js';
@@ -41,6 +42,7 @@ export function createUsecases({ services, transaction, events, modelClient: sup
     initialize: createInitialize({ presets, settings, worlds, initializeComponents: services.components.initialize, initialWorlds: services.initialWorlds, importWorld, transaction }),
     state: createStateUsecase({ worlds, sessions, state: services.state, transaction, events, cache: services.cache }),
     deleteWorld: createDeleteWorld({ worlds, sessions, transaction, onWorldDeleted: worldUpdates.cancelForWorld }),
+    importTheme: createImportTheme(services),
     importWorld,
     exportWorld: createExportWorld({ worlds }),
     deletePreset: createDeletePreset(services, transaction),

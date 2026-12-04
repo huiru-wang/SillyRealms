@@ -27,5 +27,5 @@ export function ModelConnectionTest({model,disabled}:{model:ModelConfig;disabled
     }
   };
   const label=testing?t('testing'):connected?t('connected'):t('testConnection');
-  return <Button size="compact" icon={connected?<Check size={16}/>:<Activity size={16}/>} disabled={disabled} loading={testing} aria-live="polite" aria-atomic="true" title={connected?t('connectedClickToTestAgain'):t('testTheSavedModelConnection')} onClick={()=>void test()}>{label}</Button>;
+  return <Button data-action="test-connection" data-status={connected?'success':undefined} size="compact" icon={connected?<Check size={16}/>:<Activity size={16}/>} disabled={disabled} loading={testing} aria-live="polite" aria-atomic="true" title={connected?t('connectedClickToTestAgain'):t('testTheSavedModelConnection')} onClick={()=>void test()}>{label}</Button>;
 }

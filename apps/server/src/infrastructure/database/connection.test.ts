@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DATABASE_APPLICATION_ID, DATABASE_VERSION, encodeJson, openDatabase } from './connection.js';
+import { SCHEMA_SQL as v25 } from './schema-v25.js';
 import { transaction } from './transaction.js';
 
 describe('V2 database lifecycle and constraints', () => {
@@ -46,7 +47,7 @@ describe('V2 database lifecycle and constraints', () => {
     finally { second.close(); }
   });
 
-  it.each(Array.from({ length: DATABASE_VERSION - 1 }, (_, index) => index + 1))('rejects previous V%s databases without modifying their data', version => {
+  it.each(Array.from({ length: 24 }, (_, index) => index + 1))('rejects previous V%s databases without modifying their data', version => {
     const path = file();
     const previous = openDatabase(path);
     previous.prepare('INSERT INTO app_settings(id,created_at,updated_at) VALUES(1,123,456)').run();
@@ -60,6 +61,39 @@ describe('V2 database lifecycle and constraints', () => {
       expect(untouched.prepare('PRAGMA user_version').get()?.user_version).toBe(version);
       expect(untouched.prepare('SELECT updated_at FROM app_settings').get()?.updated_at).toBe(456);
     } finally { untouched.close(); }
+  });
+
+  it('upgrades an exact v25 workspace once and preserves authored content, state and context receipts', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sr-v25-'));
+    directories.push(dir);
+    const path = join(dir, 'database.sqlite');
+    const old = new DatabaseSync(path);
+    old.exec(v25);
+    old.exec('PRAGMA application_id=' + DATABASE_APPLICATION_ID + '; PRAGMA user_version=25');
+    const nodes = [{ id: 'stateUpdate', kind: 'postprocess' }, { id: 'vn', kind: 'custom', prompt: 'author' }];
+    old.prepare("INSERT INTO presets(id,type,name,config_json,created_at,updated_at) VALUES('p','narrative','p',?,1,1)")
+      .run(JSON.stringify({ nodes }));
+    old.exec(`INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at)
+      VALUES('w','0.5','{}','W','[]','[]','{}',1,1);
+      INSERT INTO sessions(id,world_id,runtime_config,user_character_id,state,created_at,updated_at)
+      VALUES('s','w','{"narrative_preset_id":"p","action_suggestions":true,"font_size":18}','player','{}',1,1);
+      INSERT INTO runs(id,session_id,assistant_entry_id,status,state,capabilities_json,context_checkpoint_json,created_at,finished_at)
+      VALUES('r','s','a','completed','[{"id":"coins","value":7}]','{"vn":{"rawXml":"old"}}','{"firstRunId":"r","summaryEntryId":null}',1,1);
+      INSERT INTO entries(id,session_id,run_id,seq,type,role,timestamp,payload,created_at,updated_at,status)
+      VALUES('a','s','r',1,'message','assistant',1,'{"message":{"content":"<vn>author text</vn>"}}',1,1,'complete');`);
+    old.close();
+    for (let i = 0; i < 2; i++) {
+      const current = openDatabase(path);
+      try {
+        expect(current.prepare('PRAGMA table_info(runs)').all().map(c => c.name)).not.toContain('capabilities_json');
+        expect(current.prepare('SELECT config_json,revision FROM presets').get()).toEqual({ config_json: JSON.stringify({ nodes: nodes.slice(1) }), revision: 2 });
+        expect(current.prepare('SELECT runtime_config FROM sessions').get()?.runtime_config).toBe('{"narrative_preset_id":"p","font_size":18}');
+        expect(current.prepare('SELECT state,context_checkpoint_json FROM runs').get()).toEqual({
+          state: '[{"id":"coins","value":7}]', context_checkpoint_json: '{"firstRunId":"r","summaryEntryId":null}',
+        });
+        expect(current.prepare('SELECT payload FROM entries').get()?.payload).toContain('<vn>author text</vn>');
+      } finally { current.close(); }
+    }
   });
 
   it.each([0, 1, 7, 99])('refuses an unrelated or old version %s database without altering it', version => {

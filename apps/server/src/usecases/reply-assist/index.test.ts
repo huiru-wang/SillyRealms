@@ -135,7 +135,8 @@ describe('AI reply assist',()=>{
         {id:'p',name:'Traveler',user_selectable:true,prompt:"<% if (true) { %>Ready <%- user.name %><% } %>"},
         {id:'alice',name:'Alice',prompt: content},
       ],
-      lorebook:{entries:[{id:'clue',prompt:"<% if (state.run.find(r => r.id === 'affinity').value >= 60) { %>Available clue<% } %>"}]},
+      lorebook:{entries:[{id:'clue',title:'Notice board',prompt:"<% if (state.run.find(r => r.id === 'affinity').value >= 60) { %>Available\nclue<% } %>"},
+        {id:'hours',prompt:'Open until dusk'}]},
       stateDefinition:{ run: [{ id: "affinity", type:'number', value:0, description:'Affinity', min:0, max:100 }] },
     });
     const entry=seedMessage(f.services, 'a',{type:'message',role:'assistant',runId:'opening',
@@ -152,7 +153,7 @@ describe('AI reply assist',()=>{
       {id:'p', name:'Traveler', prompt:'Ready Traveler'},
       {id:'alice', name:'Alice', prompt:'Trusted Traveler/70'},
     ]);
-    expect(rendered).toContain('Available clue');
+    expect(messages[2]!.content).toBe('Available clue\nOpen until dusk');
     expect(rendered).not.toContain('Guarded');
     expect(messages.at(-1)?.content).toContain(draft);
     expect(f.services.worlds.require('world').characters[1]).toMatchObject({prompt: content});

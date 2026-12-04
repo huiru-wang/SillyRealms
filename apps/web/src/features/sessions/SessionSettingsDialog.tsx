@@ -1,5 +1,4 @@
 import {Modal} from '../../components/ui/Modal';
-import {ActionSuggestionsField} from './ActionSuggestionsField';
 import {useTranslation} from 'react-i18next';
 import {i18n} from '../../i18n/instance.ts';
 import {Button} from '../../components/ui/Button';
@@ -9,7 +8,6 @@ import {Range} from '../../components/ui/Range';
 
 type Option={id:string;name:string;modelId?:string};
 type Props={
-  actionSuggestions:boolean;onActionSuggestions(value:boolean):void;
   replyPreset:string|null;replyPresets:Option[];onReplyPresetChange:(value:string|null)=>void;
   goal:string;onGoalChange:(value:string)=>void;
   narrativeLabel:string;replyLabel:string;
@@ -26,7 +24,6 @@ export function SessionSettingsDialog(props:Props){
       <Button type="button" variant="primary" disabled={!props.canSave} onClick={props.onSave}>{props.saving?i18n.t("sessions:saving"):i18n.t("sessions:saveSettings")}</Button>
     </>}>
     <div className="host-settings-fields">
-      <ActionSuggestionsField checked={props.actionSuggestions} onChange={props.onActionSuggestions} disabled={props.disabled}/>
       <label>{i18n.t("sessions:title")}<Input value={props.title} onChange={event=>props.onTitleChange(event.target.value)} maxLength={120} disabled={props.disabled}/></label>
       <SelectField label={i18n.t("sessions:apiModel")} clearLabel={i18n.t("sessions:clearSessionModel")} value={props.model} onChange={event=>props.onModelChange(event.target.value)} disabled={props.disabled}><option value="">{i18n.t("sessions:followNarrativePreset")}</option>{props.models.map(item=><option value={item.id} key={item.id}>{item.name}{item.modelId?' · '+item.modelId:''}</option>)}</SelectField>
       <SelectField label={props.narrativeLabel} value={props.preset} onChange={event=>props.onPresetChange(event.target.value)} disabled={props.disabled}><option value="">{i18n.t("sessions:selectPreset")}</option>{props.presets.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}</SelectField>

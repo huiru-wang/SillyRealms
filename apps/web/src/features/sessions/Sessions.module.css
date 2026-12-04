@@ -93,7 +93,6 @@
 .settingsActions{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}
 .notFound{padding:80px 34px}
 .notFound a{color:var(--accent)}
-.actionSuggestionsField{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3)}
 @media(max-width:1080px){
   .listPage,:global([data-collapsed="true"]) .listPage{padding-top:var(--page-header-top)}
 }

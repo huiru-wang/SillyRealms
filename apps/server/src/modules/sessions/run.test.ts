@@ -1,17 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../../infrastructure/database/connection.js';
-import { aggregateUsage, decodeCapabilities, runMetricsSchema } from './run.js';
+import { aggregateUsage, runMetricsSchema } from './run.js';
 
 describe('v15 run storage', () => {
-  it('preserves missing capabilities and isolates malformed results', () => {
-    expect(decodeCapabilities('{}')).toEqual({});
-    const suggestions = { status: 'success', items: ['Continue'] };
-    expect(decodeCapabilities(JSON.stringify({ stateUpdate: null, actionSuggestions: suggestions, characterSprite: { status: "success", items: [] } }))).toEqual({
-      stateUpdate: { status: 'processing_error', updates: [], errors: [{errorCode:'STATE_UPDATE_STORED_RESULT_INVALID'}] },
-      actionSuggestions: suggestions,
-    });
-  });
-
   it('counts successful unknown requests, rejects duplicate main/summary IDs and invalid context references', () => {
     const request = { requestId:'q', provider:'p', modelId:'m', usage:null };
     const main = { requests:[request] };

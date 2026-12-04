@@ -32,7 +32,7 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
     ['user.id', t('currentUserCharacterId')],
     ['yaml(characters.map(({ name, id, prompt }) => ({ name, id, prompt })))', t('characterRecords')],
     ["characters.find(c => c.id === 'keeper')?.prompt", t('characterContent')],
-    ['JSON.stringify(lorebook.entries.map(e => e.prompt))', t('activeLorebook')],
+    ["lorebook.entries.map(e => e.prompt.trim().replace(/[\\r\\n\\u2028\\u2029]+/g, ' ')).filter(Boolean).join('\\n')", t('activeLorebook')],
     ["lorebook.entries.find(e => e.id === 'ferry')?.prompt", t('loreById')],
     ['yaml(state.global)', t('globalStateReadOnly')],
     ['yaml(state.session)', t('sessionStateReadOnly')],
@@ -49,7 +49,10 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
     ...textVariables,
     ...(replyAssist ? [['session.reply.assist.goal', t('sessions:assistGoal')] as const] : []),
     ...(!replyAssist ? [['user.input', t('currentTurnInput')] as const,
-      ['JSON.stringify(resources, null, 2)', t('worldResources')] as const] : []),
+      [`resources.length ? yaml(resources.reduce((groups, { type, ...item }) => {
+  (groups[type] ??= []).push(item);
+  return groups;
+}, {})) : ''`, t('worldResources')] as const] : []),
   ];
   useEffect(() => {alive.current = true; return () => {alive.current = false;};}, []);
   useEffect(() => {

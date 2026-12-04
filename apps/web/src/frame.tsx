@@ -5,9 +5,9 @@ import '../../../packages/sr-sdk/src/markdown/default.css';
 import { FrameReady } from './frame/FrameReady';
 import { FrameStartup } from './frame-startup';
 import { localOrigin } from './local-origin';
+import { listenForWindowErrors } from './window-errors';
 import { applyAppearance, applyTheme, builtinTheme, STORY_COLOR_MAP } from './styles/theme';
 import './styles/tokens.css';
-import './styles/themes.css';
 import './styles/buttons.css';
 applyTheme(builtinTheme('dark'));
 import React from 'react';
@@ -22,7 +22,6 @@ import * as SDK from '@sillyrealms/sdk';
 import { RuntimeContext, WorldContext, worldView } from '../../../packages/sr-sdk/src/stage/context';
 import { SRAssetProvider } from '../../../packages/sr-sdk/src/asset-context';
 import { SessionRuntime } from '../../../packages/sr-sdk/src/stage/runtime';
-import type { SessionCapabilities } from '../../../packages/sr-sdk/src/stage-contract';
 import {
   StoryContext,
   type MessageComponent,
@@ -222,7 +221,7 @@ window.addEventListener('message', (event) => {
       runtime = new SessionRuntime((method, input, signal) => {
         if (port !== channel) throw Error('SESSION_CLOSED');
         return initial.track(bridge.command(method, input, signal));
-      }, data.capabilities as SessionCapabilities);
+      });
       // Story and state components start their first reads when calibration supplies a known status.
       const calibrated = initial.hold();
       const session = runtime;
@@ -240,16 +239,12 @@ window.addEventListener('message', (event) => {
       }
     } else if (data.type === 'event') runtime?.accept(data.event);
     else if (data.type === 'connection') runtime?.connection(data.connected === true);
-    else if (data.type === 'configuration' && runtime) {
-      runtime.capabilities = Object.freeze({ ...data.capabilities });
-      runtime.changed();
-    }
   };
   channel.start();
   channel.postMessage({ type: 'ready-ack' });
 });
 window.addEventListener('pagehide', disconnect);
-window.addEventListener('error', (event) => report('root-error', event.message || 'stage:frame.runtimeError'));
+listenForWindowErrors((event) => report('root-error', event.message || 'stage:frame.runtimeError'));
 window.addEventListener('unhandledrejection', (event) =>
   report('root-error', event.reason instanceof Error ? event.reason.message : 'stage:frame.unhandledError')
 );

@@ -127,7 +127,7 @@ export function PresetLibraryPage() {
     const to = from + offset;
     if (from < 0 || to < 0 || to >= preset.nodes.length) return;
     const node = preset.nodes[from];
-    if (node.kind !== 'custom' && node.kind !== 'postprocess') return;
+    if (node.kind !== 'custom') return;
     const next = [...preset.nodes];
     next.splice(from, 1); next.splice(to, 0, node);
     update({ nodes: next });
@@ -234,11 +234,11 @@ export function PresetLibraryPage() {
       <div className={styles.nodeMain}><span>{t('context')}</span></div>
     </div>;
     const switchableSystem = node.kind === 'system' && systemNodeCanDisable(reply ? 'reply_assist' : 'narrative', node.id);
-    const custom = node.kind === 'custom', optional = node.kind === 'postprocess';
+    const custom = node.kind === 'custom';
     return <div className={styles.nodeRow} key={node.id} data-preset-node={node.id}
       data-custom-node={custom ? node.id : undefined} data-disabled={!node.enabled}
       data-dragging={dragId === node.id} data-drop={drop?.id === node.id ? (drop.after ? 'after' : 'before') : undefined}>
-      {custom || optional ? <IconButton className={styles.dragHandle} data-node-drag-handle aria-label={t('presets:dragNode',{name:node.name})} title={t('dragToReorderOrUseTheArrow')}
+      {custom ? <IconButton className={styles.dragHandle} data-node-drag-handle aria-label={t('presets:dragNode',{name:node.name})} title={t('dragToReorderOrUseTheArrow')}
         onPointerDown={event => beginDrag(event, node.id)}
         onKeyDown={event => {
           if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {event.preventDefault(); cancelCurrentDrag(); moveNode(node.id, event.key === 'ArrowUp' ? -1 : 1);}
@@ -248,18 +248,18 @@ export function PresetLibraryPage() {
       <RowButton className={styles.nodeMain} data-node-edit aria-label={node.id === 'main' ? t('presets:editNarrativeStyle') : t('presets:editNode',{name:node.name})}
         onClick={() => setDialog({kind: 'node', node, isNew: false})}>
         <span title={node.name}>{node.name}</span>
-        <small>{roleLabel(node.role)} · {custom ? t('custom') : optional ? t('postprocessing') : switchableSystem ? t('sessions:optional') : t('alwaysEnabled')}{!node.enabled && t('disabled')}</small>
+        <small>{roleLabel(node.role)} · {custom ? t('custom') : switchableSystem ? t('sessions:optional') : t('alwaysEnabled')}{!node.enabled && t('disabled')}</small>
       </RowButton>
-      {custom || optional || switchableSystem
+      {custom || switchableSystem
         ? <Switch checked={node.enabled} label={t('presets:enableNode',{name:node.name})}
           onChange={() => changeNode(node.id, current => ({...current, enabled: !current.enabled}))} />
         : <span className={styles.nodeFixed} title={t('alwaysEnabled')} aria-hidden="true"><LockKeyhole size={14} /></span>}
-      <Menu label={t('presets:moreNodeActions',{name:node.name})} items={[
-        ...(custom||optional?[
+      <Menu context="node" label={t('presets:moreNodeActions',{name:node.name})} items={[
+        ...(custom?[
           {label:t('moveUp'),icon:<ArrowUp size={14}/>,disabled:index===0,onSelect:()=>moveNode(node.id,-1)},
           {label:t('moveDown'),icon:<ArrowDown size={14}/>,disabled:index===preset!.nodes.length-1,onSelect:()=>moveNode(node.id,1)}
         ]:[]),
-        {label:t('insertAbove'),icon:<Plus size={14}/>,separatorBefore:custom||optional,onSelect:()=>openCustom(index)},
+        {label:t('insertAbove'),icon:<Plus size={14}/>,separatorBefore:custom,onSelect:()=>openCustom(index)},
         {label:t('insertBelow'),icon:<Plus size={14}/>,onSelect:()=>openCustom(index+1)},
         ...(custom?[{label:t('deleteNode'),icon:<Trash2 size={14}/>,danger:true,separatorBefore:true,onSelect:()=>setDialog({kind:'deleteNode',node})}]:[])
       ]}/>
@@ -285,8 +285,8 @@ export function PresetLibraryPage() {
   return <section className={styles.page} data-preset-workspace data-detail={!!presetId}>
     <PageHeader title={t('presets')} className={styles.pageHeader} identityClassName={styles.pageIdentity} actions={<>
 
-      <UploadButton aria-label={t('importPreset')} accept=".json,application/json" disabled={store.busy} onChange={event=>{const file=event.target.files?.[0];if(file)void perform(async()=>select(await store.importPreset(await file.text())));}}>{t('import')}</UploadButton>
-      <Button variant={presetId?'secondary':'primary'} disabled={store.busy} aria-label={t('newPreset')} icon={<Plus size={16}/>} onClick={create}>{t('newPreset')}</Button>
+      <UploadButton data-action="import-preset" aria-label={t('importPreset')} accept=".json,application/json" disabled={store.busy} onChange={event=>{const file=event.target.files?.[0];if(file)void perform(async()=>select(await store.importPreset(await file.text())));}}>{t('import')}</UploadButton>
+      <Button variant="primary" data-action="create-preset" disabled={store.busy} aria-label={t('newPreset')} icon={<Plus size={16}/>} onClick={create}>{t('newPreset')}</Button>
     </>}/>
 
     <div className={styles.workspace}>
@@ -298,7 +298,7 @@ export function PresetLibraryPage() {
           {presets.map(item => <WorkspaceItem key={item.id} to={'/presets/'+encodeURIComponent(item.id)} selected={item.id===selectedId} data-preset-item={item.id}>
             <span className={styles.itemHeading}><strong data-preset-title title={item.name}>{item.name || t('untitledPreset')}</strong>
               {isDirty(item.id) && <span className={styles.dirtyDot} title={t('unsaved')} aria-label={t('unsaved')} />}
-              {item.id === (item.type === 'reply_assist' ? store.replyDefaultId : store.defaultPresetId) && <span className={styles.defaultState}>{t('default')}</span>}
+              {item.id === (item.type === 'reply_assist' ? store.replyDefaultId : store.defaultPresetId) && <Badge className={styles.defaultState} data-status="default">{t('default')}</Badge>}
             </span>
             <span className={styles.itemMeta}>
               <span data-preset-description className={styles.itemDescription} title={item.description || undefined}>{item.description || t('noDescription')}</span>
@@ -306,7 +306,7 @@ export function PresetLibraryPage() {
             </span>
           </WorkspaceItem>)}
           {!loading && !store.error && !store.replyCatalog.error && !presets.length && <div className={styles.emptyList}><Layers3 size={24} /><p>{t('noPresetsYet')}</p>
-            <Button size="compact" variant="ghost" onClick={create}>{t('createYourFirstPreset')}</Button>
+            <Button data-action="create-preset" size="compact" variant="ghost" onClick={create}>{t('createYourFirstPreset')}</Button>
           </div>}
         </div>
       </section>
@@ -322,7 +322,7 @@ export function PresetLibraryPage() {
           </div>
           {preset && <span className={styles.saveState} data-dirty={dirty}>{dirty ? <><span className={styles.dirtyDot} />{t('unsaved')}</> : <><Check size={12} />{t('saved')}</>}</span>}
           {preset && <div className={styles.editorActions}>
-            <Menu key={preset.id} label={t('morePresetActions')} items={[
+            <Menu context="preset" key={preset.id} label={t('morePresetActions')} items={[
               {label:t('setAsDefault'),icon:<Star size={14}/>,disabled:preset.id===defaultPresetId,onSelect:()=>void perform(async()=>{await setDefaultPreset(preset.id);notify({key:'presets:setAsTheDefaultPreset'});})},
               {label:t('duplicatePreset'),icon:<Copy size={14}/>,onSelect:()=>void perform(async()=>select(await duplicatePreset(preset.id)))},
               {label:t('discardChanges'),icon:<Undo2 size={14}/>,disabled:!dirty,onSelect:()=>{revertPreset(preset.id);notify({key:'presets:restoredTheSavedVersion'});}},
@@ -393,7 +393,7 @@ export function PresetLibraryPage() {
             </div>
             <p className={styles.fieldHelp}>{t('promptsFollowTheListOrderCustomNodes')}</p>
           </section>
-        </form> : <div className={styles.emptyEditor}><Layers3 size={32} /><h2>{presetId ? t('presetNotFound') : t('startWithAPreset')}</h2><p>{presetId ? t('thisPresetMayHaveBeenDeletedReturn') : t('createAPresetToDefineYourStorytelling')}</p><Button onClick={presetId ? () => navigate('/presets') : create}>{presetId ? t('backToPresets') : t('newPreset')}</Button></div>}
+        </form> : <div className={styles.emptyEditor}><Layers3 size={32} /><h2>{presetId ? t('presetNotFound') : t('startWithAPreset')}</h2><p>{presetId ? t('thisPresetMayHaveBeenDeletedReturn') : t('createAPresetToDefineYourStorytelling')}</p><Button data-action={presetId ? undefined : 'create-preset'} onClick={presetId ? () => navigate('/presets') : create}>{presetId ? t('backToPresets') : t('newPreset')}</Button></div>}
       </section>
     </div>
 

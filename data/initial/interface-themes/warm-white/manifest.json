@@ -1,0 +1,10 @@
+{
+  "id": "warm-white",
+  "name": {
+    "zh-CN": "亮色",
+    "en": "Light",
+    "ja": "ライト"
+  },
+  "version": "1.0.0",
+  "author": "SillyRealms"
+}

@@ -68,8 +68,8 @@ try{
  for(const [index,id] of themeIds.entries()){
   await call('Page.navigate',{url:origin+'/settings'});await until('!!document.querySelector("#settings-theme")');
   await evaluate('document.querySelector("#settings-theme").click()');
-  await until('document.querySelectorAll("#settings-theme-list [role=option]").length==='+themeIds.length);
-  await evaluate('document.querySelectorAll("#settings-theme-list [role=option]")['+index+'].click()');
+  await until('document.querySelectorAll("#settings-theme-list .sr-select-option").length==='+themeIds.length);
+  await evaluate('document.querySelectorAll("#settings-theme-list .sr-select-option")['+index+'].click()');
   assert(await evaluate('document.documentElement.dataset.themeId')===id,'Scheme selection '+id);
   await call('Page.navigate',{url:origin+'/worlds/'+encodeURIComponent(world.id)});
   await until('!!document.querySelector("[data-world-overview] button[aria-haspopup=menu]")');

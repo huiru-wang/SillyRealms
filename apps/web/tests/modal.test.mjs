@@ -25,6 +25,12 @@ const loader=registerHooks({
     return nextResolve(specifier,context);
   },
   load(url,context,nextLoad){
+    if(url.startsWith(new URL('../../../data/initial/interface-themes/',import.meta.url).href)){
+      const source=readFileSync(new URL(url),'utf8');
+      if(url.endsWith('/manifest.json') || url.endsWith('/theme.css?raw')){
+        return {format:'module',source:'export default '+(url.endsWith('?raw')?JSON.stringify(source):source),shortCircuit:true};
+      }
+    }
     if(isSource(url)&&url.endsWith('.css'))return {format:'module',source:'export default new Proxy({}, {get:(_,key)=>key});',shortCircuit:true};
     if(isSource(url)&&url.endsWith('.tsx')){
       const {outputText}=ts.transpileModule(readFileSync(new URL(url),'utf8'),{
@@ -84,4 +90,139 @@ test('large activation lists open both groups and put each lore ID above its tit
   const people = render([]);
   assert.match(people, /person-11/);
   assert.equal((people.match(/<li>/g) || []).length, 12);
+});
+
+test('deleting a reading style clears its persisted choice and frame CSS only after a successful delete',async t=>{
+  const {chooseReadingStyle, deleteReadingStyle, selectedStyle, connectReadingStyle} =
+    await import('../src/styles/reading-style.ts');
+  const values = new Map();
+  for (const [key,value] of Object.entries({
+    localStorage:{getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value)},
+    document:{head:{append:node=>{node.isConnected=true;}},createElement:()=>({}),defaultView:{CSSScopeRule:class {}}}
+  })) {
+    const original=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(()=>original?Object.defineProperty(globalThis,key,original):delete globalThis[key]);
+  }
+  const css='p{color:brown}', id='夜读';
+  let rejectDelete=true;
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    assert.equal(url,'/api/v1/markdown-styles/'+encodeURIComponent(id));
+    if (options.method==='DELETE'&&rejectDelete) {
+      return Response.json({success:false,errorCode:'RESOURCE_CONFLICT',errorMessage:'conflict',data:null},{status:409});
+    }
+    return Response.json({success:true,errorCode:null,errorMessage:'',data:{id,name:id,version:'v1',source:css}});
+  });
+  const messages=[];
+  t.after(connectReadingStyle({postMessage:message=>messages.push(message)}));
+  await chooseReadingStyle(id);
+  await assert.rejects(deleteReadingStyle(id));
+  assert.equal(selectedStyle(),id);
+  assert.equal(messages.at(-1).source,css);
+  rejectDelete=false;
+  await deleteReadingStyle(id);
+  assert.equal(selectedStyle(),'default');
+  assert.equal(values.get('sr.reading-style'),'default');
+  assert.equal(messages.at(-1).source,'');
+});
+
+test('an imported option opens its own delete confirmation without selecting it', async () => {
+  const {SelectField} = await import('../src/components/ui/SelectField.tsx');
+  const {Select} = await import('../src/components/ui/Select.tsx');
+  const {ConfirmDeleteDialog} = await import('../src/components/ui/ConfirmDeleteDialog.tsx');
+  const options = ['default','first','second'].map(id=>React.createElement('option',{value:id,key:id},id));
+  for (const interaction of ['click','keyboard']) {
+    let step=0, confirmation;
+    const changes=[], deletions=[];
+    function key(handler, value) {
+      handler({key:value,nativeEvent:{},currentTarget:{},preventDefault(){},isDefaultPrevented:()=>false});
+    }
+    function Inspect() {
+      const field=SelectField({label:'Reading style',value:'first',children:options,
+        getDeleteConfirmation:id=>id==='default'?undefined:{
+          title:'Delete '+id,message:id,onConfirm:async()=>{deletions.push(id);}
+        }});
+      const [,picker,dialog]=field.props.children;
+      const rendered=Select(picker.props);
+      const [trigger,,native,popup]=rendered.props.children;
+      native.props.ref.current={value:'first',dispatchEvent(){changes.push(this.value);}};
+      if (step===0) {
+        step++;
+        trigger.props.onClick({detail:interaction==='click'?1:0});
+      } else if (step===1) {
+        const rows=popup.props.children[1].props.children;
+        assert.equal(rows[0].props.children[1],undefined);
+        assert.equal(rows[2].props.children[0].props['aria-selected'],false);
+        step++;
+        if (interaction==='click') {
+          const button=rows[2].props.children[1].props.children;
+          assert.equal(button.props['aria-label'],'Delete second');
+          button.props.onClick();
+        } else key(trigger.props.onKeyDown,'ArrowDown');
+      } else if (interaction==='keyboard' && step===2) {
+        step++;
+        key(trigger.props.onKeyDown,'ArrowRight');
+      } else if (interaction==='keyboard' && step===3) {
+        step++;
+        assert.match(trigger.props['aria-activedescendant'],/-option-2-action$/);
+        key(trigger.props.onKeyDown,'Enter');
+      } else {
+        assert.equal(trigger.props['aria-expanded'],false);
+        assert.equal(dialog.type,ConfirmDeleteDialog);
+        confirmation=dialog.props;
+      }
+      return null;
+    }
+    renderToStaticMarkup(React.createElement(Inspect));
+    assert.equal(confirmation.message,'second');
+    assert.deepEqual(changes,[]);
+    assert.deepEqual(deletions,[]);
+    await confirmation.onConfirm();
+    assert.deepEqual(deletions,['second']);
+  }
+});
+
+
+test('import selects the theme and its optional reading CSS independently on the current client',async t=>{
+  const {importInterfaceTheme}=await import('../src/styles/load-themes.ts');
+  const {importReadingStyle,selectedStyle,connectReadingStyle,chooseReadingStyle}=await import('../src/styles/reading-style.ts');
+  const values=new Map();
+  const doc={head:{append:node=>{node.isConnected=true;}},createElement:()=>({}),defaultView:{CSSScopeRule:class {}}};
+  doc.documentElement={ownerDocument:doc,style:{setProperty(){}},dataset:{},dispatchEvent(){}};
+  for(const [key,value] of Object.entries({
+    document:doc,localStorage:{getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value)}
+  })){
+    const original=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(()=>original?Object.defineProperty(globalThis,key,original):delete globalThis[key]);
+  }
+  let bundled=true;
+  const standalone={id:'separate',name:'Separate',version:'1',source:'p{color:red}'};
+  const companion={id:'theme-test',name:'theme-test',version:'2',source:'p{color:blue}'};
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    assert.equal(options.method,'POST');
+    let data=standalone;
+    if(url==='/api/v1/themes/import'){
+      const id=bundled?'test':'plain';
+      const manifest={id,name:{'zh-CN':id,en:id,ja:id},version:'1.0.0',author:'SR'};
+      data={id,items:[{file:id,theme:{manifest,css:'.theme-light {--radius-item:0}'}}],...(bundled&&{readingStyle:companion})};
+    } else assert.equal(url,'/api/v1/markdown-styles/import');
+    return Response.json({success:true,errorCode:null,errorMessage:'',data});
+  });
+  const messages=[];
+  t.after(connectReadingStyle({postMessage:message=>messages.push(message)}));
+  await importInterfaceTheme(new File(['zip'],'bundle.zip'));
+  assert.equal(values.get('sr-studio-theme-definition'),'"test"');
+  assert.equal(values.get('sr.reading-style'),companion.id);
+  assert.equal(selectedStyle(),companion.id);
+  assert.equal(messages.at(-1).source,companion.source);
+  bundled=false;
+  await importInterfaceTheme(new File(['zip'],'plain.zip'));
+  assert.equal(values.get('sr-studio-theme-definition'),'"plain"');
+  assert.equal(selectedStyle(),companion.id);
+  await importReadingStyle(new File([standalone.source],'Separate.css'));
+  assert.equal(values.get('sr-studio-theme-definition'),'"plain"');
+  assert.equal(values.get('sr.reading-style'),standalone.id);
+  assert.equal(messages.at(-1).source,standalone.source);
+  await chooseReadingStyle('default');
 });

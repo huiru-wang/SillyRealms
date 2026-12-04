@@ -65,9 +65,6 @@ function appendDelta(snapshot: ModelSnapshot, delta: ModelDelta): void {
 }
 
 type CollectionObserver = {
-  transformDelta?: (delta: Omit<ModelDelta, 'role'>) => Omit<ModelDelta, 'role'>;
-  transformSnapshot?: (snapshot: ModelSnapshot) => ModelSnapshot;
-  flush?: () => string;
   onDelta?: (delta: Omit<ModelDelta, 'role'>) => void;
 };
 export type ModelCallMetrics = {
@@ -113,8 +110,7 @@ export async function collectModel(modelClient: Pick<ModelClient, 'stream'>, sel
       const event = next.value;
       if (event.type === 'request_started') continue;
       if (event.type === 'delta') {
-        const copied = copyDelta(event.delta);
-        const delta = observer.transformDelta ? observer.transformDelta(copied) : copied;
+        const delta = copyDelta(event.delta);
         appendDelta(snapshot, delta);
         if (delta.content) markFirstText();
         if (Object.keys(delta).length) {
@@ -124,8 +120,7 @@ export async function collectModel(modelClient: Pick<ModelClient, 'stream'>, sel
         continue;
       }
       receivedTerminal = true;
-      const copied = copySnapshot(event.snapshot);
-      snapshot = observer.transformSnapshot ? observer.transformSnapshot(copied) : copied;
+      snapshot = copySnapshot(event.snapshot);
       if (snapshot.content) markFirstText();
       if (attempted) usage = event.usage === null ? null : { ...event.usage };
       if (event.type === 'error') stopReason = event.stopReason;
@@ -142,7 +137,6 @@ export async function collectModel(modelClient: Pick<ModelClient, 'stream'>, sel
       try { void Promise.resolve(iterator.return()).catch(() => {}); } catch { /* Best-effort cleanup. */ }
     }
   }
-  if (!receivedTerminal) snapshot.content += observer.flush?.() ?? '';
   if (signal.aborted) stopReason = 'aborted';
   const metrics: ModelCallMetrics | null = attempted && requestId ? {
     requests: [{

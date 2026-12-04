@@ -8,13 +8,11 @@ import { evaluateWhen, type StateViews } from './when.js';
 import { parseStatePath, prepareStatePatch } from './patch.js';
 import { runValues, replaceRunValue } from './snapshot.js';
 import { prepareInitialSnapshots } from './initial.js';
-import { prepareRunUpdates } from './run-updates.js';
-import type { PreparedStatePatch, StateQueryRow, StateUpdate, StateEvent, PreparedRunUpdates } from './types.js';
+import type { PreparedStatePatch, StateQueryRow, StateUpdate, StateEvent } from './types.js';
 
 export type { StateViews } from './when.js';
 export type {
   PreparedStatePatch, StateQueryRow, StateUpdate, StateWriteResult, StateEvent,
-  AcceptedRunUpdate, RunUpdateResult, PreparedRunUpdates,
 } from './types.js';
 export type { StateDefinition, StateDiagnostic, StateSchema, StateScope, StateValidationCode } from '@sillyrealms/sdk/state-validation';
 export { StateValidationError } from '@sillyrealms/sdk/state-validation';
@@ -111,20 +109,6 @@ export class StateService {
     const prepared = prepareStatePatch(runValues(inherited, root), definition, 'run', update);
     if (!prepared.changed) return { snapshot: inherited, changed: false };
     return { snapshot: replaceRunValue(inherited!, root, prepared.snapshot[root]!), changed: true };
-  }
-
-  /** Model-only run updates are computed per row; callers own admission, transactions and events. */
-  prepareRunUpdates(input: {
-    sessionId: string; runId: string; allowedRoots: readonly string[]; updates: readonly unknown[];
-  }): PreparedRunUpdates {
-    const session = this.#sessions.require(identifier(input.sessionId));
-    const inherited = this.requireRun(session.id, identifier(input.runId));
-    const world = this.#worlds.require(session.worldId);
-    const prepared = prepareRunUpdates(inherited, world.stateDefinition, input.allowedRoots, input.updates);
-    const change = prepared.changed
-      ? this.describeChange('run', runValues(inherited), runValues(prepared.snapshot))
-      : null;
-    return { ...prepared, change };
   }
 
   /** Capture all three scopes for the selected run or the latest run. */

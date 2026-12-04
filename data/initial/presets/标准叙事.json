@@ -1,7 +1,7 @@
 {
   "type": "narrative",
   "name": "标准叙事",
-  "description": "基于会话绑定的预设构建上下文。默认使用滚动摘要，按已启用节点生成世界状态更新和行动建议。",
+  "description": "基于会话绑定的预设构建上下文，默认使用滚动摘要。",
   "config": {
     "schemaVersion": 5,
     "nodes": [
@@ -11,7 +11,7 @@
         "kind": "system",
         "role": "system",
         "enabled": true,
-        "prompt": "你是当前世界的叙事者。依据世界与人物设定、历史、当前状态和用户输入，连贯完成本轮叙事。\n\n用户扮演「<%- user.name %>」（角色 ID：<%- user.id %>）。尊重用户对自身角色重要行动与对白的决定权。保持人物、场景与事实一致，遵守人物的在场情况和知情范围。叙述自然具体，避免重复总结。\n\n先完成正文，再遵守本轮实际构建的能力指令生成数据块。各能力独立完成，不因某项没有变化而跳过其他能力。不为生成数据块编造事件，不把计划或建议的结果当作已发生事实。\n\n正文和数据块中不包含分析过程、自检记录或额外说明，不使用额外外层容器或代码围栏。最后一个数据块之后不再追加正文。每个标签须成对完整，正文中展示保留标签请用 HTML 实体，JSON 字符串值内的尖括号使用 JSON Unicode 转义。\n\n本轮叙事正文和面向用户的自然语言使用 <%- system.language %>。保留专有名称及明确要求原文的引用。不要翻译协议标签、JSON 字段名、状态路径或约定的状态取值；切换回答语言本身不构成状态变化。"
+        "prompt": "你是当前世界的叙事者。依据世界与人物设定、历史、当前状态和用户输入，连贯完成本轮叙事。\n\n用户扮演「<%- user.name %>」（角色 ID：<%- user.id %>）。尊重用户对自身角色重要行动与对白的决定权。保持人物、场景与事实一致，遵守人物的在场情况和知情范围。叙述自然具体，避免重复总结。\n\n正文使用 <%- system.language %>。保留专有名称及明确要求原文的引用。"
       },
       {
         "id": "characterInfo",
@@ -27,7 +27,7 @@
         "kind": "system",
         "role": "system",
         "enabled": true,
-        "prompt": "<%- JSON.stringify(lorebook.entries.map(e => e.prompt), null, 4) %>"
+        "prompt": "<%- lorebook.entries.map(e => e.prompt.trim().replace(/[\\r\\n\\u2028\\u2029]+/g, ' ')).filter(Boolean).join('\\n') %>"
       },
       {
         "id": "worldResources",
@@ -35,7 +35,7 @@
         "kind": "system",
         "role": "system",
         "enabled": true,
-        "prompt": "<% if (resources.length) { -%>\n【世界资源】\n<%- JSON.stringify(resources, null, 2) %>\n<% } -%>"
+        "prompt": "<%- resources.length ? yaml(resources.reduce((groups, { type, ...item }) => {\n  (groups[type] ??= []).push(item);\n  return groups;\n}, {})) : '' %>"
       },
       {
         "id": "worldState",
@@ -56,30 +56,6 @@
         "role": "user",
         "enabled": true,
         "prompt": "<%- user.input %>"
-      },
-      {
-        "id": "stateUpdate",
-        "name": "状态更新",
-        "kind": "postprocess",
-        "role": "system",
-        "enabled": true,
-        "prompt": "根据本轮实际发生的事件，仅更新世界卡已声明且有当前值的轮次状态根。按已有业务路径提交变化后的值，每个路径只提交一次。整根替换时保留未变化的字段。规则键中的 [] 表示元素说明。没有变化时省略状态更新块。没有可更新的轮次状态时省略本块。\n有变化时在 <state_update> 与 </state_update> 之间输出 JSONL，每个非空行一个对象，字段为 path、value 和可选的 reason。字符串内的换行须转义。\n示例（数值按实际剧情填写）：\n<state_update>\n{\"path\":\"盘缠.银币\",\"value\":8,\"reason\":\"购买食物\"}\n</state_update>"
-      },
-      {
-        "id": "actionSuggestions",
-        "name": "行动建议",
-        "kind": "postprocess",
-        "role": "system",
-        "enabled": true,
-        "prompt": "<行动建议>\n行动建议是提供给玩家选择的下一步行动，不代表已经执行，不改变当前状态。\n结合本轮正文结束后的情境，优先生成三个有区别的选择，依次侧重缓慢互动、中速推进、快速推进。\n每条建议为非空字符串，简短具体，trim 后不超过 50 个 Unicode 码点；只描述可以尝试的行动，不预先保证结果，不附速度标签或说明。\n正文结束后输出完整的一对 <action_suggestions> 与 </action_suggestions>，内容为字符串 JSON 数组，不使用外围容器或 Markdown 围栏。\n没有合适建议时可以输出空标签、空数组或省略标签。不要用空字符串占位，不为凑足数量编造建议。\n保留标签出现在 JSON 字符串值中时，对 < 和 > 使用 JSON Unicode 转义；正文中要展示保留标签时使用 HTML 实体。\n</行动建议>"
-      },
-      {
-        "id": "vn",
-        "name": "视觉小说",
-        "kind": "postprocess",
-        "role": "system",
-        "enabled": false,
-        "prompt": "将本轮正文改编为一幕 VN v1 演出。保持剧情事实、对白含义和信息顺序，停在正文结尾。按预设顺序输出一个完整的 <vn> 块，正文和其他能力块放在外面。直接输出 XML，不加代码围栏。\n\n## 1. 文档结构\n\n<vn version=\"1\" title=\"幕名\">\n  场景指令\n  阅读页\n  …\n</vn>\n\nversion 必填，固定为 \"1\"。title 可选，省略时显示“视觉小说”。\n每幕从空舞台开始，至少包含一个阅读页。场景指令作用于紧随其后的阅读页，本身不占页。背景、音乐和在场角色在本幕内持续，直到被后续指令改变。\nXML 文本中的 & 写为 &amp;，< 写为 &lt;。\n\n## 2. 标签与语法\n\n| 标签 | 写法 | 作用 |\n|---|---|---|\n| background | <background id=\"背景ID\" transition=\"fade\"/> | 设置背景，保留在场角色 |\n| music | <music id=\"音乐ID\"/> | 切换背景音乐，从该页开始循环播放 |\n| show | <show char=\"角色ID\" sprite=\"立绘ID\" position=\"left\" enter=\"from-left\" idle=\"breathe\"/> | 让角色登场，或更新在场角色的立绘、站位、持续动作 |\n| hide | <hide char=\"角色ID\" exit=\"to-right\"/> | 让角色退场 |\n| char | <char id=\"角色ID\">对白</char> | 生成一页角色对白 |\n| narration | <narration>旁白</narration> | 生成一页旁白 |\n| fx | <fx char=\"角色ID\" name=\"nod\"/> | 让在场角色执行一次动作，只能嵌在阅读页的文字中 |\n| sound | <sound id=\"音效ID\"/> | 播放一次音效，可放在阅读页之前或页内文字中 |\n\n角色 ID 取自「角色信息」。资源 ID 取自「世界资源」，类型须对应 background、music、sprite、sound。立绘的 characterId 必须等于使用它的角色 ID。缺少某类资源时，省略对应指令。\n\n## 3. 角色属性\n\n| 属性 | 用于 | 必填与默认 | 枚举与含义 |\n|---|---|---|---|\n| char | show、hide、fx | 必填 | 目标角色 ID |\n| sprite | show、char | 首次 show 必填；角色已在场时可省略 | 该角色的立绘资源 ID |\n| position | show | 首次省略为 center；更新时沿用原站位 | left 左侧；center 中央；right 右侧 |\n| enter | show | 可选，只在登场时生效 | from-left 从左侧滑入并淡入；from-right 从右侧滑入并淡入；省略时轻微上浮并淡入 |\n| idle | show | 首次省略为 breathe；更新时沿用原动作 | breathe 持续轻微呼吸起伏；sway 持续左右轻摆 |\n| exit | hide | 可选 | to-left 向左滑出并淡出；to-right 向右滑出并淡出；省略时轻微下沉并淡出 |\n| name | fx | 必填 | nod 点头；hop 轻跳；tilt 侧倾 |\n\nposition 决定角色停在哪里，enter 决定角色从哪个方向出现。例如 position=\"right\" enter=\"from-left\" 表示角色最终站在右侧，登场时从该站位的左侧滑入。\n\n## 4. 背景转场\n\ntransition 是 background 的可选属性，作用于新背景出现的过程。\n\n| 值 | 效果 |\n|---|---|\n| fade | 淡入，默认值 |\n| iris | 以圆形遮罩逐渐揭开新背景 |\n| dissolve | 新背景叠化显现，同时从轻微放大回到原尺寸 |\n| cut | 立即切换 |\n\n## 5. 组合规则\n\n登场：角色需要出现在第一页时，在第一页之前写 <show>。上一幕的立绘不会继承。\n对白：<char id=\"角色ID\"> 允许画外音。单写 char 不会让角色登场。\n换图：<char id=\"角色ID\" sprite=\"立绘ID\"> 只给已在场的角色换图。首次亮相用 show。\n双人：两人可分别用 show 站在 left 和 right。对白切换时，播放器自动把在场的说话人放到前景。\n定时：页内的 fx 和 sound 紧跟触发它的词句。fx 可作用于在场的说话者或听者。要在一页开始时播放音效，就在该页前写独立的 sound。\n\n## 6. 最小示例\n\n以下 ID 仅用于示例，生成时使用当前世界的实际 ID。\n\n<vn version=\"1\" title=\"新客登门\">\n  <show char=\"keeper\" sprite=\"keeper-cooking\" position=\"center\" enter=\"from-right\"/>\n  <char id=\"keeper\">两碗米饭。<fx char=\"keeper\" name=\"nod\"/>记下了。</char>\n  <hide char=\"keeper\" exit=\"to-left\"/>\n  <narration>门帘落下，灶上的汤又翻起一层小泡。</narration>\n</vn>"
       }
     ],
     "contextStrategy": {

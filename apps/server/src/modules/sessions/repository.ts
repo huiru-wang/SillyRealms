@@ -6,7 +6,7 @@ import { identifier, metricsSchema, runtimeConfigSchema, validateMessagePayload 
 import { AppError } from '../../errors.js';
 import { encodeJson, type JsonObject, type JsonValue } from '../../infrastructure/database/connection.js';
 import type { CreateSessionInput, SessionRuntimeConfig, RequestMetrics, SessionGroupOptions, SessionListOptions, UpdateSessionInput, NarrativeStopReason } from './types.js';
-import { runContextConfigSchema, checkpointSchema, type ContextCheckpoint, type RunContextConfig, aggregateUsage, decodeCapabilities, decodeMetrics, decodeRun, type MessageInput, type RunOptions, type SummaryInput, type Capabilities } from './run.js';
+import { runContextConfigSchema, checkpointSchema, type ContextCheckpoint, type RunContextConfig, aggregateUsage, decodeMetrics, decodeRun, type MessageInput, type RunOptions, type SummaryInput } from './run.js';
 
 function encodeRunState(value: JsonValue[] | null) {
   const json = encodeJson(value ?? [], 'array');
@@ -29,7 +29,6 @@ function encodeConfig(config: SessionRuntimeConfig) {
   return encodeJson({
     narrative_preset_id: config.narrativePresetId, api_model_config_id: config.apiModelConfigId,
     reply_assist_preset_id: config.replyAssistPresetId, reply_assist_goal: config.replyAssistGoal,
-    action_suggestions: config.actionSuggestions,
     font_size: config.fontSize,
   }, 'object');
 }
@@ -41,7 +40,6 @@ function decodeSession(row: Record<string, unknown>): SessionRow {
     runtime_config: runtimeConfigSchema.parse({
       narrativePresetId: config.narrative_preset_id, apiModelConfigId: config.api_model_config_id,
       replyAssistPresetId: config.reply_assist_preset_id, replyAssistGoal: config.reply_assist_goal,
-      actionSuggestions: config.action_suggestions,
       fontSize: config.font_size,
     }),
     tip_entry_id: row.tip_entry_id === null ? null : String(row.tip_entry_id),
@@ -282,7 +280,7 @@ export class SessionRepository {
   }
 
   createRun(sessionId: string, runId: string, assistantId: string, entry: MessageInput,
-    role: 'user' | 'assistant', capabilities: Capabilities, openingState: JsonValue[] = []) {
+    role: 'user' | 'assistant', openingState: JsonValue[] = []) {
     return transaction(this.#db, () => {
       identifier.parse(runId);
       identifier.parse(assistantId);
@@ -293,9 +291,9 @@ export class SessionRepository {
       }
       if (this.#activeId(sessionId)) throw new AppError('RUN_ALREADY_ACTIVE');
       const state = opening ? encodeRunState(openingState) : this.#previousState(sessionId);
-      this.#db.prepare('INSERT INTO runs(id,session_id,assistant_entry_id,status,created_at,finished_at,capabilities_json,state) VALUES(?,?,?,?,?,?,?,?)')
+      this.#db.prepare('INSERT INTO runs(id,session_id,assistant_entry_id,status,created_at,finished_at,state) VALUES(?,?,?,?,?,?,?)')
         .run(runId, sessionId, assistantId, opening ? 'completed' : 'running', entry.timestamp,
-          opening ? entry.timestamp : null, encodeJson(capabilities, 'object'), state);
+          opening ? entry.timestamp : null, state);
       return this.#appendEntry(sessionId, { ...entry, runId, type: 'message', role, status: 'complete' });
     });
   }
@@ -336,23 +334,21 @@ export class SessionRepository {
   }
 
   finishRun(sessionId: string, runId: string, assistantId: string, reason: NarrativeStopReason | null,
-    reply: MessageInput | null, capabilities: Capabilities, main: RequestMetrics | null, activation?: ContextActivation, state?: JsonValue[]) {
+    reply: MessageInput | null, main: RequestMetrics | null, activation?: ContextActivation) {
     return transaction(this.#db, () => {
       const run = this.requireRun(sessionId, runId);
       if (run.assistantEntryId !== assistantId || (run.status !== 'running' && run.status !== 'stopping')) throw new AppError('RUN_NOT_FOUND');
       if (!reason && !reply) throw new AppError('MESSAGE_PERSIST_FAILED');
-      if (reason && (Object.keys(capabilities).length || state !== undefined)) throw new AppError('INVALID_REQUEST');
       if (reply) {
         if (reply.id !== assistantId) throw new AppError('INVALID_REQUEST');
         this.#appendEntry(sessionId, { ...reply, type: 'message', role: 'assistant', status: reason ? 'partial' : 'complete', runId });
       }
       run.metrics.main = main === null ? null : this.#validateMetrics(sessionId, runId, main);
       const usage = aggregateUsage([run.metrics]);
-      const result = this.#db.prepare("UPDATE runs SET status=?, stop_reason=?, capabilities_json=?, metrics_json=?, finished_at=? " +
+      const result = this.#db.prepare("UPDATE runs SET status=?, stop_reason=?, metrics_json=?, finished_at=? " +
         "WHERE session_id=? AND id=? AND assistant_entry_id=? AND status IN ('running','stopping')")
-        .run(reason ? 'stopped' : 'completed', reason, encodeJson(capabilities), encodeJson(run.metrics), Date.now(), sessionId, runId, assistantId);
+        .run(reason ? 'stopped' : 'completed', reason, encodeJson(run.metrics), Date.now(), sessionId, runId, assistantId);
       if (result.changes !== 1) throw new AppError('RUN_NOT_FOUND');
-      if (state !== undefined) this.setRunState(sessionId, runId, state);
       if (activation) {
         const json = encodeJson(contextActivationSchema.parse(activation), 'object');
         this.#db.prepare('UPDATE sessions SET context_activation_json=? WHERE id=?').run(json, sessionId);
@@ -394,7 +390,7 @@ export class SessionRepository {
       }
       run.metrics.main = null;
       this.#db.prepare("UPDATE runs SET assistant_entry_id=?, status='running', stop_reason=NULL, finished_at=NULL, " +
-        "context_config_json=NULL, context_checkpoint_json=NULL, capabilities_json='{}', metrics_json=?, state=? WHERE session_id=? AND id=?").run(assistantId, encodeJson(run.metrics), this.#previousState(sessionId, run.pageKey), sessionId, runId);
+        "context_config_json=NULL, context_checkpoint_json=NULL, metrics_json=?, state=? WHERE session_id=? AND id=?").run(assistantId, encodeJson(run.metrics), this.#previousState(sessionId, run.pageKey), sessionId, runId);
       return { user: decodeEntry(user), tipEntryId, deletedMessageIds };
     });
   }
@@ -435,13 +431,6 @@ export class SessionRepository {
     });
   }
 
-  assistantCapabilities(sessionId: string, ids: string[]) {
-    if (!ids.length) return new Map<string, Capabilities>();
-    const rows = this.#db.prepare('SELECT assistant_entry_id,capabilities_json FROM runs WHERE session_id=? AND assistant_entry_id IN (' +
-      ids.map(() => '?').join(',') + ')').all(sessionId, ...ids);
-    if (rows.length !== new Set(ids).size) throw new AppError('INTERNAL_ERROR', 'Missing owning run for saved assistant');
-    return new Map(rows.map(row => [String(row.assistant_entry_id), decodeCapabilities(row.capabilities_json)]));
-  }
 
   sessionMetrics(sessionId: string) {
     return this.#db.prepare('SELECT metrics_json FROM runs WHERE session_id=?').all(sessionId)

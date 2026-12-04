@@ -1,8 +1,24 @@
-/* Keys occupy at most one third of value rows; values wrap in their own column. */
-button.containerRow{grid-template-columns:var(--arrow-width) minmax(0,1fr) auto;font-weight:var(--weight-regular)}
-.containerRow strong,.valueRow strong{font-weight:var(--weight-strong)}
+.fieldRow[data-root]{
+  grid-template-columns:var(--arrow-width) min(7em, 33.333%) minmax(0,1fr);
+  font-weight:var(--weight-regular);
+}
+.fieldRow[data-root=true]{grid-template-columns:var(--arrow-width) minmax(0,1fr) fit-content(48%)}
+.fieldName{
+  grid-column:2;
+  display:flex;
+  align-items:center;
+  gap:var(--space-2);
+  min-width:0;
+  color:var(--text-secondary);
+  white-space:nowrap;
+}
+.label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.fieldRow[data-root=true] .label{font-weight:var(--weight-strong);color:var(--text)}
+.count,.value{grid-column:3;min-width:0}
 .count{color:var(--text-muted);font-size:var(--font-12);white-space:nowrap}
-.valueRow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:var(--space-3);align-items:baseline;min-width:0;padding:var(--space-1);padding-inline-start:var(--name-inset);font-size:var(--font-14);line-height:var(--line-body)}
-.value{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-1);color:var(--text);font-size:var(--font-14);line-height:var(--line-body)}
-.valueText{max-width:100%;overflow-wrap:anywhere;white-space:pre-wrap}
+.value{display:flex;align-items:center;gap:var(--space-1)}
+.fieldRow[data-root=true] .value{justify-content:flex-end}
+.valueText{min-width:0;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+.value button{flex:none}
+.fullText{margin-inline-start:var(--name-inset);white-space:pre-wrap;overflow-wrap:anywhere}
 .more{margin-top:var(--space-2)}

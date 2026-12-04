@@ -36,3 +36,7 @@
  --control-gap:4px;--section-gap:12px;--item-padding:8px;
  --input-font:16px;--panel-padding:12px;--overlay-padding:12px}
 }
+
+:root{color-scheme:dark}
+[data-theme="light"]{color-scheme:light}
+[data-theme="dark"]{color-scheme:dark}

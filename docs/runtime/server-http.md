@@ -8,7 +8,7 @@ HTTP适配器位于 `apps/server/src/routes/`，可调用业务模块Service或�
 
 Service 公共输入输出采用显式驼峰领域类型，存储行到领域对象的转换位于 Service，存储行及列名留在模块内部。HTTP 使用 V2 管理接口契约；跨模块展示字段由 route 调属主 Service 组合，不放回 Repository JOIN 或相互依赖的 Service 展示逻辑。作者 JSON、状态键及文档协议里的键不做递归改名。
 
-业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=25`；已有数据库必须匹配 v25 结构。旧工作区使用独立的新数据目录启动。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 和 sr-default-reply-assist-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
+业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=26`。结构匹配的 v25 自动升级。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 和 sr-default-reply-assist-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
 
 ## 普通 JSON 响应
 
@@ -100,7 +100,7 @@ modelParameters 包含可选有限数值 temperature（0–2）、topP（0–1�
 
 创建接收 `{name,description,type,config}`（可提供 id）。PATCH 接收修改字段及必填 expectedRevision，成功后 revision 加一；版本过期返回 PRESET_REVISION_CONFLICT/409，保持服务端内容不变。温度可省略，表示未指定；summaryPrompt 只有 rolling_summary 策略要求非空。
 
-叙事预设中的 worldState 是 worldInfo 与 context 之间必需的 system 节点。标准预设在 worldState 输出全部 run 记录及规则，在 stateUpdate 提供更新协议。能力节点按提交的数组顺序保存和编译，可移动、移除或关闭。提示词节点的 prompt 可为空，保存与导入检查 EJS 语法，运行时按候选共享顶层声明并逐节点收集文本；不在读取时补节点、补默认提示词或转换 state.entries。两类预设均须包含唯一的 `{"id":"context","kind":"context"}`；额外字段、替换类型和非法顺序均在写入时拒绝。自定义提示节点使用 custom，支持角色、世界资源和世界书条目选择，详见 [预设创作](../creator/presets-and-models.md)。
+叙事预设中的 worldState 是 worldInfo 与 context 之间必需的 system 节点。标准预设在 worldState 输出全部 run 记录及规则。提示词节点按提交的数组顺序保存和编译，可移动、移除或关闭。提示词节点的 prompt 可为空，保存与导入检查 EJS 语法，运行时按候选共享顶层声明并逐节点收集文本；不在读取时补节点、补默认提示词或转换 state.entries。两类预设均须包含唯一的 `{"id":"context","kind":"context"}`；额外字段、替换类型和非法顺序均在写入时拒绝。自定义提示节点使用 custom，支持角色、世界资源和世界书条目选择，详见 [预设创作](../creator/presets-and-models.md)。
 
 默认模板接口返回 `data.item`，没有 ID/revision，不创建持久化记录。便携文档为 `{type,name,description,config}`，type 必填，config.schemaVersion 必须为 5。帮答预设使用 sliding_window，summaryPrompt 为空字符串。模型绑定不随文件传输，导入后为 null。导入成功返回领域详情。导出使用同一便携文档协议，当前名称加 .json，排除 ID、revision、时间戳；GET/HEAD 下载成功不套包络。文件导入与导出由 PresetService 校验。
 
@@ -251,7 +251,7 @@ SHA-256 示例需替换为所选目录记录真实值。服务端校验当前目
 
 侧栏读取 `GET /sessions/groups/worlds`。它只接受各出现一次的可选参数 `limit`（默认 50，范围 1–200）和 `cursor`，返回标准分页包络并设置 `Cache-Control: no-store`。每项包含 `{worldId,worldName,sessionCount,lastSessionUpdatedAt,sessions:[{id,title,updatedAt}]}`。标题允许 null，时间为 Unix 毫秒。先按当前请求的会话访问范围筛选，再按世界 ID 分组。仅返回非空组；计数等于完整 sessions 数组长度，最新时间等于其首项 updatedAt。组内按 updatedAt/id 倒序，组间按 lastSessionUpdatedAt/worldId 倒序。游标仅用于此分组查询，以末项位置续页，即使该世界已删除仍可使用。各页反映读取时的数据，刷新从首页开始；空页与末页返回 hasMore:false、nextCursor:null。未知、重复、越界参数或无效游标返回 400 INVALID_REQUEST。
 
-会话列表、创建、详情与更新响应均返回会话的 `runtimeConfig`。创建、详情和修改响应另含只读 `item.capabilities`。其中 `actionSuggestions` 读取同名会话配置，创建默认值为 true。配置存储在 `sessions.runtime_config`，三个引用由 SQLite 虚拟生成列维护外键约束。
+会话列表、创建、详情与更新响应均返回会话的 `runtimeConfig`。配置存储在 `sessions.runtime_config`，三个引用由 SQLite 虚拟生成列维护外键约束。
 
 | API 字段 | JSON 存储键 | 含义 |
 |---|---|---|
@@ -269,7 +269,7 @@ SHA-256 示例需替换为所选目录记录真实值。服务端校验当前目
 
 ### 运行期间写入锁
 
-本地单进程使用 `infrastructure/cache/RuntimeCache`，与所有 Session/World Service 和叙事用例共享。锁在保存本轮 user 前取得，覆盖上下文、摘要、主模型、后处理及结束结果保存。失败、取消和正常关闭均释放；结算完成先解锁，再发布能力通知、usage 与终态。内部持有者令牌按对象身份校验，不接受客户端提供，旧 run 的 finally 不会释放下一轮锁。
+本地单进程使用 `infrastructure/cache/RuntimeCache`，与所有 Session/World Service 和叙事用例共享。锁在保存本轮 user 前取得，覆盖上下文、摘要、主模型及结束结果保存。失败、取消和正常关闭均释放；结算完成先解锁，再发布激活通知、usage 与终态。内部持有者令牌按对象身份校验，不接受客户端提供，旧 run 的 finally 不会释放下一轮锁。
 
 | 被拦截的写入 | HTTP | errorCode |
 |---|---|---|
@@ -290,7 +290,7 @@ create-session 用例在同一个同步事务中校验选择、计算初始快�
 - session 按 stateDefinition.session 各项的 value 初始化，缺省为 {}。
 - 开场 Run 按 run 定义的 value 初始化，再应用 opening.state：仅允许已声明根、整项替换、不深度合并，校验完整根值；未覆盖根保留默认值。所有字段均初始化，load/when 不决定字段是否存在。结果保存为 [{id,value}]，无定义时为 []。
 - 正文取 opening.content，一次性将所有精确的 {{user.name}} 替换为所选玩家角色名称；不修改世界原文，不执行组件或其他模板表达式。
-- 开场消息为 complete 助手，其 Run 为 completed。该 Run 的能力记录包括初始化的 run 根及空建议。
+- 开场消息为 complete 助手，其 Run 为 completed。初始状态保存在该 Run 的快照。
 
 成功返回 201，data 为 `{item:SessionView,opening:{runId,message}}`。例如 opening 为 `{"runId":"r0","message":{"id":"a0","role":"assistant","content":"欢迎回来。","timestamp":1000,"status":"complete"}}`。item.tipEntryId 等于 message.id。提交后只发布 session.created，其 data.opening 与 201 相同。
 
@@ -317,7 +317,7 @@ create-session 用例在同一个同步事务中校验选择、计算初始快�
 
 受理时同时保存 running Run 与用户消息，再准备上下文和模型请求。202 的 data 为 `{runId,userEntryId,assistantEntryId,userMessage,tipEntryId,deletedMessageIds}`，tipEntryId 为受理后的真实 tip，普通发送 deletedMessageIds=[]；userMessage 为已保存的 `{id,role:'user',status:'complete',content,timestamp}`，与 run.created 中的用户消息一致。客户端收到响应即可展示用户消息，run.created 按消息 ID 确认或补偿。此时 userEntryId 已持久化，assistantEntryId 仅预分配；202 不代表生成成功。上下文按预设自动裁剪或执行至多一次摘要；一次摘要后仍超限通过 stop_reason=summary_capacity_exceeded 结束，保留已保存用户、摘要与摘要 metrics，摘要失败为 summary_failed。失败/中断摘要不保存记录或计量；成功摘要未知 usage 为 null。之后的配置、历史、预算、凭据或模型错误通过 `run.stopped` 的 stop_reason 返回，保留用户消息；SSE 不返回 error 对象或 errorCode/errorMessage。
 
-助手正常完成、失败或停止时独立保存完整或部分公开快照，包含分离能力数据块后的干净 content、公开 reasoning_content 与 tool_calls；只有公开 reasoning 或工具请求时也保留，完全没有公开内容时只保留用户。SDK 最终快照采用替换语义。助手写入失败不回滚用户；运行期间外部追加由写锁拦截，持久化仍保留 tip 一致性校验。终态 savedMessageIds 与 tipEntryId 表达实际保存结果；后续模型历史以可见正文为底稿，由独立 context 为选中的保留条目追加只读模型旁注；不把 reasoning/工具请求当作提示词正文。内容与计量见 [叙事执行](server-narrative.md)。
+助手正常完成、失败或停止时独立保存完整或部分公开快照，包含模型返回的 content、公开 reasoning_content 与 tool_calls；只有公开 reasoning 或工具请求时也保留，完全没有公开内容时只保留用户。SDK 最终快照采用替换语义。助手写入失败不回滚用户；运行期间外部追加由写锁拦截，持久化仍保留 tip 一致性校验。终态 savedMessageIds 与 tipEntryId 表达实际保存结果；后续模型历史以可见正文为底稿，由独立 context 为选中的保留条目追加只读模型旁注；不把 reasoning/工具请求当作提示词正文。内容与计量见 [叙事执行](server-narrative.md)。
 
 `POST /sessions/:id/narrative/runs/:runId/stop` 正文必填 `{assistantEntryId}`，返回 `data:{runId,assistantEntryId,stopping:true}`。同时匹配当前 runId 和 assistantEntryId，旧执行的停止请求不能取消同轮新生成；不匹配或已结束返回 RUN_NOT_FOUND/404。返回值表示已请求停止，最终以 `run.stopped` 及其 stop_reason 为准；保存失败优先于普通取消。断开 POST 或 SSE 都不会代替显式 stop。
 
@@ -340,7 +340,6 @@ GET /runs 接受 limit（默认 5，范围 1–5）及绑定会话的 cursor。�
       {"id":"u1","role":"user","status":"complete","content":"推门","timestamp":1100},
       {"id":"a1","role":"assistant","status":"partial","content":"门后传来","timestamp":1200,"reasoning_content":"","tool_calls":[]}
     ],
-    "capabilities": {},
     "usage": {"knownUsage":{"inputTokens":20,"outputTokens":5,"totalTokens":25,"cacheReadTokens":0,"cacheWriteTokens":0},"recordedRequestCount":1,"unknownUsageRequestCount":0}
   }],
   "hasMore": false, "nextCursor": null, "activeRunId": null, "tipEntryId": "a1"
@@ -379,45 +378,6 @@ metrics.requests 每项为 `{requestId,provider,modelId,usage,durationMs?,firstT
 它只选最新已保存的主叙事 assistant 请求，排除 compaction；输入量取该请求真实 usage，未知时为 null，不拿上一轮已知用量替代。记录没有快照时窗口为 null、组成省略，不猜测历史模型窗口。切换配置、当前配置的供应商/模型改变或快照条目的 seq 超过当前 tip时 stale=true；正常追加下一轮或改标题不使旧快照自动过期。没有实际请求或没有保存助手时不产生新快照。
 
 组成按最终发给模型的 UTF-8 消息计算。原生摘要和对话各自计入 summary、history，并计入每条 16 B 的约定开销。userInput 节点渲染后的整段文字归 history，该节点开销和其他提示词节点归 system。自定义节点通过 EJS 引用用户输入时，输出随自定义节点计入 system。上下文窗口使用率取实际 inputTokens/contextWindowTokens。
-
-## 叙事后处理结果
-
-正常完成的 Run 在 capabilities 中返回：
-
-```ts
-{
-  stateUpdate: {
-    status: 'no_updates' | 'success' | 'partial_success' | 'invalid_updates' | 'invalid_tag' | 'processing_error',
-    updates: Array<
-      { status: 'success'; path: string; value: JsonValue; reason?: string }
-      | {
-        status: 'invalid_json' | 'invalid_update' | 'invalid_path' | 'invalid_value' | 'processing_error';
-        path?: string; value?: JsonValue; reason?: string;
-        errorCode?: string; statePath?: string; rulePath?: string;
-      }
-    >,
-    errors?: Array<{ errorCode: string }>
-  },
-  actionSuggestions: {
-    status: 'no_suggestions' | 'success' | 'partial_success' | 'invalid_tag' | 'invalid_json' | 'invalid_suggestions' | 'processing_error',
-    items: string[],
-    errors?: Array<{ errorCode: string }>
-  },
-  vn?: { status: "success", rawXml: string } | { status: "invalid_tag" | "processing_error" }
-}
-```
-
-轮次列表与详情均返回 capabilities。
-
-每个能力按实际输出独立匹配大小写不敏感的自身标签，不读取预设或 enabled。状态/建议缺失或空块为 no_updates/no_suggestions，坏标签为 invalid_tag。stateUpdate.updates 保存全部成功/失败记录，建议仅保留过滤后的有效 items，三条只是 prompt 目标；这两类结果不含 results、blockIndex、line 或额外 index，errors 为能力级诊断。
-
-run.completed 表示正文主流程完成，不等同于能力全部成功。能力异常记录在 output，查询方可查看能力状态与状态更新行诊断；模型取消、错误、length 等未执行后处理时，部分助手不产生 output。旧消息没有 output 不补造结果。
-
-输出读写共用能力 schema。状态或建议结果结构损坏时，该能力返回 processing_error、空列表及 STATE_UPDATE_STORED_RESULT_INVALID 或 ACTION_SUGGESTIONS_STORED_RESULT_INVALID。
-
-公开与持久化正文保持干净。context 先选捕获历史中最近两条有可见正文的 assistant，再按当前节点与材料条件构建来源；仅最终保留消息才附旁注。状态只取成功 updates，建议只取有效 items。旁注只进入主模型和实际预算，不进入 HTTP 正文、摘要或关键词。状态/建议不持久化行号。不新增 notes 表或历史重建接口。
-
-建议创建事件为 action_suggestions.created，仅发布本轮已保存的有效非空建议；run.created 驱动清空上一轮建议，首次恢复只认最新 run 的实际完成结果。详见 [会话事件](server-events.md#行动建议创建) 与 [叙事执行](server-narrative.md#叙事后处理与能力结果)。
 
 ## 舞台部署配置
 
@@ -482,7 +442,7 @@ run.completed 表示正文主流程完成，不等同于能力全部成功。能
 
 state 用例组合属主服务和 StateService，每项实际变化在提交后通过现有会话 SSE 发布 `state.changed`，然后处理下一项。事件仍为 `{path,scope,value}`。global 广播到世界下的全部会话，session/run 仅通知所属会话。手动更新历史轮次只修改其快照，当前轮的订阅者仅接收当前轮变化。完整快照追加等内部流程仍以空事件路径表示整个 scope 替换。查询、同值、缺失路径忽略和回滚均不发布事件。
 
-初次加载和重连可省略 paths 查询各 scope 的全部根。更新成功可能表示字段缺失或值相同，调用方通过查询或已提交事件同步有效值。叙事上下文继续使用内部 getViews/evaluateWhen，模型后处理仅允许已声明且有当前值的 run 根。详见[会话事件](server-events.md#状态事件)。
+初次加载和重连可省略 paths 查询各 scope 的全部根。更新成功可能表示字段缺失或值相同，调用方通过查询或已提交事件同步有效值。叙事上下文继续使用内部 getViews/evaluateWhen。详见[会话事件](server-events.md#状态事件)。
 
 ## SSE 与下载例外
 
@@ -516,6 +476,12 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 
 管理端通过 `GET /api/v1/markdown-styles` 枚举数据根中的 UTF-8 样式文件。响应数据含 `items: [{id,name,version}]` 与 `invalid: [{file,reason}]`。内置默认项由客户端提供。通过 `POST /api/v1/markdown-styles/import` 上传 multipart 字段 `file`，每份 CSS 上限 256 KiB。同名同内容复用，同名不同内容返回 409。导入成功与 `GET /api/v1/markdown-styles/:id` 均返回 `{id,name,version,source}`。文件名按 Unicode 归一化、不区分大小写识别，版本为文件内容 SHA-256。舞台通过现有宿主桥接接收样式。
 
+管理端通过 `DELETE /api/v1/markdown-styles/:id` 删除导入的 CSS 文件，返回 `data.id`。找不到样式返回 404，默认阅读样式不能删除。
+
 ## 界面主题
 
-`GET /api/v1/themes` 读取可写数据目录 `styles/themes/` 中的 JSON，返回按文件名排序的 `data.items[{file,theme}]`。两个基础主题由 Web 内置。
+`GET /api/v1/themes` 按文件名枚举可写数据目录 `styles/themes/`，返回 `data.items[{file,theme}]`。目录主题的 `file` 为 ID，`theme` 含 `manifest` 对象与 `css` 原文。旧配色 JSON 返回原有结构。无效条目逐个跳过。暗色、亮色随 Web 分发。新工作区的导入目录为空。
+
+`POST /api/v1/themes/import` 接收 multipart 字段 `file`，支持单个 ZIP 或旧配色 JSON。ZIP 上限 400 KiB，清单上限 8 KiB，界面 CSS 上限 128 KiB，可选的同目录 `reading.css` 上限 256 KiB。旧 JSON 上限 64 KiB。主题通过界面契约校验后安装到主题目录，配套 CSS 使用独立阅读样式的校验规则，保存为 `styles/markdown/theme-<id>.css`。同名同内容的阅读样式可复用，内容冲突返回 409，导入失败保留原有条目。成功返回 `data.id` 和最新主题列表 `data.items`，包内含阅读样式时同时返回 `data.readingStyle`（id、name、version、source）供客户端立即应用。保留 ID 或重复 ID 返回 409。单包同时声明亮色与暗色或文件无效时返回 400。包结构与示例见[界面主题契约](../design/UI-SPEC.md#主题包)。
+
+管理端通过 `DELETE /api/v1/themes/:id` 按主题 ID 删除导入的 ZIP 主题目录或旧配色 JSON，返回 `data.id`。内置主题返回 400，找不到主题返回 404，重复 ID 或主题目录内还有其他文件时返回 409。

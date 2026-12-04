@@ -78,20 +78,34 @@ export class MarkdownStyles {
     }
     return {items,invalid};
   }
-  read(id: string) {
+  private findFile(id: string) {
     const matches = this.files().filter(file => identity(file) === id+'.css');
     if (!matches.length) throw new AppError('NOT_FOUND');
     if (matches.length > 1) throw new AppError('RESOURCE_CONFLICT','文件名重复');
-    return this.load(matches[0]!);
+    return matches[0]!;
+  }
+  read(id: string) {
+    return this.load(this.findFile(id));
+  }
+  remove(id: string) {
+    if (id === 'default') throw new AppError('INVALID_REQUEST', '默认阅读样式不能删除');
+    const file = this.findFile(id);
+    const path = join(this.directory,file);
+    if (!lstatSync(path).isFile()) throw new AppError('INVALID_REQUEST','需要普通 CSS 文件');
+    unlinkSync(path);
+    return {id};
   }
   import(file: string, bytes: Uint8Array) {
+    return this.importWithReceipt(file, bytes).style;
+  }
+  importWithReceipt(file: string, bytes: Uint8Array) {
     const item = validateName(file);
     const validated = validateBytes(bytes);
     const files = this.files();
     if (files.some(name => identity(name) === item.id+'.css')) {
       const existing = this.read(item.id);
-      if (existing.version !== validated.version) throw new AppError('RESOURCE_CONFLICT','已存在同名样式，请更改文件名');
-      return existing;
+      if (existing.version !== validated.version) throw new AppError('RESOURCE_CONFLICT','阅读样式「' + existing.name + '」已存在，且内容不同');
+      return {style: existing, created: false};
     }
     const temporary = join(this.directory,'.'+randomUUID()+'.tmp');
     writeFileSync(temporary,'',{flag:'wx',mode:0o600});
@@ -99,6 +113,6 @@ export class MarkdownStyles {
       writeFileSync(temporary,bytes);
       linkSync(temporary,join(this.directory,item.name+'.css'));
     } finally { unlinkSync(temporary); }
-    return {...item,...validated};
+    return {style: {...item,...validated}, created: true};
   }
 }

@@ -144,7 +144,6 @@ function SessionScreen({ id }: { id: string }) {
     return () => ac.abort();
   }, [id, rescue, attempt, revision]);
   const cfg = session?.runtimeConfig;
-  const capabilities = session?.capabilities;
   function reload(useDefault: boolean) {
     setError('');
     setRootError('');
@@ -186,14 +185,13 @@ function SessionScreen({ id }: { id: string }) {
       )}
       <div className={styles.stageSlot}>
         {!error && !rootError && !stageReady && <Loading fill text={t('preparingStage')} />}
-        {!error && !rootError && channel && config && content && capabilities && (
+        {!error && !rootError && channel && config && content && (
           <StageHost
             key={content.key + ':' + attempt}
             sessionId={id}
             channel={channel}
             config={config}
             render={content.render}
-            capabilities={capabilities}
             fontSize={font ?? cfg!.fontSize}
             ready={stageReady}
             onReadyChange={setStageReady}

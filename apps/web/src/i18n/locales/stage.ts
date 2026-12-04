@@ -33,7 +33,7 @@ export const stageZh = {
     singleComposerOwner: '每个会话舞台只能声明一组输入区按钮',
   },
   story: {
-    myMessage: '我的消息', storyMessage: '故事消息', suggestions: '行动建议', processingResults: '数据处理结果',
+    myMessage: '我的消息', storyMessage: '故事消息',
     title: '故事', state: '状态', content: '故事内容', loadMore: '加载更早消息',
     reloadHistory: '重新加载历史', reading: '正在读取故事…', empty: '暂无消息。',
     latest: '回到最新', draftFailed: '草稿填入失败', loadFailed: '加载历史失败', readFailed: '读取历史失败',
@@ -120,8 +120,8 @@ export const stageEn: Translated<typeof stageZh> = {
     singleComposerOwner: 'Each session stage can declare only one set of composer buttons',
   },
   story: {
-    myMessage: 'My message', storyMessage: 'Story message', suggestions: 'Suggested actions',
-    processingResults: 'Processing results', title: 'Story', state: 'State', content: 'Story content',
+    myMessage: 'My message', storyMessage: 'Story message',
+    title: 'Story', state: 'State', content: 'Story content',
     loadMore: 'Load earlier messages', reloadHistory: 'Reload history', reading: 'Loading the story…',
     empty: 'No messages yet.', latest: 'Back to latest', draftFailed: 'The draft could not be filled',
     loadFailed: 'Earlier messages could not be loaded', readFailed: 'History could not be read',
@@ -214,7 +214,7 @@ export const stageJa: Translated<typeof stageZh> = {
     singleComposerOwner: '各セッションのストーリー画面で宣言できる入力欄のボタンセットは 1 つだけです。',
   },
   story: {
-    myMessage: '自分のメッセージ', storyMessage: '物語のメッセージ', suggestions: 'おすすめの行動', processingResults: 'データ処理結果',
+    myMessage: '自分のメッセージ', storyMessage: '物語のメッセージ',
     title: '物語', state: '状態', content: '物語の内容', loadMore: '以前のメッセージを読み込む',
     reloadHistory: '履歴を再読み込み', reading: '物語を読み込み中…', empty: 'まだメッセージがありません。',
     latest: '最新のメッセージに戻る', draftFailed: '下書きを入力欄に反映できませんでした。',

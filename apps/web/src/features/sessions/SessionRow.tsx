@@ -8,7 +8,7 @@ import {WorldAssetImage} from '../../world-assets';
 export function SessionRow({id,worldId,title,updatedAt,cover,actions}:{id:string;worldId:string;title?:string|null;updatedAt:string|number;cover?:string|null;actions:ReactNode}){
   useTranslation();
  const name=title||i18n.t("common:untitledSession"),date=new Date(updatedAt),full=date.toLocaleString(i18n.resolvedLanguage);
- return <div className={styles.row} data-session-row>
+ return <div className={styles.row+' sr-session-row'} data-session-row>
   <Link className={styles.link} to={'/sessions/'+encodeURIComponent(id)}>
    {cover&&<WorldAssetImage className={styles.cover} source={cover} worldId={worldId} alt=""/>}
    <strong className={styles.title} title={name}>{name}</strong>

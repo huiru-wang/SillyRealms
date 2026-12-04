@@ -29,7 +29,7 @@ export type SummaryModelRequest = {
 };
 export type SummaryModelResult = SummaryOutcome;
 export type ContextDependencies = Omit<ContextSources, 'sessions'> & {
-  sessions: Pick<SessionService, 'require' | 'getContextAttempt' | 'getContextHistory' | 'getAssistantCapabilities' | 'publishContext'>;
+  sessions: Pick<SessionService, 'require' | 'getContextAttempt' | 'getContextHistory' | 'publishContext'>;
   modelClient: Pick<ModelClient, 'resolve' | 'assertMessageOrder'>;
   summarize: (request: SummaryModelRequest) => Promise<SummaryModelResult>;
 };

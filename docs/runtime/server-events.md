@@ -14,7 +14,7 @@ SSE 握手前的错误仍用普通 HTTP JSON 包络；建立后返回原始 text
 
 ## 会话上下文激活
 
-主叙事在成功提交激活记录并释放执行许可后发布 `session.context_activation.updated`。data 为 `{sessionId, runId, assistantEntryId}`。顺序为既有能力通知、激活通知、run.usage、终态。Web 收到后读取本会话的 context-activation 接口。事件留在平台 Host。
+主叙事在成功提交激活记录并释放执行许可后发布 `session.context_activation.updated`。data 为 `{sessionId, runId, assistantEntryId}`。顺序为激活通知、run.usage、终态。Web 收到后读取本会话的 context-activation 接口。事件留在平台 Host。
 
 ## 会话创建事件
 
@@ -72,19 +72,19 @@ run.created 中用户消息的 timestamp 是其保存时的消息时间。messag
 
 | event | 特有 data 字段 | 含义 |
 | --- | --- | --- |
-| run.created | messages: [{id,role:"user",status:"complete",content,timestamp}]、tipEntryId、deletedMessageIds | 已受理且用户消息已保存；客户端清空上一轮建议，不保证模型调用已开始 |
+| run.created | messages: [{id,role:"user",status:"complete",content,timestamp}]、tipEntryId、deletedMessageIds | 已受理且用户消息已保存；模型调用可能尚未开始 |
 | run.summarizing | 无额外字段 | 摘要输入校验通过，准备发起摘要调用 |
 | run.summarized | entryId | 完整摘要及其 metrics 已保存，entryId 为 compaction ID |
 | run.delta | messageId、messages（固定一个元素） | 同一条助手消息的正文、公开 reasoning 或工具调用增量，以及最终公开快照 |
 | run.usage | usage | 本轮总用量快照，每次已受理执行仅发布一次，不带 messageId/requestId |
-| run.completed | savedMessageIds、tipEntryId | 正文主流程成功并完成持久化结算；不代表每个能力均成功 |
+| run.completed | savedMessageIds、tipEntryId | 正文主流程成功并完成持久化结算 |
 | run.stopped | savedMessageIds、tipEntryId、stop_reason | 取消或失败已经结算；只使用原因码，不含 error、errorCode 或 errorMessage |
 
 普通请求校验或用户写入失败不创建 run.created。用户保存后的准备、生成、停止和保存错误都通过同一轮的 run.stopped 收敛，不再发布 run.started、message.delta 或 run.failed。
 
 摘要由独立 context 模块准备，进度经外层叙事适配到现有事件；context 和 compact 不直接依赖 EventHub 或 SSE。run.summarized 仅由实际已保存摘要回执触发，最终上下文准备失败时仍携带已保存摘要的用量和父链。模型旁注只用于主模型输入，不新增事件，也不进入公开聊天增量。
 
-摘要事件共用 runId/assistantEntryId/sessionId/provider/model/timestamp；不发布 run.phase、generating，不含 data.phase。摘要内部流不发 run.delta。正常顺序为 run.created → 可选摘要事件 → 干净正文 run.delta/最终 snapshot → 持久化及释放执行锁 → state.changed（有变化）→ action_suggestions.created（符合既有建议通知条件）→ run.usage → 唯一终态。摘要失败或取消没有 summarized；成功摘要落库后预算仍超限，summarized 后直接 usage → stopped(summary_capacity_exceeded)，没有正文调用。
+摘要事件共用 runId/assistantEntryId/sessionId/provider/model/timestamp；不发布 run.phase、generating，不含 data.phase。摘要内部流不发 run.delta。正常顺序为 run.created → 可选摘要事件 → 干净正文 run.delta/最终 snapshot → 持久化及释放执行锁 → session.context_activation.updated（已保存）→ run.usage → 唯一终态。摘要失败或取消没有 summarized；成功摘要落库后预算仍超限，summarized 后直接 usage → stopped(summary_capacity_exceeded)，没有正文调用。
 
 ### 删除通知与重新生成
 
@@ -124,11 +124,11 @@ run.delta 的 messages 固定一个元素，role 为 assistant。delta 使用本
 }
 ```
 
-content 先隐藏能力块再追加，reasoning_content 继续独立追加；工具参数按本条消息中的 index 追加。index 是消息内工具序号，不是并行执行保证，也不是 SDK 混合内容数组的 contentIndex。id、工具名称等标识字段采用赋值，允许在参数增量之前或之后到达；tool result 使用 tool_call_id 关联。arguments 是字符串，增量中可以是不完整 JSON，不能直接执行。
+content 按增量追加，reasoning_content 继续独立追加；工具参数按本条消息中的 index 追加。index 是消息内工具序号，不是并行执行保证，也不是 SDK 混合内容数组的 contentIndex。id、工具名称等标识字段采用赋值，允许在参数增量之前或之后到达；tool result 使用 tool_call_id 关联。arguments 是字符串，增量中可以是不完整 JSON，不能直接执行。
 
 snapshot 使用最终模型结果重新分离后的干净 content，是该消息完整公开内容，采用替换语义；空 delta 不清空已有内容，snapshot 不能重复追加。SDK 最终正文、reasoning 和工具参数可能修正增量，因此必须以最终公开快照为准。没有增量时也可直接用快照显示最终消息。
 
-finish_reason 描述一次模型输出结束，不代表数据库保存成功或整轮业务成功。正常 stop 且存在干净正文、没有工具请求并保存成功时发布 run.completed；后处理的 invalid_tag、invalid_json、partial_success 等只记录在 Run.capabilities，不改变该终态。length/deferred 归为输出不完整；本期没有工具执行能力，收到工具请求后保留公开内容并以 tool_execution_unsupported 结束。失败或取消也会冻结并发送当前公开快照，不伪造 finish_reason=stop。
+finish_reason 描述一次模型输出结束，不代表数据库保存成功或整轮业务成功。正常 stop 且存在干净正文、没有工具请求并保存成功时发布 run.completed。length/deferred 归为输出不完整；本期没有工具执行能力，收到工具请求后保留公开内容并以 tool_execution_unsupported 结束。失败或取消也会冻结并发送当前公开快照，不伪造 finish_reason=stop。
 
 公开 reasoning 不包含 SDK thinkingSignature、textSignature、工具签名、redacted 数据或原始 provider 错误。工具执行、模型继续调用和私有签名回放尚未实现。
 
@@ -160,7 +160,7 @@ data: {"assistantEntryId":"m-2","runId":"r-1","sessionId":"s-1","provider":"deep
 
 ## 状态事件
 
-`state.changed` 的 data 保持 `{path,scope,value}`。成功提交后仅推送有效状态的实际变化：update 逐字段发布完整新值；重做或模型结算引起轮次快照变化时使用 `path: ""` 和完整对象，接收方替换整个 scope，`{}` 清空，null 仍是普通字段值。空路径不能用于 字段更新请求。
+`state.changed` 的 data 保持 `{path,scope,value}`。成功提交后仅推送有效状态的实际变化：update 逐字段发布完整新值；重做引起轮次快照变化时使用 `path: ""` 和完整对象，接收方替换整个 scope，`{}` 清空，null 仍是普通字段值。空路径不能用于 字段更新请求。
 
 - global 发送到该世界的全部会话；session/run 只发送到所属会话，所有连接均可接收。
 - run 对应最新轮次的快照。历史写入只修改目标轮，当前状态订阅仅接收最新轮的变化。
@@ -169,28 +169,6 @@ data: {"assistantEntryId":"m-2","runId":"r-1","sessionId":"s-1","provider":"deep
 
 发布由用例编排，StateService 计算变更，接收会话由 SessionService 查询；EventHub 保持独立。事件没有持久化/重放，初次装载及重连应重新读取状态快照。详见 [状态接口](server-http.md#状态接口)。桥接只传递当前投影和原生事件。
 
-## 行动建议创建
-
-本轮有效非空建议已保存，且正文主流程完成时发布：
-
-```ts
-{
-  event: 'action_suggestions.created',
-  data: {
-    sessionId: string,
-    runId: string,
-    messageId: string,
-    items: string[]
-  }
-}
-```
-
-messageId 是本轮已保存的助手消息 ID；items 是本轮完整有效集合，客户端整组替换。partial_success 仍可携带有效建议，不能仅因状态能力失败或某条建议为空就丢弃其他有效建议。
-
-标签缺失、空标签、空数组、无有效建议、模型未正常结束或主流程未完成时不发布 created。新 run 的 run.created 已负责清空旧建议，不发送 messageId=null/items=[] 的 created 清空事件，也不增加 cleared。
-
-state.changed、action_suggestions.created 独立发布；每条能力通知异常局部处理，继续其余通知及 run.usage/终态，不回滚已提交数据或重新执行能力。能力结果通过 Run.capabilities 读取，事件不重复传输全部诊断。首次加载/重连只恢复最新已完成 run 的有效结果，不回找更早建议冒充当前建议。
-
 ## 预留事件
 
 预留类型在服务端契约中定义，本期不生成 system 或工具结果：
@@ -198,7 +176,7 @@ state.changed、action_suggestions.created 独立发布；每条能力通知异�
 - system 编译产物仍使用 run.delta，messages 为单个 `{role:"system",delta:{content}}`，不落库、不推送。
 - 工具结果仍使用 run.delta，messages 为单个 `{role:"tool",delta:{tool_call_id,name,status,content,is_error}}`，由未来的业务执行层产生。当前不执行工具或保存 role=tool entry。
 
-预留类型不代表已经实现工具执行。当前叙事能力通知在唯一终态前发布，终态后不再补发本轮能力结果。
+预留类型不代表已经实现工具执行。
 
 ## 连接生命周期
 
@@ -216,7 +194,7 @@ state.changed、action_suggestions.created 独立发布；每条能力通知异�
 
 ## 查询配合
 
-事件连接位于 /api/v1/sessions/:id/events。SSE 没有回放。重新连接后读取最近一页 Run，以 activeRunId 定位正在执行的轮；终态后按 runId 精确读取已提交的消息、原因及能力。未持久化的分片可由最终快照替换。
+事件连接位于 /api/v1/sessions/:id/events。SSE 没有回放。重新连接后读取最近一页 Run，以 activeRunId 定位正在执行的轮；终态后按 runId 精确读取已提交的消息与停止原因。未持久化的分片可由最终快照替换。
 
 ## AI 帮答
 

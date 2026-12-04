@@ -5,7 +5,7 @@
  background:var(--canvas);color:var(--text);font:inherit;font-size:var(--control-font);line-height:1.5;text-align:left;
  cursor:pointer;transition:background var(--motion-fast),border-color var(--motion-fast),box-shadow var(--motion-fast);
 }
-.value{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.value,.optionLabel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .value[data-placeholder="true"]{color:var(--text-muted)}
 .arrow{flex:none;color:var(--text-muted);transition:transform var(--motion-fast)}
 .trigger[aria-expanded="true"]{border-color:var(--accent)}
@@ -24,7 +24,6 @@
 .option{display:flex;align-items:center;gap:var(--space-4);min-height:34px;padding:6px 10px;border-radius:var(--radius-sm);font-weight:var(--weight-regular);cursor:pointer}
 .swatches{display:inline-flex;align-items:center;gap:var(--space-1);flex:none}
 .swatch{box-sizing:border-box;width:12px;height:12px;flex:none;border:1px solid var(--stroke-strong);border-radius:2px}
-.optionLabel{flex:1;min-width:0;overflow-wrap:anywhere}
 .option>svg{flex:none;color:var(--text-muted)}
 .option[data-active="true"]{background:var(--surface-hover)}
 @media(hover:hover) and (pointer:fine){
@@ -38,3 +37,9 @@
 
 .root .trigger[data-clearable] .value{padding-inline-end:var(--touch-target)}
 .root .clear{position:absolute;inset-inline-end:calc(var(--space-3) + 16px);top:50%;transform:translateY(-50%)}
+
+.actionRow{display:flex;align-items:center;gap:var(--control-gap)}
+.actionRow>.option{flex:1;min-width:0}
+.actionRow button[data-active="true"]{outline:2px solid var(--focus);outline-offset:-2px}
+.actionRow[data-with-swatches]{display:grid;grid-template-columns:minmax(0,1fr) var(--touch-target);gap:0}
+.actionRow[data-with-swatches]>.option{gap:var(--space-2);padding-inline-end:var(--space-1)}

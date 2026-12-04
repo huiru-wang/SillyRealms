@@ -68,15 +68,15 @@ export function Modal({open=true,title,onClose,children,size='default',footer,on
 
   const hasFooter=footer!==undefined&&footer!==null&&footer!==false;
   return createPortal(
-    <div className={styles.backdrop} hidden={!open} inert={!open} aria-hidden={!open||undefined} data-state={phase} data-size={size} data-mobile-sheet={mobileSheet||undefined}
+    <div className={styles.backdrop+' sr-dialog-backdrop'} hidden={!open} inert={!open} aria-hidden={!open||undefined} data-state={phase} data-size={size} data-mobile-sheet={mobileSheet||undefined}
       onMouseDown={e=>{if(closeOnBackdrop&&e.currentTarget===e.target)requestClose();}}>
-      <section ref={panelRef} className={styles.panel} role={open?'dialog':undefined} aria-modal={open?true:undefined} aria-labelledby={open?titleId:undefined}>
-        <header className={styles.header}>
+      <section ref={panelRef} className={styles.panel+' sr-dialog'} role={open?'dialog':undefined} aria-modal={open?true:undefined} aria-labelledby={open?titleId:undefined}>
+        <header className={styles.header+' sr-dialog-header'}>
           <h2 id={titleId}>{title}</h2>
           <IconButton ref={closeRef} data-modal-close type="button" aria-label={i18n.t("common:closeDialog")} onClick={requestClose}><X size={20}/></IconButton>
         </header>
         <div className={styles.body} data-modal-body>{children}</div>
-        {hasFooter&&<footer className={styles.footer}>{footer}</footer>}
+        {hasFooter&&<footer className={styles.footer+' sr-dialog-footer'}>{footer}</footer>}
       </section>
     </div>,document.body
   );

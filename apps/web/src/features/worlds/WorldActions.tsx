@@ -39,7 +39,7 @@ export function WorldActions({world,onSaved,onShowVersions}:{world:WorldDetail;o
    else notify({error:reason instanceof Error?reason:t('couldNotDelete')});
   }finally{pending.current=false;setBusy(false);}
  };
- return <><Menu label={t('moreWorldActions')} disabled={busy} items={[
+ return <><Menu context="world" label={t('moreWorldActions')} disabled={busy} items={[
    {label:t('editNameAndTags'),icon:<Pencil size={15}/>,onSelect:()=>setEditing(true)},
    {label:t('publication.versions'),icon:<History size={15}/>,onSelect:onShowVersions},
    {label:t('exportWorld'),icon:<FileOutput size={15}/>,onSelect:()=>void download('export')},

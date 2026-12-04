@@ -18,7 +18,6 @@ export type CompiledNarrativeContext = {
   modelParameters: ModelParameters;
   estimatedInputTokens: number;
   inputBudget: number;
-  allowedStateUpdateRoots: string[];
   context: {
     apiModelConfigId: string;
     contextWindowTokens: number;
@@ -33,7 +32,7 @@ export function assembleContext(snapshot: ContextSnapshot, rendered: RenderedCon
   const nodes: ContextNodeDiagnostic[] = [], messages: ModelMessage[] = [];
   const composition = emptyComposition();
   for (const { messages: rows, ...node } of rendered.nodes.values()) {
-    const indexes: number[] = [], modelNoteEntryIds: string[] = [];
+    const indexes: number[] = [];
     for (const row of rows) {
       indexes.push(messages.length);
       messages.push(row.message);
@@ -44,18 +43,17 @@ export function assembleContext(snapshot: ContextSnapshot, rendered: RenderedCon
         composition.historyBytes += bytes;
         composition.systemBytes += messageOverhead;
       } else composition.systemBytes += bytes + messageOverhead;
-      if (row.hasNotes && row.entryId) modelNoteEntryIds.push(row.entryId);
     }
     nodes.push({ ...node, included: Boolean(indexes.length), reason: !node.enabled ? 'disabled' : indexes.length ? 'included' : 'empty',
-      source: 'preset', messageIndexes: indexes, ...(modelNoteEntryIds.length ? { modelNoteEntryIds } : {}) });
+      source: 'preset', messageIndexes: indexes });
   }
   const { maxTokens, inputBudget } = contextBudget(snapshot.preset.config, model);
   const estimatedInputTokens = estimateInputTokens(messages);
-  const { activation, allowedStateUpdateRoots, selection } = rendered;
+  const { activation, selection } = rendered;
   return {
     messages, maxTokens, modelParameters: snapshot.preset.config.modelParameters, estimatedInputTokens, inputBudget,
-    allowedStateUpdateRoots, activation,
+    activation,
     context: { apiModelConfigId: snapshot.modelConfig.id, contextWindowTokens: model.contextWindow, contextComposition: composition },
-    diagnostics: { nodes, ...selection, allowedStateUpdateRoots, messageCount: messages.length, estimatedInputTokens, inputBudget },
+    diagnostics: { nodes, ...selection, messageCount: messages.length, estimatedInputTokens, inputBudget },
   };
 }

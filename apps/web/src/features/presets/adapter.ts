@@ -47,9 +47,9 @@ export function getPresetValidationError(preset: WebPreset): string | null {
     }
     if (['context', 'chatHistory', 'personaInfo'].includes(node.id) || !node.name?.trim() || typeof node.prompt !== 'string' || typeof node.enabled !== 'boolean') return i18n.t('presets:checkTheNodeNamePromptAndId');
     const kind = expectedPromptKind(preset.type, node.id, node.kind);
-    if (kind === 'system' || kind === 'postprocess') {
+    if (kind === 'system') {
       const role = node.id === 'userInput' ? 'user' : 'system';
-      if (node.kind !== kind || node.role !== role || (kind === 'system' && !systemNodeCanDisable(preset.type, node.id) && !node.enabled)) return i18n.t('presets:systemNodeRolesAndEnablementRulesCannot');
+      if (node.kind !== kind || node.role !== role || (!systemNodeCanDisable(preset.type, node.id) && !node.enabled)) return i18n.t('presets:systemNodeRolesAndEnablementRulesCannot');
     } else if (kind !== 'custom' || node.kind !== 'custom' || !['system', 'user', 'assistant'].includes(node.role)) {
       return i18n.t('presets:checkTheMessageRoleOfTheCustom');
     }

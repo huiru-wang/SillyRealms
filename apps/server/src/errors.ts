@@ -96,7 +96,6 @@ export const ERRORS = {
   STATE_SCHEMA_MISMATCH: { message: '状态结构与定义不匹配', status: 422 },
   INVALID_STATE_PATH: { message: '状态路径无效', status: 422 },
   STATE_NOT_FOUND: { message: '状态字段不存在', status: 422 },
-  STATE_ROOT_NOT_WRITABLE: { message: '模型无权更新该状态根', status: 422 },
   STATE_RULE_MISSING: { message: '状态字段缺少更新规则', status: 422 },
   INVALID_STATE_RULE_PATH: { message: '状态规则路径无效', status: 422 },
   INVALID_JSON_VALUE: { message: '数据包含无效的 JSON 值', status: 400 },

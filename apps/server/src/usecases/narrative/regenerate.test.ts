@@ -114,7 +114,7 @@ describe('regeneration of the latest user round', () => {
     expect(next.accepted.assistantEntryId).not.toBe(first.accepted.assistantEntryId);
     expect(services.sessions.getContextActivation('session').ids?.lorebook).toEqual([]);
     expect(services.sessions.getEntry('session', first.accepted.assistantEntryId)).toBeNull();
-    expect(services.sessions.getRun('session', first.accepted.runId).capabilities).toEqual({});
+    expect(services.sessions.getRun('session', first.accepted.runId)).not.toHaveProperty('capabilities');
     expect(narrative.list('session').items[0]).toMatchObject({status:'running',assistantEntryId:next.accepted.assistantEntryId});
     expect(() => narrative.stop('session',first.accepted.runId,first.accepted.assistantEntryId)).toThrow('RUN_NOT_FOUND');
     expect((await next.finished).event).toBe('run.completed');

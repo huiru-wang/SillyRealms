@@ -77,14 +77,7 @@ describe('create a ready session', () => {
       { id: 'coins', value: 20 }, { id: 'energy', value: 5 }, { id: 'bag', value: { gold: 5 } },
     ]);
     expect(services.worlds.require('world')).toEqual(globalBefore);
-    expect(services.sessions.getRun('session', result.opening.runId).capabilities).toEqual({
-      stateUpdate: { status: 'success', updates: [
-        { status: 'success', path: 'coins', value: 20 },
-        { status: 'success', path: 'energy', value: 5 },
-        { status: 'success', path: 'bag', value: { gold: 5 } },
-      ] },
-      actionSuggestions: { status: 'no_suggestions', items: [] },
-    });
+    expect(services.sessions.getRun('session', result.opening.runId)).not.toHaveProperty('capabilities');
     expect(order).toEqual(['commit', 'event']);
     expect(received).toEqual([{ event: 'session.created', data: { sessionId: 'session', tipEntryId: result.opening.message.id, timestamp: result.opening.message.timestamp, opening: result.opening } }]);
     expect(foreign).not.toHaveBeenCalled();
@@ -124,9 +117,7 @@ describe('create a ready session', () => {
     expect(result.item.title).toBeNull();
     expect(result.item.state).toEqual({});
     expect(services.sessions.getRunState('session', result.opening.runId)).toEqual([]);
-    expect(services.sessions.getRun('session', result.opening.runId).capabilities).toEqual({
-      stateUpdate: { status: 'no_updates', updates: [] }, actionSuggestions: { status: 'no_suggestions', items: [] },
-    });
+    expect(services.sessions.getRun('session', result.opening.runId)).not.toHaveProperty('capabilities');
   });
 
   it.each([
@@ -225,12 +216,7 @@ describe('create a ready session', () => {
     if (!context.ok) throw new Error(context.failure.code);
     expect(context.parentEntryId).toBe(user.id);
     expect(context.request.messages.filter(message => message.role === 'assistant'))
-      .toEqual([{ role: 'assistant', timestamp: result.opening.message.timestamp, content: [
-        '掌柜，欢迎回来。掌柜！', '', '<state_update>',
-        '{"path":"coins","value":20}', '{"path":"energy","value":5}', '{"path":"bag","value":{"gold":5}}',
-        '</state_update>', '<action_suggestions>[]</action_suggestions>',
-      ].join('\n') }]);
-    expect(context.request.allowedStateUpdateRoots).toEqual(['coins', 'energy', 'bag']);
+      .toEqual([{ role: 'assistant', timestamp: result.opening.message.timestamp, content: '掌柜，欢迎回来。掌柜！' }]);
     const instructions = context.request.messages.at(-1)!.content;
     const facts = context.request.messages.find(message => message.role === 'system' && message.content.includes('"value": 20'));
     expect(facts?.content).toContain('"gold": 5');

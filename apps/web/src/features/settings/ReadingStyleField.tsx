@@ -6,10 +6,10 @@ import {UploadButton} from '../../components/ui/Button';
 import {useNotify} from '../../components/ui/Notifications';
 import {ErrorNotice} from '../../app/ui';
 import {ApiError} from '../../api';
-import {chooseReadingStyle,importReadingStyle,listReadingStyles,refreshReadingStyle,selectedStyle,subscribeSelection,type ReadingStyleCatalog} from '../../styles/reading-style';
+import {chooseReadingStyle,deleteReadingStyle,importReadingStyle,listReadingStyles,refreshReadingStyle,selectedStyle,subscribeSelection,type ReadingStyleCatalog} from '../../styles/reading-style';
 import styles from './SettingsPage.module.css';
 
-export function ReadingStyleField() {
+export function ReadingStyleField({catalogRevision}: {catalogRevision: number}) {
   const {t} = useTranslation('settings');
   const notify = useNotify();
   const selected = useSyncExternalStore(subscribeSelection,selectedStyle);
@@ -23,7 +23,7 @@ export function ReadingStyleField() {
       if (active) { setCatalog(next); setError(undefined); refreshReadingStyle(next); }
     }).catch(reason => { if (active) setError(reason); });
     return () => { active = false; };
-  },[reload]);
+  },[reload,catalogRevision]);
   async function change(action: () => Promise<void>, imported = false) {
     setBusy(true);
     try {
@@ -34,14 +34,24 @@ export function ReadingStyleField() {
     } finally { setBusy(false); }
   }
   return <>
-    <SelectField label={t('readingStyle')} fieldClassName={'settings-row '+styles.readingRow} labelClassName={'settings-select-label '+styles.readingLabel}
+    <SelectField id="settings-reading-style" label={t('readingStyle')} fieldClassName={'settings-row '+styles.readingRow} labelClassName={'settings-select-label '+styles.readingLabel}
       value={selected} disabled={busy} onChange={event=>void change(()=>chooseReadingStyle(event.target.value))}
       labelAction={<UploadButton icon={<Upload size={16}/>} aria-label={t('importCss')} title={t('importCss')} accept=".css,text/css" disabled={busy} onChange={event=>{
         const file=event.currentTarget.files?.[0];
         if (file) void change(()=>importReadingStyle(file),true);
-      }}/>}>
+      }}/>}
+      getDeleteConfirmation={(id,name)=>{
+        if(id==='default')return;
+        return {title:t('deleteNamedReadingStyle',{name}),
+          message:t(id===selected?'deleteReadingStyleMessage':'deleteImportedItemMessage',{name}),
+          onConfirm:async()=>{
+            await deleteReadingStyle(id);
+            setCatalog(previous=>({...previous,items:previous.items.filter(item=>item.id!==id)}));
+            setReload(n=>n+1);
+          }};
+      }}>
       <option value="default">{t('defaultReadingStyle')}</option>
-      {selected !== 'default' && !catalog.items.some(item=>item.id===selected) && <option value={selected}>{selected}</option>}
+      {selected !== 'default' && !catalog.items.some(item=>item.id===selected) && <option value={selected} disabled>{selected}</option>}
       {catalog.items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
     </SelectField>
     {error != null && <ErrorNotice message={error} onRetry={()=>setReload(n=>n+1)}/>}

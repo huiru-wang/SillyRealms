@@ -34,12 +34,14 @@ function InitialValues({rows}: {rows: Row[]}) {
     const count = initialValueSize(node.value);
     const triggerId = id + ':' + node.path, panelId = triggerId + ':content';
     const drill = shouldEnterStateDetail(mobile, depth), open = expanded.has(node.path);
-    const fieldName = <span className={shared.stateName}>
-      <strong>{node.key}</strong>
+    const rowClass = shared.nodeHeading + ' ' + styles.fieldRow;
+    const rootField = overridden !== undefined;
+    const fieldName = <span className={styles.fieldName}>
+      <span className={styles.label} title={node.key}>{node.key}</span>
       {overridden !== undefined && <span id={triggerId + ':source'}><Badge>{t(overridden ? 'openingOverride' : 'worldDefault')}</Badge></span>}
     </span>;
     if (count > 0) return <div key={node.path} className={shared.node}>
-      <RowButton className={shared.nodeHeading + ' ' + styles.containerRow} id={triggerId}
+      <RowButton className={rowClass} data-root={rootField} id={triggerId}
         aria-label={t(drill ? 'worlds:viewPath' : open ? 'worlds:collapsePath' : 'worlds:expandPath', {path:node.path})}
         aria-describedby={[overridden !== undefined && triggerId + ':source', triggerId + ':count'].filter(Boolean).join(' ')}
         aria-expanded={drill ? undefined : open} aria-controls={drill ? undefined : panelId} onClick={() => {
@@ -54,13 +56,14 @@ function InitialValues({rows}: {rows: Row[]}) {
     </div>;
     const text = initialValueText(node.value), preview = initialTextPreview(text), showFull = fullText.has(node.path);
     return <div key={node.path} className={shared.node}>
-      <div className={styles.valueRow}>
+      <div className={rowClass} data-root={rootField}>
         {fieldName}
         <div className={styles.value}>
-          <span id={panelId} className={styles.valueText}>{showFull ? text : preview.text}</span>
+          <span className={styles.valueText} title={text}>{preview.text}</span>
           {preview.shortened && <Button variant="text" size="compact" aria-expanded={showFull} aria-controls={panelId} aria-label={t(showFull?'worlds:collapseFullText':'worlds:expandFullText',{path:node.path})} onClick={() => setFullText(previous => {const next = new Set(previous); if (next.has(node.path)) next.delete(node.path); else next.add(node.path); return next;})}>{showFull ? t('collapseFullText2') : t('expandFullText2')}</Button>}
         </div>
       </div>
+      {preview.shortened && <div id={panelId} className={styles.fullText} hidden={!showFull}>{showFull && text}</div>}
     </div>;
   };
   const help = <StateHelp label={t('aboutOpeningState')}>{t('theseAreTheInitialStoryValuesUsed')}</StateHelp>;

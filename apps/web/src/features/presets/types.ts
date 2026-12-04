@@ -5,7 +5,7 @@ export type PresetRole = 'system' | 'user' | 'assistant';
 export type PromptNode = {
   id: string;
   name: string;
-  kind: 'system' | 'postprocess' | 'custom';
+  kind: 'system' | 'custom';
   role: PresetRole;
   prompt: string;
   enabled: boolean;

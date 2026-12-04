@@ -50,10 +50,9 @@ function useRuntime() {
 export function useSRSession(): SessionView {
   const r = useRuntime();
   const status = useSyncExternalStore(r.watch, () => r.status);
-  const capabilities = useSyncExternalStore(r.watch, () => r.capabilities);
   return useMemo(
-    () => ({ status, capabilities, runs: r.runs, events: r.events, send: r.send, setDraft: r.setDraft }),
-    [r, status, capabilities]
+    () => ({ status, runs: r.runs, events: r.events, send: r.send, setDraft: r.setDraft }),
+    [r, status]
   );
 }
 export function useSRStateAPI() {
@@ -159,74 +158,4 @@ export function useSRJumpToLatest(action: (() => void) | null) {
       runtime.changed();
     };
   }, [runtime, available]);
-}
-
-export function useSRActionSuggestions() {
-  const r = useRuntime();
-  const connection = useSyncExternalStore(r.watch, () => r.connected);
-  const [result, setResult] = useState<
-    { items: readonly string[] } & ReadStatus
-  >({ items: [], loading: true, error: null });
-  useEffect(() => {
-    let request: AbortController | undefined, execution: string | undefined;
-    const clear = () => setResult({ items: [], loading: false, error: null });
-    async function read() {
-      request?.abort();
-      const ac = new AbortController();
-      request = ac;
-      try {
-        const page = await r.runs.query({ limit: 1 }, ac);
-        if (ac.signal.aborted) return;
-        const run = page.items[0],
-          message = run?.messages.at(-1);
-        execution = run?.assistantEntryId;
-        const output =
-          message?.role === 'assistant' && message.id === execution ? run.capabilities.actionSuggestions : undefined;
-        setResult({
-          items: output && ['success', 'partial_success'].includes(output.status) ? output.items : [],
-          error: null,
-          loading: false,
-        });
-      } catch (reason) {
-        if (!ac.signal.aborted) setResult({ items: [], error: reason as Error, loading: false });
-      }
-    }
-    // A submission receipt and run.created may arrive in either order.
-    const stopWatching = r.watch(() => {
-      if (!r.active || r.active.assistantEntryId === execution) return;
-      request?.abort();
-      execution = r.active.assistantEntryId;
-      clear();
-    });
-    const off = r.events.subscribe(
-      [
-        'message.deleted',
-        'action_suggestions.created',
-        'run.completed',
-        'run.stopped',
-      ],
-      (e) => {
-        if (e.event === 'message.deleted') {
-          request?.abort();
-          execution = e.data.assistantEntryId;
-          clear();
-        } else if (e.event === 'run.stopped' || e.event === 'run.completed') {
-          if (!execution || execution === e.data.assistantEntryId) void read();
-        } else if (e.event === 'action_suggestions.created') {
-          if (!execution || execution === e.data.messageId) {
-            request?.abort();
-            execution = e.data.messageId;
-            setResult({ items: e.data.items, error: null, loading: false });
-          }
-        }
-      }
-    );
-    if (connection) void read();
-    return () => {
-      request?.abort();
-      off();
-      stopWatching();
-    };
-  }, [r, connection]);
-  return result;
 }

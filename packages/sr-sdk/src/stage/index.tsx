@@ -8,7 +8,6 @@ export {
   useSRStateAPI,
   useSRComposerButtons,
   useSRJumpToLatest,
-  useSRActionSuggestions,
 } from './context.js';
 export type { MessageComponentProps } from '../story-types.js';
 export type { ComposerButton } from './runtime.js';
@@ -19,12 +18,10 @@ export type {
   ReadOptions,
   ReadStatus,
   Run,
-  RunCapabilities,
   RunPage,
   RunQuery,
   RunUsage,
   Scope,
-  SessionCapabilities,
   SessionEventData,
   SessionStatus,
   SessionView,
@@ -38,5 +35,4 @@ export type {
   Write,
   WriteResult,
 } from '../stage-contract.js';
-export { compileVN, type VNScene, type VNPlayerElement, type VNPlayerOptions } from '../vn/index.js';
 export const SR = Object.freeze({ ErrorNotification, MessageBody: MessageContent, Document: WorldDocumentRenderer });

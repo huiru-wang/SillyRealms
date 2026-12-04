@@ -16,7 +16,7 @@ export type MaterialSources = {
   history: readonly NarrativeHistoryMessage[];
   summary?: string;
 };
-export type NarrativeMaterials = ReturnType<typeof selectNarrativeMaterials>;
+export type ContextMaterials = ReturnType<typeof selectContextMaterials>;
 type Character = WorldCard['data']['characters'][number] & { enabled?: boolean };
 type LoreEntry = NonNullable<WorldCard['data']['lorebook']>['entries'][number];
 type LoadRule = NonNullable<Character['load']>;
@@ -58,7 +58,7 @@ export function evaluateLoad(rule: LoadRule, scan: readonly string[], views: Sta
 }
 
 /** Select material from captured author data; this function never reads or writes storage. */
-export function selectNarrativeMaterials(input: MaterialSources, conditions: Conditions) {
+export function selectContextMaterials(input: MaterialSources, conditions: Conditions) {
   const { world, state, userCharacterId, history, inputText } = input;
   const { views, records, userName } = state;
   const scan = [input.summary ?? '', ...history.map(item => narrativeForActivation(item.text, item.role)), narrativeForActivation(inputText, 'user')];

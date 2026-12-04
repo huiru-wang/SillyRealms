@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { AppError } from '../../errors.js';
 import { restoreContextHistory } from './stages/history/index.js';
 import { captureContextSources } from './stages/capture/index.js';
-import { selectNarrativeMaterials } from './stages/activation/index.js';
+import { selectContextMaterials } from './stages/activation/index.js';
 import { renderContext } from './stages/render/index.js';
 import { assembleContext } from './stages/assemble/index.js';
 import { compactHistory } from './stages/compact/index.js';
@@ -35,7 +35,7 @@ export async function prepareContext(dependencies: ContextDependencies, input: P
     assertRunning(input.signal);
     const resolved = dependencies.modelClient.resolve(snapshot.modelConfig.providerId, snapshot.modelConfig.modelId);
     const model = snapshot.modelLimits ? { ...resolved, ...snapshot.modelLimits } : resolved;
-    const materials = selectNarrativeMaterials({ ...snapshot, userCharacterId: snapshot.session.userCharacterId }, dependencies.state);
+    const materials = selectContextMaterials({ ...snapshot, userCharacterId: snapshot.session.userCharacterId }, dependencies.state);
     const rendered = await renderContext(snapshot, materials, input.signal);
     const result = await compactHistory(snapshot, rendered, model, async request => {
       dependencies.modelClient.assertMessageOrder(model, request.messages);

@@ -49,14 +49,6 @@
       "role": "system",
       "enabled": true,
       "prompt": "<角色信息>\n{{characters.content}}\n</角色信息>"
-    },
-    {
-      "id": "characterSprite",
-      "name": "角色立绘",
-      "kind": "postprocess",
-      "role": "system",
-      "enabled": true,
-      "prompt": "你负责根据本轮最终正文，记录当前故事场景的完整角色立绘快照。\n\n【可用立绘】\n{{characterSprite.catalog}}\n\n选择有当前情境依据的角色与素材，不把回忆、提及、猜测或尚未发生的行动当作在场事实。\n根据素材说明选择表情、姿态或服装，没有更合适的素材时选择 default。\n位置使用 left、center、right、top、topleft、topright、truecenter。\n位置表达故事中的相对安排，不依赖某个前端组件；不要因为预想界面只显示两侧，就限制人物数量或只输出左右。\n每条记录只包含 position、characterId、spriteId。同一份快照中，一个角色只能出现一次，一个位置只能分配给一个角色。\n可以显示超过两个人物，使用不同的合法位置；不要重复人物、重复位置或重复记录。\n每轮输出当前全部展示条目，即使没有变化也重新给出完整快照；不要只输出变化部分。\n不要为了展示素材编造剧情，不输出图片地址、CSS 或坐标。\n可用立绘目录为空时，省略立绘块。有可用立绘但本场无人展示时，输出 <character_sprite></character_sprite>。\n在 <character_sprite> 与 </character_sprite> 之间输出扁平 JSONL，每行一个对象。\n示例（ID 取自本轮目录）：\n<character_sprite>\n{\"position\":\"center\",\"characterId\":\"alice\",\"spriteId\":\"default\"}\n</character_sprite>"
     }
   ]
 }

@@ -5,11 +5,11 @@
 | 顺序 | 章节 | 接口与类型 |
 | --- | --- | --- |
 | 01 | [组件入口与运行环境](01-environments.md) | 包根导入、模块 ID、会话舞台与详情预览的权限 |
-| 02 | [会话与轮次](02-session.md) | `useSRSession`、`useSRComposerButtons`、`SessionView`、`SessionStatus`、`SessionCapabilities`、`RunQuery`、`RunPage`、`Run`、`Message`、`ToolCall`、`StopReason`、`RunCapabilities`、`RunUsage`、`SetDraftResult`、`ComposerButton` |
+| 02 | [会话与轮次](02-session.md) | `useSRSession`、`useSRComposerButtons`、`SessionView`、`SessionStatus`、`RunQuery`、`RunPage`、`Run`、`Message`、`ToolCall`、`StopReason`、`RunUsage`、`SetDraftResult`、`ComposerButton` |
 | 03 | [事件与流式输出](03-events.md) | `events.subscribe`、`StageEvent`、`SessionEventData`、正文与思考文本 |
 | 04 | [状态读写](04-state.md) | `useSRState`、`useSRStateAPI`、`Scope`、`Target`、`Field`、`Value`、`Write`、`WriteResult`、`ReadStatus`、`ReadOptions` |
 | 05 | [世界与资源](05-world.md) | `useSRWorld`、`WorldView`、`AssetSource`、`queryGlobal`、`assetUrl` |
 | 06 | [文档、正文与消息组件](06-rendering.md) | `SR.Document`、`SR.MessageBody`、`MessageComponentProps` |
-| 07 | [能力输出与舞台组件](07-components.md) | `useSRActionSuggestions`、`useSRJumpToLatest`、五个官方舞台组件 |
+| 07 | [舞台组件](07-components.md) | `useSRJumpToLatest`、官方舞台组件 |
 
 制作、登记和打包作品见[创作指南](../creator/README.md)。服务端原始 HTTP 与事件见[HTTP 参考](../runtime/server-http.md)和[事件协议](../runtime/server-events.md)。

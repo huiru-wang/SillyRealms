@@ -59,7 +59,7 @@ export function SidebarSessions() {
             const title = session.title || t('untitledSession');
             return <div key={session.id} className={styles.sessionRow}>
               <NavLink to={'/sessions/' + encodeURIComponent(session.id)} title={title}>{title}</NavLink>
-              <Menu label={t('sessions:moreSessionActions', {name: title})} items={[
+              <Menu context="session" label={t('sessions:moreSessionActions', {name: title})} items={[
                 {label: t('sessions:rename'), icon: <Pencil size={15}/>, onSelect: () => setAction({kind: 'rename', session})},
                 {label: t('delete'), icon: <Trash2 size={15}/>, danger: true, onSelect: () => setAction({kind: 'delete', session})},
               ]}/>

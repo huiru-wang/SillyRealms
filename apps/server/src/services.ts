@@ -22,7 +22,7 @@ export function createServices(database: DatabaseSync, dataRoot: string, credent
   const worlds = new WorldService(database, { presets, models, cache }, dataRoot);
   const sessions = new SessionService(database, { worlds, presets, models, cache });
   const state = new StateService({ worlds, sessions });
-  return { themes: createThemeFiles(dataRoot, initialData.themes), markdownStyles: new MarkdownStyles(dataRoot), components: createComponentCatalog(dataRoot, bundledComponentsRoot), initialWorlds: initialData.worlds, cache, credentials, presets, models, settings, worlds, sessions, state };
+  return { themes: createThemeFiles(dataRoot, initialData.basicThemeColors), markdownStyles: new MarkdownStyles(dataRoot), components: createComponentCatalog(dataRoot, bundledComponentsRoot), initialWorlds: initialData.worlds, cache, credentials, presets, models, settings, worlds, sessions, state };
 }
 
 export type Services = ReturnType<typeof createServices>;

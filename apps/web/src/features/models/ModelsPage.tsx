@@ -79,7 +79,7 @@ export function ModelsPage(){
     {configs.error&&<ErrorNotice message={configs.error} onRetry={()=>configs.page?void configs.more():configs.reload()}/>}
     {!configs.page&&configs.loading?<Loading text={t('loadingModelConfigurations')}/>:<div className={styles.list} data-model-list>
      {items.map(item=><WorkspaceItem key={item.id} to={'/models/'+encodeURIComponent(item.id)} data-model-item={item.id} selected={selectedId===item.id}>
-      <span className={styles.itemHeading}><strong title={item.name}>{item.name}</strong>{defaultId===item.id&&<span className={styles.defaultLabel}>{t('default')}</span>}</span>
+      <span className={styles.itemHeading}><strong title={item.name}>{item.name}</strong>{defaultId===item.id&&<Badge className={styles.defaultLabel} data-status="default">{t('default')}</Badge>}</span>
       <span className={styles.itemMeta}>{item.providerId} / {item.modelId}</span>
       <ModelTags tags={item.taskTags}/>
      </WorkspaceItem>)}
@@ -99,7 +99,7 @@ export function ModelsPage(){
       </div>
       <div className={styles.detailActions} role="group" aria-label={t('modelConfigurationActions')}>
        <ModelConnectionTest key={selected.id+":"+selected.updatedAt+":"+selected.credentialStatus} model={selected} disabled={busy||!!draft}/>
-       <Button size="compact" icon={defaultId===selected.id?<Check size={16}/>:<Star size={16}/>} disabled={busy||!settings.value||defaultId===selected.id} aria-label={defaultId===selected.id?t('currentDefaultModel'):t('setAsDefaultModel')} title={defaultId===selected.id?t('currentApplicationDefaultModel'):t('useAsTheApplicationDefaultForWorlds')} onClick={()=>void selectDefault(selected.id)}>{defaultId===selected.id?t('currentDefault'):t('default')}</Button>
+       <Button data-action="set-default-model" data-status={defaultId===selected.id?'default':undefined} size="compact" icon={defaultId===selected.id?<Check size={16}/>:<Star size={16}/>} disabled={busy||!settings.value||defaultId===selected.id} aria-label={defaultId===selected.id?t('currentDefaultModel'):t('setAsDefaultModel')} title={defaultId===selected.id?t('currentApplicationDefaultModel'):t('useAsTheApplicationDefaultForWorlds')} onClick={()=>void selectDefault(selected.id)}>{defaultId===selected.id?t('currentDefault'):t('default')}</Button>
        <IconButton size="compact" icon={<Settings2 size={16}/>} aria-label={t('editModelConfiguration')} title={t('editModelConfiguration')} disabled={busy} onClick={()=>{setDraft(modelDraft(selected));}}/>
        <IconButton size="compact" intent="danger" icon={<Trash2 size={16}/>} aria-label={t('deleteModelConfiguration')} title={t('deleteModelConfiguration')} disabled={busy} onClick={()=>{setDeleting(selected);}}/>
       </div>

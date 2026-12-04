@@ -5,10 +5,10 @@ import '../../../packages/sr-sdk/src/markdown/default.css';
 import { FrameReady } from './frame/FrameReady';
 import { FrameStartup } from './frame-startup';
 import { localOrigin } from './local-origin';
+import { listenForWindowErrors } from './window-errors';
 import { FrameLocale, stageHostOrigin } from './stage-frame-protocol';
 import { applyAppearance, applyTheme, builtinTheme } from './styles/theme';
 import './styles/tokens.css';
-import './styles/themes.css';
 applyTheme(builtinTheme('dark'));
 import React from 'react';
 import { I18nextProvider, useTranslation } from 'react-i18next';
@@ -169,7 +169,7 @@ window.addEventListener('pagehide', () => {
   bridge.disconnect();
   port?.close();
 });
-window.addEventListener('error', (event) =>
+listenForWindowErrors((event) =>
   port?.postMessage({ type: 'ui-error', message: event.message || 'stage:preview.runtimeError' })
 );
 window.addEventListener('unhandledrejection', (event) =>

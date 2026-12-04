@@ -79,7 +79,7 @@ export default defineConfig(({mode, command}) => {
     resolve: {dedupe: ['react', 'react-dom']},
     server: {
       ...listener,
-      fs: {allow: [process.cwd(), resolve('../../packages'), resolve('../../node_modules')]},
+      fs: {allow: [process.cwd(), resolve('../../packages'), resolve('../../node_modules'), resolve('../../data/initial/interface-themes')]},
     },
     preview: listener,
     build: {

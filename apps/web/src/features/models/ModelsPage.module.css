@@ -6,7 +6,7 @@
 .list{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;min-height:0;padding:3px 3px var(--space-4)}
 .itemHeading{display:flex;align-items:center;gap:8px;min-width:0;line-height:20px}
 .itemHeading strong{font-size:var(--font-14);font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.defaultLabel{flex:none;margin-left:auto;font-size:var(--font-11);color:var(--text-secondary)}
+.defaultLabel{flex:none;margin-left:auto}
 .tags{display:flex;flex-wrap:wrap;gap:var(--space-1);min-width:0}
 .itemMeta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--font-12);line-height:17px;color:var(--text-muted)}
 

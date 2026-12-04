@@ -63,46 +63,11 @@ export type RunUsage = {
   recordedRequestCount: number;
   unknownUsageRequestCount: number;
 };
-type Diagnostic = { errorCode: string };
-type StateUpdateRow =
-  | { status: 'success'; path: string; value: Value; reason?: string }
-  | {
-      status: 'invalid_json' | 'invalid_update' | 'invalid_path' | 'invalid_value' | 'processing_error';
-      path?: string;
-      value?: Value;
-      reason?: string;
-      errorCode?: string;
-      statePath?: string;
-      rulePath?: string;
-    };
-export type RunCapabilities = {
-  /** Captured envelope from this assistant entry, prior to any playback validation. */
-  vn?: { status: 'success'; rawXml: string } | { status: 'invalid_tag' | 'processing_error' };
-  stateUpdate?: {
-    status: 'no_updates' | 'success' | 'partial_success' | 'invalid_updates' | 'invalid_tag' | 'processing_error';
-    updates: readonly StateUpdateRow[];
-    errors?: readonly Diagnostic[];
-  };
-  actionSuggestions?: {
-    status:
-      | 'no_suggestions'
-      | 'success'
-      | 'partial_success'
-      | 'invalid_tag'
-      | 'invalid_json'
-      | 'invalid_suggestions'
-      | 'processing_error';
-    items: readonly string[];
-    errors?: readonly Diagnostic[];
-  };
-
-};
 export type Run = {
   id: string;
   assistantEntryId: string;
   createdAt: number;
   messages: readonly Message[];
-  capabilities: RunCapabilities;
   usage: RunUsage;
 } & (
   | { status: 'running' | 'stopping'; stopReason: null; finishedAt: null }
@@ -133,15 +98,11 @@ export type WorldView = {
 };
 
 export type SessionStatus = 'unknown' | 'idle' | 'generating';
-export type SessionCapabilities = {
-  readonly actionSuggestions: boolean;
-};
 export type SetDraftResult =
   | { ok: true }
   | { ok: false; reason: 'assist_active' | 'draft_too_long' | 'session_closed' };
 export type SessionView = {
   readonly status: SessionStatus;
-  readonly capabilities: SessionCapabilities;
   send(text: string): Promise<void>;
   setDraft(text: string): Promise<SetDraftResult>;
   readonly runs: {
@@ -201,7 +162,6 @@ export type SessionEventData = {
   'run.stopped': Saved & { stop_reason: StopReason };
   'message.deleted': SourceMessage & { assistantEntryId: string; tipEntryId: string | null };
   'state.changed': { scope: Scope; path: string; value: Value };
-  'action_suggestions.created': SourceMessage & { items: readonly string[] };
   'reply_assist.delta': Assist & { delta: { content: string } };
   'reply_assist.completed': Assist & { snapshot: { content: string } };
   'reply_assist.stopped': Assist & { snapshot: { content: string }; stop_reason: string };

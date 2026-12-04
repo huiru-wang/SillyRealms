@@ -2,6 +2,7 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {readThemeDirectory, type BasicColors} from '@sillyrealms/sdk/theme-directory';
 import { z } from 'zod';
 
 const bundledRoot = fileURLToPath(new URL('../../../../../data/initial/', import.meta.url));
@@ -10,7 +11,7 @@ const filename = z.string().min(1).regex(/^[^/\\:\x00]+$/);
 const manifestSchema = z.object({
   defaultPresetId: id,
   defaultReplyAssistPresetId: id.optional(),
-  themes: z.array(filename.endsWith('.json')).optional(),
+  interfaceThemes: z.array(id).optional(),
   presets: z.array(z.object({ id, file: filename.endsWith('.json') }).strict()).min(1),
   worlds: z.array(z.object({ id, file: filename.endsWith('.zip') }).strict()),
 }).strict();
@@ -20,7 +21,7 @@ export type InitialWorld = Entry & { readBytes: () => Promise<Uint8Array> };
 export type InitialData = {
   defaultPresetId: string;
   defaultReplyAssistPresetId?: string;
-  themes?: {file: string; source: string}[];
+  basicThemeColors?: BasicColors;
   presets: (Entry & { document: unknown })[];
   worlds: InitialWorld[];
 };
@@ -63,10 +64,19 @@ export function loadInitialData(root = bundledRoot): InitialData {
       });
     }
 
+    const basicThemeColors:BasicColors={};
+    for(const id of manifest.interfaceThemes??[]){
+      const dir=join(root,'interface-themes',id);
+      const theme=readThemeDirectory({manifest:JSON.parse(readFileSync(checkedFile(dir,'manifest.json'),'utf8')),
+        css:readFileSync(checkedFile(dir,'theme.css'),'utf8')});
+      if(theme.id!==id)throw Error('Invalid basic theme '+id);
+      const {definition}=theme;
+      basicThemeColors[definition.baseMode]=definition.colors;
+    }
     return {
+      basicThemeColors,
       defaultReplyAssistPresetId: manifest.defaultReplyAssistPresetId,
       defaultPresetId: manifest.defaultPresetId,
-      themes: manifest.themes?.map(file => ({file, source: join(root, '..', 'styles', 'themes', file)})),
       presets: loadEntries('presets', (entry, path) => ({
         ...entry, document: JSON.parse(readFileSync(path, 'utf8')) as unknown,
       })),

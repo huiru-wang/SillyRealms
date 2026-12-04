@@ -1,3 +1,4 @@
+import {createThemeRoutes} from './routes/themes.js';
 import { createMarkdownStyleRoutes } from './routes/markdown-styles.js';
 import { Hono } from 'hono';
 import { localWebOrigins } from '../../../scripts/local-network.mjs';
@@ -78,10 +79,7 @@ export function createApp({ events, services, usecases, canAccessSession, webOri
   app.route('/api/v1/sessions', createNarrativeRoutes({
     sessions: services.sessions, narrative: usecases.narrative, canAccessSession, shutdownSignal: shutdown.signal,
   }));
-  app.get('/api/v1/themes', c => {
-    c.header('Cache-Control', 'no-store');
-    return success(c,services.themes.list());
-  });
+  app.route('/api/v1/themes', createThemeRoutes(services.themes, usecases.importTheme));
   app.route('/api/v1/markdown-styles', createMarkdownStyleRoutes(services.markdownStyles));
   app.route('/api/v1/app-settings', createSettingsRoutes(services.settings));
   app.route('/api/v1/worlds', createWorldRoutes({

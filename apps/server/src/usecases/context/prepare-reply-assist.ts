@@ -9,7 +9,7 @@ import { estimateInputTokens } from './stages/compact/estimate.js';
 import { readSummary } from './stages/compact/saved-summary.js';
 import { historyBoundaries, narrativeMessage, projectHistory } from './stages/history/index.js';
 import { renderPresetPrompts } from './stages/render/preset-prompts.js';
-import { selectNarrativeMaterials } from './stages/activation/index.js';
+import { selectContextMaterials } from './stages/activation/index.js';
 
 export type ReplyAssistSources = Omit<ContextSources, 'worlds' | 'sessions'> & {
   sessions: Pick<SessionService, 'require' | 'getHistory'>;
@@ -46,7 +46,7 @@ export async function prepareReplyAssistContext(deps: ReplyAssistSources, input:
 
   const compile = async (start: number, summary: string) => {
     const history = projectHistory(messages.slice(start));
-    const materials = selectNarrativeMaterials({ locale, world, state, userCharacterId: session.userCharacterId,
+    const materials = selectContextMaterials({ locale, world, state, userCharacterId: session.userCharacterId,
       history, summary, inputText: input.draftText }, deps.state);
     const texts = await renderPresetPrompts(nodes, materials, { goal: session.runtimeConfig.replyAssistGoal }, input.signal);
     const result: ModelMessage[] = [];

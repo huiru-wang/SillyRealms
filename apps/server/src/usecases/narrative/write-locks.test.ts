@@ -211,7 +211,7 @@ describe('run write locks across session and state operations', () => {
     expect(result).toMatchObject({ status: outcome === 'completed' ? 'completed' : 'stopped' });
     if (outcome === 'completed') {
       expect(entries).toHaveLength(2);
-      expect(result.capabilities.stateUpdate).toBeDefined();
+      expect(result).not.toHaveProperty('capabilities');
       expect(storedMetrics(db, run.accepted.runId).main!.context!.contextWindowTokens).toBe(model.contextWindow);
     }
     expectWritable();

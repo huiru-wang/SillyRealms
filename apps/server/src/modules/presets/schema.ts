@@ -2,13 +2,12 @@ import { narrativeContextStrategySchema } from '../../lib/context-strategy.js';
 import { z } from 'zod';
 import { compileTemplate } from '../../infrastructure/template-runtime/compiler.mjs';
 
-import { postprocessNodeIds, expectedPromptKind, replySystemOrder as replyNodeIds, expectedSystemOrder, systemNodeCanDisable } from '@sillyrealms/sdk/preset-nodes';
-export { postprocessNodeIds };
+import { expectedPromptKind, replySystemOrder as replyNodeIds, expectedSystemOrder, systemNodeCanDisable } from '@sillyrealms/sdk/preset-nodes';
 
 const promptNodeSchema = z.object({
   id: z.string().trim().min(1).refine(id => !['context', 'chatHistory', 'personaInfo'].includes(id), '保留的节点 ID'),
   name: z.string().trim().min(1),
-  kind: z.enum(['system', 'postprocess', 'custom']),
+  kind: z.enum(['system', 'custom']),
   role: z.enum(['system', 'user', 'assistant']),
   enabled: z.boolean(),
   prompt: z.string(),
@@ -60,7 +59,7 @@ export const narrativeConfigSchema = configShape.superRefine(({ nodes, contextSt
 
   const actual = nodes.filter(node => node.kind === 'system' || node.kind === 'context').map(node => node.id);
   if (JSON.stringify(actual) !== JSON.stringify(expectedSystemOrder('narrative', nodes)))
-    invalid('系统节点必须保持既定相对顺序；能力节点和自定义节点可以插入任意位置');
+    invalid('系统节点必须保持既定相对顺序；自定义节点可以插入任意位置');
 });
 
 

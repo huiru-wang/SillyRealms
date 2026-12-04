@@ -18,11 +18,7 @@ export function narrativePreset(name = 'Story'): Extract<CreatePresetInput, { ty
       })),
       { id: 'context', kind: 'context' },
       { id: 'userInput', name: 'userInput', kind: 'system', role: 'user', enabled: true, prompt: '<%- user.input %>' },
-      ...(['stateUpdate', 'actionSuggestions'] as const).map(id => ({
-        id, name: id, kind: 'postprocess' as const, role: 'system' as const, enabled: true,
-        prompt: id === 'stateUpdate' ? '按协议更新本轮轮次状态。'
-          : '生成下一步行动建议。',
-      }))],
+      ],
       contextStrategy: {
         strategy: 'rolling_summary', maxContextTokens: 30000,
         maxOutputTokens: 4096, summaryPrompt: 'Summarize earlier history',
@@ -30,10 +26,6 @@ export function narrativePreset(name = 'Story'): Extract<CreatePresetInput, { ty
       modelParameters: { thinkingEnabled: false, temperature: 1 },
     },
   };
-}
-
-export function withEmptyModelNotes(body: string): string {
-  return body + '\n\n<action_suggestions>[]</action_suggestions>';
 }
 
 export function worldPublication() {

@@ -7,7 +7,7 @@ import {restoreDialogFocus} from './focus';
 
 export type MenuItem={id?:string;label:string;icon?:ReactNode;disabled?:boolean;checked?:boolean;danger?:boolean;separatorBefore?:boolean;onSelect?:()=>void;href?:string};
 
-export function Menu({label,items,triggerContent,disabled=false}:{label:string;items:MenuItem[];triggerContent?:ReactNode;disabled?:boolean}){
+export function Menu({label,items,triggerContent,context,disabled=false}:{label:string;items:MenuItem[];context?:'preset'|'world'|'node'|'session';triggerContent?:ReactNode;disabled?:boolean}){
  const trigger=useRef<HTMLButtonElement>(null),panel=useRef<HTMLDivElement>(null);
  const id=useId();
  const [open,setOpen]=useState(false);
@@ -44,7 +44,7 @@ export function Menu({label,items,triggerContent,disabled=false}:{label:string;i
   onClick:(e:React.MouseEvent)=>{keyboard.current=e.detail===0;setOpen(!open);},
   onKeyDown:(e:React.KeyboardEvent)=>{if(e.key==='ArrowDown'){e.preventDefault();keyboard.current=true;setOpen(true);}}};
  return <>{triggerContent?<Button {...props} variant="ghost" size="compact">{triggerContent}</Button>:<IconButton {...props}><Ellipsis size={19}/></IconButton>}
-  {open&&createPortal(<div id={id} ref={panel} role="menu" aria-label={label} tabIndex={-1} className="sr-menu sr-flyout" onBlur={e=>{if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget)&&e.relatedTarget!==trigger.current)setOpen(false);}}
+  {open&&createPortal(<div id={id} ref={panel} role="menu" aria-label={label} tabIndex={-1} className={'sr-menu sr-flyout'+(context?' sr-'+context+'-actions':'')} onBlur={e=>{if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget)&&e.relatedTarget!==trigger.current)setOpen(false);}}
    onPointerDown={()=>{keyboard.current=false;}} onKeyDown={e=>{
     keyboard.current=true;
     if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close(true);return;}
@@ -58,7 +58,7 @@ export function Menu({label,items,triggerContent,disabled=false}:{label:string;i
    }}>
    {items.map(item=>{
     const content=<>{item.icon}<span>{item.label}</span>{item.checked&&<Check size={14}/>}</>;
-    const attrs={role:item.checked===undefined?'menuitem':'menuitemradio','aria-checked':item.checked,tabIndex:-1,'data-danger':item.danger,'data-divider':item.separatorBefore,onClick:()=>{close(true);item.onSelect?.();}};
+    const attrs={className:"sr-menu-item",role:item.checked===undefined?'menuitem':'menuitemradio','aria-checked':item.checked,tabIndex:-1,'data-danger':item.danger,'data-divider':item.separatorBefore,onClick:()=>{close(true);item.onSelect?.();}};
     return item.href?<a key={item.id??item.label} {...attrs} href={item.href}>{content}</a>:<button key={item.id??item.label} {...attrs} type="button" disabled={item.disabled}>{content}</button>;
    })}
   </div>,trigger.current?.closest('[role="dialog"]')??document.body)}

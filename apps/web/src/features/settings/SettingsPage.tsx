@@ -2,9 +2,11 @@ import {ReadingStyleField} from './ReadingStyleField';
 import {useNotify} from '../../components/ui/Notifications';
 import {useEffect,useRef,useState} from 'react';
 import {useTranslation} from 'react-i18next';
-import {MonitorCog,SlidersHorizontal} from 'lucide-react';
+import {MonitorCog,SlidersHorizontal,Upload} from 'lucide-react';
 import {Panel} from '../../components/ui/Field';
-import {Button} from '../../components/ui/Button';
+import {builtinTheme} from '../../styles/theme';
+import {deleteInterfaceTheme,importInterfaceTheme} from '../../styles/load-themes';
+import {Button,UploadButton} from '../../components/ui/Button';
 import {SelectField} from '../../components/ui/SelectField';
 import {Range} from '../../components/ui/Range';
 import {PageHeader} from '../../components/ui/PageHeader';
@@ -25,7 +27,20 @@ export function SettingsPage(){
  const notify=useNotify();
  const {t}=useTranslation('settings');
  const themeLocale=currentLocale();
- const {theme,themeOptions,chooseTheme}=useTheme();
+ const {theme,themeOptions,chooseTheme,mode}=useTheme();
+ const fallback=builtinTheme(mode==='light'?'light':'dark');
+ const [importingTheme,setImportingTheme]=useState(false);
+ const [readingCatalogRevision,setReadingCatalogRevision]=useState(0);
+ async function importTheme(file:File){
+   setImportingTheme(true);
+   try{
+     const includesReadingStyle=await importInterfaceTheme(file);
+     if(includesReadingStyle)setReadingCatalogRevision(value=>value+1);
+     notify({key:includesReadingStyle?'settings:themeAndReadingStyleImported':'settings:themeImported'});
+   }
+   catch(error){notify({error});}
+   finally{setImportingTheme(false);}
+ }
  const {settings,saveSettings,saveLocale,localeSaving,modelsRevision,
   coverMosaicDensity,setCoverMosaicDensity,saveCoverMosaicDensity,coverMosaicSaving,coverMosaicError}=useManagement();
  const presets=usePresetStore(),models=usePagedResource<ModelConfig>('v1/api-model-configs?limit=100',modelsRevision,true);
@@ -60,12 +75,19 @@ export function SettingsPage(){
       {SUPPORTED_LOCALES.map(locale=><option key={locale} value={locale}>{languageNames[locale]}</option>)}
      </SelectField>
     {localeSaving&&<span role="status">{t('savingLanguage')}</span>}
-    <SelectField id="settings-theme" fieldClassName="settings-row" labelClassName="settings-select-label"
-      label={t('theme')} value={theme??''} onChange={event=>chooseTheme(event.target.value)}>
+    <SelectField id="settings-theme" fieldClassName={"settings-row "+styles.readingRow} labelClassName={"settings-select-label "+styles.readingLabel}
+      label={t('theme')} disabled={importingTheme} labelAction={<UploadButton icon={<Upload size={16}/>} aria-label={t('importTheme')} title={t('importTheme')}
+        accept=".zip,.json,application/zip,application/json" disabled={importingTheme} onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void importTheme(file);}}/>}
+      getDeleteConfirmation={(id,name)=>{
+        if(id===builtinTheme('dark').id||id===builtinTheme('light').id)return;
+        return {title:t('deleteNamedTheme',{name}),message:id===theme
+          ?t('deleteThemeMessage',{name,fallback:themeOptions.find(option=>option.definition===fallback)?.names[themeLocale]??fallback.name})
+          :t('deleteImportedItemMessage',{name}),onConfirm:()=>deleteInterfaceTheme(id)};
+      }} value={theme??''} onChange={event=>chooseTheme(event.target.value)}>
       {theme&&!themeOptions.some(({definition})=>definition.id===theme)&&<option value={theme} data-swatches={['var(--canvas)','var(--selection-bg)','var(--accent)']} disabled>{theme}</option>}
       {themeOptions.map(({definition,names})=><option key={definition.id} value={definition.id} data-swatches={[definition.colors?.canvas,definition.colors?.['selection-bg'],definition.colors?.accent]}>{names[themeLocale]}</option>)}
     </SelectField>
-    <ReadingStyleField/>
+    <ReadingStyleField catalogRevision={readingCatalogRevision}/>
     <div className="settings-row">
      <label className="settings-row-label" htmlFor="settings-mosaic-density"><strong>{t('mosaicDensity')}</strong></label>
      <div className={styles.mosaicControl} aria-busy={coverMosaicSaving}>

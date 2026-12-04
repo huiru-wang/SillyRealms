@@ -24,22 +24,20 @@ export type ContextMaterialDiagnostic = {
 export type ContextNodeDiagnostic = {
   id: string;
   name: string;
-  kind: 'system' | 'postprocess' | 'custom' | 'context';
+  kind: 'system' | 'custom' | 'context';
   role?: 'system' | 'user' | 'assistant';
-  /** The configured flag; disabled nodes never contribute instructions or historical notes. */
+  /** The configured flag; disabled nodes never contribute instructions. */
   enabled: boolean;
   included: boolean;
   reason: 'included' | 'disabled' | 'empty';
   source: 'preset';
   /** Zero-based positions in the final model request, not log line numbers. */
   messageIndexes: number[];
-  modelNoteEntryIds?: string[];
 };
 export type ContextDiagnostics = {
   nodes: ContextNodeDiagnostic[];
   characters: ContextMaterialDiagnostic[];
   lore: ContextMaterialDiagnostic[];
-  allowedStateUpdateRoots: string[];
   compaction: {
     strategy: 'sliding_window' | 'rolling_summary';
     initialInputTokens: number;

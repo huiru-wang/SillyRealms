@@ -22,7 +22,6 @@ export function SessionConfiguration(props:Props){
   const [baseline]=useState(session);
   const config=baseline.runtimeConfig;
   const [replyPreset,setReplyPreset]=useState(config.replyAssistPresetId);
-  const [actionSuggestions,setActionSuggestions]=useState(config.actionSuggestions);
   const [goal,setGoal]=useState(config.replyAssistGoal);
   const [title,setTitle]=useState(session.title??''),[preset,setPreset]=useState(config.narrativePresetId),[model,setModel]=useState(config.apiModelConfigId??'');
   const [font,setFont]=useState(config.fontSize),[saving,setSaving]=useState(false);
@@ -31,7 +30,6 @@ export function SessionConfiguration(props:Props){
     if(pending.current)return;
     const patch:SessionPatch={};
     const changes:Partial<Session['runtimeConfig']>={};
-    if(actionSuggestions!==config.actionSuggestions)changes.actionSuggestions=actionSuggestions;
     if(replyPreset!==config.replyAssistPresetId)changes.replyAssistPresetId=replyPreset;
     if(goal!==config.replyAssistGoal)changes.replyAssistGoal=goal;
     if((title.trim()||null)!==baseline.title)patch.title=title.trim()||null;
@@ -60,7 +58,7 @@ export function SessionConfiguration(props:Props){
     {presets.error&&<ErrorNotice message={presets.error}/>}
     {presets.replyCatalog.error&&<ErrorNotice message={presets.replyCatalog.error}/>}
     {models.error&&<ErrorNotice message={models.error}/>}
-    <SessionSettingsDialog actionSuggestions={actionSuggestions} onActionSuggestions={setActionSuggestions} goal={goal} onGoalChange={setGoal} title={title} preset={preset} model={model} presets={presetOptions} models={modelOptions}
+    <SessionSettingsDialog goal={goal} onGoalChange={setGoal} title={title} preset={preset} model={model} presets={presetOptions} models={modelOptions}
     narrativeLabel={presetLabel('narrativePreset',presets.presets.find(item=>item.id===preset))}
     replyLabel={presetLabel('assistPreset',presets.replyPresets.find(item=>item.id===(replyPreset??presets.replyDefaultId)))}
     replyPreset={replyPreset} replyPresets={replyOptions} onReplyPresetChange={setReplyPreset}

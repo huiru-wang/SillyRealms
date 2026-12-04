@@ -2,6 +2,7 @@
 .sr-button[data-variant="primary"]{--button-bg:var(--action-primary-bg);--button-fg:var(--action-primary-fg);--button-hover:var(--action-primary-hover);--button-pressed:var(--action-primary-pressed);--button-border:transparent;font-weight:var(--weight-strong)}
 .sr-button[data-variant="ghost"],.sr-button[data-variant="text"]{--button-bg:transparent;--button-fg:var(--text-secondary);--button-border:transparent}
 .sr-button[data-variant="text"]{padding-inline:var(--space-2);text-decoration:underline;text-underline-offset:3px}
+.sr-button[data-status="success"]{--button-fg:var(--success);--button-bg:var(--success-bg);--button-border:var(--success)}
 .sr-button[data-intent="danger"]{--button-fg:var(--danger);--button-hover:var(--danger-bg);--button-pressed:var(--danger-bg)}
 .sr-button[data-intent="danger"][data-variant="primary"]{--button-bg:var(--danger-action-bg);--button-fg:var(--danger-action-fg);--button-hover:var(--danger-action-bg);--button-pressed:var(--danger-action-bg)}
 .sr-button[data-size="compact"]{min-height:var(--control-compact-height);padding:var(--space-1) var(--space-2);font-size:var(--font-12)}

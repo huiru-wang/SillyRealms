@@ -271,22 +271,22 @@ describe('session HTTP operations', () => {
       ...input, openingId: 'start', runtimeConfig,
     }), 201);
     await failure(await request('PATCH', '/sessions/configured', { runtimeConfig: { characterSprites: false } }), 'INVALID_REQUEST', 400);
-    expect(item.runtimeConfig).toEqual({ ...runtimeConfig, actionSuggestions: true, fontSize: 16 });
+    expect(item.runtimeConfig).toEqual({ ...runtimeConfig, fontSize: 16 });
     await failure(await request('PATCH', '/sessions/configured', { runtimeConfig: { fontSize: 22, replyAssistGoal: 'invalid' } }), 'INVALID_REQUEST', 400);
     await failure(await request('PATCH', '/sessions/configured', { presetId: 'preset' }), 'INVALID_REQUEST', 400);
     await failure(await request('PATCH', '/sessions/configured', { runtimeConfig: { replyAssist: false } }), 'INVALID_REQUEST', 400);
     db.prepare("UPDATE sessions SET runtime_config=json_set(runtime_config,'$.reply_assist',json('false')) WHERE id=?").run(item.id);
     const existing = await data<{ item: SessionView }>(await request('GET', '/sessions/configured'));
-    expect(existing.item.capabilities).not.toHaveProperty('replyAssist');
+    expect(existing.item).not.toHaveProperty('capabilities');
     expect(existing.item.runtimeConfig).not.toHaveProperty('replyAssist');
-    const changed = await data<{ item: SessionView }>(await request('PATCH', '/sessions/configured', { runtimeConfig: { actionSuggestions: false, fontSize: 19 } }));
-    expect(changed.item.runtimeConfig).toEqual({ ...runtimeConfig, actionSuggestions: false, fontSize: 19 });
+    const changed = await data<{ item: SessionView }>(await request('PATCH', '/sessions/configured', { runtimeConfig: { fontSize: 19 } }));
+    expect(changed.item.runtimeConfig).toEqual({ ...runtimeConfig, fontSize: 19 });
     const saved = await data<{ item: SessionView }>(await request('GET', '/sessions/configured'));
     expect(saved.item.runtimeConfig).toEqual(changed.item.runtimeConfig);
     const row = db.prepare('SELECT runtime_config FROM sessions WHERE id=?').get(item.id);
     expect(JSON.parse(String(row?.runtime_config))).toEqual({
       narrative_preset_id: 'preset', api_model_config_id: 'model', reply_assist_preset_id: reply.id,
-      reply_assist_goal: 'Explore', action_suggestions: false, font_size: 19,
+      reply_assist_goal: 'Explore', font_size: 19,
     });
     await failure(await request('POST', '/sessions', { ...input, id: 'bad-config', openingId: 'start',
       runtimeConfig: { ...runtimeConfig, replyAssistPresetId: 'preset' } }), 'PRESET_TYPE_MISMATCH', 400);
@@ -630,7 +630,7 @@ describe('v15 run API', () => {
     expect(Object.keys(first).sort()).toEqual(['activeRunId','hasMore','items','nextCursor','tipEntryId']);
     expect(first).toMatchObject({activeRunId:null,hasMore:true,tipEntryId:'c',items:[{id:'r-c'}]});
     expect(first.items[0]).toEqual(await page('/r-c'));
-    expect(Object.keys(first.items[0]).sort()).toEqual(['assistantEntryId','capabilities','createdAt','finishedAt','id','messages','status','stopReason','usage']);
+    expect(Object.keys(first.items[0]).sort()).toEqual(['assistantEntryId','createdAt','finishedAt','id','messages','status','stopReason','usage']);
     const cursor = encodeURIComponent(first.nextCursor);
     seed('d');
     const second = await page('?limit=1&cursor='+cursor);

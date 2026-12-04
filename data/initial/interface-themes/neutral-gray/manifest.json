@@ -1,0 +1,10 @@
+{
+  "id": "neutral-gray",
+  "name": {
+    "zh-CN": "暗色",
+    "en": "Dark",
+    "ja": "ダーク"
+  },
+  "version": "1.0.0",
+  "author": "SillyRealms"
+}

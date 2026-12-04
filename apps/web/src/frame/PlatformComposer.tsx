@@ -114,7 +114,7 @@ export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
           )}
         </div>
       )}
-      <div className={expanded ? styles.composer : styles.collapsedActions}>
+      <div className={expanded ? styles.composer+' sr-composer' : styles.collapsedActions}>
         <button
           type="button"
           className={expanded ? styles.collapse : styles.expand}

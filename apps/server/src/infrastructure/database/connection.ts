@@ -1,10 +1,12 @@
-import { SCHEMA_SQL } from './schema-v25.js';
+import { SCHEMA_SQL } from './schema-v26.js';
+import { SCHEMA_SQL as schemaV25 } from './schema-v25.js';
+import { migrateV25 } from './migrate-v25.js';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { AppError } from '../../errors.js';
 
-export const DATABASE_VERSION = 25;
+export const DATABASE_VERSION = 26;
 export const DATABASE_APPLICATION_ID = 0x53525632; // SRV2; distinct from the old Server database.
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 export type JsonObject = { [key: string]: JsonValue };
@@ -45,7 +47,7 @@ function assertCompatible(info: ReturnType<typeof inspectDatabase>, version = DA
   }
 }
 
-/** Create the current schema or reopen that exact schema. The caller owns close(). */
+/** Create, upgrade a supported workspace, or reopen the current schema. The caller owns close(). */
 export function openDatabase(path: string): DatabaseSync {
   if (typeof path !== 'string' || !path.trim()) throw new Error('SERVER_DATABASE_PATH_REQUIRED');
   if (path !== ':memory:') mkdirSync(dirname(resolve(path)), { recursive: true });
@@ -53,13 +55,16 @@ export function openDatabase(path: string): DatabaseSync {
   try {
     db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON');
     const initial = inspectDatabase(db);
-    if (isEmpty(initial)) {
+    if (isEmpty(initial) || initial.version === 25) {
       db.exec('BEGIN IMMEDIATE');
       try {
         const current = inspectDatabase(db);
         if (isEmpty(current)) {
           db.exec(SCHEMA_SQL);
           db.exec('PRAGMA application_id=' + DATABASE_APPLICATION_ID);
+        } else if (current.version === 25) {
+          assertCompatible(current, 25, expectedObjects(schemaV25));
+          migrateV25(db);
         } else {
           assertCompatible(current);
         }

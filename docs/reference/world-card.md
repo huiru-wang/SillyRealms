@@ -165,7 +165,7 @@ publication、authors 各项及 release 均拒绝未知键；其他作者扩展�
 
 ### 角色立绘
 
-在 `data.resources` 中用 `type: "sprite"` 声明立绘，用 `characterId` 引用本卡角色。资源 ID 在整张世界卡内唯一。角色可以有任意数量的立绘。模型需显式选择属于该角色的资源 ID。`default` 是普通 ID，作者可自由命名。
+在 `data.resources` 中用 `type: "sprite"` 声明立绘，用 `characterId` 引用本卡角色。资源 ID 在整张世界卡内唯一。角色可以有任意数量的立绘。`default` 是普通 ID，作者可自由命名。
 
 ~~~json
 {"type":"sprite","id":"alice-smile","characterId":"alice","asset":"sr-asset://assets/alice/smile.webp","prompt":"勉强微笑，适合掩饰担忧。"}
@@ -175,7 +175,7 @@ publication、authors 各项及 release 均拒绝未知键；其他作者扩展�
 
 引用包内图片时，必须将文件放进 ZIP 的对应 assets/ 路径。导入、导出、`world:check` 与打包都会检查声明的包内资源；单独 JSON 导入不能引用包内文件。在线地址只校验 URI，不在导入时下载或探测。
 
-视觉小说的 `<show>` 或对白指令可按资源 ID 选择该角色的立绘。
+舞台组件可从 `useSRWorld().resources` 按角色与资源 ID 选择立绘。
 
 ## 开局
 

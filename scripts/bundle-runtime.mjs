@@ -61,10 +61,12 @@ export async function bundleRuntime({content, entry, target}) {
       await copy(join(initial, group, file), join(initialOutput, group, file));
     }
   }
-  for (const name of manifest.themes ?? []) {
-    if (!/^[a-z0-9-]+\.json$/.test(name)) throw Error('Invalid bundled theme: ' + name);
-    const file = join('data/styles/themes', name);
-    await copy(join(root, file), join(content, file));
+  for (const id of manifest.interfaceThemes ?? []) {
+    if (!/^[a-z][a-z0-9-]{0,63}$/.test(id)) throw Error('Invalid basic theme ID');
+    for (const name of ['manifest.json','theme.css']) {
+      const file = join('interface-themes', id, name);
+      await copy(join(initial, file), join(initialOutput, file));
+    }
   }
   for (const name of stageExports) {
     const file = join('data/components', stagePackage, name + '.tsx');

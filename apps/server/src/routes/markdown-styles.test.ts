@@ -43,6 +43,22 @@ describe('Markdown reading styles', () => {
     unlinkSync(join(dir,'Paper.css'));
     expect(()=>service.read('paper')).toThrow('NOT_FOUND');
   });
+  it('deletes an imported style by its normalized ID and protects the default and adjacent files', async () => {
+    const app = createMarkdownStyleRoutes(service).onError(errorHandler);
+    const remove = (id: string) => app.request('/' + encodeURIComponent(id), {method:'DELETE'});
+    const css = Buffer.from('p{color:brown}');
+    const item = service.import('Café.CSS',css);
+    service.import('Other.css',css);
+    expect((await remove('default')).status).toBe(400);
+    expect((await remove('../Other')).status).toBe(404);
+    const dir = join(root,'styles','markdown');
+    symlinkSync(join(dir,'Other.css'),join(dir,'link.css'));
+    expect((await remove('link')).status).toBe(400);
+    expect((await remove(item.id)).status).toBe(200);
+    expect((await remove(item.id)).status).toBe(404);
+    expect(new MarkdownStyles(root).list().items.map(entry=>entry.id)).toEqual(['other']);
+    expect(service.import('Café.CSS',css)).toEqual(item);
+  });
   it('rejects invalid uploads before publishing',() => {
     for(const name of ['../a.css','Default.CSS','a.txt','a:b.css']) expect(()=>service.import(name,Buffer.alloc(0))).toThrow();
     expect(()=>service.import('a.css',Buffer.alloc(maxReadingStyleBytes+1))).toThrow('PAYLOAD_TOO_LARGE');

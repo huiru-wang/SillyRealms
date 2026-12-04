@@ -6,7 +6,6 @@ import type {
   Run,
   RunPage,
   RunQuery,
-  SessionCapabilities,
   SessionView,
   SetDraftResult,
   StageEvent,
@@ -63,10 +62,8 @@ export class SessionRuntime {
   readonly jumpToLatestActions = new Set<() => void>();
   stateRevision = 0;
   readonly command: Command;
-  capabilities: SessionCapabilities;
-  constructor(command: Command, capabilities: SessionCapabilities) {
+  constructor(command: Command) {
     this.command = command;
-    this.capabilities = Object.freeze({ ...capabilities });
   }
   watch = (listener: () => void) => {
     this.observers.add(listener);

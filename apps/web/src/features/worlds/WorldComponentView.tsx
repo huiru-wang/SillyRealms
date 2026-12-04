@@ -231,7 +231,7 @@ function MountedWorldComponent({
     const theme = new MutationObserver(appearance);
     theme.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['data-theme', 'style', 'class'],
+      attributeFilter: ['data-theme', 'data-theme-id', 'style', 'class'],
     });
     void load(refresh)
       .then((value) => {

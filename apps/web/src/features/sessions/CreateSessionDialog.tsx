@@ -1,5 +1,4 @@
 import {useNotify} from '../../components/ui/Notifications';
-import {ActionSuggestionsField} from './ActionSuggestionsField';
 import {errorKey} from '../../i18n/errors.ts';
 import {useTranslation} from 'react-i18next';
 import {i18n} from '../../i18n/instance.ts';
@@ -54,10 +53,9 @@ export function CreateSessionDialog({onClose,worldId:initialWorldId,lockedWorld=
  const replyLabel=presetLabel('assistPreset',presets.replyPresets.find(item=>item.id===(replyPreset??presets.replyDefaultId)));
  const missingModel=selectedPreset&&!model&&!selectedPreset.apiModelConfigId;
  const valid=world.value?.item.id===worldId&&!!selectedOpening&&!!selectedRole&&!lockedPairUnavailable&&!!selectedPreset&&(model?!!models.page?.items.some(m=>m.id===model):!!selectedPreset.apiModelConfigId);
- const [actionSuggestions,setActionSuggestions]=useState(true);
  const submit=async()=>{
   if(!valid||pending.current)return;pending.current=true;setBusy(true);
-  const input={worldId,openingId:opening,userCharacterId:character,runtimeConfig:{actionSuggestions,narrativePresetId:preset,apiModelConfigId:model||null,replyAssistPresetId:replyPreset},...(title.trim()?{title:title.trim()}: {})};
+  const input={worldId,openingId:opening,userCharacterId:character,runtimeConfig:{narrativePresetId:preset,apiModelConfigId:model||null,replyAssistPresetId:replyPreset},...(title.trim()?{title:title.trim()}: {})};
   const key=JSON.stringify(input);
   if(creationRequest.current?.key!==key)creationRequest.current={key,id:randomId()};
   const body={...input,id:creationRequest.current.id};
@@ -79,7 +77,7 @@ export function CreateSessionDialog({onClose,worldId:initialWorldId,lockedWorld=
    <div><dt>{i18n.t("sessions:currentOpening")}</dt><dd>{worldContext.openingName}</dd></div>
    <div><dt>{i18n.t("sessions:playAs")}</dt><dd><span className={worldStyles.startAvatar} aria-hidden="true"><WorldAssetImage worldId={worldId} source={selectedRole?.avatar}/></span><span>{selectedRole?.name??(lockedPairUnavailable?"—":i18n.t("sessions:loadingCharacters"))}</span></dd></div>
   </dl><p role={lockedPairUnavailable?"alert":undefined}>{i18n.t(lockedPairUnavailable?"sessions:reselectOpeningRole":"sessions:openingConfirmation")}</p></>:<p>{i18n.t("sessions:createDescription")}</p>}
-  <div className="editor-form"><ActionSuggestionsField checked={actionSuggestions} onChange={setActionSuggestions} disabled={busy}/>
+    <div className="editor-form">
    {!worldContext&&<><label>{i18n.t("common:title")}<Input aria-label={i18n.t("sessions:title")} value={title} disabled={busy} onChange={e=>setTitle(e.target.value)} placeholder={i18n.t("sessions:optional")}/></label>
    <SelectField label={i18n.t("common:world")} value={worldId} disabled={busy||lockedWorld} onChange={e=>{setWorldId(e.target.value);setOpening('');setCharacter('');setPreset('');setReplyPreset(null);setModel('');}}><option value="">{i18n.t("sessions:chooseWorld")}</option>{worldId&&!worlds.page?.items.some(w=>w.id===worldId)&&<option value={worldId}>{world.value?.item.name??i18n.t("sessions:currentWorld")}</option>}{worlds.page?.items.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</SelectField>
    <SelectField label={i18n.t("sessions:opening")} value={opening} disabled={busy||world.loading} onChange={e=>changeOpening(e.target.value)}><option value="">{i18n.t("sessions:chooseOpening")}</option>{openings.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</SelectField>

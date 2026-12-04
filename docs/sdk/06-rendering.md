@@ -57,13 +57,13 @@ export default function Place({ match, groups }: MessageComponentProps) {
 Place.srDisplay = 'inline' as const;
 ```
 
-[正文渲染实现](../../packages/sr-sdk/src/message-content.tsx) · 下一章：[07 能力输出与舞台组件](07-components.md)
+[正文渲染实现](../../packages/sr-sdk/src/message-content.tsx) · 下一章：[07 舞台组件](07-components.md)
 
 ## 阅读样式
 
 官方 Markdown 入口共用 GFM 解析和默认排版。中英文引号照原文显示，行首 `>` 渲染为引用，支持嵌套列表、标题和引用。会话中的世界卡替换规则、用户指令与组件插槽由 SR.MessageBody 处理。
 
-样式文件使用 UTF-8 CSS，最大 256 KiB。在设置中导入，或将普通 CSS 文件放入可写数据目录的 `styles/markdown/`。文件名用作显示名称。重开设置可发现手工添加的文件。默认排版位于 [default.css](../../packages/sr-sdk/src/markdown/default.css)。
+样式文件使用 UTF-8 CSS，最大 256 KiB。在设置中导入，或将普通 CSS 文件放入可写数据目录的 `styles/markdown/`。单独导入后立即启用。主题 ZIP 可携带同目录的 `reading.css`，导入后与主题一同启用。服务端将这份 CSS 保存为 `styles/markdown/theme-<主题 ID>.css`，此后它与其他阅读样式一样可以独立选择和删除。文件名用作显示名称。重开设置可发现手工添加的文件。默认排版位于 [default.css](../../packages/sr-sdk/src/markdown/default.css)。
 
 世界介绍、角色介绍、开局 Markdown、世界书、发布说明，以及组件内的 SR.Document 与普通 SR.MessageBody 共用一份样式。开局的组件预览沿用作者布局，其中的 SR.Document 应用通用样式。进入会话后的开局正文按 assistant 消息展示。官方 WorldStory 在 SR.MessageBody 调用上显式设置 `styleByRole`，将实际角色写为正文根的 `data-md-role="user"` 或 `"assistant"`。该可选参数默认关闭。
 

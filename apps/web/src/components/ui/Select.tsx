@@ -8,16 +8,18 @@ import {menuPlacement} from './menu-placement';
 import {matchingOptionIndices} from './select-options';
 import styles from './Select.module.css';
 
-type Props=Omit<SelectHTMLAttributes<HTMLSelectElement>,'multiple'|'size'|'defaultValue'> & {value:string|number;'aria-label':string;searchable?:boolean;clearLabel?:string};
+type OptionAction = {label:string; icon:ReactNode; run:()=>void};
+type Props=Omit<SelectHTMLAttributes<HTMLSelectElement>,'multiple'|'size'|'defaultValue'> & {value:string|number;'aria-label':string;searchable?:boolean;clearLabel?:string;optionAction?:(value:string,label:string)=>OptionAction|undefined};
 const text=(node:ReactNode):string=>Children.toArray(node).map(child=>isValidElement<{children?:ReactNode}>(child)?text(child.props.children):String(child)).join('');
 
 /** Themed picker with optional catalog search. The native control retains form/change semantics only. */
-export function Select({children,value,disabled,searchable=false,clearLabel,id:providedId,className,'aria-label':label,'aria-labelledby':labelledBy,'aria-describedby':description,...props}:Props){
+export function Select({children,value,disabled,searchable=false,clearLabel,optionAction,id:providedId,className,'aria-label':label,'aria-labelledby':labelledBy,'aria-describedby':description,...props}:Props){
   useTranslation();
  const generated=useId(),id=providedId??generated;
  const wrapper=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null),native=useRef<HTMLSelectElement>(null),menu=useRef<HTMLDivElement>(null);
  const [open,setOpen]=useState(false),[active,setActive]=useState(-1);
  const [keyboard,setKeyboard]=useState(false);
+ const [actionAt,setActionAt]=useState(-1);
  const input=useRef<HTMLInputElement>(null);
  const [query,setQuery]=useState('');
  const search=useRef({text:'',time:0});
@@ -25,8 +27,9 @@ export function Select({children,value,disabled,searchable=false,clearLabel,id:p
   if(!isValidElement<{value?:string|number;disabled?:boolean;children?:ReactNode;'data-swatch'?:string;'data-swatches'?:readonly (string|undefined)[]}>(child)||child.type!=='option')return [];
   const label=text(child.props.children);
   const swatches=(child.props['data-swatches']??[child.props['data-swatch']]).filter((color):color is string=>!!color);
-  return [{value:String(child.props.value??label),label,swatches,disabled:!!child.props.disabled}];
- }),[children]);
+  const value=String(child.props.value??label);
+  return [{value,label,swatches,disabled:!!child.props.disabled,action:child.props.disabled?undefined:optionAction?.(value,label)}];
+ }),[children,optionAction]);
  const selected=options.findIndex(option=>option.value===String(value));
  const emptyOption=clearLabel ? options.findIndex(option=>option.value===''&&!option.disabled) : -1;
  const canClear=emptyOption>=0&&String(value)!=='';
@@ -35,11 +38,13 @@ export function Select({children,value,disabled,searchable=false,clearLabel,id:p
  const visible=useMemo(()=>matchingOptionIndices(options,filter),[options,filter]);
  const available=visible.filter(index=>!options[index].disabled);
  const highlighted=available.includes(active)?active:available[0]??-1;
- const activeId=expanded&&keyboard&&highlighted>=0?id+'-option-'+highlighted:undefined;
+ const actionActive=keyboard&&highlighted===actionAt&&!!options[highlighted]?.action;
+ const activeId=expanded&&keyboard&&highlighted>=0?id+'-option-'+highlighted+(actionActive?'-action':''):undefined;
+ const popupRole=optionAction?'grid':'listbox';
  useEffect(()=>{if(disabled)setOpen(false);},[disabled]);
  function show(index=selected,initialQuery='',fromKeyboard=true){
   if(disabled)return;
-  setKeyboard(fromKeyboard);setQuery(initialQuery);setActive(index);setOpen(true);
+  setActionAt(-1);setKeyboard(fromKeyboard);setQuery(initialQuery);setActive(index);setOpen(true);
  }
  function dismiss(){
   setOpen(false);trigger.current?.focus({preventScroll:true});
@@ -52,15 +57,31 @@ export function Select({children,value,disabled,searchable=false,clearLabel,id:p
    native.current.dispatchEvent(new Event('change',{bubbles:true}));
   }
  }
+ function runAction(index:number){
+  const action=options[index]?.action;
+  if(!action||disabled)return;
+  dismiss();
+  action.run();
+ }
  function key(event:KeyboardEvent<HTMLButtonElement|HTMLInputElement>){
   const editing=event.currentTarget===input.current;
   if(event.isDefaultPrevented()||event.nativeEvent.isComposing)return;
   if(event.key==='Escape'&&expanded){event.preventDefault();event.stopPropagation();dismiss();return;}
   if(event.key==='Tab'){if(editing)dismiss();else setOpen(false);return;}
-  if(event.key==='Enter'||(!editing&&event.key===' ')){event.preventDefault();expanded?choose(highlighted):show();return;}
+  if(expanded&&(!editing||event.altKey)&&optionAction&&(event.key==='ArrowRight'||event.key==='ArrowLeft')){
+   event.preventDefault();setKeyboard(true);
+   setActionAt(event.key==='ArrowRight'&&options[highlighted]?.action?highlighted:-1);return;
+  }
+  if(event.key==='Enter'||(!editing&&event.key===' ')){
+   event.preventDefault();
+   if(!expanded)show();
+   else if(actionActive)runAction(highlighted);
+   else choose(highlighted);
+   return;
+  }
   if(editing&&(event.key==='Home'||event.key==='End'))return;
   if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){
-   event.preventDefault();setKeyboard(true);
+   event.preventDefault();setKeyboard(true);setActionAt(-1);
    if(event.key==='Home'){show(available[0]);return;}if(event.key==='End'){show(available.at(-1));return;}
    if(!expanded){show(selected<0&&event.key==='ArrowUp'?available.at(-1):selected);return;}
    const position=available.indexOf(keyboard?highlighted:active);
@@ -89,7 +110,7 @@ export function Select({children,value,disabled,searchable=false,clearLabel,id:p
    const x=viewport?.offsetLeft??0,y=viewport?.offsetTop??0,w=viewport?.width??innerWidth,h=viewport?.height??innerHeight;
    const width=Math.min(Math.max(168,rect.width),w-20);
    panel.style.width=width+'px';
-   const list=panel.querySelector('[role="listbox"]');
+   const list=panel.querySelector('[data-select-list]');
    const contentHeight=panel.scrollHeight+(list?list.scrollHeight-list.clientHeight:0);
    const limit=Math.min(320,h*.6),bounds={top:y,bottom:y+h};
    const placement=menuPlacement(rect,bounds,bounds,Math.min(limit,contentHeight));
@@ -110,28 +131,39 @@ export function Select({children,value,disabled,searchable=false,clearLabel,id:p
  },[expanded]);
  useLayoutEffect(()=>{if(expanded&&keyboard)menu.current?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView({block:'nearest'});},[expanded,keyboard,highlighted,query]);
  return <div ref={wrapper} className={[styles.root,className].filter(Boolean).join(' ')} data-select-root onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setOpen(false);}}>
-  <button ref={trigger} id={id} type="button" role={searchable?undefined:"combobox"} aria-label={label} aria-labelledby={labelledBy} aria-describedby={description} aria-required={props.required} aria-invalid={props['aria-invalid']} aria-expanded={expanded} aria-controls={expanded?id+'-list':undefined} aria-haspopup="listbox" aria-activedescendant={searchable?undefined:activeId} disabled={disabled}
-   className={styles.trigger} data-clearable={canClear||undefined} onClick={event=>expanded?setOpen(false):show(selected,'',event.detail===0)} onKeyDown={key}>
-   <span className={styles.value} data-placeholder={selected<0||options[selected]?.value===''}>{options[selected]?.label??i18n.t("common:select")}</span><ChevronDown size={16} className={styles.arrow} aria-hidden="true"/>
+  <button ref={trigger} id={id} type="button" role={searchable?undefined:"combobox"} aria-label={label} aria-labelledby={labelledBy} aria-describedby={description} aria-required={props.required} aria-invalid={props['aria-invalid']} aria-expanded={expanded} aria-controls={expanded?id+'-list':undefined} aria-haspopup={popupRole} aria-activedescendant={searchable?undefined:activeId} disabled={disabled}
+   className={styles.trigger+' sr-select-trigger'} data-clearable={canClear||undefined} onClick={event=>expanded?setOpen(false):show(selected,'',event.detail===0)} onKeyDown={key}>
+   <span className={styles.value} title={options[selected]?.label} data-placeholder={selected<0||options[selected]?.value===''}>{options[selected]?.label??i18n.t("common:select")}</span><ChevronDown size={16} className={styles.arrow} aria-hidden="true"/>
   </button>
   {canClear&&<IconButton className={styles.clear} size="compact" inset disabled={disabled} aria-label={clearLabel!}
    onClick={event=>{event.preventDefault();choose(emptyOption);}}><X size={16} aria-hidden="true"/></IconButton>}
   <select {...props} ref={native} id={id+'-native'} value={value} disabled={disabled} aria-hidden="true" tabIndex={-1} hidden style={{display:'none'}}>{children}</select>
-  {expanded&&<div ref={menu} popover="manual" className={styles.menu+' sr-flyout'} data-searchable={searchable||undefined} data-keyboard={keyboard}
+  {expanded&&<div ref={menu} popover="manual" className={styles.menu+' sr-flyout sr-select-panel'} data-searchable={searchable||undefined} data-keyboard={keyboard}
    onPointerMove={event=>{if(event.pointerType!=='touch')setKeyboard(false);}}>
    {searchable&&<Input ref={input} role="combobox" aria-label={label} aria-labelledby={labelledBy} aria-autocomplete="list" aria-expanded={expanded} aria-controls={id+'-list'} aria-activedescendant={activeId}
-    autoComplete="off" placeholder={i18n.t('common:searchNameOrId')} value={query} onChange={event=>{setKeyboard(true);setQuery(event.target.value);setActive(-1);}} onKeyDown={key}/>}
-   <div id={id+'-list'} role="listbox" aria-label={label} aria-labelledby={labelledBy} className={styles.list} onPointerLeave={()=>{if(!keyboard)setActive(selected);}} onMouseDown={event=>event.preventDefault()} onClick={event=>{event.preventDefault();event.stopPropagation();}}>
+    aria-haspopup={popupRole} autoComplete="off" placeholder={i18n.t('common:searchNameOrId')} value={query} onChange={event=>{setKeyboard(true);setQuery(event.target.value);setActive(-1);}} onKeyDown={key}/>}
+   <div id={id+'-list'} data-select-list role={popupRole} aria-label={label} aria-labelledby={labelledBy} className={styles.list} onPointerLeave={()=>{if(!keyboard)setActive(selected);}} onMouseDown={event=>event.preventDefault()} onClick={event=>{event.preventDefault();event.stopPropagation();}}>
     {visible.map(index=>{
      const option=options[index];
-     return <div key={option.value} id={id+'-option-'+index} role="option" aria-selected={index===selected} aria-disabled={option.disabled||undefined} data-active={keyboard&&index===highlighted} className={styles.option}
-      onPointerMove={event=>{if(event.pointerType!=='touch'&&!option.disabled)setActive(index);}} onClick={()=>choose(index)}>
-       <span className={styles.optionLabel}>{option.label}</span>
+     const cellId=id+'-option-'+index;
+     const choice=<div key={option.value} id={cellId} role={optionAction?'gridcell':'option'} aria-selected={index===selected} aria-disabled={option.disabled||undefined}
+       data-active={keyboard&&index===highlighted&&!actionActive} className={styles.option+' sr-select-option'}
+       onPointerMove={event=>{if(event.pointerType!=='touch'&&!option.disabled)setActive(index);}} onClick={()=>choose(index)}>
+       <span className={styles.optionLabel} title={option.label}>{option.label}</span>
        {index===selected&&<Check size={14} aria-hidden="true"/>}
        {option.swatches.length>0&&<span aria-hidden="true" className={styles.swatches}>
         {option.swatches.map((color,slot)=><span key={slot} className={styles.swatch} style={{backgroundColor:color}}/>)}
        </span>}
       </div>;
+     if(!optionAction)return choice;
+     return <div key={option.value} role="row" className={styles.actionRow} data-with-swatches={option.swatches.length>0||undefined}>
+       {choice}
+       {option.action && <div role="gridcell">
+         <IconButton id={cellId+'-action'} size="compact" intent="danger" tabIndex={-1}
+           aria-label={option.action.label} title={option.action.label} data-active={actionActive&&index===highlighted}
+           onClick={()=>runAction(index)}>{option.action.icon}</IconButton>
+       </div>}
+     </div>;
     })}
    </div>
    {!visible.length&&<div className={styles.empty} role="status">{i18n.t(filter.trim()?'common:noMatches':'common:noOptions')}</div>}

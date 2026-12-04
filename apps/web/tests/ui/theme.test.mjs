@@ -1,21 +1,19 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readdirSync, readFileSync} from 'node:fs';
-import {resolveTheme,applyTheme,applyAppearance,COLOR_TOKENS,STORY_COLOR_MAP} from '../../src/styles/theme-colors.ts';
+import {resolveTheme,applyTheme,applyAppearance,readAppearance,COLOR_TOKENS,STORY_COLOR_MAP} from '../../src/styles/theme-colors.ts';
+import {readThemeDirectory} from '@sillyrealms/sdk/theme-directory';
 import {createThemeCatalog} from '../../src/styles/theme-catalog.ts';
 
-function themeFiles(path) {
- const directory = new URL(path,import.meta.url);
- return readdirSync(directory).filter(file=>file.endsWith('.json')).sort().map(file=>({
-  file,theme:JSON.parse(readFileSync(new URL(file,directory),'utf8'))
- }));
-}
-const basic = Object.fromEntries(themeFiles('../../src/styles/themes/basic/').map(({file,theme})=>[file,theme]));
+const directory=new URL('../../../../data/initial/interface-themes/',import.meta.url);
+const basic=Object.fromEntries(readdirSync(directory).map(id=>[id,{
+ manifest:JSON.parse(readFileSync(new URL(id+'/manifest.json',directory),'utf8')),
+ css:readFileSync(new URL(id+'/theme.css',directory),'utf8')
+}]));
+const legacy=JSON.parse(readFileSync(new URL('../../../../scripts/fixtures/legacy-interface-theme.json',import.meta.url),'utf8'));
 const catalog = createThemeCatalog(basic);
-// Exercise persisted IDs without making the Web build depend on the user's live theme files.
-catalog.loadThemeFiles(['iris-ink','rock-gray','shell-rose','paper-walnut'].map((id,index)=>({
- file:id+'.json',theme:{...basic[index<2?'neutral-gray.json':'warm-white.json'],id}
-})));
+assert.deepEqual(catalog.getThemeOptions().map(option=>option.names['zh-CN']), ['暗色','亮色']);
+catalog.loadThemeFiles([{file:'imported.json',theme:legacy}]);
 const {initializeTheme,builtinTheme,setTheme} = catalog;
 const schemes = catalog.getThemeOptions().map(option=>option.definition);
 
@@ -71,12 +69,12 @@ test('file themes resolve and persisted legacy and custom choices restore',()=>{
    assert.equal(writes.get('--action-primary-bg'),scheme.colors.accent);
   }
   for(const [id,name,expected] of [
-   ['graphite','石墨灰','neutral-gray'],['slate','夜岩蓝','rock-gray'],['umber','烟褐','neutral-gray'],
-   ['parchment','砂纸','paper-walnut'],['mist','雾银','warm-white'],['porcelain','瓷白','warm-white'],
-   ['deep-sea','深海','rock-gray'],['pine','松针','neutral-gray'],['linen','亚麻','paper-walnut'],
-   ['glacier','冰川','warm-white'],['mauve','藕灰','shell-rose'],
+   ['graphite','石墨灰','neutral-gray'],['slate','夜岩蓝','neutral-gray'],['umber','烟褐','neutral-gray'],
+   ['parchment','砂纸','warm-white'],['mist','雾银','warm-white'],['porcelain','瓷白','warm-white'],
+   ['deep-sea','深海','neutral-gray'],['pine','松针','neutral-gray'],['linen','亚麻','warm-white'],
+   ['glacier','冰川','warm-white'],['mauve','藕灰','warm-white'],
   ]){
-   const mode=['neutral-gray','rock-gray'].includes(expected)?'dark':'light';
+   const mode=expected==='neutral-gray'?'dark':'light';
    const scheme=schemes.find(item=>item.id===expected)??builtinTheme(mode);
    values.set('sr-studio-theme',mode);
    values.set(definitionKey,JSON.stringify({version:1,id,name,baseMode:scheme.baseMode,colors:{}}));
@@ -97,7 +95,7 @@ test('file themes resolve and persisted legacy and custom choices restore',()=>{
 
 test('reloading data themes isolates invalid files, protects basic IDs and removes stale choices',t=>{
  const warn=t.mock.method(console,'warn',()=>{});
- const source=basic['neutral-gray.json'];
+ const source={...legacy,id:'neutral-gray'};
  const extra={...source,id:'new',names:{'zh-CN':'新增',en:'New',ja:'追加'}};
  const catalog=createThemeCatalog(basic);
  catalog.loadThemeFiles([source,{...extra,colors:{...source.colors,ink:source.colors.canvas}},extra]
@@ -107,4 +105,105 @@ test('reloading data themes isolates invalid files, protects basic IDs and remov
  assert.deepEqual(catalog.getThemeOptions().at(-1).names,extra.names);
  catalog.loadThemeFiles([]);
  assert.equal(catalog.getThemeOptions().length,2);
+});
+
+test('independent light and dark themes restore by ID and scope and clear their frame styles',t=>{
+ const catalog=createThemeCatalog(basic);
+ const packages=['light','dark'].map(mode=>{
+   const file='cream-wild-pixel-'+mode;
+   const dir=new URL('../../../../docs/design/examples/themes/'+file+'/',import.meta.url);
+   return {file,theme:{manifest:JSON.parse(readFileSync(new URL('manifest.json',dir),'utf8')),css:readFileSync(new URL('theme.css',dir),'utf8')}};
+ });
+ catalog.loadThemeFiles(packages);
+ const [light,dark]=catalog.getThemeOptions().slice(2);
+ assert.notEqual(light.definition.id,dark.definition.id);
+ assert.equal(light.definition.baseMode,'light');
+ assert.equal(dark.definition.baseMode,'dark');
+ function surface(){
+   const colors=new Map(),children=new Set(),classes=new Set();
+   const doc={head:{append(node){children.add(node);node.isConnected=true;}},
+     createElement:()=>({remove(){children.delete(this);this.isConnected=false;}})};
+   const root={ownerDocument:doc,style:{setProperty:(key,value)=>colors.set(key,value)},
+     classList:{toggle:(key,on)=>on?classes.add(key):classes.delete(key)},dataset:{},dispatchEvent(){}};
+   doc.documentElement=root;
+   return {doc,colors,classes,sheet:()=>[...children][0]?.textContent};
+ }
+ const host=surface(),frame=surface(),values=new Map();
+ for(const [key,value] of Object.entries({
+   document:host.doc,getComputedStyle:()=>({getPropertyValue:key=>host.colors.get(key)}),
+   localStorage:{getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)}
+ })){
+   const previous=Object.getOwnPropertyDescriptor(globalThis,key);
+   Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});
+   t.after(()=>previous?Object.defineProperty(globalThis,key,previous):delete globalThis[key]);
+ }
+ for(const {definition} of [dark,light]){
+   values.set('sr-studio-theme-definition',JSON.stringify('cream-wild-pixel'));
+   values.set('sr-studio-theme',definition.baseMode);
+   catalog.initializeTheme();
+   assert.equal(host.doc.documentElement.dataset.themeId,definition.id);
+   catalog.setTheme(definition);
+   assert.equal(values.get('sr-studio-theme-definition'),JSON.stringify(definition.id));
+   values.set('sr-studio-theme',definition.baseMode==='light'?'dark':'light');
+   catalog.initializeTheme();
+   assert.equal(host.doc.documentElement.dataset.theme,definition.baseMode);
+   assert.equal(host.classes.has('theme-'+definition.baseMode),true);
+   assert.equal(host.colors.get('--canvas'),definition.colors.canvas);
+   assert.match(host.sheet(),/\[data-model-list\] \.sr-workspace-item\{/);
+   assert.match(host.sheet(),/\[data-preset-list\] \.sr-workspace-item\[aria-current="page"\]/);
+   const appearance=readAppearance();
+   globalThis.document=frame.doc;
+   assert.equal(applyAppearance(appearance),true);
+   assert.match(frame.sheet(),/\.sr-composer:where\(\.frame-composer/);
+   const installed=frame.sheet();
+   assert.equal(applyAppearance({...appearance,sheet:'.sr-button{background-color:url(https://example.invalid)}'}),false);
+   assert.equal(frame.sheet(),installed);
+   const scoped={...appearance,sheet:'.theme-'+definition.baseMode+' .sr-button{color:#fff}'};
+   assert.equal(applyAppearance(scoped),true);
+   assert.equal(applyAppearance({...scoped, mode:definition.baseMode==='light'?'dark':'light'}),false);
+   assert.equal(frame.doc.documentElement.dataset.theme,definition.baseMode);
+   globalThis.document=host.doc;
+ }
+ catalog.forgetTheme(light.definition.id);
+ assert.equal(host.doc.documentElement.dataset.themeId,'warm-white');
+ assert.equal(values.get('sr-studio-theme-definition'),JSON.stringify('warm-white'));
+ assert.equal(catalog.getThemeOptions().length,3);
+ assert.ok(catalog.getThemeOptions().includes(dark));
+ catalog.initializeTheme();
+ assert.equal(host.sheet(),undefined);
+ const reset=readAppearance();
+ globalThis.document=frame.doc;
+ assert.equal(applyAppearance(reset),true);
+ assert.equal(frame.sheet(),undefined);
+});
+
+test('directory themes validate localized names, contrast, allowed components and bounded rule expansion',()=>{
+ const metadata=basic['warm-white'].manifest;
+ for(const [manifest,css] of [
+   [{...metadata,name:{en:'Only English'}},'.theme-light{}'],
+   [metadata,'.theme-light{--text:#ffffff;--surface:#ffffff}'],
+   [metadata,'@import "external.css"'],[metadata,'.unknown{color:#fff}'],
+   [metadata,'.sr-dialog{position:fixed}'],[metadata,'body{--unregistered:#fff}'],
+   [metadata,Array(500).fill('.sr-dialog').join(',')+'{'+Array(300).fill('color:#fff').join(';')+'}']
+ ])assert.throws(()=>readThemeDirectory({manifest,css}));
+});
+
+test('themes can combine an action or a list context with the public status of a control',()=>{
+ const manifest=basic['warm-white'].manifest;
+ const css=[
+   '.sr-button[data-action="test-connection"][data-status="success"]{color:var(--success)}',
+   '[data-model-list] .sr-badge[data-status="default"]{border-color:var(--accent)}',
+ ].join('\n');
+ assert.equal(readThemeDirectory({manifest,css}).sheet,css);
+ assert.throws(()=>readThemeDirectory({manifest,css:'.sr-button[title="success"]{color:#fff}'}));
+});
+
+test('a package has one fixed appearance even when it only defines global rules',()=>{
+ const manifest=basic['warm-white'].manifest;
+ assert.equal(readThemeDirectory({manifest,css:'body {--radius-item: 0}'}).definition.baseMode,'light');
+ for(const css of [
+   '.theme-light {} .theme-dark {}',
+   '.theme-dark, .theme-light { --radius-item: 0 }',
+   '.theme-dark { --radius-item: 0 } .theme-light .sr-button { color: #fff }',
+ ])assert.throws(()=>readThemeDirectory({manifest,css}),/每个主题只允许一种外观/);
 });

@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import type { JsonObject } from '../../infrastructure/database/connection.js';
 import { metricsSchema, narrativeStopReasonSchema, validateMessagePayload } from './schema.js';
-import { storedNarrativeOutputSchema, type NarrativeOutput } from './output.js';
 import type { RequestMetrics, SessionEntry } from './types.js';
 
 export const runMetricsSchema = z.object({
@@ -16,7 +15,6 @@ export const runOptionsSchema = z.object({
   beforePageKey: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
 }).strict();
 export type RunOptions = z.infer<typeof runOptionsSchema>;
-export type Capabilities = Partial<NarrativeOutput>;
 export type MessageInput = {
   id: string; parentId: string | null; timestamp: number; payload: JsonObject;
 };
@@ -72,17 +70,9 @@ export function decodeRun(row: Record<string, unknown>) {
       id: String(row.id), assistantEntryId: String(row.assistant_entry_id), pageKey: Number(row.page_key),
       status: runStatus.parse(row.status), stopReason: narrativeStopReasonSchema.nullable().parse(row.stop_reason),
       createdAt: Number(row.created_at), finishedAt: row.finished_at === null ? null : Number(row.finished_at),
-      capabilities: decodeCapabilities(row.capabilities_json),
       metrics: decodeMetrics(row.metrics_json),
     };
   } catch {
     throw new AppError('INTERNAL_ERROR', 'Invalid stored run: ' + String(row.id));
   }
-}
-const storedCapabilities = storedNarrativeOutputSchema.partial();
-
-export function decodeCapabilities(raw: unknown): Capabilities {
-  const value = JSON.parse(String(raw));
-  if (value && typeof value === 'object') delete value.characterSprite;
-  return storedCapabilities.parse(value);
 }

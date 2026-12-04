@@ -2,11 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {sessionOperations} from '../src/stage-host/commands.ts';
 import {SessionRuntime} from '../../../packages/sr-sdk/src/stage/runtime.ts';
-const flags={actionSuggestions:true};
 const signal=new AbortController().signal;
 test('bound proxy sends v15 identities, scopes, pagination and rejects unbound targets',async()=>{
   const calls=[];
-  const host=sessionOperations('s','w',()=>flags,async(path,options)=>calls.push([path,options.body&&JSON.parse(options.body)]));
+  const host=sessionOperations('s','w',async(path,options)=>calls.push([path,options.body&&JSON.parse(options.body)]));
   await host.dispatch('state.query',{target:{scope:'run',runId:'a'},paths:[]},signal);
   await host.dispatch('composer.regenerate',{},signal);
   await host.dispatch('runs.query',{limit:1,cursor:'abc'},signal);
@@ -18,14 +17,14 @@ test('bound proxy sends v15 identities, scopes, pagination and rejects unbound t
 const page={items:[],activeRunId:null,hasMore:false,nextCursor:null,tipEntryId:'a0'};
 test('regenerate sends one bodyless POST even when the displayed run is older', async () => {
   const calls = [];
-  const host = sessionOperations('s', 'w', () => flags, async (path, options) => {
+  const host = sessionOperations('s', 'w', async (path, options) => {
     calls.push([path, options.method, options.body]);
     if (options.method === 'POST') {
       return {runId:'newer', assistantEntryId:'retry', userEntryId:'u2', tipEntryId:'u2'};
     }
     return {...page, items:[{id:'older', status:'completed', messages:[{id:'u1',role:'user'}]}]};
   });
-  const runtime = new SessionRuntime((method, input) => host.dispatch(method, input, signal), flags);
+  const runtime = new SessionRuntime((method, input) => host.dispatch(method, input, signal));
   runtime.connection(true);
   await new Promise(setImmediate);
   assert.equal(runtime.canRegenerate, true);
@@ -37,7 +36,7 @@ test('regenerate sends one bodyless POST even when the displayed run is older', 
 });
 test('session calibrates without components, preserves raw events and ignores stale acceptance after settlement',async()=>{
   const pending=[],calls=[];
-  const runtime=new SessionRuntime(async(name,data)=>{calls.push([name,data]);return new Promise(resolve=>pending.push(resolve));},flags);
+  const runtime=new SessionRuntime(async(name,data)=>{calls.push([name,data]);return new Promise(resolve=>pending.push(resolve));});
   runtime.connection(true);pending.shift()(page);await new Promise(setImmediate);
   assert.equal(runtime.status,'idle');
   const received=[];
@@ -56,11 +55,11 @@ test('session calibrates without components, preserves raw events and ignores st
 });
 test('reply assist reaches the server without a capability flag and preserves the draft on rejection', async()=>{
   const calls=[];
-  const ops=sessionOperations('s','w',()=>{throw Error('unexpected capability read');},async(path,options)=>{
+  const ops=sessionOperations('s','w',async(path,options)=>{
     calls.push([path,JSON.parse(options.body)]);
     throw Error('REPLY_ASSIST_NOT_CONFIGURED');
   });
-  const runtime=new SessionRuntime((method,input)=>ops.dispatch(method,input,signal),flags);
+  const runtime=new SessionRuntime((method,input)=>ops.dispatch(method,input,signal));
   await runtime.setDraft('原稿');
   await assert.rejects(runtime.startAssist('request-1'),/REPLY_ASSIST_NOT_CONFIGURED/);
   assert.deepEqual(calls,[['v1/sessions/s/reply-assist',{requestId:'request-1',draftText:'原稿'}]]);
@@ -70,7 +69,7 @@ test('reply assist reaches the server without a capability flag and preserves th
 });
 test('wrong assist request cannot write draft and readonly history retains exact stopped reasons',async()=>{
   const run={id:'r',assistantEntryId:'a',status:'stopped',stopReason:'output_limit_reached',messages:[{id:'a',role:'assistant',status:'partial',reasoning_content:'想'}]};
-  const runtime=new SessionRuntime(async(name)=>name==='runs.get'?run:{...page,items:[run]},flags);
+  const runtime=new SessionRuntime(async(name)=>name==='runs.get'?run:{...page,items:[run]});
   assert.deepEqual((await runtime.runs.query({limit:1})).items[0],await runtime.runs.get('r'));
   await runtime.setDraft('原稿');runtime.assistId='mine';
   runtime.accept({event:'reply_assist.completed',data:{requestId:'other',snapshot:{content:'外部'}}});
@@ -81,7 +80,7 @@ test('wrong assist request cannot write draft and readonly history retains exact
 
 test('state writes preserve JSON values and reject values that HTTP would silently change', async()=>{
   const writes=[];
-  const ops=sessionOperations('s','w',()=>flags,async(_,options)=>writes.push(JSON.parse(options.body)));
+  const ops=sessionOperations('s','w',async(_,options)=>writes.push(JSON.parse(options.body)));
   const write=value=>ops.dispatch('state.update',{target:{scope:'session'},updates:[{path:'story',value}]},signal);
   await write({scene:[0,false,null]});
   for(const invalid of [NaN,undefined,new Map(),new Date(0)])await assert.rejects(write(invalid),/INVALID_REQUEST/);

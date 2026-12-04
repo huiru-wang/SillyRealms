@@ -8,22 +8,17 @@ import type { ModelReader } from '../models/service.js';
 import type { PresetReader } from '../presets/service.js';
 import type { WorldReader } from '../worlds/service.js';
 import { SessionRepository, type EntryRow, type SessionRow } from './repository.js';
-import { narrativeOutputSchema, type NarrativeOutput } from './output.js';
 import { createSessionSchema, identifier, sessionGroupPageSchema, sessionListSchema, updateSessionSchema, narrativeStopReasonSchema } from './schema.js';
 import type { CreateSessionInput, RequestMetrics, SessionEntry, SessionListOptions, SessionGroupOptions, WorldSessionGroup, SessionPage, Session, UpdateSessionInput, NarrativeStopReason } from './types.js';
 import { aggregateUsage, publicMessage, runOptionsSchema, type MessageInput, type RunOptions, type SummaryInput, type ContextCheckpoint, type RunContextConfig } from './run.js';
 
 export type { CreateSessionInput, RequestMetrics, SessionEntry, SessionListOptions, SessionGroupOptions, WorldSessionGroup, SessionPage, Session, UpdateSessionInput, NarrativeStopReason } from './types.js';
-export type { RunUsage, RunOptions, MessageInput, RunMessage, Capabilities, ContextCheckpoint, RunContextConfig } from './run.js';
+export type { RunUsage, RunOptions, MessageInput, RunMessage, ContextCheckpoint, RunContextConfig } from './run.js';
 
 export type { ContextActivation } from './context-activation.js';
 import type { ContextActivation } from './context-activation.js';
 export { createSessionSchema, sessionGroupPosition } from './schema.js';
 
-export type {
-  NarrativeOutput, StateUpdateOutput, ActionSuggestionsOutput,
-  StateUpdateStatus, StateUpdateItem, ActionSuggestionsStatus,
-} from './output.js';
 
 type Dependencies = { worlds: WorldReader; presets: PresetReader; models: ModelReader; cache: RuntimeCache };
 
@@ -130,11 +125,6 @@ export class SessionService {
     return this.#repository.countByWorldIds([...new Set(worldIds.map(id => identifier.parse(id)))]);
   }
 
-  capabilitiesFor({ runtimeConfig }: Session) {
-    return {
-      actionSuggestions: runtimeConfig.actionSuggestions,
-    };
-  }
 
   listUsingPreset(presetId: string, type: 'narrative' | 'reply_assist' = 'narrative') {
     return this.#repository.listUsingPreset(presetId, type);
@@ -172,14 +162,14 @@ export class SessionService {
     return this.#repository.getContextActivation(identifier.parse(sessionId));
   }
 
-  createOpening(sessionId: string, runId: string, entry: MessageInput, output: NarrativeOutput, state: JsonValue[] = []) {
+  createOpening(sessionId: string, runId: string, entry: MessageInput, state: JsonValue[] = []) {
     this.#assertSessionWrite(sessionId);
-    return publicMessage(toSessionEntry(this.#repository.createRun(sessionId, runId, entry.id, entry, 'assistant', narrativeOutputSchema.parse(output), state)));
+    return publicMessage(toSessionEntry(this.#repository.createRun(sessionId, runId, entry.id, entry, 'assistant', state)));
   }
 
   beginRun(sessionId: string, runId: string, assistantId: string, user: MessageInput, permit: RunWritePermit) {
     this.#assertRunWrite(sessionId, runId, permit);
-    return toSessionEntry(this.#repository.createRun(sessionId, runId, assistantId, user, 'user', {}));
+    return toSessionEntry(this.#repository.createRun(sessionId, runId, assistantId, user, 'user'));
   }
 
   appendSummary(sessionId: string, input: SummaryInput, permit?: RunWritePermit) {
@@ -189,11 +179,11 @@ export class SessionService {
   }
 
   settleRun(sessionId: string, runId: string, assistantId: string, reason: NarrativeStopReason | null,
-    reply: MessageInput | null, output: NarrativeOutput | null, metrics: RequestMetrics | null, permit: RunWritePermit,
-    activation?: ContextActivation, state?: JsonValue[]) {
+    reply: MessageInput | null, metrics: RequestMetrics | null, permit: RunWritePermit,
+    activation?: ContextActivation) {
     this.#assertRunWrite(sessionId, runId, permit);
     return this.#repository.finishRun(sessionId, runId, assistantId, narrativeStopReasonSchema.nullable().parse(reason),
-      reply, output ? narrativeOutputSchema.parse(output) : {}, metrics, activation, state);
+      reply, metrics, activation);
   }
 
   latestGenerationRunId(sessionId: string) {
@@ -216,9 +206,6 @@ export class SessionService {
 
   recoverInterruptedRuns() { this.#repository.recoverInterruptedRuns(); }
 
-  getAssistantCapabilities(sessionId: string, ids: string[]) {
-    return this.#repository.assistantCapabilities(sessionId, ids);
-  }
 
   listRuns(sessionId: string, options: RunOptions = {}) {
     return this.#readRuns(identifier.parse(sessionId), runOptionsSchema.parse(options));
@@ -232,7 +219,7 @@ export class SessionService {
     const { selected, entries, ...page } = this.#repository.readRuns(sessionId, options, id);
     return { ...page, items: selected.map(run => ({
       id: run.id, status: run.status, stopReason: run.stopReason, assistantEntryId: run.assistantEntryId,
-      createdAt: run.createdAt, finishedAt: run.finishedAt, capabilities: run.capabilities, usage: aggregateUsage([run.metrics]),
+      createdAt: run.createdAt, finishedAt: run.finishedAt, usage: aggregateUsage([run.metrics]),
       messages: entries.filter(entry => entry.run_id === run.id).map(entry => publicMessage(toSessionEntry(entry))),
     })) };
   }

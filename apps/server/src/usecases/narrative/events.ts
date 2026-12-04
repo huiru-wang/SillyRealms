@@ -1,4 +1,3 @@
-import type { StateEvent } from '../../modules/state/service.js';
 import type { NarrativeStopReason, RunUsage } from '../../modules/sessions/service.js';
 import type {
   ModelDelta, ModelFinishReason, ModelSnapshot,
@@ -42,14 +41,10 @@ export type NarrativeEvent =
   | { event: 'run.stopped'; data: SavedRun & { stop_reason: NarrativeStopReason } };
 
 export type NarrativeTerminalEvent = Extract<NarrativeEvent, { event: 'run.completed' | 'run.stopped' }>;
-export type ActionSuggestionsCreated = {
-  event: 'action_suggestions.created';
-  data: { sessionId: string; runId: string; messageId: string; items: string[] };
-};
 export type NarrativeSettlement = {
-  notifications: (StateEvent | ActionSuggestionsCreated | {
+  notifications: {
     event: 'session.context_activation.updated'; data: { sessionId: string; runId: string; assistantEntryId: string };
-  })[];
+  }[];
   usage: Extract<NarrativeEvent, { event: 'run.usage' }>;
   terminal: NarrativeTerminalEvent;
 };

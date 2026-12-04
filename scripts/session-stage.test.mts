@@ -39,7 +39,9 @@ test(
       promptCache: null,
       supportsMidConversationSystemMessages: false,
     };
-    const vn = '<vn version="1"><narration>门开了。</narration></vn>';
+    const literalBlocks = '<state_update>{"path":"收支账","value":0}</state_update>'
+      + '<action_suggestions>["继续"]</action_suggestions>'
+      + '<vn version="1"><narration>门开了。</narration></vn>';
     let attempt = 0;
     const usecases = createUsecases({
       services,
@@ -52,13 +54,14 @@ test(
           attempt++;
           yield { type: 'request_started' };
           yield { type: 'delta', delta: { content: '门', reasoning_content: '脚步声' } };
+          if (attempt > 1) yield { type: 'delta', delta: { content: literalBlocks } };
           yield {
             type: 'done',
             finishReason: attempt === 1 ? 'length' : 'stop',
             usage: null,
             snapshot: {
               role: 'assistant',
-              content: '门后传来脚步声' + (attempt === 1 ? '' : vn),
+              content: '门后传来脚步声' + (attempt === 1 ? '' : literalBlocks),
               reasoning_content: '脚步声',
               tool_calls: [],
             },
@@ -93,7 +96,7 @@ test(
       }
       const stage = await request('v1/components/sillyrealms/stage-components');
       assert.deepEqual(stage.items.map(item => item.id).sort(),
-        ['ActionSuggestions', 'ReadingPane', 'Stage', 'VisualNovel', 'WorldStory']);
+        ['ReadingPane', 'Stage', 'WorldStory']);
       const { item, opening } = await request('v1/sessions', {
         method: 'POST',
         body: JSON.stringify({
@@ -106,17 +109,15 @@ test(
       const { item: configured } = await request('v1/sessions/' + item.id, {
         method: 'PATCH',
         body: JSON.stringify({
-          runtimeConfig: { actionSuggestions: true },
+          runtimeConfig: { fontSize: 17 },
         }),
       });
-      const flags = configured.capabilities;
-      assert.deepEqual(flags, { actionSuggestions: true });
+      assert.ok(!Object.hasOwn(configured, "capabilities"));
       const stored = await request('v1/sessions/' + item.id);
       assert.deepEqual(stored.item.runtimeConfig, configured.runtimeConfig);
-      const ops = sessionOperations(item.id, worldId, () => flags, request);
+      const ops = sessionOperations(item.id, worldId, request);
       const runtime = new SessionRuntime(
         (method, data, signal) => ops.dispatch(method, data, signal ?? stream.signal),
-        flags
       );
       const response = await app.request('/api/v1/sessions/' + item.id + '/events', { signal: stream.signal });
       const reading = readSessionEvents(response.body!, (event) => runtime.accept(event));
@@ -135,9 +136,12 @@ test(
         const openingBalance = await runtime.state.query({ scope: 'run' }, ['收支账']);
         assert.equal(typeof openingBalance[0].value, 'number');
         const observed: string[] = [];
-        runtime.events.subscribe(['run.delta'], (e) =>
-          observed.push(e.data.messages[0].delta.reasoning_content ?? '')
-        );
+        const visible: string[] = [];
+        runtime.events.subscribe(['run.delta'], (event) => {
+          const { delta } = event.data.messages[0];
+          observed.push(delta.reasoning_content ?? '');
+          visible.push(delta.content ?? '');
+        });
         function terminal() {
           return new Promise<StageEvent<'run.completed' | 'run.stopped'>>((resolve) => {
             const off = runtime.events.subscribe(['run.completed', 'run.stopped'], (e) => {
@@ -172,8 +176,8 @@ test(
         assert.deepEqual(await runtime.runs.get(run.id), current);
         assert.deepEqual(await runtime.state.query({ scope: 'run' }, ['收支账']), [{ path: '收支账', value: balance }]);
         assert.equal(current.stopReason, null);
-        assert.deepEqual(current.capabilities.vn, {status:'success', rawXml:vn});
-        assert.equal(current.messages.at(-1)?.content, '门后传来脚步声');
+        assert.ok(visible.includes(literalBlocks));
+        assert.equal(current.messages.at(-1)?.content, '门后传来脚步声' + literalBlocks);
         assert.equal(current.messages.at(-1)?.status, 'complete');
       } finally {
         runtime.close();

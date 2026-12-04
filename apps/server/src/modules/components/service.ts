@@ -21,13 +21,16 @@ export function createComponentCatalog(dataRoot: string, bundledRoot = defaultRo
 
   async function initialize() {
     const sources = await read(bundled);
-    if (directory === bundled) return;
     let parent = resolve(dataRoot);
     for (const segment of ['components', ...stagePackage.split('/')]) {
       parent = join(parent, segment);
       await mkdir(parent, { recursive: true });
       if (!(await lstat(parent)).isDirectory()) throw Error('Invalid component directory: ' + parent);
     }
+    for (const name of ['ActionSuggestions.tsx', 'VisualNovel.tsx']) {
+      await rm(join(directory, name), { force: true });
+    }
+    if (directory === bundled) return;
     // On an alternate data root synchronize the shipped exports before accepting requests.
     for (const { id, component } of sources) {
       const file = join(directory, id + '.tsx');

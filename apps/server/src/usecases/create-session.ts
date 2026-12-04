@@ -47,14 +47,10 @@ export function createSessionUsecase({ worlds, sessions, state, transaction, eve
       });
       const timestamp = Date.now();
       const content = renderUserName(opening.content, character.name);
-      const updates = snapshots.run.map(({ id, value }) => ({ status: 'success' as const, path: id, value }));
       const runId = randomUUID();
       const message = sessions.createOpening(session.id, runId, {
         id: randomUUID(), parentId: null, timestamp,
         payload: { message: { role: 'assistant', content, timestamp } },
-      }, {
-        stateUpdate: { status: updates.length ? 'success' : 'no_updates', updates },
-        actionSuggestions: { status: 'no_suggestions', items: [] },
       }, snapshots.run);
       return { item: sessions.require(session.id), opening: { runId, message } };
     });

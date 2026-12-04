@@ -35,6 +35,5 @@ export function prepareStateMaterial(world: World, snapshots: StateViews, userCh
   const values = (scope: StateScope) => Object.fromEntries(records[scope]
     .flatMap(row => row.value === undefined ? [] : [[row.id, row.value] as const]));
   const views: StateViews = { global: values('global'), session: values('session'), run: values('run') };
-  const runRootsWithValue = records.run.filter(row => row.value !== undefined).map(row => row.id);
-  return { userName: user.name, views, records, runRootsWithValue };
+  return { userName: user.name, views, records };
 }

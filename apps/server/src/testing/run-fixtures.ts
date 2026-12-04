@@ -1,12 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { JsonObject, JsonValue } from '../infrastructure/database/connection.js';
-import type { NarrativeOutput, RequestMetrics } from '../modules/sessions/service.js';
+import type { RequestMetrics } from '../modules/sessions/service.js';
 import type { Services } from '../services.js';
 
-const emptyOutput: NarrativeOutput = {
-  stateUpdate: { status: 'no_updates', updates: [] }, actionSuggestions: { status: 'no_suggestions', items: [] },
-};
 
 export function storedMetrics(db: DatabaseSync, runId: string) {
   const row = db.prepare('SELECT metrics_json FROM runs WHERE id=?').get(runId);
@@ -21,7 +18,7 @@ type FixtureEntry = {
 };
 
 // Construct persisted histories through the same opening, admission, regeneration and settlement operations as a session.
-export function seedMessage(services: Services, sessionId: string, input: FixtureEntry, output: NarrativeOutput = emptyOutput) {
+export function seedMessage(services: Services, sessionId: string, input: FixtureEntry) {
   const { sessions, cache } = services, session = sessions.require(sessionId);
   const id = input.id ?? randomUUID(), tip = session.tipEntryId;
   const parentId = input.parentId === undefined ? tip : input.parentId;
@@ -36,7 +33,7 @@ export function seedMessage(services: Services, sessionId: string, input: Fixtur
       sourceHash: input.extData?.summary?.sourceHash ?? '0'.repeat(64), metrics: null });
   }
   if (input.role === 'assistant' && !tip) {
-    sessions.createOpening(sessionId, input.runId, entry, output, input.state ?? []);
+    sessions.createOpening(sessionId, input.runId, entry, input.state ?? []);
   } else {
     const retry = previous?.role === 'user' && previous.runId === input.runId && input.role === 'assistant';
     const runId = input.runId;
@@ -51,14 +48,15 @@ export function seedMessage(services: Services, sessionId: string, input: Fixtur
         const assistantId = input.role === 'user' ? randomUUID() : id;
         sessions.beginRun(sessionId, runId, assistantId, user, permit);
         if (input.role === 'user') {
-          sessions.settleRun(sessionId, runId, assistantId, 'cancelled', null, null, null, permit);
+          sessions.settleRun(sessionId, runId, assistantId, 'cancelled', null, null, permit);
           cache.releaseRun(permit);
           if (input.state !== undefined) sessions.setRunState(sessionId, runId, input.state);
           return sessions.getEntry(sessionId, id)!;
         }
       }
-      sessions.settleRun(sessionId, runId, id, null, { ...entry, parentId: sessions.require(sessionId).tipEntryId }, output, null, permit, undefined, input.state ?? undefined);
+      sessions.settleRun(sessionId, runId, id, null, { ...entry, parentId: sessions.require(sessionId).tipEntryId }, null, permit);
     } finally { cache.releaseRun(permit); }
+    if (input.state !== undefined) sessions.setRunState(sessionId, runId, input.state);
   }
   return sessions.getEntry(sessionId, id)!;
 }

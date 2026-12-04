@@ -1,3 +1,4 @@
+import { load as loadYaml } from 'js-yaml';
 import { prepareContext, prepareReplyAssistContext, type ContextDependencies } from './context/index.js';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -262,34 +263,39 @@ describe('application initialization', () => {
       expect(prompt).toContain('- id: 时日与场景');
       expect(prompt).not.toMatch(/GLOBAL_ONLY_MARKER|SESSION_ONLY_MARKER/);
     }
-    expect(narrative.request.allowedStateUpdateRoots).toHaveLength(8);
-    const spriteDirectory = narrative.request.messages.find(m => m.content.startsWith('【世界资源】'))!.content;
-    const sprites = JSON.parse(spriteDirectory.slice('【世界资源】'.length));
-    expect(sprites).toHaveLength(18);
-    expect(sprites[0]).toEqual({ id: 'keeper-default', type: 'sprite', characterId: 'keeper', prompt: expect.any(String) });
+    function resourceMessages(prepared: typeof narrative & { ok: true }) {
+      const node = prepared.diagnostics.nodes.find(node => node.id === 'worldResources')!;
+      return node.messageIndexes.map(index => prepared.request.messages[index]!.content);
+    }
+    const [spriteDirectory] = resourceMessages(narrative);
+    expect(loadYaml(spriteDirectory!)).toEqual({
+      sprite: world.resources!.map(resource => ({ id: resource.id, prompt: resource.prompt,
+        characterId: resource.type === 'sprite' ? resource.characterId : undefined })),
+    });
     expect(reply.messages.some(m => m.content.includes('keeper-default'))).toBe(false);
     services.worlds.update(world.id, { resources: [] });
     const empty = await prepareContext(deps, request);
     if (!empty.ok) throw new Error(empty.failure.code);
-    expect(empty.request.messages.some(m => m.content.includes('【世界资源】'))).toBe(false);
-    services.worlds.update(world.id, {resources:[{id:'hall', type:'background', asset:'https://example.org/private.webp', prompt:'正午的饭馆'}]});
+    expect(resourceMessages(empty)).toEqual([]);
+    services.worlds.update(world.id, { resources: [
+      { id: 'hall', type: 'background', asset: 'https://example.org/private.webp', prompt: '正午的饭馆' },
+      { id: 'bell', type: 'sound', asset: 'https://example.org/bell.ogg', prompt: '门铃' },
+      { id: 'night', type: 'background', asset: 'https://example.org/night.webp', prompt: '入夜的饭馆' },
+    ] });
     const standard = services.presets.require(defaultPresetId!, 'narrative');
-    promptNode(standard.config.nodes,'vn').enabled = true;
     services.presets.update(standard.id, {config:standard.config});
     const withResources = await prepareContext(deps, request);
     if (!withResources.ok) throw new Error(withResources.failure.code);
-    const messages = withResources.request.messages.map(m => m.content);
-    const catalogue = messages.find(m => m.startsWith('【世界资源】'))!;
-    expect(JSON.parse(catalogue.split('】')[1]!)).toEqual([{id:'hall', type:'background', prompt:'正午的饭馆'}]);
-    const suggestion = messages.findIndex(m => m.startsWith('<行动建议>'));
-    expect(suggestion).toBeGreaterThan(-1);
-    expect(messages[suggestion + 1]).toContain('<vn version="1"');
-    expect(messages[suggestion + 2]).toBeUndefined();
+    const [catalogue] = resourceMessages(withResources);
+    expect(loadYaml(catalogue!)).toEqual({
+      background: [{ id: 'hall', prompt: '正午的饭馆' }, { id: 'night', prompt: '入夜的饭馆' }],
+      sound: [{ id: 'bell', prompt: '门铃' }],
+    });
     promptNode(standard.config.nodes,'worldResources').enabled = false;
     services.presets.update(standard.id, {config:standard.config});
     const disabled = await prepareContext(deps, request);
     if (!disabled.ok) throw new Error(disabled.failure.code);
-    expect(disabled.request.messages.some(m => m.content.includes('【世界资源】'))).toBe(false);
+    expect(resourceMessages(disabled)).toEqual([]);
 
     const replyConfig = services.presets.require(replyInput.presetId, 'reply_assist').config;
     promptNode(replyConfig.nodes, 'currentState').prompt = "余额=<%- state.session.find(r => r.id === '组件账本').value %>";

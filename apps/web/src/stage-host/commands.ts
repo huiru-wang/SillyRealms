@@ -1,5 +1,4 @@
 import { api } from '../api.ts';
-import type { SessionCapabilities } from '../../../../packages/sr-sdk/src/stage-contract.ts';
 import { statePathParts } from '@sillyrealms/sdk/state-validation';
 
 function object(input: unknown): Record<string, unknown> {
@@ -38,7 +37,6 @@ function id(input: unknown) {
 export function sessionOperations(
   sessionId: string,
   worldId: string,
-  getCapabilities: () => SessionCapabilities,
   request = api
 ) {
   const base = 'v1/sessions/' + encodeURIComponent(id(sessionId));
@@ -50,9 +48,6 @@ export function sessionOperations(
       const post = (path: string, body: object) =>
         request(path, { method: 'POST', body: encodeBody(body), signal });
       switch (method) {
-        case 'session.read':
-          fields(data, []);
-          return getCapabilities();
         case 'runs.query': {
           fields(data, ['limit', 'cursor']);
           const query = new URLSearchParams();

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Check } from 'lucide-react';
 import { errorMessage } from '../../i18n/errors';
+import { listenForWindowErrors } from '../../window-errors';
 import { ErrorReporterContext } from '../../../../../packages/sr-sdk/src/error-notification';
 import styles from './Notifications.module.css';
 
@@ -26,7 +27,7 @@ function Toast({ notice, dismiss }: { notice: Notice; dismiss: (id: number) => v
     return () => window.clearTimeout(timer);
   }, [id, dismiss]);
   return <div role={failed ? 'alert' : 'status'} className={styles.item}>
-    <button type="button" className={styles.toast} data-error={failed || undefined}
+    <button type="button" className={styles.toast+' sr-toast'} data-error={failed || undefined}
       aria-label={t('common:dismissNotification', { message: text })} onClick={() => dismiss(id)}>
       {failed ? <AlertCircle size={16} aria-hidden="true"/> : <Check size={16} aria-hidden="true"/>}
       <span>{text}</span>
@@ -69,18 +70,18 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       if (event.reason instanceof Error && event.reason.name === 'AbortError') return;
       notify({error: event.reason ?? 'errors:unexpected'});
     };
-    window.addEventListener('error', onError);
+    const stopListening = listenForWindowErrors(onError);
     window.addEventListener('unhandledrejection', onRejection);
     document.addEventListener('invalid', invalid, true);
     return () => {
-      window.removeEventListener('error', onError);
+      stopListening();
       window.removeEventListener('unhandledrejection', onRejection);
       document.removeEventListener('invalid', invalid, true);
     };
   }, [notify, report]);
   return <Context.Provider value={notify}>
     <ErrorReporterContext.Provider value={report}>{children}</ErrorReporterContext.Provider>
-    {createPortal(<div className={styles.region}>
+    {createPortal(<div data-sr-theme-surface className={styles.region}>
       {notices.slice(0, 3).map(notice => <Toast key={notice.id} notice={notice} dismiss={dismiss}/>)}
     </div>, document.body)}
   </Context.Provider>;

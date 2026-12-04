@@ -1,4 +1,5 @@
-import {SUPPORTED_LOCALES, type AppLocale} from '@sillyrealms/sdk/locale';
+import {resolveTheme, type ThemeDefinition} from '@sillyrealms/sdk/theme-palette';
+import {DEFAULT_LOCALE, SUPPORTED_LOCALES, type AppLocale} from '@sillyrealms/sdk/locale';
 
 const colorFields = ['canvas', 'rail', 'surface', 'ink', 'muted', 'line', 'edge', 'selected', 'popup', 'hover', 'accent'] as const;
 
@@ -26,4 +27,18 @@ export function parseThemeFile(value: unknown) {
     s[field] = hex;
   }
   return {id, baseMode: baseMode as 'light' | 'dark', names: labels, colors: s};
+}
+
+export function readLegacyOption(value: unknown) {
+  const {id, baseMode, names: labels, colors: s} = parseThemeFile(value);
+  const definition: ThemeDefinition = {version: 1, id, name: labels[DEFAULT_LOCALE], baseMode, colors: {
+    canvas: s.canvas, 'canvas-glow': 'rgba(0,0,0,0)', 'sidebar-bg': s.rail, 'sidebar-edge': s.line,
+    surface: s.surface, 'surface-raised': s.popup, 'surface-hover': s.hover, 'surface-active': s.selected,
+    stroke: s.line, 'stroke-strong': s.edge, text: s.ink, 'text-secondary': s.muted, 'text-muted': s.muted,
+    accent: s.accent, focus: s.accent, 'accent-soft': s.surface, 'accent-selected': s.selected,
+    'selection-bg': s.selected, 'selection-border': s.edge, 'glass-bg': s.rail,
+    shade: baseMode === 'dark' ? 'rgba(10,11,12,.64)' : 'rgba(24,25,26,.32)',
+  }};
+  resolveTheme(definition);
+  return {definition, names: labels};
 }
