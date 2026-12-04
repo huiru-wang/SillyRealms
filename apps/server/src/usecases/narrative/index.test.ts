@@ -184,7 +184,7 @@ describe('unified narrative events and independent persistence', () => {
     });
     const { accepted, finished } = submit();
     expect(stream).not.toHaveBeenCalled();
-    expect(resolveModel).not.toHaveBeenCalled();
+    expect(resolveModel).toHaveBeenCalledOnce(); // Synchronous catalog lookup freezes the model limits at admission.
     expect(texts()).toEqual(['玩家输入']);
     expect(history()[0]).toMatchObject({ id: accepted.userEntryId, runId: accepted.runId, extData: {}, status: 'complete' });
     expect(accepted.userMessage).toEqual({

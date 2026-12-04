@@ -1,3 +1,4 @@
+import { narrativeContextStrategySchema } from '../../lib/context-strategy.js';
 import { z } from 'zod';
 import { compileTemplate } from '../../infrastructure/template-runtime/compiler.mjs';
 
@@ -21,12 +22,7 @@ export const presetNodeSchema = z.union([
 const configShape = z.object({
   schemaVersion: z.literal(5),
   nodes: z.array(presetNodeSchema),
-  contextStrategy: z.object({
-    strategy: z.enum(['rolling_summary', 'sliding_window']),
-    maxContextTokens: z.number().int().min(2).max(Number.MAX_SAFE_INTEGER),
-    maxOutputTokens: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
-    summaryPrompt: z.string(),
-  }).strict(),
+  contextStrategy: narrativeContextStrategySchema,
   modelParameters: z.object({
     temperature: z.number().min(0).max(2).optional(),
     topP: z.number().min(0).max(1).optional(),

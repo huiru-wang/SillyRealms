@@ -1,6 +1,6 @@
 import { capabilityEnabled, type NarrativePresetConfig } from '../../modules/presets/service.js';
 import type { CharacterSpriteCatalogItem } from '../../modules/worlds/service.js';
-import type { PreparedState } from './stages/materials/state-material.js';
+import type { PreparedState } from './stages/capture/state-material.js';
 
 export type ContextCapabilities = {
   allowedStateUpdateRoots: string[];

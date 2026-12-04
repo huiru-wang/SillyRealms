@@ -1,4 +1,4 @@
-/** Content-free receipts from the actual final candidate, for run observability. */
+/** Content-free receipts from the activation and the final request, for run observability. */
 export type ContextMaterialDiagnostic = {
   id: string;
   name: string;
@@ -40,6 +40,15 @@ export type ContextDiagnostics = {
   characters: ContextMaterialDiagnostic[];
   lore: ContextMaterialDiagnostic[];
   allowedStateUpdateRoots: string[];
+  compaction: {
+    strategy: 'sliding_window' | 'rolling_summary';
+    initialInputTokens: number;
+    fixedInputTokens: number;
+    removedRuns: number;
+    firstRunId: string | null;
+    previousSummaryEntryId: string | null;
+    adoptedSummaryEntryId: string | null;
+  };
   messageCount: number;
   estimatedInputTokens: number;
   inputBudget: number;

@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../../errors.js';
-import { captureContext } from './capture.js';
-import { createCandidateEvaluator } from './candidate.js';
+import { restoreContextHistory } from './stages/history/index.js';
+import { captureContextSources } from './stages/capture/index.js';
+import { selectNarrativeMaterials } from './stages/activation/index.js';
+import { renderContext } from './stages/render/index.js';
+import { assembleContext } from './stages/assemble/index.js';
 import { compactHistory } from './stages/compact/index.js';
 import { sourceHash } from './stages/compact/saved-summary.js';
 import type { ContextDependencies, ContextFailure, ContextProgress, PrepareContextInput, PreparedContext, SummaryReceipt } from './types.js';
@@ -24,16 +27,17 @@ export async function prepareContext(dependencies: ContextDependencies, input: P
     try { input.onProgress?.(progress); } catch { /* Progress transport cannot erase a committed summary. */ }
   };
   try {
-    const snapshot = captureContext(dependencies, input.sessionId);
+    const captured = captureContextSources(dependencies, input.sessionId);
+    const snapshot = { ...captured, ...restoreContextHistory(dependencies.sessions, captured.session) };
     receipt.parentEntryId = snapshot.session.tipEntryId;
     // All later work uses this snapshot, even if a caller does not hold a narrative run lock.
     await Promise.resolve();
     assertRunning(input.signal);
-    const model = dependencies.modelClient.resolve(snapshot.modelConfig.providerId, snapshot.modelConfig.modelId);
-    const evaluateCandidate = createCandidateEvaluator(snapshot, model, dependencies.state, input.signal);
-    const result = await compactHistory({
-      historyEntries: snapshot.historyEntries, contextStrategy: snapshot.preset.config.contextStrategy,
-    }, model, evaluateCandidate, async request => {
+    const resolved = dependencies.modelClient.resolve(snapshot.modelConfig.providerId, snapshot.modelConfig.modelId);
+    const model = snapshot.modelLimits ? { ...resolved, ...snapshot.modelLimits } : resolved;
+    const materials = selectNarrativeMaterials({ ...snapshot, userCharacterId: snapshot.session.userCharacterId }, dependencies.state);
+    const rendered = await renderContext(snapshot, materials, input.signal);
+    const result = await compactHistory(snapshot, rendered, model, async request => {
       dependencies.modelClient.assertMessageOrder(model, request.messages);
       return dependencies.summarize({
         ...request, model, credentialRef: snapshot.modelConfig.credentialRef, signal: input.signal,
@@ -42,33 +46,45 @@ export async function prepareContext(dependencies: ContextDependencies, input: P
       });
     }, input.signal);
     assertRunning(input.signal);
-    if (result.summaryDraft) {
-      const draft = result.summaryDraft;
-      let entry;
+    let compiled: ReturnType<typeof assembleContext> | undefined;
+    let rejected = result.failure ? failure(result.failure) : undefined;
+    if (!rejected) {
       try {
-        const tip = snapshot.historyEntries.at(-1);
-        if (!tip || dependencies.sessions.require(input.sessionId).tipEntryId !== tip.id ||
-          sourceHash(dependencies.sessions.getHistory(input.sessionId)) !== sourceHash(snapshot.historyEntries)) {
-          throw new AppError('TIP_CONFLICT');
+        compiled = assembleContext(snapshot, rendered, model);
+        if (compiled.estimatedInputTokens >= compiled.inputBudget) throw new AppError('CONTEXT_BUDGET_EXCEEDED');
+        dependencies.modelClient.assertMessageOrder(model, compiled.messages);
+      } catch (error) { rejected = failure(error); }
+    }
+    const { runId, assistantEntryId, session } = snapshot;
+    if (session.tipEntryId && runId && assistantEntryId && (result.summaryDraft || !rejected)) {
+      const draft = result.summaryDraft && { ...result.summaryDraft, id: randomUUID(), runId, parentId: session.tipEntryId };
+      const checkpoint = !rejected
+        ? { firstRunId: result.firstRunId, summaryEntryId: draft?.id ?? result.summaryEntryId } : null;
+      try {
+        if (draft && !input.writePermit && sourceHash(dependencies.sessions.getContextHistory(session.id, session.tipEntryId).entries)
+          !== sourceHash(snapshot.historyEntries)) throw new AppError('TIP_CONFLICT');
+        const entry = dependencies.sessions.publishContext(session.id, runId, assistantEntryId, session.tipEntryId,
+          checkpoint, draft, input.writePermit);
+        if (entry && draft) {
+          receipt.parentEntryId = entry.id;
+          receipt.summary = { entryId: entry.id, metrics: draft.metrics };
+          notify({ type: 'summary_saved', entryId: entry.id });
         }
-        entry = dependencies.sessions.appendSummary(input.sessionId, {
-          id: randomUUID(), parentId: tip.id, runId: tip.runId, text: draft.text, metrics: draft.metrics,
-          coveredThroughEntryId: draft.coveredThroughEntryId, sourceHash: draft.sourceHash,
-        }, input.writePermit);
       } catch (error) {
         if (error instanceof AppError && (error.code === 'TIP_CONFLICT' || error.code === 'SESSION_NOT_FOUND')) throw error;
         throw new AppError('MESSAGE_PERSIST_FAILED');
       }
-      receipt.parentEntryId = entry.id;
-      receipt.summary = { entryId: entry.id, metrics: draft.metrics };
-      notify({ type: 'summary_saved', entryId: entry.id });
     }
-    // Cancellation or a late preparation failure must retain the already committed receipt.
     assertRunning(input.signal);
-    if (result.failure !== undefined) return { ...receipt, ok: false, failure: failure(result.failure) };
-    dependencies.modelClient.assertMessageOrder(model, result.compiled.messages);
-    const { diagnostics, activation, ...request } = result.compiled;
-    return { ...receipt, ok: true, activation, diagnostics, request: {
+    if (!compiled || rejected) return { ...receipt, ok: false, failure: rejected ?? { code: 'INTERNAL_ERROR' } };
+    const { diagnostics, activation, ...request } = compiled;
+    return { ...receipt, ok: true, activation, diagnostics: {
+      ...diagnostics, compaction: {
+        strategy: snapshot.preset.config.contextStrategy.strategy, initialInputTokens: result.initialInputTokens,
+        fixedInputTokens: result.fixedInputTokens, removedRuns: result.removedRuns, firstRunId: result.firstRunId,
+        previousSummaryEntryId: snapshot.summaryEntryId, adoptedSummaryEntryId: receipt.summary?.entryId ?? result.summaryEntryId,
+      },
+    }, request: {
       ...request, model, credentialRef: snapshot.modelConfig.credentialRef,
     } };
   } catch (error) {

@@ -82,6 +82,8 @@ CREATE TABLE runs (
   status TEXT NOT NULL CHECK (status IN ('running','stopping','completed','stopped')),
   stop_reason TEXT,
   state TEXT CHECK(state IS NULL OR (json_valid(state) AND json_type(state) = 'array')),
+  context_config_json TEXT CHECK(context_config_json IS NULL OR (json_valid(context_config_json) AND json_type(context_config_json) = 'object')),
+  context_checkpoint_json TEXT CHECK(context_checkpoint_json IS NULL OR (json_valid(context_checkpoint_json) AND json_type(context_checkpoint_json) = 'object')),
   capabilities_json TEXT NOT NULL DEFAULT '{}'
     CHECK (json_valid(capabilities_json) AND json_type(capabilities_json) = 'object'),
   metrics_json TEXT NOT NULL DEFAULT '{"main":null,"summaries":{}}'

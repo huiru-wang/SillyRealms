@@ -1,11 +1,11 @@
-import { renderTemplates, type MaterialBody, type TextNode } from '../../../../infrastructure/template-runtime/index.js';
+import type { MaterialBody } from '../../../../infrastructure/template-runtime/index.js';
 import { languageNames, type AppLocale } from '@sillyrealms/sdk/locale';
 import { narrativeForActivation } from '@sillyrealms/roleplay';
 import type { StateService, StateViews } from '../../../../modules/state/service.js';
 import type { World, WorldCard } from '../../../../modules/worlds/service.js';
 import type { NarrativeHistoryMessage } from '../history/index.js';
 import type { ContextMaterialDiagnostic } from '../../diagnostics.js';
-import type { PreparedState } from './state-material.js';
+import type { PreparedState } from '../capture/state-material.js';
 
 export type MaterialSources = {
   locale: AppLocale;
@@ -105,11 +105,4 @@ export function selectNarrativeMaterials(input: MaterialSources, conditions: Con
     bodies, context: { history, summary: input.summary ?? '' }, diagnostics, selection,
     activation: { lorebook: entries.map(entry => entry.id), characters: activeCharacters },
   };
-}
-
-export function renderMaterialNodes(materials: NarrativeMaterials, nodes: TextNode[],
-  task: { input: string } | { goal: string }, signal?: AbortSignal) {
-  const data = 'input' in task ? { ...materials.data, resources: materials.resources, user: { ...materials.data.user, input: task.input } }
-    : { ...materials.data, session: { reply: { assist: { goal: task.goal } } } };
-  return renderTemplates({ nodes, data, bodies: materials.bodies }, signal);
 }

@@ -1,5 +1,6 @@
-import type { PresetNode } from '../../../modules/presets/service.js';
-import { renderMaterialNodes, type NarrativeMaterials } from '../stages/materials/index.js';
+import type { PresetNode } from '../../../../modules/presets/service.js';
+import { renderTemplates, type TextNode } from '../../../../infrastructure/template-runtime/index.js';
+import type { NarrativeMaterials } from '../activation/index.js';
 
 type Task = { input: string; hasUserInput: boolean } | { goal: string };
 
@@ -21,4 +22,11 @@ export async function renderPresetPrompts(nodes: readonly PresetNode[], material
   const prompts = nodes.filter(node => participates(node, task));
   const output = await renderMaterialNodes(materials, prompts, task, signal);
   return new Map(prompts.map((node, i) => [node.id, output[i]!]));
+}
+
+export function renderMaterialNodes(materials: NarrativeMaterials, nodes: TextNode[],
+  task: { input: string } | { goal: string }, signal?: AbortSignal) {
+  const data = 'input' in task ? { ...materials.data, resources: materials.resources, user: { ...materials.data.user, input: task.input } }
+    : { ...materials.data, session: { reply: { assist: { goal: task.goal } } } };
+  return renderTemplates({ nodes, data, bodies: materials.bodies }, signal);
 }

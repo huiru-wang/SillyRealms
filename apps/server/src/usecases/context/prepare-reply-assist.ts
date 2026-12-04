@@ -1,17 +1,18 @@
-import { prepareStateMaterial } from './stages/materials/state-material.js';
+import { prepareStateMaterial } from './stages/capture/state-material.js';
 import { DEFAULT_LOCALE } from '@sillyrealms/sdk/locale';
 import { AppError } from '../../errors.js';
 import type { ModelClient, ModelMessage } from '../../infrastructure/model/client.js';
-import type { ContextSources } from './capture.js';
-import { contextBudget } from './lib/budget.js';
-import { estimateInputTokens } from './lib/estimate.js';
+import type { SessionService } from '../../modules/sessions/service.js';
+import type { ContextSources } from './stages/capture/index.js';
+import { contextBudget } from './stages/compact/budget.js';
+import { estimateInputTokens } from './stages/compact/estimate.js';
 import { readSummary } from './stages/compact/saved-summary.js';
 import { historyBoundaries, narrativeMessage, projectHistory } from './stages/history/index.js';
-import { renderPresetPrompts } from './lib/preset-prompts.js';
-import { selectNarrativeMaterials } from './stages/materials/index.js';
+import { renderPresetPrompts } from './stages/render/preset-prompts.js';
+import { selectNarrativeMaterials } from './stages/activation/index.js';
 
 export type ReplyAssistSources = Omit<ContextSources, 'worlds' | 'sessions'> & {
-  sessions: Pick<ContextSources['sessions'], 'require' | 'getHistory'>;
+  sessions: Pick<SessionService, 'require' | 'getHistory'>;
   worlds: Pick<ContextSources['worlds'], 'require'>;
   modelClient: Pick<ModelClient, 'resolve' | 'assertMessageOrder'>;
 };

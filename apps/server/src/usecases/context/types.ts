@@ -3,7 +3,7 @@ import type { ErrorCode } from '../../errors.js';
 import type { ModelClient, ModelInfo, ModelMessage, ModelParameters } from '../../infrastructure/model/client.js';
 import type { ModelConfig } from '../../modules/models/service.js';
 import type { ContextActivation, RequestMetrics, SessionService } from '../../modules/sessions/service.js';
-import type { ContextSources } from './capture.js';
+import type { ContextSources } from './stages/capture/index.js';
 import type { CompiledNarrativeContext } from './stages/assemble/index.js';
 import type { SummaryOutcome } from './stages/compact/index.js';
 import type { ContextDiagnostics } from './diagnostics.js';
@@ -29,7 +29,7 @@ export type SummaryModelRequest = {
 };
 export type SummaryModelResult = SummaryOutcome;
 export type ContextDependencies = Omit<ContextSources, 'sessions'> & {
-  sessions: Pick<SessionService, 'require' | 'getHistory' | 'getAssistantCapabilities' | 'appendSummary'>;
+  sessions: Pick<SessionService, 'require' | 'getContextAttempt' | 'getContextHistory' | 'getAssistantCapabilities' | 'publishContext'>;
   modelClient: Pick<ModelClient, 'resolve' | 'assertMessageOrder'>;
   summarize: (request: SummaryModelRequest) => Promise<SummaryModelResult>;
 };

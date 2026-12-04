@@ -1,3 +1,4 @@
+import { narrativeContextStrategySchema } from '../../lib/context-strategy.js';
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import type { JsonObject } from '../../infrastructure/database/connection.js';
@@ -19,8 +20,20 @@ export type Capabilities = Partial<NarrativeOutput>;
 export type MessageInput = {
   id: string; parentId: string | null; timestamp: number; payload: JsonObject;
 };
+export const checkpointSchema = z.object({
+  firstRunId: z.string().min(1).nullable(), summaryEntryId: z.string().min(1).nullable(),
+}).strict();
+export type ContextCheckpoint = z.infer<typeof checkpointSchema>;
+export const runContextConfigSchema = z.object({
+  presetId: z.string().min(1),
+  modelConfigId: z.string().min(1),
+  contextWindow: z.number().int().positive().nullable(),
+  modelMaxTokens: z.number().int().positive().nullable(),
+  contextStrategy: narrativeContextStrategySchema,
+}).strict();
+export type RunContextConfig = z.infer<typeof runContextConfigSchema>;
 export type SummaryInput = {
-  id: string; parentId: string; runId: string; text: string; coveredThroughEntryId: string; sourceHash: string;
+  id: string; parentId: string; runId: string; text: string; previousSummaryEntryId?: string; coveredThroughEntryId: string; sourceHash: string;
   metrics: RequestMetrics | null;
 };
 export function publicMessage(entry: SessionEntry) {

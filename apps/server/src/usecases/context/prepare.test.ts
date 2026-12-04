@@ -1,3 +1,6 @@
+import * as activation from './stages/activation/index.js';
+import * as render from './stages/render/index.js';
+import * as assembly from './stages/assemble/index.js';
 import { sourceHash } from './stages/compact/saved-summary.js';
 import { prepareReplyAssistContext } from './prepare-reply-assist.js';
 import { seedMessage } from '../../testing/run-fixtures.js';
@@ -334,27 +337,43 @@ describe('public context preparation', () => {
     expect(summarize).toHaveBeenCalledOnce();
   });
 
-  it('returns only final-candidate diagnostics after compaction and keeps them outside the model request', async () => {
+  it('keeps pre-compaction activation and final message diagnostics and keeps them outside the model request', async () => {
     seedCompaction();
     services.worlds.update('world', { lorebook: { entries: [
       { id: 'summary-topic', prompt: 'Selected by summary', load: { mode: 'on_mention', keywords: ['Short'] } },
       { id: 'old-topic', title: 'Old topic', prompt: 'PRIVATE_LORE_CONTENT', load: { mode: 'on_mention', keywords: ['Old story'] } },
     ] } });
+    const select = vi.spyOn(activation, 'selectNarrativeMaterials');
+    const renderNodes = vi.spyOn(render, 'renderContext');
     const prepared = await prepareContext(dependencies, input());
     expect(prepared.ok).toBe(true);
     if (!prepared.ok) throw new Error(prepared.failure.code);
     expect(summarize).toHaveBeenCalledOnce();
-    expect(prepared.activation).toEqual({ lorebook: ['summary-topic'], characters: ['traveler'] });
+    expect(select).toHaveBeenCalledOnce();
+    expect(renderNodes).toHaveBeenCalledOnce();
+    expect(prepared.diagnostics.compaction).toMatchObject({
+      removedRuns: 3, firstRunId: 'old-3-run', previousSummaryEntryId: null, adoptedSummaryEntryId: prepared.summary?.entryId,
+    });
+    expect(prepared.activation).toEqual({ lorebook: ['old-topic'], characters: ['traveler'] });
     expect(prepared.request).not.toHaveProperty('activation');
     expect(prepared.diagnostics.lore).toMatchObject([
-      { id: 'summary-topic', matched: true },
-      { id: 'old-topic', name: 'Old topic', matched: false, reason: 'keyword_unmatched',
-        keywordMatch: { matchedKeywords: [], excludedKeywords: [], result: false } },
+      { id: 'summary-topic', matched: false, reason: 'keyword_unmatched' },
+      { id: 'old-topic', name: 'Old topic', matched: true, reason: 'matched',
+        keywordMatch: { matchedKeywords: ['Old story'], excludedKeywords: [], result: true } },
     ]);
     expect(prepared.diagnostics.messageCount).toBe(prepared.request.messages.length);
     expect(prepared.diagnostics.estimatedInputTokens).toBe(prepared.request.estimatedInputTokens);
     expect(prepared.request).not.toHaveProperty('diagnostics');
     expect(JSON.stringify(prepared.diagnostics)).not.toMatch(/PRIVATE_LORE_CONTENT|Original persona|Current input|Short summary/);
+  });
+
+  it('preserves a completed summary as a receipt when final assembly fails', async () => {
+    seedCompaction();
+    vi.spyOn(assembly, 'assembleContext').mockImplementationOnce(() => { throw new Error('assembly failed'); });
+    const result = await prepareContext(dependencies, input());
+    expect(result).toMatchObject({ ok: false, failure: { code: 'INTERNAL_ERROR' }, summary: { metrics } });
+    expect(services.sessions.getContextHistory('session', result.parentEntryId!).summary).toBeNull();
+    expect(services.sessions.getEntry('session', result.parentEntryId!)?.payload.summary).toBe('Short summary');
   });
 
   it('reuses a trailing committed summary on repeated builds without another user or summary write', async () => {

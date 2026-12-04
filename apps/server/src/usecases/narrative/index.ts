@@ -4,6 +4,7 @@ import { createRunLogger } from '../../infrastructure/logging/run-logger.js';
 import type { RunWritePermit } from '../../infrastructure/cache/index.js';
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
+import type { ModelInfo } from '../../infrastructure/model/client.js';
 import { requireNarrativeModelId } from '../../lib/narrative-model.js';
 import { startNarrative } from './start.js';
 import { prepareRegeneration } from './regenerate.js';
@@ -43,13 +44,31 @@ export function createNarrativeUsecases(dependencies: NarrativeDependencies) {
     };
     try {
       const config = session.runtimeConfig;
-      const modelId = requireNarrativeModelId(config.apiModelConfigId
-        ?? dependencies.presets.require(config.narrativePresetId, 'narrative').apiModelConfigId);
-      const ready = prepare(permit, assistantEntryId);
+      const preset = dependencies.presets.require(config.narrativePresetId, 'narrative');
+      const modelId = requireNarrativeModelId(config.apiModelConfigId ?? preset.apiModelConfigId);
+      let resolved: ModelInfo | undefined, resolutionError: unknown;
+      try {
+        const binding = dependencies.models.require(modelId);
+        resolved = dependencies.modelClient.resolve(binding.providerId, binding.modelId);
+      } catch (error) {
+        // Admission remains user-first even when model preparation cannot succeed.
+        resolutionError = error;
+      }
+      const ready = dependencies.transaction(() => {
+        const receipt = prepare(permit, assistantEntryId);
+        dependencies.sessions.setContextConfig(permit, assistantEntryId, {
+          presetId: preset.id, modelConfigId: modelId, contextStrategy: preset.config.contextStrategy,
+          contextWindow: resolved?.contextWindow ?? null, modelMaxTokens: resolved?.maxTokens ?? null,
+        });
+        return receipt;
+      });
       startNarrative({ ...dependencies, onStorageFailure(error) {
         storageFailed = true;
         dependencies.onStorageFailure?.(error);
-      } }, sessionId, modelId, run, ready, permit, release);
+      } }, sessionId, modelId, run, ready, permit, release, () => {
+        if (!resolved) throw resolutionError;
+        return resolved;
+      });
       return { runId, assistantEntryId, userEntryId: ready.userMessage.id, userMessage: { ...ready.userMessage },
         tipEntryId: ready.tipEntryId, deletedMessageIds: [...ready.deletedMessageIds] };
     } catch (error) { release(); throw error; }

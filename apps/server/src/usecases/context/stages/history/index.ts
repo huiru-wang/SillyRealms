@@ -1,5 +1,7 @@
 import { AppError } from '../../../../errors.js';
-import type { SessionEntry } from '../../../../modules/sessions/service.js';
+import { recentAssistants } from '../model-notes/index.js';
+import type { NoteEntry } from '../model-notes/types.js';
+import type { Session, SessionService, SessionEntry } from '../../../../modules/sessions/service.js';
 
 /** Visible body projection only; reasoning and tool requests are not history input. */
 export type NarrativeHistoryMessage = { id: string; role: 'user' | 'assistant'; text: string; timestamp: number };
@@ -40,4 +42,17 @@ export function historyBoundaries(entries: readonly SessionEntry[]): number[] {
     if (index === end) boundaries.push(index + 1);
   });
   return boundaries;
+}
+
+/** Restore only the adopted summary and its retained range, including the newly admitted input. */
+export function restoreContextHistory(sessions: Pick<SessionService, 'getContextHistory' | 'getAssistantCapabilities'>, session: Session) {
+  const restored = session.tipEntryId ? sessions.getContextHistory(session.id, session.tipEntryId) : null;
+  const historyEntries: NoteEntry[] = restored?.entries ?? [];
+  const recent = recentAssistants(historyEntries);
+  const outputs = sessions.getAssistantCapabilities(session.id, recent.map(entry => entry.id));
+  for (const entry of recent) entry.capabilities = outputs.get(entry.id)!;
+  return {
+    ...projectContextMessages(historyEntries), historyEntries,
+    summary: String(restored?.summary?.payload.summary ?? ''), summaryEntryId: restored?.summary?.id ?? null,
+  };
 }

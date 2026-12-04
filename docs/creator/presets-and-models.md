@@ -58,7 +58,7 @@
 | `user.input` | 叙事待回应的末尾用户输入。帮答的草稿由末尾任务消息承载 |
 | `characters` | 按角色顺序排列的数组。每项有 id、name、可选 avatar，以及命中加载条件的 prompt |
 | `resources` | 叙事预设可读的有序世界资源数组，每项含 id、type、prompt，立绘另有 characterId。未声明时为空数组 |
-| `lorebook.entries` | 本候选命中的条目，包含 id、可选 title 和 prompt |
+| `lorebook.entries` | 本次激活命中的条目，包含 id、可选 title 和 prompt |
 | `state.global`、`state.session`、`state.run` | 各域最新的已声明状态记录数组。每条带 id、type、description，以及有值时的 value 和作者填写的 rules |
 | `session.reply.assist.goal` | 仅帮答可读的会话目标 |
 
@@ -74,7 +74,7 @@
 
 数组按下标读取。按 ID 查找可以写 `characters.find(c => c.id === 'keeper')`。存在缺值可能时用 `?.` 和 `??` 明确回退文本，例如 `<%- characters.find(c => c.id === 'keeper')?.name ?? '无名氏' %>`。
 
-同一候选中，先执行的预设节点可用 `const` 或 `let` 声明变量，后面的节点可以直接读取。纯声明没有消息输出。要把变量留在当前段，可写 JavaScript 块作用域。节点需要各自具有完整语法；同一作用域内重复声明同名 const 会在构建时报告错误。下一轮或裁剪后重建时从新作用域开始。
+同一次预设渲染中，先执行的预设节点可用 `const` 或 `let` 声明变量，后面的节点可以直接读取。纯声明没有消息输出。要把变量留在当前段，可写 JavaScript 块作用域。节点需要各自具有完整语法；同一作用域内重复声明同名 const 会在构建时报告错误。主叙事每轮只执行一次预设渲染，压缩沿用当轮结果，下次构建使用新的作用域。
 
 脚本同步执行，可使用标准 JavaScript 对象和数组方法。模板环境提供上表列出的业务数据；文件 include、Node.js 模块、网络和数据库接口均不可用。
 

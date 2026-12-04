@@ -152,6 +152,9 @@ describe('summary execution and accounting', () => {
     services.presets.update('preset', { config: preset.config });
     expect(await submit().finished).toMatchObject({ event: 'run.completed' });
     expect(summaries()).toHaveLength(1);
+    const restored = services.sessions.getContextHistory('session', services.sessions.require('session').tipEntryId!);
+    expect(restored.summary).toBeNull();
+    expect(restored.entries[0]?.runId).toBe('past-0');
   });
 
   it.each(['provider', 'length', 'empty', 'tool', 'incomplete'] as const)('discards %s summary output and all of its accounting', async kind => {
@@ -260,7 +263,7 @@ describe('summary execution and accounting', () => {
 
   it('keeps the user if summary persistence fails and releases the lock', async () => {
     seed();
-    const write = vi.spyOn(services.sessions, 'appendSummary').mockImplementationOnce(() => { throw new Error('disk'); });
+    const write = vi.spyOn(services.sessions, 'publishContext').mockImplementationOnce(() => { throw new Error('disk'); });
     const { accepted, finished } = submit();
     expect(await finished).toMatchObject({ data: { stop_reason: 'message_persist_failed', savedMessageIds: [accepted.userEntryId] } });
     expect(summaries()).toEqual([]);
@@ -276,18 +279,110 @@ describe('summary execution and accounting', () => {
     expect(seen.map(event => event.event)).toEqual(['run.created', 'run.usage', 'run.stopped']);
   });
 
-  it('reuses a valid summary, invalidates it after covered prose changes, and never duplicates covered history', async () => {
-    seed(); await submit().finished;
+  it('switches rolling → sliding → rolling using only the predecessor’s adopted range', async () => {
+    seed();
+    const first = submit();
+    await first.finished;
+    const summary = summaries()[0]!;
+    const preset = services.presets.require('preset', 'narrative');
+    const switchTo = (strategy: 'sliding_window' | 'rolling_summary') => {
+      preset.config.contextStrategy.strategy = strategy;
+      preset.config.contextStrategy.maxContextTokens = 10000;
+      services.presets.update('preset', { config: preset.config });
+    };
+    const history = () => services.sessions.getContextHistory('session', services.sessions.require('session').tipEntryId!);
+    expect(history().summary?.id).toBe(summary.id);
+    switchTo('sliding_window');
+    const second = submit();
+    expect(services.sessions.getContextAttempt('session', second.accepted.userEntryId).config?.contextStrategy.strategy).toBe('sliding_window');
+    expect(history().summary?.id).toBe(summary.id);
+    await second.finished;
+    expect(history().summary).toBeNull();
+    expect(history().entries[0]?.runId).toBe('past-3');
+    switchTo('rolling_summary');
+    await submit().finished;
+    expect(history().summary).toBeNull();
+    expect(history().entries[0]?.runId).toBe('past-3');
+    expect(stream).toHaveBeenCalledTimes(4);
+    for (const [, messages] of stream.mock.calls.slice(2)) {
+      expect(messages.some(m => m.role === 'system' && m.content === summary.payload.summary)).toBe(false);
+      expect(messages.some(m => m.content.includes('Old story'))).toBe(false);
+    }
+  });
+
+  it('restores the surviving checkpoint after truncating two whole tail runs', async () => {
+    seed();
+    const kept = submit();
+    await kept.finished;
+    const summary = summaries()[0]!;
+    const preset = services.presets.require('preset', 'narrative');
+    preset.config.contextStrategy.strategy = 'sliding_window';
+    services.presets.update('preset', { config: preset.config });
+    const next = submit();
+    await next.finished;
+    const last = submit();
+    await last.finished;
+    expect(services.sessions.getContextHistory('session', last.accepted.assistantEntryId).summary).toBeNull();
+    // Simulate a tail deletion at the storage boundary. No surviving Run needs a checkpoint update.
+    bindTransaction(db)(() => {
+      db.prepare('DELETE FROM entries WHERE session_id=? AND run_id IN (?,?)').run('session', next.accepted.runId, last.accepted.runId);
+      db.prepare('DELETE FROM runs WHERE session_id=? AND id IN (?,?)').run('session', next.accepted.runId, last.accepted.runId);
+      db.prepare('UPDATE sessions SET tip_entry_id=? WHERE id=?').run(kept.accepted.assistantEntryId, 'session');
+    });
+    const restored = services.sessions.getContextHistory('session', services.sessions.require('session').tipEntryId!);
+    expect(restored.entries[0]?.runId).toBe('past-3');
+    expect(restored.entries.at(-1)?.id).toBe(kept.accepted.assistantEntryId);
+    expect(restored.summary?.id).toBe(summary.id);
+  });
+
+  it('publishes the checkpoint before the main request, even if the provider fails', async () => {
+    seed();
+    stream.mockImplementationOnce(async function* () { yield { type: 'request_started' }; yield done('Adopted short summary'); });
+    let checkpointAtRequest: unknown;
+    stream.mockImplementationOnce(async function* () {
+      const tip = services.sessions.require('session').tipEntryId!;
+      const restored = services.sessions.getContextHistory('session', tip);
+      checkpointAtRequest = [restored.entries[0]?.runId, restored.summary?.id];
+      yield { type: 'request_started' };
+      throw new Error('provider failure');
+    });
+    const failed = submit();
+    expect(await failed.finished).toMatchObject({ event: 'run.stopped' });
+    const summary = summaries()[0]!;
+    expect(checkpointAtRequest).toEqual(['past-3', summary.id]);
     expect(await submit().finished).toMatchObject({ event: 'run.completed' });
-    expect(stream).toHaveBeenCalledTimes(3); expect(summaries()).toHaveLength(1);
-    expect(stream.mock.calls[2]?.[1].some(message => message.content.includes('Old story'))).toBe(false);
-    services.sessions.setRunState('session', 'past-0', [{ id: 'coins', value: 100 }]);
-    await submit().finished;
-    expect(summaries()).toHaveLength(1);
-    db.prepare('UPDATE entries SET payload=? WHERE id=?').run(JSON.stringify({ message: { role: 'assistant', content: 'Edited story ' + 'e'.repeat(7000), timestamp: 0 } }), 'old-0');
-    await submit().finished;
-    expect(summaries()).toHaveLength(2);
-    expect(stream.mock.calls[4]?.[1][1]?.content).toContain('Edited story');
+    const next = stream.mock.calls.at(-1)![1];
+    expect(next.some(message => message.content === 'Adopted short summary')).toBe(true);
+    expect(next.some(message => message.content.includes('Old story'))).toBe(false);
+  });
+
+  it('regenerates from the predecessor using the new limits and rejects a late publish from the old attempt', async () => {
+    seed();
+    const preset = services.presets.require('preset', 'narrative');
+    preset.config.contextStrategy.strategy = 'sliding_window';
+    services.presets.update('preset', { config: preset.config });
+    const first = submit();
+    await first.finished;
+    expect(stream.mock.calls[0]![1].some(message => message.content.includes('Old story'))).toBe(false);
+    preset.config.contextStrategy.maxContextTokens = 20000;
+    services.presets.update('preset', { config: preset.config });
+    const finished = new Promise<void>(resolve => {
+      const unsubscribe = hub.subscribe('session', event => {
+        if (event.event === 'run.completed' || event.event === 'run.stopped') { unsubscribe(); resolve(); }
+      });
+    });
+    const retry = narrative.regenerate('session');
+    expect(retry.runId).toBe(first.accepted.runId);
+    expect(retry.assistantEntryId).not.toBe(first.accepted.assistantEntryId);
+    const snapshot = services.sessions.getContextHistory('session', retry.userEntryId);
+    expect(snapshot.entries[0]?.runId).toBe('past-0');
+    expect(services.sessions.getContextAttempt('session', retry.userEntryId).config).toMatchObject({ contextWindow: model.contextWindow, modelMaxTokens: model.maxTokens,
+      contextStrategy: { maxContextTokens: 20000, strategy: 'sliding_window' } });
+    await finished;
+    expect(stream.mock.calls[1]![1].some(message => message.content.includes('Old story'))).toBe(true);
+    expect(() => services.sessions.publishContext('session', retry.runId, first.accepted.assistantEntryId,
+      retry.assistantEntryId, { firstRunId: retry.runId, summaryEntryId: null })).toThrow('TIP_CONFLICT');
+    expect(services.sessions.getContextHistory('session', retry.assistantEntryId).entries[0]?.runId).toBe('past-0');
   });
 
   it('merges the previous summary with only newly covered history and exposes only ordinary messages in run details', async () => {

@@ -1,9 +1,10 @@
 import { worldPublication } from '../../../../testing/fixtures.js';
 import { describe, expect, it, vi } from 'vitest';
 import { StateService } from '../../../../modules/state/service.js';
-import { prepareStateMaterial } from './state-material.js';
+import { prepareStateMaterial } from '../capture/state-material.js';
 import type { StateViews } from '../../../../modules/state/service.js';
-import { renderMaterialNodes, selectNarrativeMaterials as select, type MaterialSources as PreparedSources } from './index.js';
+import { renderMaterialNodes } from '../render/preset-prompts.js';
+import { selectNarrativeMaterials as select, type MaterialSources as PreparedSources } from './index.js';
 
 const conditions = { evaluateWhen: StateService.prototype.evaluateWhen };
 type MaterialSources = Omit<PreparedSources, 'state'> & { views: StateViews };

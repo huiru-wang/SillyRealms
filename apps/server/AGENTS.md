@@ -30,7 +30,7 @@
 - 普通 HTTP 统一 `{ success, errorCode, errorMessage, data }`，错误集中 errors.ts 映射并保留正确状态码；未知异常不泄漏 SQL、路径或堆栈。SSE/文件下载保留原始正文，传输开始前错误仍用 JSON 失败包络。
 - routes 使用 http/response.ts，HTTP 正文/query/游标处理留在传输层，业务校验留在 Service。跨模块列表/详情展示投影由 route 调公开 Service 组合。接口契约见 `../../docs/runtime/server-http.md`。
 - 主叙事只将最终候选命中的世界书、角色 ID 随主结算写入 sessions.context_activation_json。准备失败及补偿结算保留前次结果。解锁后通过 session.context_activation.updated 通知平台，查询时按当前会话所属世界卡投影。
-- 新工作区初始化 SQLite v24、世界卡 0.5 和预设 v5。启动只接受结构匹配的 v24；保留旧目录，选择新的数据根进行初始化。
+- 新工作区初始化 SQLite v25、世界卡 0.5 和预设 v5。启动只接受结构匹配的 v25；保留旧目录，选择新的数据根进行初始化。
 - 本轮仅做函数级测试、typecheck、lint，不启动真实服务或执行 HTTP/浏览器链路验证。函数测试使用内存或临时库、临时文件以及最小凭据替身，不访问真实 Keychain；架构测试检查入口/层级/SQL属主，类型测试检查 Reader 不具有写方法。关闭 HTTP/SSE 后再关库。
 
 ## 世界卡发行与 OTA
@@ -72,16 +72,16 @@
 
 ## 上下文整理
 
-- 上下文独立于 narrative，外部只经 usecases/context/index.ts 使用公开入口与类型。叙事 prepareContext 的业务输入只有 sessionId，signal/permit/progress 仅用于执行控制；不接收调用类型、runId、userEntryId、previousTipEntryId 或输入文本，也不保存用户消息。首次异步等待前同步捕获 session 的世界、完整立绘目录、预设、模型配置、完整历史、当前轮次状态及应用设置 locale；prepareContext 完成准备并返回最终请求、获准更新的轮次状态根、后续 parentEntryId、已保存摘要回执及准备失败信息。成功 request.characterSpriteCatalog 始终携带捕获的完整目录，节点关闭也不丢失输出引用校验材料。外层 narrative 保留用户保存、会话运行锁、主模型、后处理和最终结算。
-- context/prepare.ts 组合阶段并经公开 SessionService 保存成功摘要；stages/compact 完成纯计划、旧摘要复用、必要摘要调用和最终候选复核，不写库、不认识 EventHub/SSE 或 run 终态。摘要通过窄端口调用；上下文进度 summary_started/summary_saved 由外层映射到 run.summarizing/run.summarized。PreparedContext 使用 ok/request 或 ok/failure.code，均携带 parentEntryId（捕获的实际 tip 或新摘要 ID；空会话/捕获前失败为 null）及可选摘要回执；凭据字节只在本轮 narrative 闭包内复用，不进入返回值。模型流收集、取消和原始调用指标归 infrastructure/model/collect.ts，不能依赖业务模块或叙事输出分离。
-- 每个压缩候选重新投影干净历史、激活材料、选择保留条目的旁注、组装实际模型消息并估算。不得假定估算随裁剪单调下降，复用本次请求的三域记录，不在估算后偷偷追加旁注。candidate.ts 组合场景候选评估，assemble 产出可直接调用模型的消息；lib 仅放模板、估算、预算计算。
+- 上下文独立于 narrative，外部只经 usecases/context/index.ts 使用公开入口与类型。叙事 prepareContext 的业务输入只有 sessionId，signal/permit/progress 仅用于执行控制；不接收调用类型、runId、userEntryId、previousTipEntryId 或输入文本，也不保存用户消息。首次异步等待前同步捕获 session 的世界、完整立绘目录、预设、模型配置、前驱有效窗口、当前轮次状态及应用设置 locale；prepareContext 完成准备并返回最终请求、获准更新的轮次状态根、后续 parentEntryId、已保存摘要回执及准备失败信息。成功 request.characterSpriteCatalog 始终携带捕获的完整目录，节点关闭也不丢失输出引用校验材料。外层 narrative 保留用户保存、会话运行锁、主模型、后处理和最终结算。
+- context/prepare.ts 组合阶段并经公开 SessionService 保存成功摘要；stages/compact 完成纯计划、旧摘要复用、必要摘要调用与全量预算复核，不写库、不认识 EventHub/SSE 或 run 终态。摘要通过窄端口调用；上下文进度 summary_started/summary_saved 由外层映射到 run.summarizing/run.summarized。PreparedContext 使用 ok/request 或 ok/failure.code，均携带 parentEntryId（捕获的实际 tip 或新摘要 ID；空会话/捕获前失败为 null）及可选摘要回执；凭据字节只在本轮 narrative 闭包内复用，不进入返回值。模型流收集、取消和原始调用指标归 infrastructure/model/collect.ts，不能依赖业务模块或叙事输出分离。
+- 受理事务冻结 run 配置；capture/history 读取有效历史，activation 和 render 在每次构建中各执行一次。保留有序节点 Map；compact 合并预算和压缩，只替换 context 内历史。assemble 扁平化并复算，估算等于硬上限也算超限。通过最终校验后、正文调用前事务发布 checkpoint。
 - 帮答预设仅配置最大输出 token。输入预算使用绑定模型 contextWindow 减 maxOutputTokens，按完整轮次裁剪。
 - 主叙事输入硬预算 min(preset.maxContextTokens, model.contextWindow-maxOutputTokens-1024)，软目标 60%。sliding_window 只裁剪完整 run；rolling_summary 保护最近 5 个历史 run，末尾普通消息为 user 时额外保护该完整 run，每次构建最多一次摘要。候选包含完整 entries，按自身消息顺序映射变量：仅尾部普通 user 移至 user.input；assistant 尾部（含空正文）或空会话保持原历史顺序，user.input 为空且 userInput 节点不输出包装文字。末尾 compaction 不作为普通消息判定。两类预设都在唯一 context 节点的位置直接插入原生消息，摘要在先，对话按时间正序。世界书只可按 ID 选择已激活条目，公开 id、title、prompt。能力提示词只读取实际声明且 enabled=true 的节点，不补节点或默认正文、不转换旧预设变量；节点 prompt 可留空，能力授权依启停和数据条件判定。worldState 是上下文前的必需系统提示词节点，内容按预设渲染。stateUpdate 开启且有适用状态时才补历史更新旁注，模型写授权只授予已声明且有当前值的轮次根。两类标准预设的状态节点默认输出 run 记录和规则，可显式引用 session/global；stateUpdate 默认写更新协议。characterSprite 的历史旁注要求节点启用且有素材。两类预设均可读取全卡角色名册，叙事通过 resources 读取立绘元数据。角色 load 仅影响 prompt，每位角色的正文在候选内按需渲染并缓存。每个提示词节点均可使用所属预设支持的变量。帮答直接捕获已提交历史，独立附加最终草稿任务。
-- model-notes 为按 entryId 关联的本次内存旁注，不修改正文或数据库。先选捕获历史中最近两条有可见正文的 assistant，再按预留助手 ID 批量读取对应 Run 能力；没有结果不向更早条目补足。每个裁剪候选按同一节点/材料条件选择来源。状态仅回填成功 updates 的 path/value/reason，建议仅回填有效 items，立绘仅回填 success/partial_success 的完整有效 items，不带状态或诊断。正文后空一行，按 state_update/action_suggestions/character_sprite 顺序追加本轮启用来源，各块间一个换行。启用来源无有效数据时状态用零行 JSONL、建议用 []、立绘用 <character_sprite></character_sprite>。立绘无结果、失败、损坏或读取/序列化异常也返回空标签，source 自身捕获错误，避免通用 catch 丢掉该块；关闭或无素材时连空块也不附。JSON 中的标签继续转义，历史空块不改写持久结果或触发通知。
-- 材料关键词和摘要只使用干净正文及适用摘要，旁注不参与激活和摘要；最终 assemble 才渲染到保留消息并计入输入预算。裁剪/摘要覆盖的条目旁注随之移除，不重复拼接，不重执行状态更新，不新增 notes 表、持久化 schema 或 contextEligible。正文编辑保留原 output，旁注表示当时的处理记录，不宣称已按新正文重算。
-- 仅摘要正常 stop、非空且无工具请求时产生摘要草稿；context 编排器在捕获的实际 tip 后追加 compaction，runId 从该 tip 派生；保存前同步复核 tip 和完整捕获原文指纹，变化返回 TIP_CONFLICT，不提交过期摘要。普通发送时仍与 user/assistant 同 run，保存完整文本、覆盖边界、sourceHash，并在同一事务写入 Run 内该摘要的 metrics。最终候选超限或编译失败不能丢失成功摘要草稿；保存成功后回传父 entry 和计量回执，即使准备最终失败也保留摘要。失败/取消摘要不保存、不计量；成功摘要未知 usage 为 null。
+- model-notes 为按 entryId 关联的本次内存旁注，不修改正文或数据库。先选捕获历史中最近两条有可见正文的 assistant，再按预留助手 ID 批量读取对应 Run 能力；没有结果不向更早条目补足。节点渲染时一次选择来源。状态仅回填成功 updates 的 path/value/reason，建议仅回填有效 items，立绘仅回填 success/partial_success 的完整有效 items，不带状态或诊断。正文后空一行，按 state_update/action_suggestions/character_sprite 顺序追加本轮启用来源，各块间一个换行。启用来源无有效数据时状态用零行 JSONL、建议用 []、立绘用 <character_sprite></character_sprite>。立绘无结果、失败、损坏或读取/序列化异常也返回空标签，source 自身捕获错误，避免通用 catch 丢掉该块；关闭或无素材时连空块也不附。JSON 中的标签继续转义，历史空块不改写持久结果或触发通知。
+- 材料关键词和摘要只使用干净正文及适用摘要，旁注不参与激活和摘要；render 阶段拼入消息并计入输入预算。裁剪/摘要覆盖的条目旁注随之移除，不重复拼接，不重执行状态更新，不新增 notes 表、持久化 schema 或 contextEligible。正文编辑保留原 output，旁注表示当时的处理记录，不宣称已按新正文重算。
+- 仅摘要正常 stop、非空且无工具请求时产生摘要草稿；context 编排器在捕获的实际 tip 后追加 compaction，runId 从该 tip 派生；保存前复核 tip 与执行身份，无写许可时同时复核原文指纹，变化返回 TIP_CONFLICT，不提交过期摘要。普通发送时仍与 user/assistant 同 run，保存完整文本、覆盖边界、sourceHash，并在同一事务写入 Run 内该摘要的 metrics。最终候选超限或编译失败不能丢失成功摘要草稿；保存成功后回传父 entry 和计量回执，即使准备最终失败也保留摘要。失败/取消摘要不保存、不计量；成功摘要未知 usage 为 null。
 - run.summarized 只在实际保存成功后发布；失败、取消或保存失败不能伪造完成通知。仍超限 summary_capacity_exceeded 结束并保留用户、摘要和用量，不重试或继续裁剪。上下文不决定 run 终态；savedMessageIds 只列 message，tip 可指向 compaction。执行句柄 active Map 负责取消和等待；锁权限由同一 RuntimeCache 管理，覆盖用户保存到最终结算，取消与异常释放，在能力通知、usage 和终态前释放。
-- saved-summary 从新到旧选择最新有效摘要，拒绝覆盖末尾受保护 user run 的摘要；校验覆盖完整 run 边界及原文 id/seq/runId/role/content 的 sourceHash，排除动态旁注、state、metrics。后续历史编辑或旧元数据无效时尝试更早有效摘要，无可用摘要则回退原文，不新增异步编辑锁/版本恢复。HTTP 禁止创建 compaction 或伪造 summary 元数据。
+- 主叙事恢复最近已发布的 Run checkpoint，并补齐其后的实际消息。滑窗先移出恢复的摘要；滚动摘要只合并有效旧摘要和新覆盖的剧情。重生成清空本轮旧 checkpoint，从前驱重建。历史只按尾部完整 Run 截断。HTTP 禁止伪造 compaction。
 - ESLint 强制 context 唯一出口、公开类型出口及生产代码无其他 usecase/EventHub 反向依赖；内部阶段测试位于 context。不得为迁移放宽现有模块、SDK、SQL 或数据库属主规则。
 ## 叙事后处理
 

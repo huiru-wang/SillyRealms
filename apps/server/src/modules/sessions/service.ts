@@ -11,10 +11,10 @@ import { SessionRepository, type EntryRow, type SessionRow } from './repository.
 import { narrativeOutputSchema, type NarrativeOutput } from './output.js';
 import { createSessionSchema, identifier, sessionGroupPageSchema, sessionListSchema, updateSessionSchema, narrativeStopReasonSchema } from './schema.js';
 import type { CreateSessionInput, RequestMetrics, SessionEntry, SessionListOptions, SessionGroupOptions, WorldSessionGroup, SessionPage, Session, UpdateSessionInput, NarrativeStopReason } from './types.js';
-import { aggregateUsage, publicMessage, runOptionsSchema, type MessageInput, type RunOptions, type SummaryInput } from './run.js';
+import { aggregateUsage, publicMessage, runOptionsSchema, type MessageInput, type RunOptions, type SummaryInput, type ContextCheckpoint, type RunContextConfig } from './run.js';
 
 export type { CreateSessionInput, RequestMetrics, SessionEntry, SessionListOptions, SessionGroupOptions, WorldSessionGroup, SessionPage, Session, UpdateSessionInput, NarrativeStopReason } from './types.js';
-export type { RunUsage, RunOptions, MessageInput, RunMessage, Capabilities } from './run.js';
+export type { RunUsage, RunOptions, MessageInput, RunMessage, Capabilities, ContextCheckpoint, RunContextConfig } from './run.js';
 
 export type { ContextActivation } from './context-activation.js';
 import type { ContextActivation } from './context-activation.js';
@@ -275,6 +275,28 @@ export class SessionService {
       };
     }
     return { ...usage, latestContext };
+  }
+
+  setContextConfig(permit: RunWritePermit, assistantId: string, config: RunContextConfig) {
+    this.#assertRunWrite(permit.sessionId, permit.runId, permit);
+    this.#repository.setContextConfig(permit.sessionId, permit.runId, assistantId, config);
+  }
+
+  getContextAttempt(sessionId: string, tipId: string) {
+    return this.#repository.contextAttempt(sessionId, tipId);
+  }
+
+  getContextHistory(sessionId: string, tipId: string) {
+    const { entries, summary } = this.#repository.contextHistory(sessionId, tipId);
+    return { entries: entries.map(toSessionEntry), summary: summary ? toSessionEntry(summary) : null };
+  }
+
+  publishContext(sessionId: string, runId: string, assistantEntryId: string, tipId: string,
+    checkpoint: ContextCheckpoint | null, draft?: SummaryInput, permit?: RunWritePermit) {
+    if (permit) this.#assertRunWrite(sessionId, runId, permit);
+    else this.#assertSessionWrite(sessionId);
+    const entry = this.#repository.publishContext(sessionId, runId, assistantEntryId, tipId, checkpoint, draft);
+    return entry ? toSessionEntry(entry) : null;
   }
 
   getHistory(sessionId: string): SessionEntry[] {

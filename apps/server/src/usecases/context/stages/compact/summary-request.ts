@@ -2,8 +2,8 @@ import { parseRoleplay } from '@sillyrealms/roleplay';
 import { AppError } from '../../../../errors.js';
 import type { ModelInfo, ModelMessage } from '../../../../infrastructure/model/client.js';
 import type { NarrativeHistoryMessage } from '../history/index.js';
-import { estimateInputTokens } from '../../lib/estimate.js';
-import { summaryBudget } from '../../lib/budget.js';
+import { estimateInputTokens } from './estimate.js';
+import { summaryBudget } from './budget.js';
 
 /** Instructions are user controls, not story facts. Preserve their line boundaries only. */
 export function summaryNarrative(text: string, role: 'user' | 'assistant'): string {
@@ -20,6 +20,6 @@ export function summaryRequest(model: Pick<ModelInfo, 'contextWindow' | 'maxToke
       role: item.role, content: summaryNarrative(item.text, item.role),
     })) }), timestamp: 0 },
   ];
-  if (estimateInputTokens(messages) > budget.inputBudget) throw new AppError('SUMMARY_CAPACITY_EXCEEDED');
+  if (estimateInputTokens(messages) >= budget.inputBudget) throw new AppError('SUMMARY_CAPACITY_EXCEEDED');
   return { messages, maxTokens: budget.maxTokens };
 }

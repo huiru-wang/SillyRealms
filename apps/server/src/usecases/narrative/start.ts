@@ -9,7 +9,7 @@ import type { ActiveNarrative, NarrativeDependencies, ReadyNarrative } from './t
 
 /** Both send and regeneration enter here after their user and tip are durable. */
 export function startNarrative(dependencies: NarrativeDependencies, sessionId: string, modelConfigId: string, run: ActiveNarrative,
-  ready: ReadyNarrative, writePermit: RunWritePermit, release: () => void): void {
+  ready: ReadyNarrative, writePermit: RunWritePermit, release: () => void, resolveModel: NarrativeDependencies['modelClient']['resolve']): void {
   const { runId, assistantEntryId, log } = run;
   const { userMessage } = ready, userEntryId = userMessage.id;
   let provider: string | null = null, model: string | null = null;
@@ -74,7 +74,7 @@ export function startNarrative(dependencies: NarrativeDependencies, sessionId: s
   });
   const prepared: Promise<PreparedContext> = prepareContext({
     settings: dependencies.settings, sessions: dependencies.sessions, worlds: dependencies.worlds, presets: dependencies.presets,
-    models: dependencies.models, state: dependencies.state, modelClient: dependencies.modelClient, summarize,
+    models: dependencies.models, state: dependencies.state, modelClient: { resolve: resolveModel, assertMessageOrder: (model, messages) => dependencies.modelClient.assertMessageOrder(model, messages) }, summarize,
   }, {
     sessionId, writePermit, signal: run.controller.signal,
     onProgress(progress) {

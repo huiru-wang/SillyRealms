@@ -11,15 +11,21 @@ export function sourceHash(entries: readonly SessionEntry[]): string {
 
 export type SavedSummary = { text: string; coveredCount: number };
 export function readSummary(entries: readonly SessionEntry[], messages: readonly SessionEntry[], maxCoveredCount = messages.length): SavedSummary | null {
-  const boundaries = historyBoundaries(messages);
-  for (const entry of [...entries].reverse()) {
+  // Reply assist reads its own full history. A chained receipt covers the prefix only if its parent did too.
+  const boundaries = new Set(historyBoundaries(messages));
+  const indexes = new Map(messages.map((entry, index) => [entry.id, index]));
+  const coverage = new Map<string, number>();
+  let latest: SavedSummary | null = null;
+  for (const entry of entries) {
     if (entry.type !== 'compaction' || typeof entry.payload.summary !== 'string' || !entry.payload.summary.trim()) continue;
     const meta = entry.extData.summary;
     if (!meta || typeof meta !== 'object' || Array.isArray(meta) || typeof meta.coveredThroughEntryId !== 'string') continue;
-    const index = messages.findIndex(item => item.id === meta.coveredThroughEntryId);
-    if (index < 0 || index >= maxCoveredCount || messages[index]!.seq >= entry.seq || !boundaries.includes(index + 1)) continue;
-    if (meta.sourceHash !== sourceHash(messages.slice(0, index + 1))) continue;
-    return { text: entry.payload.summary, coveredCount: index + 1 };
+    const end = (indexes.get(meta.coveredThroughEntryId) ?? -1) + 1;
+    const start = meta.previousSummaryEntryId === undefined ? 0 : coverage.get(String(meta.previousSummaryEntryId));
+    if (start === undefined || end <= start || end > maxCoveredCount || !boundaries.has(end) || messages[end - 1]!.seq >= entry.seq) continue;
+    if (meta.sourceHash !== sourceHash(messages.slice(start, end))) continue;
+    coverage.set(entry.id, end);
+    latest = { text: entry.payload.summary, coveredCount: end };
   }
-  return null;
+  return latest;
 }
