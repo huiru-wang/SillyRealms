@@ -70,7 +70,7 @@ test('draft nodes do not mutate a saved server object',()=>{
  const saved=detail(),draft=fromServer(saved);draft.nodes[0].prompt='Changed';
  assert.equal(saved.config.nodes[0].prompt,'');
 });
-test('saving model defaults preserves the standard preset nodes including optional character sprites',()=>{
+test('saving model defaults preserves the standard preset nodes including the optional VN node',()=>{
  const saved=detail();
  saved.config.nodes=standardPreset.config.nodes;
  const draft=fromServer(saved);
@@ -78,19 +78,19 @@ test('saving model defaults preserves the standard preset nodes including option
  assert.equal(getPresetValidationError(draft),null);
  assert.deepEqual(presetInput(draft).config.nodes,saved.config.nodes);
 
- const sprite=draft.nodes.find(node=>node.id==='characterSprite');
- assert.ok(sprite);
- draft.nodes.splice(draft.nodes.indexOf(sprite),1);
- draft.nodes.splice(1,0,sprite);
+ const vn=draft.nodes.find(node=>node.id==='vn');
+ assert.ok(vn);
+ draft.nodes.splice(draft.nodes.indexOf(vn),1);
+ draft.nodes.splice(1,0,vn);
  assert.equal(getPresetValidationError(draft),null);
- assert.equal(presetInput(draft).config.nodes[1].id,'characterSprite');
- sprite.enabled=false;
+ assert.equal(presetInput(draft).config.nodes[1].id,'vn');
+ vn.enabled=false;
  assert.equal(getPresetValidationError(draft),null);
- sprite.role='assistant';
+ vn.role='assistant';
  assert.ok(getPresetValidationError(draft));
- draft.nodes=draft.nodes.filter(node=>node.id!=='characterSprite');
+ draft.nodes=draft.nodes.filter(node=>node.id!=='vn');
  assert.equal(getPresetValidationError(draft),null);
- assert.equal(presetInput(draft).config.nodes.some(node=>node.id==='characterSprite'),false);
+ assert.equal(presetInput(draft).config.nodes.some(node=>node.id==='vn'),false);
 });
 test('the state facts are fixed while state updates can be edited, disabled or omitted',()=>{
  const saved=detail();

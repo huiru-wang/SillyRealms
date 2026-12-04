@@ -1,20 +1,17 @@
-import type { NarrativeOutput, ActionSuggestionsOutput, CharacterSpriteOutput } from '../../../modules/sessions/service.js';
+import type { NarrativeOutput, ActionSuggestionsOutput } from '../../../modules/sessions/service.js';
 import type { StateService } from '../../../modules/state/service.js';
-import type { CharacterSpriteCatalogItem } from '../../../modules/worlds/service.js';
 import { extractCapability, type CapabilityExtraction } from './parser.js';
 import { captureVisualNovel } from './vn.js';
 import { processActionSuggestions } from './action-suggestions.js';
-import { failedCharacterSpriteOutput, processCharacterSprite } from './character-sprite.js';
 import { failedStateOutput, processStateUpdates, type StatePostprocessResult } from './state-update.js';
 
-type Capability = 'state_update' | 'action_suggestions' | 'character_sprite';
+type Capability = 'state_update' | 'action_suggestions';
 export type PostprocessObserver = (event: string, data: Record<string, unknown>) => void;
 
 /** Each capability owns extraction and processing; no shared tail-validity gate. */
 export function processNarrativeOutput(text: string, state: Pick<StateService, 'prepareRunUpdates'>,
   context: {
     sessionId: string; runId: string; allowedRoots: readonly string[];
-    characterSpriteCatalog?: readonly CharacterSpriteCatalogItem[];
   }, observe?: PostprocessObserver) {
   const report = (event: string, data: Record<string, unknown>) => {
     try { void Promise.resolve(observe?.(event, structuredClone(data))).catch(() => {}); }
@@ -49,17 +46,11 @@ export function processNarrativeOutput(text: string, state: Pick<StateService, '
   }
   report('action_suggestions.result', { phase: 'prepared', ...suggestions });
 
-  let characterSprite: CharacterSpriteOutput | undefined;
-  try { characterSprite = processCharacterSprite(extract('character_sprite'), context.characterSpriteCatalog ?? []); }
-  catch { characterSprite = failedCharacterSpriteOutput(); }
-  if (characterSprite) report('character_sprite.result', { phase: 'prepared', ...characterSprite });
-
   const vn = captureVisualNovel(text);
   if (vn) report('vn.result', { phase: 'prepared', ...vn });
   const output: NarrativeOutput = {
     ...(vn ? { vn } : {}),
     stateUpdate: stateResult.output, actionSuggestions: suggestions,
-    ...(characterSprite ? { characterSprite } : {}),
   };
   return { output, state: stateResult.snapshot, change: stateResult.change };
 }

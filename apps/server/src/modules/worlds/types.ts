@@ -56,15 +56,6 @@ export type WorldManagementPatch = Partial<Pick<World, 'name' | 'tags' | 'coverM
 export type WorldListOptions = { q?: string; tag?: string; limit?: number; offset?: number; before?: { createdAt: number; id: string } };
 export type WorldPage = { items: WorldSummary[]; hasMore: boolean };
 
-export type CharacterSpriteCatalogItem = {
-  characterId: string;
-  characterName: string;
-  spriteId: string;
-  description: string;
-  asset: string;
-};
-export type CharacterSpriteCatalog = { worldId: string; items: CharacterSpriteCatalogItem[] };
-
 export const worldContentFields = [
   'specVersion', 'publication', 'name', 'presentation', 'cover', 'characters', 'openings',
   'lorebook', 'resources', 'stateDefinition', 'messageRender', 'components',

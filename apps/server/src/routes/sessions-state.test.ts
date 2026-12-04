@@ -209,46 +209,11 @@ describe('session HTTP operations', () => {
       { id: 'keeper', name: 'Keeper' },
     ], resources: [{ type: 'sprite', characterId: 'keeper', id: 'default', prompt: 'At rest', asset: 'https://example.test/keeper.png' }] });
     await check();
-    const { config } = narrativePreset();
-    services.presets.update('preset', { config: { ...config, nodes: config.nodes.map(node =>
-      node.id === 'characterSprite' ? { ...node, enabled: false } : node) } });
-    await check();
-    services.presets.update('preset', { config: { ...config, nodes: config.nodes.filter(node => node.id !== 'characterSprite') } });
-    await check();
     for (const id of ['blocked', 'missing', '']) {
       await failure(await request('GET', path + '?sessionId=' + id), 'SESSION_NOT_FOUND', 404);
     }
   });
 
-  it('reads sprite enablement from the bound preset and notifies affected sessions after edits', async () => {
-    app = createApp({ events, services, usecases });
-    const preset = services.presets.require('preset', 'narrative');
-    const other = services.presets.create({ ...narrativePreset('Other'), id: 'other' });
-    services.sessions.update('blocked', { runtimeConfig: { narrativePresetId: other.id } });
-    const notified = vi.fn(), unrelated = vi.fn();
-    events.subscribe('one', notified);
-    events.subscribe('blocked', unrelated);
-    const path = '/sessions/one';
-    const read = async () => data<{item: SessionView}>(await request('GET', path));
-    // Legacy JSON can remain on disk, but must not override the preset even in a world without sprites.
-    db.prepare("UPDATE sessions SET runtime_config=json_set(runtime_config,'$.character_sprites',json('false')) WHERE id='one'").run();
-    expect((await read()).item.capabilities.characterSprites).toBe(true);
-    for (const nodes of [
-      preset.config.nodes.map(node => node.id === 'characterSprite' ? { ...node, enabled: false } : node),
-      preset.config.nodes.filter(node => node.id !== 'characterSprite'),
-    ]) {
-      await data(await request('PATCH', '/presets/preset', {
-        expectedRevision: services.presets.require('preset').revision, config: { ...preset.config, nodes },
-      }));
-      expect((await read()).item.capabilities.characterSprites).toBe(false);
-    }
-    expect(notified).toHaveBeenCalledTimes(2);
-    expect(unrelated).not.toHaveBeenCalled();
-    const updated = await data<{item:SessionView}>(await request('PATCH', path, { runtimeConfig: { narrativePresetId: other.id } }));
-    expect(updated.item.capabilities.characterSprites).toBe(true);
-    expect(notified).toHaveBeenLastCalledWith({ event: 'session.configuration.updated', data: { sessionId: 'one' } });
-    expect(notified).toHaveBeenCalledTimes(3);
-  });
 
   it('serves authorized SSE HEAD requests without allocating a stream or subscription', async () => {
     const originalSubscribe = events.subscribe.bind(events);
@@ -305,7 +270,6 @@ describe('session HTTP operations', () => {
     const { item } = await data<{ item: SessionView }>(await request('POST', '/sessions', {
       ...input, openingId: 'start', runtimeConfig,
     }), 201);
-    expect(item.capabilities.characterSprites).toBe(true);
     await failure(await request('PATCH', '/sessions/configured', { runtimeConfig: { characterSprites: false } }), 'INVALID_REQUEST', 400);
     expect(item.runtimeConfig).toEqual({ ...runtimeConfig, actionSuggestions: true, fontSize: 16 });
     await failure(await request('PATCH', '/sessions/configured', { runtimeConfig: { fontSize: 22, replyAssistGoal: 'invalid' } }), 'INVALID_REQUEST', 400);
@@ -413,7 +377,6 @@ describe('session HTTP operations', () => {
       ['GET', '/sessions/blocked'],
       ['PATCH', '/sessions/blocked', { title: 'Overwritten' }],
       ['DELETE', '/sessions/blocked'],
-      ['GET', '/sessions/blocked/entries/secret/character-sprites'],
       ['GET', '/sessions/blocked/events'],
       ['POST', '/state/query', { scope: 'session', sessionId: 'blocked' }],
       ['POST', '/state/update', { scope: 'session', sessionId: 'blocked', updates: [] }],

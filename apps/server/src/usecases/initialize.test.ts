@@ -284,7 +284,7 @@ describe('application initialization', () => {
     const suggestion = messages.findIndex(m => m.startsWith('<行动建议>'));
     expect(suggestion).toBeGreaterThan(-1);
     expect(messages[suggestion + 1]).toContain('<vn version="1"');
-    expect(messages[suggestion + 2]).toContain('完整角色立绘快照');
+    expect(messages[suggestion + 2]).toBeUndefined();
     promptNode(standard.config.nodes,'worldResources').enabled = false;
     services.presets.update(standard.id, {config:standard.config});
     const disabled = await prepareContext(deps, request);

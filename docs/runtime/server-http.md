@@ -39,7 +39,7 @@ Service 公共输入输出采用显式驼峰领域类型，存储行到领域对
 }
 ```
 
-- 常规单项读取、创建及更新的 data 为 `{ item }`，包括会话详情和预设默认模板；删除为 `{ id }`。指定消息的立绘查询使用独立的 data 结构，见[立绘查询](#立绘查询)。
+- 常规单项读取、创建及更新的 data 为 `{ item }`，包括会话详情和预设默认模板；删除为 `{ id }`。
 - 世界、预设、模型、会话列表返回 `{ items, hasMore, nextCursor }`；标签、条目和线性历史返回 `{ items }`。
 - 资源创建返回 201，叙事受理返回 202，普通成功返回 200。删除也返回 200 包络，不使用无正文的 204。
 - 健康检查返回成功包络，data 为 `{ ok: true }`。
@@ -84,7 +84,6 @@ Service 公共输入输出采用显式驼峰领域类型，存储行到领域对
 | GET | /providers/models | 按 provider 分组的应用模型目录、能力参数与消息顺序兼容性 |
 | GET / PATCH | /app-settings | 读取 / 更新应用默认预设、模型、语言和封面马赛克密度 |
 
-
 应用语言由 `AppSettings.locale` 保存，只接受 `zh-CN`、`en` 和 `ja`，新安装默认 `zh-CN`，重新打开当前格式数据库时保留已保存的语言。GET 返回 `data.item.locale`；PATCH `{"locale":"en"}` 只更新语言，未提交的默认预设/模型保持原值，其他字段更新也不重置语言。不接受 null、空字符串或未知语言。设置为应用实例共享值；切换成功后开始的新请求使用新语言，已捕获上下文的运行继续使用原语言。叙事提交/重新生成不新增 locale 请求字段。
 
 `AppSettings.coverMosaicDensity` 为 8–64 的整数，默认 24，表示列表封面短边的采样格数。PATCH 只更新提交的值，拒绝 null、小数和越界值；保存语言或默认项不重置密度。密度为应用实例设置，不随世界卡导出。
@@ -101,7 +100,7 @@ modelParameters 包含可选有限数值 temperature（0–2）、topP（0–1�
 
 创建接收 `{name,description,type,config}`（可提供 id）。PATCH 接收修改字段及必填 expectedRevision，成功后 revision 加一；版本过期返回 PRESET_REVISION_CONFLICT/409，保持服务端内容不变。温度可省略，表示未指定；summaryPrompt 只有 rolling_summary 策略要求非空。
 
-叙事预设中的 worldState 是 worldInfo 与 context 之间必需的 system 节点。标准预设在 worldState 输出全部 run 记录及规则，在 stateUpdate 提供更新协议。能力节点按提交的数组顺序保存和编译，可移动、移除或关闭。提示词节点的 prompt 可为空，保存与导入检查 EJS 语法，运行时按候选共享顶层声明并逐节点收集文本；不在读取时补节点、补默认提示词或转换 state.entries。两类预设均须包含唯一的 `{"id":"context","kind":"context"}`；额外字段、替换类型和非法顺序均在写入时拒绝。自定义提示节点使用 custom，支持角色、立绘和世界书条目选择，详见 [预设创作](../creator/presets-and-models.md)。
+叙事预设中的 worldState 是 worldInfo 与 context 之间必需的 system 节点。标准预设在 worldState 输出全部 run 记录及规则，在 stateUpdate 提供更新协议。能力节点按提交的数组顺序保存和编译，可移动、移除或关闭。提示词节点的 prompt 可为空，保存与导入检查 EJS 语法，运行时按候选共享顶层声明并逐节点收集文本；不在读取时补节点、补默认提示词或转换 state.entries。两类预设均须包含唯一的 `{"id":"context","kind":"context"}`；额外字段、替换类型和非法顺序均在写入时拒绝。自定义提示节点使用 custom，支持角色、世界资源和世界书条目选择，详见 [预设创作](../creator/presets-and-models.md)。
 
 默认模板接口返回 `data.item`，没有 ID/revision，不创建持久化记录。便携文档为 `{type,name,description,config}`，type 必填，config.schemaVersion 必须为 5。帮答预设使用 sliding_window，summaryPrompt 为空字符串。模型绑定不随文件传输，导入后为 null。导入成功返回领域详情。导出使用同一便携文档协议，当前名称加 .json，排除 ID、revision、时间戳；GET/HEAD 下载成功不套包络。文件导入与导出由 PresetService 校验。
 
@@ -238,7 +237,6 @@ SHA-256 示例需替换为所选目录记录真实值。服务端校验当前目
 | GET | /sessions/groups/worlds | 按世界分页，含组内全部可见会话的基础信息 |
 | GET / POST | /sessions | 会话列表 / 创建 |
 | GET / PATCH / DELETE | /sessions/:id | 会话读取 / 修改 / 删除 |
-| GET | /sessions/:id/entries/:entryId/character-sprites | 指定消息自身的立绘结果，缺失为 null |
 | POST | /sessions/:id/reply-assist | 提交 {requestId,draftText}，UUID 由平台 Composer 生成，草稿上限 100000 字符。成功返回 202 和 {sessionId,requestId,accepted:true} |
 | POST | /sessions/:id/reply-assist/:requestId/stop | 取消匹配的帮答，返回 {sessionId,requestId,stopping:true}。已结束或不匹配返回 404 |
 | POST | /sessions/:id/narrative/runs | 保存用户消息并受理一次叙事生成 |
@@ -253,7 +251,7 @@ SHA-256 示例需替换为所选目录记录真实值。服务端校验当前目
 
 侧栏读取 `GET /sessions/groups/worlds`。它只接受各出现一次的可选参数 `limit`（默认 50，范围 1–200）和 `cursor`，返回标准分页包络并设置 `Cache-Control: no-store`。每项包含 `{worldId,worldName,sessionCount,lastSessionUpdatedAt,sessions:[{id,title,updatedAt}]}`。标题允许 null，时间为 Unix 毫秒。先按当前请求的会话访问范围筛选，再按世界 ID 分组。仅返回非空组；计数等于完整 sessions 数组长度，最新时间等于其首项 updatedAt。组内按 updatedAt/id 倒序，组间按 lastSessionUpdatedAt/worldId 倒序。游标仅用于此分组查询，以末项位置续页，即使该世界已删除仍可使用。各页反映读取时的数据，刷新从首页开始；空页与末页返回 hasMore:false、nextCursor:null。未知、重复、越界参数或无效游标返回 400 INVALID_REQUEST。
 
-会话列表、创建、详情与更新响应均返回会话的 `runtimeConfig`。创建、详情和修改响应另含只读 `item.capabilities`。其中 `characterSprites` 取自关联叙事预设的立绘节点；`actionSuggestions` 读取同名会话配置，创建默认值为 true。配置存储在 `sessions.runtime_config`，三个引用由 SQLite 虚拟生成列维护外键约束。
+会话列表、创建、详情与更新响应均返回会话的 `runtimeConfig`。创建、详情和修改响应另含只读 `item.capabilities`。其中 `actionSuggestions` 读取同名会话配置，创建默认值为 true。配置存储在 `sessions.runtime_config`，三个引用由 SQLite 虚拟生成列维护外键约束。
 
 | API 字段 | JSON 存储键 | 含义 |
 |---|---|---|
@@ -405,86 +403,21 @@ metrics.requests 每项为 `{requestId,provider,modelId,usage,durationMs?,firstT
     items: string[],
     errors?: Array<{ errorCode: string }>
   },
-  characterSprite?: {
-    status: 'success' | 'partial_success' | 'invalid_items' | 'invalid_tag' | 'processing_error',
-    items: Array<{
-      position: 'left' | 'center' | 'right' | 'top' | 'topleft' | 'topright' | 'truecenter';
-      characterId: string; spriteId: string; asset: string;
-    }>,
-    errors?: Array<{ errorCode: string; line?: number }>
-  }
+  vn?: { status: "success", rawXml: string } | { status: "invalid_tag" | "processing_error" }
 }
 ```
 
-轮次列表与详情均返回 capabilities。按消息读取单次立绘结果也使用同一持久结果。
+轮次列表与详情均返回 capabilities。
 
-每个能力按实际输出独立匹配大小写不敏感的自身标签，不读取预设或 enabled。状态/建议缺失或空块为 no_updates/no_suggestions，坏标签为 invalid_tag。stateUpdate.updates 保存全部成功/失败记录，建议仅保留过滤后的有效 items，三条只是 prompt 目标；这两类结果不含 results、blockIndex、line 或额外 index，errors 为能力级诊断。立绘缺标签不创建 characterSprite 字段；逐行接收只有 position/characterId/spriteId 的扁平对象，角色和位置分别唯一，第一条有效行优先，失败行不占位。支持七种位置，允许超过两项。立绘 errors.line 单独记录从 1 开始的非空数据行序号；标签/能力级诊断可不含 line。
+每个能力按实际输出独立匹配大小写不敏感的自身标签，不读取预设或 enabled。状态/建议缺失或空块为 no_updates/no_suggestions，坏标签为 invalid_tag。stateUpdate.updates 保存全部成功/失败记录，建议仅保留过滤后的有效 items，三条只是 prompt 目标；这两类结果不含 results、blockIndex、line 或额外 index，errors 为能力级诊断。
 
 run.completed 表示正文主流程完成，不等同于能力全部成功。能力异常记录在 output，查询方可查看能力状态与状态更新行诊断；模型取消、错误、length 等未执行后处理时，部分助手不产生 output。旧消息没有 output 不补造结果。
 
-输出读写共用能力 schema。状态或建议结果结构损坏时，该能力返回 processing_error、空列表及 STATE_UPDATE_STORED_RESULT_INVALID 或 ACTION_SUGGESTIONS_STORED_RESULT_INVALID。立绘字段存在但结构损坏时，投影为 processing_error、items=[]、错误码 CHARACTER_SPRITE_STORED_RESULT_INVALID；字段缺失保持缺失。读取不使用当前目录重新否定历史合法角色/素材 ID，不重写原存储，不增加数据库迁移。
+输出读写共用能力 schema。状态或建议结果结构损坏时，该能力返回 processing_error、空列表及 STATE_UPDATE_STORED_RESULT_INVALID 或 ACTION_SUGGESTIONS_STORED_RESULT_INVALID。
 
-公开与持久化正文保持干净。context 先选捕获历史中最近两条有可见正文的 assistant，再按当前节点与材料条件构建来源；仅最终保留消息才附旁注。状态只取成功 updates，建议只取有效 items，立绘只取该消息 success/partial_success 的有效 items，均不注入错误诊断。启用的立绘来源在无结果、失败、损坏或读取/序列化异常时附完整空标签，关闭或无素材时不附。历史空标签不将 null/失败改为成功，不回写消息或触发清场。旁注只进入主模型和实际预算，不进入 HTTP 正文、摘要或关键词。状态/建议不持久化行号；立绘 errors.line 按上述契约保存。不新增 notes 表或历史重建接口。
+公开与持久化正文保持干净。context 先选捕获历史中最近两条有可见正文的 assistant，再按当前节点与材料条件构建来源；仅最终保留消息才附旁注。状态只取成功 updates，建议只取有效 items。旁注只进入主模型和实际预算，不进入 HTTP 正文、摘要或关键词。状态/建议不持久化行号。不新增 notes 表或历史重建接口。
 
 建议创建事件为 action_suggestions.created，仅发布本轮已保存的有效非空建议；run.created 驱动清空上一轮建议，首次恢复只认最新 run 的实际完成结果。详见 [会话事件](server-events.md#行动建议创建) 与 [叙事执行](server-narrative.md#叙事后处理与能力结果)。
-
-## 立绘查询
-
-### 指定消息结果
-
-`GET /sessions/:id/entries/:entryId/character-sprites` 先执行 requireSessionAccess，再调用 SessionService.getMessageCharacterSprites 校验 sessionId 与消息归属。返回 data:{sessionId,messageId,result}。result 始终只属于目标消息，不查最近有效画面、不向前继承。
-
-部分通过的 HTTP 200 示例：
-
-```json
-{
-  "success": true,
-  "errorCode": null,
-  "errorMessage": "",
-  "data": {
-    "sessionId": "s-1",
-    "messageId": "m-1",
-    "result": {
-      "status": "partial_success",
-      "items": [
-        {
-          "position": "left",
-          "characterId": "alice",
-          "spriteId": "smile", "asset": "sr-asset://assets/alice-smile.webp"
-        },
-        {
-          "position": "center",
-          "characterId": "bob",
-          "spriteId": "default", "asset": "https://example.com/bob.webp"
-        }
-      ],
-      "errors": [
-        {
-          "line": 2,
-          "errorCode": "duplicate_position"
-        }
-      ]
-    }
-  }
-}
-```
-
-| result | 读取与应用语义 |
-| --- | --- |
-| null | 用户消息，或助手没有该能力结果；不代表明确清场 |
-| success + 非空 items | 完整成功快照，整体替换 |
-| success + [] | 模型明确空标签产生的成功空快照，可清场 |
-| partial_success | 接受行组成完整快照；保留 errors，不补回上一消息条目 |
-| invalid_items + [] | 非空块全部行失败，无可应用快照 |
-| invalid_tag / processing_error + [] | 标签或处理失败；无可应用快照 |
-
-会话不存在/不可访问返回 SESSION_NOT_FOUND/404；消息不存在或不属于该会话返回 ENTRY_NOT_FOUND/404；compaction 等非 message 目标及非法参数返回 INVALID_REQUEST/400。历史旁注补出的空标签不改变 result。重新生成删除旧消息后，旧 ID 返回不存在，新回复使用新的 messageId。
-
-可应用结果提交后，经现有 session SSE 发布 character_sprite.changed，携带 sessionId/runId/messageId/items；success 空数组也发，partial_success 发全部有效条目，失败不发。errors 不重复放入 SSE，调用方可查询对应消息。事件及顺序见 [会话事件](server-events.md)。
-
-### 资源与 Stage 边界
-
-HTTP 历史与 SSE 均携带本轮捕获的 asset。包内素材通过 GET /worlds/:id/resources/* 加载，远程素材使用声明的资源引用。
 
 ## 舞台部署配置
 

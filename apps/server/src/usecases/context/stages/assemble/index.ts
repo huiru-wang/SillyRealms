@@ -2,7 +2,6 @@ import type { RenderedContext } from '../render/index.js';
 import type { ModelInfo, ModelMessage, ModelParameters } from '../../../../infrastructure/model/client.js';
 import type { ContextActivation } from '../../../../modules/sessions/service.js';
 import type { ContextSnapshot } from '../capture/index.js';
-import type { CharacterSpriteCatalogItem } from '../../../../modules/worlds/service.js';
 import type { ContextDiagnostics, ContextNodeDiagnostic } from '../../diagnostics.js';
 import { contextBudget } from '../compact/budget.js';
 import { estimateInputTokens } from '../compact/estimate.js';
@@ -20,7 +19,6 @@ export type CompiledNarrativeContext = {
   estimatedInputTokens: number;
   inputBudget: number;
   allowedStateUpdateRoots: string[];
-  characterSpriteCatalog: readonly CharacterSpriteCatalogItem[];
   context: {
     apiModelConfigId: string;
     contextWindowTokens: number;
@@ -56,7 +54,7 @@ export function assembleContext(snapshot: ContextSnapshot, rendered: RenderedCon
   const { activation, allowedStateUpdateRoots, selection } = rendered;
   return {
     messages, maxTokens, modelParameters: snapshot.preset.config.modelParameters, estimatedInputTokens, inputBudget,
-    allowedStateUpdateRoots, characterSpriteCatalog: snapshot.characterSpriteCatalog, activation,
+    allowedStateUpdateRoots, activation,
     context: { apiModelConfigId: snapshot.modelConfig.id, contextWindowTokens: model.contextWindow, contextComposition: composition },
     diagnostics: { nodes, ...selection, allowedStateUpdateRoots, messageCount: messages.length, estimatedInputTokens, inputBudget },
   };

@@ -5,10 +5,6 @@ describe('narrative public stream isolation', () => {
   it.each([
     '<state_update>{"path":"coins","value":8}</state_update>',
     '<ACTION_SUGGESTIONS>["继续。"]</ACTION_SUGGESTIONS>',
-    '<character_sprite>{"position":"left","characterId":"alice","spriteId":"default"}</character_sprite>',
-    '<CHARACTER_SPRITE></CHARACTER_SPRITE>',
-    '<character_sprite broken>',
-    '</character_sprite>',
     '</state_update>',
     '<state_update broken>{"path":"coins","value":8}',
     '<sr_extensions><state_update>{}</state_update></sr_extensions>',
@@ -28,7 +24,7 @@ describe('narrative public stream isolation', () => {
       .toEqual({ content: 'İ故事。', tail: '<STATE_UPDATE>{}</STATE_UPDATE>' });
   });
 
-  it.each(['<', '<sta', '<STATE_UPDATE', '</ACTION_SUGG', '<character_spr', '</CHARACTER_SPRITE'])('drops incomplete reserved prefixes: %s', prefix => {
+  it.each(['<', '<sta', '<STATE_UPDATE', '</ACTION_SUGG'])('drops incomplete reserved prefixes: %s', prefix => {
     const splitter = new NarrativeStreamSplitter();
     expect(splitter.push('正文' + prefix) + splitter.finish()).toBe('正文');
     expect(splitter.tail).toBe(prefix);
@@ -59,11 +55,11 @@ describe('narrative public stream isolation', () => {
       .toEqual({ content: '修正正文', tail: '<ACTION_SUGGESTIONS>[]</ACTION_SUGGESTIONS>' });
   });
 
-  it('applies sprite hiding to the final snapshot even when earlier deltas had no sprite tag', () => {
+  it('leaves retired sprite markup in ordinary narrative text', () => {
     const splitter = new NarrativeStreamSplitter();
     expect(splitter.push('原始正文')).toBe('原始正文');
     expect(splitNarrativeContent('修正正文<character_sprite></character_sprite>'))
-      .toEqual({ content: '修正正文', tail: '<character_sprite></character_sprite>' });
+      .toEqual({ content: '修正正文<character_sprite></character_sprite>', tail: '' });
   });
 
   it('does not drop a long hidden tail or restore public output', () => {

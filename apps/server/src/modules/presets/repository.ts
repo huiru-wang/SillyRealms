@@ -31,6 +31,23 @@ function decode(row: Record<string, unknown>): StoredPreset {
 export class PresetRepository {
   constructor(private readonly db: DatabaseSync) {}
 
+  removeRetiredSpriteNodes(standardDescription: string | null): void {
+    const oldDescription = '基于会话绑定的预设构建上下文。默认使用滚动摘要，按已启用节点生成世界状态更新、行动建议，并在世界提供立绘时输出完整立绘快照。';
+    this.db.prepare(`WITH changes AS MATERIALIZED (
+      SELECT p.id, (
+        SELECT node.fullkey FROM json_each(p.config_json,'$.nodes') node
+        WHERE node.value->>'id'='characterSprite' AND node.value->>'kind'='postprocess'
+      ) AS node_path, (p.id='sr-default-preset' AND p.description=? AND ? IS NOT NULL) AS stock_description
+      FROM presets p WHERE p.type='narrative'
+    )
+    UPDATE presets SET
+      config_json=CASE WHEN changes.node_path IS NULL THEN config_json ELSE json_remove(config_json,changes.node_path) END,
+      description=CASE WHEN changes.stock_description THEN ? ELSE description END,
+      revision=revision+1, updated_at=?
+    FROM changes WHERE presets.id=changes.id AND (changes.node_path IS NOT NULL OR changes.stock_description)`)
+      .run(oldDescription, standardDescription, standardDescription, Date.now());
+  }
+
   firstLegacyPresetId(): string | undefined {
     const row = this.db.prepare("SELECT id FROM presets WHERE json_extract(config_json, '$.schemaVersion') IS NOT 5 LIMIT 1").get();
     return row ? String(row.id) : undefined;

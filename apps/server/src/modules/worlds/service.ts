@@ -14,11 +14,11 @@ import { buildWorldPackage, readImportPackage } from './archive.js';
 import { assertWorldReplacementCompatible } from './update-validation.js';
 import { WorldRepository, type WorldContentRow, type WorldRow } from './repository.js';
 import {
-  worldContentFields, type CreateWorld, type WorldContent, type WorldListOptions, type WorldPatch, type World, type WorldPage, type WorldTag, type WorldManagementPatch, type CharacterSpriteCatalog, type WorldUpdateSource,
+  worldContentFields, type CreateWorld, type WorldContent, type WorldListOptions, type WorldPatch, type World, type WorldPage, type WorldTag, type WorldManagementPatch, type WorldUpdateSource,
 } from './types.js';
 
 export type WorldOpening = z.infer<typeof openingSchema>;
-export type { CreateWorld, WorldContent, WorldPresentation, WorldListOptions, WorldPage, WorldPatch, World, WorldTag, WorldSummary, WorldDetail, WorldManagementPatch, CharacterSpriteCatalog, CharacterSpriteCatalogItem, WorldPublication, WorldUpdateSource } from './types.js';
+export type { CreateWorld, WorldContent, WorldPresentation, WorldListOptions, WorldPage, WorldPatch, World, WorldTag, WorldSummary, WorldDetail, WorldManagementPatch, WorldPublication, WorldUpdateSource } from './types.js';
 export type { OriginalFormat, PackageFile, WorldDownload, WorldOriginal, WorldPaths, ReleaseIndexSnapshot } from './files.js';
 
 export { assertWorldReplacementCompatible } from './update-validation.js';
@@ -39,7 +39,6 @@ export interface WorldReader {
   get(id: string): World | null;
   require(id: string): World;
   getState(worldId: string): JsonObject | null;
-  getCharacterSpriteCatalog(worldId: string): CharacterSpriteCatalog;
 }
 export const worldImportLimits = { json: WORLD_JSON_LIMIT, zip: WORLD_ZIP_LIMIT } as const;
 export type WorldImportInput = { format: OriginalFormat; bytes: Uint8Array };
@@ -159,15 +158,6 @@ export class WorldService {
     const world = this.get(id);
     if (!world) throw new AppError('WORLD_NOT_FOUND');
     return world;
-  }
-
-  getCharacterSpriteCatalog(worldId: string): CharacterSpriteCatalog {
-    this.#dependencies.cache.assertWorldRead(worldId);
-    const world = this.require(worldId);
-    const names = new Map(validateCharacters(world.characters).map(c => [c.id, c.name]));
-    return { worldId, items: (world.resources ?? []).flatMap(r => r.type === 'sprite' ? [{
-      characterId: r.characterId, characterName: names.get(r.characterId)!, spriteId: r.id, description: r.prompt, asset: r.asset,
-    }] : []) };
   }
 
   listUpdateSources(): WorldUpdateSource[] {

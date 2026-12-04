@@ -82,5 +82,7 @@ export function decodeRun(row: Record<string, unknown>) {
 const storedCapabilities = storedNarrativeOutputSchema.partial();
 
 export function decodeCapabilities(raw: unknown): Capabilities {
-  return storedCapabilities.parse(JSON.parse(String(raw)));
+  const value = JSON.parse(String(raw));
+  if (value && typeof value === 'object') delete value.characterSprite;
+  return storedCapabilities.parse(value);
 }

@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { statePathParts } from '../state-validation.ts';
 import { resolveSRAssetUrl } from '../asset-url.ts';
-import type { ReadStatus, SessionView, Sprite, Target, Value, WorldView } from '../stage-contract.ts';
+import type { ReadStatus, SessionView, Target, Value, WorldView } from '../stage-contract.ts';
 import type { ComposerButton, SessionRuntime } from './runtime.ts';
 
 export const RuntimeContext = createContext<SessionRuntime | null>(null);
@@ -161,15 +161,15 @@ export function useSRJumpToLatest(action: (() => void) | null) {
   }, [runtime, available]);
 }
 
-function useOutput(kind: 'characterSprite' | 'actionSuggestions') {
+export function useSRActionSuggestions() {
   const r = useRuntime();
   const connection = useSyncExternalStore(r.watch, () => r.connected);
   const [result, setResult] = useState<
-    { items: readonly string[] | readonly Sprite[]; messageId: string | null } & ReadStatus
-  >({ items: [], messageId: null, loading: true, error: null });
+    { items: readonly string[] } & ReadStatus
+  >({ items: [], loading: true, error: null });
   useEffect(() => {
     let request: AbortController | undefined, execution: string | undefined;
-    const clear = (messageId: string | null) => setResult({ items: [], messageId, loading: false, error: null });
+    const clear = () => setResult({ items: [], loading: false, error: null });
     async function read() {
       request?.abort();
       const ac = new AbortController();
@@ -181,15 +181,14 @@ function useOutput(kind: 'characterSprite' | 'actionSuggestions') {
           message = run?.messages.at(-1);
         execution = run?.assistantEntryId;
         const output =
-          message?.role === 'assistant' && message.id === execution ? run.capabilities[kind] : undefined;
+          message?.role === 'assistant' && message.id === execution ? run.capabilities.actionSuggestions : undefined;
         setResult({
           items: output && ['success', 'partial_success'].includes(output.status) ? output.items : [],
-          messageId: message?.id ?? null,
           error: null,
           loading: false,
         });
       } catch (reason) {
-        if (!ac.signal.aborted) setResult({ items: [], messageId: null, error: reason as Error, loading: false });
+        if (!ac.signal.aborted) setResult({ items: [], error: reason as Error, loading: false });
       }
     }
     // A submission receipt and run.created may arrive in either order.
@@ -197,12 +196,11 @@ function useOutput(kind: 'characterSprite' | 'actionSuggestions') {
       if (!r.active || r.active.assistantEntryId === execution) return;
       request?.abort();
       execution = r.active.assistantEntryId;
-      clear(r.latestUserId);
+      clear();
     });
     const off = r.events.subscribe(
       [
         'message.deleted',
-        'character_sprite.changed',
         'action_suggestions.created',
         'run.completed',
         'run.stopped',
@@ -211,16 +209,14 @@ function useOutput(kind: 'characterSprite' | 'actionSuggestions') {
         if (e.event === 'message.deleted') {
           request?.abort();
           execution = e.data.assistantEntryId;
-          clear(null);
+          clear();
         } else if (e.event === 'run.stopped' || e.event === 'run.completed') {
           if (!execution || execution === e.data.assistantEntryId) void read();
-        } else if (
-          e.event === (kind === 'characterSprite' ? 'character_sprite.changed' : 'action_suggestions.created')
-        ) {
+        } else if (e.event === 'action_suggestions.created') {
           if (!execution || execution === e.data.messageId) {
             request?.abort();
             execution = e.data.messageId;
-            setResult({ messageId: execution, items: e.data.items, error: null, loading: false });
+            setResult({ items: e.data.items, error: null, loading: false });
           }
         }
       }
@@ -231,21 +227,6 @@ function useOutput(kind: 'characterSprite' | 'actionSuggestions') {
       off();
       stopWatching();
     };
-  }, [r, kind, connection]);
+  }, [r, connection]);
   return result;
-}
-export function useSRCharacterSprites() {
-  const { items, ...rest } = useOutput('characterSprite'),
-    world = useSRWorld();
-  return {
-    ...rest,
-    items: (items as readonly Sprite[]).map((i) => ({
-      ...i,
-      name: world.characters.find((c) => c.id === i.characterId)?.name ?? i.characterId,
-    })),
-  };
-}
-export function useSRActionSuggestions() {
-  const { items, loading, error } = useOutput('actionSuggestions');
-  return { items: items as readonly string[], loading, error };
 }

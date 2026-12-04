@@ -5,14 +5,14 @@
 | 成员 | 返回 | 用途 |
 | --- | --- | --- |
 | `status` | `'unknown' \| 'idle' \| 'generating'` | 当前叙事会话的只读状态 |
-| `capabilities` | `SessionCapabilities` | 立绘预设状态 `characterSprites` 和行动建议开关 `actionSuggestions` |
+| `capabilities` | `SessionCapabilities` | 行动建议开关 `actionSuggestions` |
 | `runs.query(params?, options?)` | `Promise<RunPage>` | 以轮为单位向前分页 |
 | `runs.get(runId, options?)` | `Promise<Run>` | 读取本会话的一轮 |
 | `events.subscribe(types, listener)` | 取消订阅函数 | [接收原生会话事件](03-events.md) |
 | `send(text)` | `Promise<void>` | 提交新的玩家输入 |
 | `setDraft(text)` | `Promise<SetDraftResult>` | 替换平台输入框当前草稿 |
 
-连接建立和重连时由 SDK 查询最近一轮校准状态，连接断开或等待校准时为 `unknown`。受理执行后为 `generating`，匹配的终态结算后回到 `idle`。作者只需读取 `status`。`capabilities.characterSprites` 表示关联叙事预设的 `characterSprite` 节点启用；世界素材数量不参与判断。切换或编辑预设时平台会更新该值。`actionSuggestions` 读取会话配置。本轮实际产生的数据见 `run.capabilities` 或[能力输出 Hook](07-components.md)。
+连接建立和重连时由 SDK 查询最近一轮校准状态，连接断开或等待校准时为 `unknown`。受理执行后为 `generating`，匹配的终态结算后回到 `idle`。作者只需读取 `status`。`actionSuggestions` 读取会话配置。本轮实际产生的数据见 `run.capabilities` 或[能力输出 Hook](07-components.md)。
 
 ## 读取轮次
 
@@ -56,10 +56,9 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 | --- | --- | --- |
 | `stateUpdate` | `updates` 按行保留成功和失败记录 | `no_updates`、`success`、`partial_success`、`invalid_updates`、`invalid_tag`、`processing_error` |
 | `actionSuggestions` | `items` 保存有效建议文本 | `no_suggestions`、`success`、`partial_success`、`invalid_tag`、`invalid_json`、`invalid_suggestions`、`processing_error` |
-| `characterSprite` | `items` 保存这一条助手消息的立绘及其资源引用 | `success`、`partial_success`、`invalid_items`、`invalid_tag`、`processing_error` |
 | `vn` | 捕获成功时保存 `rawXml`，可传给官方 VisualNovel 的 xml 属性 | `success`、`invalid_tag`、`processing_error` |
 
-前三种结果均可带 `errors`，每项有 `errorCode`，立绘诊断还可带 `line`。状态更新成功行有 `status: 'success'`、`path`、`value` 和可选的 `reason`。失败行的 status 为 `invalid_json`、`invalid_update`、`invalid_path`、`invalid_value` 或 `processing_error`，可按行读取已有的 `errorCode`、`statePath`、`rulePath` 等诊断。
+状态更新和行动建议均可带 `errors`，每项有 `errorCode`。状态更新成功行有 `status: 'success'`、`path`、`value` 和可选的 `reason`。失败行的 status 为 `invalid_json`、`invalid_update`、`invalid_path`、`invalid_value` 或 `processing_error`，可按行读取已有的 `errorCode`、`statePath`、`rulePath` 等诊断。
 
 `RunUsage.knownUsage` 汇总 inputTokens、outputTokens、totalTokens、cacheReadTokens、cacheWriteTokens。`recordedRequestCount` 是已记录请求数，`unknownUsageRequestCount` 是其中用量未知的请求数。
 

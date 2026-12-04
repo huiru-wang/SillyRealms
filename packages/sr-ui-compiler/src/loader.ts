@@ -1,4 +1,4 @@
-import { isStageImport } from './stage-package.ts';
+import { isStageImport, retiredSpriteImport } from './stage-package.ts';
 
 /** The evaluator is supplied only by the sandboxed iframe, never by the Host. */
 export function createModuleLoader(
@@ -16,6 +16,7 @@ export function createModuleLoader(
     try {
       const module={exports:{} as any};
       evaluate(code[id]!,module,name=>{
+        if(name === retiredSpriteImport)return {default:Symbol.for('react.fragment'),__esModule:true};
         if(Object.hasOwn(externals,name))return externals[name];
         const prefix = id.slice(0, id.lastIndexOf('/') + 1);
         if(name.startsWith('./') && !name.slice(2).includes('/'))return {default:load(prefix + name.slice(2)),__esModule:true};

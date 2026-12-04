@@ -4,7 +4,6 @@ import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import { builtinPresets } from './default.js';
-import { capabilityEnabled } from './postprocess.js';
 import { loadInitialData, resourceError } from '../../infrastructure/initial-data/catalog.js';
 import { PresetRepository, type StoredPreset } from './repository.js';
 import { presetDocumentSchema, type PresetDocument, presetValueSchema } from './schema.js';
@@ -15,7 +14,7 @@ export { postprocessNodeIds } from './schema.js';
 export type { NarrativePresetConfig, PresetNode } from './schema.js';
 export type { PresetDocument } from './schema.js';
 export { capabilityEnabled } from './postprocess.js';
-export type PresetReader = Pick<PresetService, 'get' | 'require' | 'list' | 'listPage' | 'getDefault' | 'characterSpritesEnabled'>;
+export type PresetReader = Pick<PresetService, 'get' | 'require' | 'list' | 'listPage' | 'getDefault'>;
 
 const presetType = z.enum(['narrative', 'reply_assist']);
 const patchSchema = z.object({
@@ -72,6 +71,7 @@ export class PresetService {
   ensureBuiltins(): string {
     const legacy = this.#repository.firstLegacyPresetId();
     if (legacy) throw new Error('预设 ' + legacy + ' 的配置版本不受支持，当前需要 schemaVersion 5。');
+    this.#repository.removeRetiredSpriteNodes(this.#templates.get('sr-default-preset')?.value.description ?? null);
     for (const [id, { file, value }] of this.#templates) {
       try {
         this.installDocument(value, id);
@@ -107,11 +107,6 @@ export class PresetService {
   get(id: string): Preset | null {
     const value = this.#repository.get(id);
     return value ? toPreset(value) : null;
-  }
-
-  characterSpritesEnabled(id: string): boolean {
-    const { config } = this.require(id, 'narrative');
-    return capabilityEnabled(config, 'characterSprite');
   }
 
   require<T extends Preset['type']>(id: string, expectedType: T): Extract<Preset, { type: T }>;

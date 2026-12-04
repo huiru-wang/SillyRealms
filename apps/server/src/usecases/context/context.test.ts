@@ -149,9 +149,9 @@ describe('compiled context composition', () => {
     const full = await evaluate(snapshot.historyEntries, '');
     const trimmed = await evaluate(snapshot.historyEntries.slice(1), '');
     expect(full.messages[0]!.content).toBe('角色=' + value + '；预设=' + value);
-    expect(full.messages.at(-2)!.content).toBe('建议=' + value + '。');
+    expect(full.messages.at(-1)!.content).toBe('建议=' + value + '。');
     expect(trimmed.messages[0]!.content).toBe(full.messages[0]!.content);
-    expect(trimmed.messages.at(-2)!.content).toBe(full.messages.at(-2)!.content);
+    expect(trimmed.messages.at(-1)!.content).toBe(full.messages.at(-1)!.content);
     expect(ordinaryMessages(trimmed).at(-1)!.content).toBe(token);
     expect(trimmed.allowedStateUpdateRoots).toEqual(['coins']);
     const next = selectCapturedMaterials();
@@ -200,7 +200,7 @@ describe('compiled context composition', () => {
     expect(compiled.context).toEqual({
       apiModelConfigId: 'model', contextWindowTokens: model.contextWindow,
       contextComposition: {
-        systemBytes: bytes('规则角色') + compiled.messages.slice(-3).reduce((size, item) => size + bytes(item.content), 0) + 5 * 16,
+        systemBytes: bytes('规则角色') + compiled.messages.slice(-2).reduce((size, item) => size + bytes(item.content), 0) + 4 * 16,
         summaryBytes: bytes('摘要') + 16,
         historyBytes: bytes(withEmptyModelNotes('历史🙂') + '问题：输入') + 16,
       },
@@ -360,7 +360,6 @@ describe('core narrative compilation', () => {
     expect(compiled.diagnostics.nodes.find(node => node.id === 'actionSuggestions')).toMatchObject({
       source: 'preset', included: true, messageIndexes: [7],
     });
-    expect(compiled.diagnostics.nodes.at(-1)).toMatchObject({ id: 'characterSprite', source: 'preset', messageIndexes: [8] });
     expect(compiled.diagnostics.messageCount).toBe(compiled.messages.length);
     expect(JSON.stringify(compiled.diagnostics)).not.toMatch(/Past input|Past answer|A custom example|Current input/);
 
@@ -368,8 +367,10 @@ describe('core narrative compilation', () => {
 
   it('preserves saved capability and custom node order, with history notes confined to native history', async () => {
     const config = services.presets.getDefault().config;
-    const sprite = config.nodes.splice(config.nodes.findIndex(node => node.id === 'characterSprite'), 1)[0]!;
-    config.nodes.splice(config.nodes.findIndex(node => node.id === 'stateUpdate'), 0, sprite);
+    const vn = config.nodes.splice(config.nodes.findIndex(node => node.id === 'vn'), 1)[0]!;
+    if (vn.kind !== 'postprocess') throw new Error('Expected VN node');
+    vn.enabled = true;
+    config.nodes.splice(config.nodes.findIndex(node => node.id === 'stateUpdate'), 0, vn);
     for (const node of config.nodes) if (node.kind === 'postprocess') node.prompt = node.name;
     const custom = { id: 'tail', name: 'Tail', kind: 'custom', role: 'system', enabled: true, prompt: '末尾' } as const;
     config.nodes.splice(config.nodes.findIndex(node => node.id === 'actionSuggestions'), 0, { ...custom, id: 'middle', prompt: '中间' });
@@ -378,7 +379,7 @@ describe('core narrative compilation', () => {
     append('prior', 'assistant', 'Earlier story');
     const compiled = await compileNarrativeContext(capture(), model);
     expect(compiled.messages.slice(-5).map(({ role, content }) => [role, content])).toEqual(
-      ['角色立绘', '状态更新', '中间', '行动建议', '末尾'].map(content => ['system', content]));
+      [vn.name, '状态更新', '中间', '行动建议', '末尾'].map(content => ['system', content]));
     expect(compiled.messages.find(message => message.role === 'assistant')?.content).toBe(withEmptyModelNotes('Earlier story'));
     expect(compiled.diagnostics.nodes.map(node => node.id)).toEqual(config.nodes.map(node => node.id));
     expect(compiled.allowedStateUpdateRoots).toEqual([]);
@@ -430,7 +431,7 @@ describe('core narrative compilation', () => {
     snapshot.preset.config.contextStrategy.strategy = 'sliding_window';
     const sliding = await compileNarrativeContext(snapshot, model);
     expect(sliding.messages).toEqual(rolling.messages);
-    expect(sliding.messages).toHaveLength(18);
+    expect(sliding.messages).toHaveLength(17);
     snapshot.preset.config.contextStrategy.maxContextTokens = sliding.estimatedInputTokens - 1;
     const over = await compileNarrativeContext(snapshot, model);
     expect(over.estimatedInputTokens).toBeGreaterThan(over.inputBudget);
@@ -446,11 +447,10 @@ describe('core narrative compilation', () => {
     append('prior', 'assistant', 'Earlier visible story');
     services.sessions.setRunState('session', 'run-prior', [{ id: 'coins', value: 5 }]);
     const snapshot = capture(), compiled = await compileNarrativeContext(snapshot, model);
-    const [state, actions, sprites] = compiled.messages.slice(-3);
+    const [state, actions] = compiled.messages.slice(-2);
     expect(compiled.allowedStateUpdateRoots).toEqual(['coins']);
     expect(state).toMatchObject({ role: 'system', content: 'Balance for Traveler: 5 coins' });
     expect(actions?.content).toContain('<action_suggestions>');
-    expect(sprites?.content).toContain('<character_sprite>');
     expect(compiled.messages.some(message => message.content.includes('Traveler prompt'))).toBe(true);
     expect(compiled.messages.map(message => message.content).join('\n')).not.toContain(preset.config.contextStrategy.summaryPrompt);
     expect(compiled.estimatedInputTokens).toBe(estimateInputTokens(compiled.messages));
@@ -760,30 +760,11 @@ describe('character sprite context', () => {
   it('captures the entire directory independently of character load and renders only selection metadata', async () => {
     spritesWorld(); append('prior', 'assistant', 'Earlier scene');
     const snapshot = capture(), compiled = await compileNarrativeContext(snapshot, model);
-    expect(compiled.characterSpriteCatalog).toHaveLength(2);
-    expect(compiled.characterSpriteCatalog[0]).toMatchObject({ characterId: 'alice', asset: 'https://example.com/default.png' });
     const alice = snapshot.materials.data.characters.find(c => c.id === 'alice')!;
     expect(alice).not.toHaveProperty('sprites');
     expect(snapshot.materials.resources).toEqual([{ id: 'default', type: 'sprite', characterId: 'alice', prompt: 'calm sprite description' }, { id: 'smile', type: 'sprite', characterId: 'alice', prompt: 'smiling sprite description' }]);
     expect(alice).not.toHaveProperty('prompt');
-    expect(compiled.messages.at(-1)?.content).toBe('输出完整立绘快照。');
-    expect(compiled.messages.find(item => item.role === 'assistant')?.content).toContain('<character_sprite></character_sprite>');
     expect(compiled.estimatedInputTokens).toBe(estimateInputTokens(compiled.messages));
-  });
-
-  it.each(['disabled', 'missing', 'no_sprites'] as const)('keeps sprite prompt ordering independent of catalog and history availability when %s', async condition => {
-    if (condition !== 'no_sprites') spritesWorld();
-    const config = services.presets.require('preset').config;
-    if (condition === 'disabled') promptNode(config.nodes, 'characterSprite').enabled = false;
-    if (condition === 'missing') config.nodes = config.nodes.filter(node => node.id !== 'characterSprite');
-    promptNode(config.nodes, 'main').prompt = 'Sprites=<%- resources.find(s => s.id === "default")?.prompt %>';
-    services.presets.update('preset', { config });
-    append('prior', 'assistant', 'Earlier scene');
-    const snapshot = capture(), compiled = await compileNarrativeContext(snapshot, model);
-    expect(compiled.messages[0]?.content).toBe('Sprites=' + (condition === 'no_sprites' ? '' : 'calm sprite description'));
-    expect(compiled.messages.some(item => item.content === '输出完整立绘快照。')).toBe(condition === 'no_sprites');
-    expect(compiled.messages.find(item => item.role === 'assistant')?.content).not.toContain('<character_sprite>');
-    expect(compiled.characterSpriteCatalog).toHaveLength(condition === 'no_sprites' ? 0 : 2);
   });
 
   it('disables state and actions in both current instructions and historical notes without changing active roots', async () => {

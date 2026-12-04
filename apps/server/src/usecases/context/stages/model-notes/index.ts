@@ -1,6 +1,5 @@
 import { actionSuggestionNotes } from './action-suggestions.js';
 import { stateUpdateNotes } from './state-update.js';
-import { characterSpriteNotes, type SpriteReference } from './character-sprite.js';
 import type { ContextCapabilities } from '../../capabilities.js';
 import { record } from './serialization.js';
 import type { NoteEntry, ModelNote, ModelNotes, ModelNoteSource } from './types.js';
@@ -35,11 +34,10 @@ export function recentAssistants(entries: readonly NoteEntry[]) {
   }).slice(-2);
 }
 
-export function buildNarrativeNotes(entries: readonly NoteEntry[], capabilities: Pick<ContextCapabilities, 'stateUpdateNotes' | 'actionSuggestions' | 'characterSprite'>, catalog: readonly SpriteReference[]): ModelNotes {
+export function buildNarrativeNotes(entries: readonly NoteEntry[], capabilities: Pick<ContextCapabilities, 'stateUpdateNotes' | 'actionSuggestions'>): ModelNotes {
   return buildModelNotes(recentAssistants(entries), [
     ...(capabilities.stateUpdateNotes ? [stateUpdateNotes] : []),
     ...(capabilities.actionSuggestions ? [actionSuggestionNotes] : []),
-    ...(capabilities.characterSprite ? [characterSpriteNotes(catalog)] : []),
   ]);
 }
 

@@ -1,4 +1,4 @@
-import {isStageImport} from './stage-package.ts';
+import {isStageImport, retiredSpriteImport} from './stage-package.ts';
 import {parse} from '@babel/parser';
 export type ComponentSource={id:string;component:string};
 export const externalModules=new Set(['react','react-dom/client','react/jsx-runtime','@sillyrealms/sdk']);
@@ -13,8 +13,9 @@ export function inspectModule(source:string, ids:ReadonlySet<string>=new Set()):
     if(node.type==='ImportDeclaration'){
       const name=node.source.value;
       if(externalModules.has(name))continue;
-      if(!isStageImport(name) && (!name.startsWith('./')||name.slice(2).includes('/')||!ids.has(name.slice(2))))throw Error('不支持的依赖：'+name);
+      if(name!==retiredSpriteImport && !isStageImport(name) && (!name.startsWith('./')||name.slice(2).includes('/')||!ids.has(name.slice(2))))throw Error('不支持的依赖：'+name);
       if(node.specifiers.length!==1||node.specifiers[0]?.type!=='ImportDefaultSpecifier')throw Error('内部组件只支持默认导入：'+name);
+      if(name===retiredSpriteImport)continue;
       dependencies.push(isStageImport(name) ? name : name.slice(2));
     }
   }

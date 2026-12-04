@@ -21,10 +21,10 @@ export default function WorldTitle() {
 | `useSRStateAPI` | — | 批量查询和更新 |
 | `useSRSession` | — | 会话状态、轮次、订阅、发送、草稿 |
 | `useSRComposerButtons`、`useSRJumpToLatest` | — | 向本 frame 的平台输入区登记胶囊及回到最新的回调 |
-| `useSRActionSuggestions`、`useSRCharacterSprites` | — | 最新行动建议和立绘 |
+| `useSRActionSuggestions` | — | 最新行动建议 |
 | `SR.MessageBody` | — | 使用世界卡消息规则渲染正文 |
 
-预览只注入表中列出的只读接口。会话中，Host 维护 SSE 连接，组件通过 SDK 查询和订阅，在自己的 React 状态中组织内容。平台在 iframe 内挂载输入框，在 iframe 外挂载会话顶栏。作者可以组合阅读区、选项、立绘或状态栏。[运行时架构](../runtime/web-runtime.md)
+预览只注入表中列出的只读接口。会话中，Host 维护 SSE 连接，组件通过 SDK 查询和订阅，在自己的 React 状态中组织内容。平台在 iframe 内挂载输入框，在 iframe 外挂载会话顶栏。作者可以组合阅读区、选项或状态栏。[运行时架构](../runtime/web-runtime.md)
 
 ## 模块如何引用
 

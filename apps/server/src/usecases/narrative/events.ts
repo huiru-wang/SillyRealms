@@ -1,5 +1,5 @@
 import type { StateEvent } from '../../modules/state/service.js';
-import type { CharacterSpriteOutput, NarrativeStopReason, RunUsage } from '../../modules/sessions/service.js';
+import type { NarrativeStopReason, RunUsage } from '../../modules/sessions/service.js';
 import type {
   ModelDelta, ModelFinishReason, ModelSnapshot,
 } from '../../infrastructure/model/client.js';
@@ -46,12 +46,8 @@ export type ActionSuggestionsCreated = {
   event: 'action_suggestions.created';
   data: { sessionId: string; runId: string; messageId: string; items: string[] };
 };
-export type CharacterSpriteChangedEvent = {
-  event: 'character_sprite.changed';
-  data: { sessionId: string; runId: string; messageId: string; items: CharacterSpriteOutput['items'] };
-};
 export type NarrativeSettlement = {
-  notifications: (StateEvent | ActionSuggestionsCreated | CharacterSpriteChangedEvent | {
+  notifications: (StateEvent | ActionSuggestionsCreated | {
     event: 'session.context_activation.updated'; data: { sessionId: string; runId: string; assistantEntryId: string };
   })[];
   usage: Extract<NarrativeEvent, { event: 'run.usage' }>;

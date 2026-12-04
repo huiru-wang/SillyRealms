@@ -12,7 +12,7 @@ import type { WorldService } from '../../../../modules/worlds/service.js';
 export type ContextSources = {
   settings: Pick<SettingsReader, 'getOptional'>;
   sessions: Pick<SessionService, 'require' | 'getContextAttempt'>;
-  worlds: Pick<WorldService, 'require' | 'getCharacterSpriteCatalog'>;
+  worlds: Pick<WorldService, 'require'>;
   presets: Pick<PresetService, 'require'>;
   models: Pick<ModelService, 'require'>;
   state: Pick<StateService, 'getViews' | 'evaluateWhen'>;
@@ -27,13 +27,12 @@ export function captureContextSources(services: ContextSources, sessionId: strin
   const runConfig = attempt?.config;
   const world = services.worlds.require(session.worldId);
   const preset = services.presets.require(runConfig?.presetId ?? session.runtimeConfig.narrativePresetId, 'narrative');
-  const characterSpriteCatalog = services.worlds.getCharacterSpriteCatalog(session.worldId).items;
   const modelId = requireNarrativeModelId(runConfig?.modelConfigId ?? session.runtimeConfig.apiModelConfigId ?? preset.apiModelConfigId);
   const modelConfig = services.models.require(modelId);
   const views = services.state.getViews({
     worldId: session.worldId, sessionId: session.id,
   });
-  const captured = structuredClone({ locale, session, world, preset, modelConfig, characterSpriteCatalog });
+  const captured = structuredClone({ locale, session, world, preset, modelConfig });
   if (runConfig) captured.preset.config.contextStrategy = runConfig.contextStrategy;
   const modelLimits = runConfig?.contextWindow && runConfig.modelMaxTokens
     ? { contextWindow: runConfig.contextWindow, maxTokens: runConfig.modelMaxTokens } : null;

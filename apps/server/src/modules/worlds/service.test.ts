@@ -51,17 +51,6 @@ describe('world definitions and tags', () => {
       { id: 'bob', name: 'Bob' },
     ], resources: [...sprites, { type: 'sprite' as const, characterId: 'bob', id: 'bob-serious', asset: 'https://images.example/bob.webp', prompt: '严肃' }] });
     expect(worlds.require(original.id).characters).toEqual(original.characters);
-    expect(worlds.getCharacterSpriteCatalog(original.id)).toEqual({
-      worldId: original.id,
-      items: [
-        { characterId: 'alice', characterName: 'Alice', spriteId: 'smile', description: '微笑', asset: sprites[0]!.asset },
-        { characterId: 'alice', characterName: 'Alice', spriteId: 'default', description: '平静', asset: sprites[1]!.asset },
-        { characterId: 'bob', characterName: 'Bob', spriteId: 'bob-serious', description: '严肃', asset: 'https://images.example/bob.webp' },
-      ],
-    });
-    const empty = worlds.create({ ...content(), id: 'empty-world' });
-    expect(worlds.getCharacterSpriteCatalog(empty.id)).toEqual({ worldId: empty.id, items: [] });
-    expect(() => worlds.getCharacterSpriteCatalog('missing')).toThrow('WORLD_NOT_FOUND');
     expect(() => worlds.update(original.id, { characters: [
       { id: 'traveler', name: 'Traveler', user_selectable: true, sprites: [{ ...sprites[0] }] },
     ] })).toThrow('INVALID_WORLD_CARD');

@@ -24,10 +24,10 @@ export function summaryMessage(content: string): RenderedMessage {
 
 export async function renderContext(snapshot: ContextSnapshot, materials: NarrativeMaterials, signal?: AbortSignal) {
   const config = snapshot.preset.config;
-  const capabilities = resolveContextCapabilities(config, snapshot.state, snapshot.characterSpriteCatalog);
+  const capabilities = resolveContextCapabilities(config, snapshot.state);
   const texts = await renderPresetPrompts(config.nodes, materials,
     { input: snapshot.inputText, hasUserInput: snapshot.inputEntryId !== null }, signal);
-  const notes = buildNarrativeNotes(snapshot.historyEntries, capabilities, snapshot.characterSpriteCatalog);
+  const notes = buildNarrativeNotes(snapshot.historyEntries, capabilities);
   const owners = new Map(snapshot.historyEntries.map(entry => [entry.id, entry.runId]));
   const nodes = new Map<string, RenderedNode>();
   for (const node of config.nodes) {

@@ -13,8 +13,6 @@ export type WriteResult = {
   statePath?: string;
   rulePath?: string;
 };
-export type Position = 'left' | 'center' | 'right' | 'top' | 'topleft' | 'topright' | 'truecenter';
-export type Sprite = { position: Position; characterId: string; spriteId: string; asset: string };
 export type ReadStatus = { loading: boolean; error: Error | null };
 export type AssetSource = 'world' | 'stage';
 export type StopReason =
@@ -97,11 +95,7 @@ export type RunCapabilities = {
     items: readonly string[];
     errors?: readonly Diagnostic[];
   };
-  characterSprite?: {
-    status: 'success' | 'partial_success' | 'invalid_items' | 'invalid_tag' | 'processing_error';
-    items: readonly Sprite[];
-    errors?: readonly (Diagnostic & { line?: number })[];
-  };
+
 };
 export type Run = {
   id: string;
@@ -140,8 +134,6 @@ export type WorldView = {
 
 export type SessionStatus = 'unknown' | 'idle' | 'generating';
 export type SessionCapabilities = {
-  /** Whether the bound narrative preset enables its characterSprite node. */
-  readonly characterSprites: boolean;
   readonly actionSuggestions: boolean;
 };
 export type SetDraftResult =
@@ -210,7 +202,6 @@ export type SessionEventData = {
   'message.deleted': SourceMessage & { assistantEntryId: string; tipEntryId: string | null };
   'state.changed': { scope: Scope; path: string; value: Value };
   'action_suggestions.created': SourceMessage & { items: readonly string[] };
-  'character_sprite.changed': SourceMessage & { items: readonly Sprite[] };
   'reply_assist.delta': Assist & { delta: { content: string } };
   'reply_assist.completed': Assist & { snapshot: { content: string } };
   'reply_assist.stopped': Assist & { snapshot: { content: string }; stop_reason: string };

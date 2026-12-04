@@ -188,12 +188,6 @@ export function createSessionRoutes({ events, sessions, worlds, createSession, c
     return success(c, { id });
   });
 
-  routes.get('/:id/entries/:entryId/character-sprites', async c => {
-    const id = c.req.param('id'), messageId = c.req.param('entryId');
-    await access(id, c.req.raw);
-    return success(c, { sessionId: id, messageId, result: sessions.getMessageCharacterSprites(id, messageId) });
-  });
-
   routes.get('/:id/context-activation', async c => {
     const sessionId = c.req.param('id');
     await access(sessionId, c.req.raw);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {sessionOperations} from '../src/stage-host/commands.ts';
 import {SessionRuntime} from '../../../packages/sr-sdk/src/stage/runtime.ts';
-const flags={characterSprites:true,actionSuggestions:true};
+const flags={actionSuggestions:true};
 const signal=new AbortController().signal;
 test('bound proxy sends v15 identities, scopes, pagination and rejects unbound targets',async()=>{
   const calls=[];

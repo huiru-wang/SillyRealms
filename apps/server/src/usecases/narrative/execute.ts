@@ -2,7 +2,6 @@ import { AppError } from '../../errors.js';
 import type { ModelFinishReason, ModelSnapshot } from '../../infrastructure/model/client.js';
 import { processNarrativeOutput } from './postprocess/processor.js';
 import type { ContextActivation, RequestMetrics } from '../../modules/sessions/service.js';
-import type { CharacterSpriteCatalogItem } from '../../modules/worlds/service.js';
 import type { NarrativeEvent, NarrativeSettlement, NarrativeStopReason, RunEventFields } from './events.js';
 import type { NarrativeDependencies, NarrativeExecution } from './types.js';
 import { assertRunning, callModel, cancellationReason, copySnapshot, failureReason, hasPublicOutput } from './model-call.js';
@@ -18,7 +17,6 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
   let finishReason: ModelFinishReason | undefined, stopReason: NarrativeStopReason | undefined;
   let parentId = acceptedTipEntryId ?? userEntryId;
   let rawContent = '', allowedStateUpdateRoots: string[] = [];
-  let characterSpriteCatalog: readonly CharacterSpriteCatalogItem[] = [];
   const fields = (): RunEventFields => ({ runId, assistantEntryId, sessionId, provider, model, timestamp: Date.now() });
   const publish = (event: NarrativeEvent) => {
     try { events.publish(sessionId, event); } catch { /* Delivery is independent of storage. */ }
@@ -41,7 +39,6 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
     if (context.ok) {
       const compiled = context.request, selected = compiled.model;
       allowedStateUpdateRoots = compiled.allowedStateUpdateRoots;
-      characterSpriteCatalog = compiled.characterSpriteCatalog;
       const apiKey = await getApiKey(compiled.credentialRef);
       assertRunning(signal);
       const result = await callModel(modelClient, selected, compiled.messages, {
@@ -85,7 +82,7 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
       if (reply && !stopReason) {
         log('postprocess.started', { messageId: assistantEntryId, allowedRoots: allowedStateUpdateRoots });
         processed = processNarrativeOutput(rawContent, dependencies.state, {
-          sessionId, runId, allowedRoots: allowedStateUpdateRoots, characterSpriteCatalog,
+          sessionId, runId, allowedRoots: allowedStateUpdateRoots,
         }, (event, data) => log(event, { messageId: assistantEntryId, ...data }));
       }
       const saved = sessions.settleRun(sessionId, runId, assistantEntryId, stopReason ?? null,
@@ -109,15 +106,11 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
   if (processed) {
     const { change, output } = processed;
     const suggestions = output.actionSuggestions.items;
-    const sprites = output.characterSprite;
-    const applySprites = sprites?.status === 'success' || sprites?.status === 'partial_success';
     if (change) notifications.push(change);
     if (suggestions.length) notifications.push({ event: 'action_suggestions.created',
       data: { sessionId, runId, messageId: assistantEntryId, items: suggestions } });
-    if (applySprites) notifications.push({ event: 'character_sprite.changed',
-      data: { sessionId, runId, messageId: assistantEntryId, items: sprites.items } });
     log('postprocess.completed', { messageId: assistantEntryId, persisted: true, stateChanged: change !== null,
-      suggestionCount: suggestions.length, ...(applySprites && { characterSpriteCount: sprites.items.length }) });
+      suggestionCount: suggestions.length });
   }
   if (saved.activationSaved) notifications.push({ event: 'session.context_activation.updated', data: { sessionId, runId, assistantEntryId } });
   const usageEvent: NarrativeSettlement['usage'] = { event: 'run.usage', data: { ...fields(), usage: saved.usage } };

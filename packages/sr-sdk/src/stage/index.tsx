@@ -8,7 +8,6 @@ export {
   useSRStateAPI,
   useSRComposerButtons,
   useSRJumpToLatest,
-  useSRCharacterSprites,
   useSRActionSuggestions,
 } from './context.js';
 export type { MessageComponentProps } from '../story-types.js';
@@ -17,7 +16,6 @@ export type {
   AssetSource,
   Field,
   Message,
-  Position,
   ReadOptions,
   ReadStatus,
   Run,
@@ -31,7 +29,6 @@ export type {
   SessionStatus,
   SessionView,
   SetDraftResult,
-  Sprite,
   StageEvent,
   StopReason,
   Target,

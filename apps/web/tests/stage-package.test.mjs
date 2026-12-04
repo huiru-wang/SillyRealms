@@ -21,11 +21,28 @@ test('installed stage resolves its own components when the world uses the same l
   const load = createModuleLoader(code, {}, {react:React,'@sillyrealms/sdk':{}},
     (source,module,require) => Function('module','exports','require',source)(module,module.exports,require));
   const root = load(defaultStage)();
-  const [pane, sprites] = React.Children.toArray(root.props.children);
+  const children = React.Children.toArray(root.props.children);
+  assert.equal(children.length, 1);
+  const [pane] = children;
   const [story, actions] = React.Children.toArray(pane.props.children);
   assert.equal(story.type, load('Custom'));
   assert.notEqual(story.type, load('WorldStory'));
   assert.equal(actions.type, load(stagePackage + '/ActionSuggestions'));
-  assert.equal(sprites.type, load(stagePackage + '/CharacterSprites'));
   assert.throws(() => inspectModule("import X from 'sillyrealms/stage-components/StatePanel';export default X"));
+});
+
+test('an installed stage with the retired default import still renders its other children', () => {
+  const path = stagePackage + '/CharacterSprites';
+  const source = `import React from 'react';import Slot from '${path}';export default function Stage(){return <main><p>Story</p><Slot/></main>}`;
+  assert.ok(!stageExports.includes('CharacterSprites'));
+  assert.deepEqual(inspectModule(source), []);
+  const code = ts.transpileModule(source, {fileName:'Stage.tsx', compilerOptions:{
+    jsx:ts.JsxEmit.React, module:ts.ModuleKind.CommonJS, esModuleInterop:true,
+  }}).outputText;
+  const stage = createModuleLoader({Stage:code}, {}, {react:React}, (source,module,require) =>
+    Function('module','exports','require',source)(module,module.exports,require))('Stage')();
+  const [body, slot] = React.Children.toArray(stage.props.children);
+  assert.equal(body.props.children, 'Story');
+  assert.equal(slot.type, React.Fragment);
+  assert.equal(React.Children.count(slot.props.children), 0);
 });

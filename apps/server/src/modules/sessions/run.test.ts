@@ -6,7 +6,7 @@ describe('v15 run storage', () => {
   it('preserves missing capabilities and isolates malformed results', () => {
     expect(decodeCapabilities('{}')).toEqual({});
     const suggestions = { status: 'success', items: ['Continue'] };
-    expect(decodeCapabilities(JSON.stringify({ stateUpdate: null, actionSuggestions: suggestions }))).toEqual({
+    expect(decodeCapabilities(JSON.stringify({ stateUpdate: null, actionSuggestions: suggestions, characterSprite: { status: "success", items: [] } }))).toEqual({
       stateUpdate: { status: 'processing_error', updates: [], errors: [{errorCode:'STATE_UPDATE_STORED_RESULT_INVALID'}] },
       actionSuggestions: suggestions,
     });

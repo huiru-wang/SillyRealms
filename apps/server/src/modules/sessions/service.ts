@@ -23,9 +23,7 @@ export { createSessionSchema, sessionGroupPosition } from './schema.js';
 export type {
   NarrativeOutput, StateUpdateOutput, ActionSuggestionsOutput,
   StateUpdateStatus, StateUpdateItem, ActionSuggestionsStatus,
-  CharacterSpritePosition, CharacterSpriteItem, CharacterSpriteOutput, CharacterSpriteStatus,
 } from './output.js';
-export { parseCharacterSpriteItem, readCharacterSpriteOutput } from './output.js';
 
 type Dependencies = { worlds: WorldReader; presets: PresetReader; models: ModelReader; cache: RuntimeCache };
 
@@ -134,7 +132,6 @@ export class SessionService {
 
   capabilitiesFor({ runtimeConfig }: Session) {
     return {
-      characterSprites: this.#dependencies.presets.characterSpritesEnabled(runtimeConfig.narrativePresetId),
       actionSuggestions: runtimeConfig.actionSuggestions,
     };
   }
@@ -169,15 +166,6 @@ export class SessionService {
   getEntry(sessionId: string, entryId: string): SessionEntry | null {
     const entry = this.#repository.getEntry(identifier.parse(sessionId), identifier.parse(entryId));
     return entry ? toSessionEntry(entry) : null;
-  }
-
-  /** Reads only this message's result; missing/error output never inherits another message. */
-  getMessageCharacterSprites(sessionId: string, entryId: string) {
-    this.require(sessionId);
-    const entry = this.#requireEntry(sessionId, entryId);
-    if (entry.type !== 'message') throw new AppError('INVALID_REQUEST', '立绘结果只能查询消息条目');
-    if (entry.role !== 'assistant') return null;
-    return this.#repository.assistantCapabilities(sessionId, [entryId]).get(entryId)?.characterSprite ?? null;
   }
 
   getContextActivation(sessionId: string) {

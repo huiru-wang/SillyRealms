@@ -4,9 +4,9 @@
 
 Server 在现有会话上提供按预设整理上下文、可选一次摘要调用、一次正文调用、正文/公开 reasoning/工具请求增量和显式停止。用户受理时先保存；助手完整或部分公开内容在正常结束、失败或停止时独立结算。用户、成功摘要及助手各自保存，不使用跨模型调用的整体事务。SSE 只使用 Server 自有契约，外部仅发布一次 run 总 usage，异常终态仅使用 stop_reason。
 
-现有 Web 运行页的实现见 [运行接入](web-runtime.md)。前端直接消费 Run 查询与原生会话事件。Server 处理正文尾部的状态 JSONL、行动建议数组和独立角色立绘 JSONL 快照；执行状态保存在 runs，独占启动时收尾遗留活动轮。SSE 传递实时输出。
+现有 Web 运行页的实现见 [运行接入](web-runtime.md)。前端直接消费 Run 查询与原生会话事件。Server 处理正文尾部的状态 JSONL、行动建议数组和 VN 演出块；执行状态保存在 runs，独占启动时收尾遗留活动轮。SSE 传递实时输出。
 
-会话创建由独立 create-session 用例完成开局选择、{{user.name}} 替换、session/run 初始状态和首条 assistant 消息的一次事务保存，只发 session.created。首条消息是普通 run 分组的一部分，不分类；其正文参与后续历史，新轮受理时复制开场轮的状态。服务端按应用开局覆盖后的 run 快照逐根写入 Run.capabilities.stateUpdate.updates，每行保存成功状态、根路径及完整值。有更新时状态为 success，空快照为 no_updates。行动建议保存为 no_suggestions 和空数组，模型请求计数为零。开局不自动创建持久立绘结果。
+会话创建由独立 create-session 用例完成开局选择、{{user.name}} 替换、session/run 初始状态和首条 assistant 消息的一次事务保存，只发 session.created。首条消息是普通 run 分组的一部分，不分类；其正文参与后续历史，新轮受理时复制开场轮的状态。服务端按应用开局覆盖后的 run 快照逐根写入 Run.capabilities.stateUpdate.updates，每行保存成功状态、根路径及完整值。有更新时状态为 success，空快照为 no_updates。行动建议保存为 no_suggestions 和空数组，模型请求计数为零。
 
 状态 HTTP 通过 POST /state/query 和 POST /state/update 按正文定位目标。叙事后处理只更新已声明轮次根下已有路径，不向模型开放 global/session 写入；公共字段更新的缺失路径忽略语义保持不变。state.changed 保持 `{path,scope,value}` 契约，在成功提交实际变化后发布；run 事件反映最新轮次的有效值。成功结算有净变化时写回本轮完整快照，其余情况保留受理时的快照；内部 getViews/evaluateWhen 服务于叙事上下文。具体写入与读取语义见 [状态接口](server-http.md#状态接口)。调用方通过查询和已提交事件同步有效值。
 
@@ -62,7 +62,7 @@ pi-ai 1.5.0 的 OpenAI 兼容适配器在模型及思考档位默认值之后合
 4. 返回 202 及受理标识、已保存的 userMessage，发布携带同一用户消息的 run.created；客户端可按 HTTP 响应立即展示，SSE 按消息 ID 确认或补偿。后续上下文准备包括激活、渲染、预算判断、可选一次摘要和最终消息顺序检查。context 编排器独立保存成功摘要并回传准备结果、后续父节点和摘要回执；外层取得可用请求后调用正文模型。摘要进度必须在 run.created 后，保存成功后才发布 run.summarized。尚未取得模型配置时 provider/model 为 null。
 5. 模型 content 经流式分离后映射为 run.delta，能力块保持隐藏；公开 reasoning 和工具参数继续独立累积。最终模型快照重新分离，干净 snapshot 权威替换公开内容，不要求与之前 delta 拼接完全一致。没有增量时也可输出最终快照。
 6. 模型结束、错误、输出不完整或停止都进入保存步骤。仅正常 stop、无工具请求且干净正文有效时执行后处理，分别记录能力结果并准备 message 状态候选。助手正文、output、state 和 metrics 同步事务保存；部分助手保存公开内容但不生成 output。parentId 为成功 compaction ID，没有摘要时为 userEntryId；完全没有公开内容时不造空助手。
-7. 同一结算事务写入 Run 终态、主请求计量及能力结果。解锁后依序发布有效状态、建议、立绘、run.usage 和终态。停止原因与 Run.stopReason 完全一致。
+7. 同一结算事务写入 Run 终态、主请求计量及能力结果。解锁后依序发布有效状态、建议、run.usage 和终态。停止原因与 Run.stopReason 完全一致。
 
 同会话同时只允许一轮，冲突返回 RUN_ALREADY_ACTIVE/409，不排队；不同会话独立执行。services.ts 装配的 RuntimeCache 在全应用共享，用户保存前加锁，覆盖摘要、正文、后处理和结算；失败/取消/关闭均释放。会话编辑、删除、手工追加、正文/扩展/计量/结束结果写入返回 SESSION_WRITE_LOCKED/409；session/run 状态写入及该世界任意 run 活跃时的 global 状态写入返回 STATE_WRITE_LOCKED/409，空更新批次和同值也不例外。内部本轮持有者令牌只授权消息、摘要和结束结果落库，不向外部事件订阅者传播。结算完成、通知之前解锁，finally 按对象身份幂等释放，避免覆盖新 run。active Map 仅保留停止/查询所需的执行句柄；读取、SSE、stop 不受写锁影响。不提供多进程锁或可恢复任务存储。
 
@@ -90,11 +90,11 @@ SQLite v25 使用 runs 和 entries。每次发送先预留 assistantEntryId。Ru
 
 叙事每次构建、帮答每次独立试算均把已启用 prompt 交给同一 EJS 渲染器。每次渲染在工作线程中的独立 QuickJS 环境运行；顶层声明按执行顺序共享，每个节点独立收集输出。选中角色、条目的 prompt 在首次读取时用独立环境执行，只能访问身份及三域只读快照，每条在候选内缓存一次。模板同步执行，每次候选共用 1.5 秒执行时限，工作线程有 5 秒终止时限；每个 JS 环境限制为 48 MiB 堆与 512 KiB 栈，候选累计模板输出最多 4 MiB。并发最多占用四个工作线程。失败返回可用的节点或材料位置并结束准备。历史、输入和插值结果按文本处理。预算按最终消息估算。
 
-stateUpdate、actionSuggestions、characterSprite 与自定义节点均按 config.nodes 顺序渲染。各提示词节点按指定角色独立生成消息。运行时按已保存节点的启停状态确定历史旁注与写授权。可见输出协议写在各能力节点的提示词中，空提示词不产生消息；模板编译失败明确报错，无默认回退。默认正文来自发行模板或用户显式恢复默认。main 使用遵守本轮实际构建能力的通用措辞。
+stateUpdate、actionSuggestions、vn 与自定义节点均按 config.nodes 顺序渲染。各提示词节点按指定角色独立生成消息。运行时按已保存节点的启停状态确定历史旁注与写授权。可见输出协议写在各能力节点的提示词中，空提示词不产生消息；模板编译失败明确报错，无默认回退。默认正文来自发行模板或用户显式恢复默认。main 使用遵守本轮实际构建能力的通用措辞。
 
 worldState 位于 context 前，按预设提示词渲染。标准预设默认输出全部 run 记录和可选规则，空域输出 []。每次请求按卡上顺序构建三域记录，缺失快照值时省略 value。启用 stateUpdate 后，模型可更新有当前值的已声明 run 根，与提示词实际展示哪些状态无关。卡中任一域有声明且开启状态更新时，最近两条可见助手消息保留历史更新旁注。关闭或移除更新节点时，写授权为空，模型自行输出的更新仍逐行记录拒写结果。
 
-两类预设从捕获的世界卡构造同一份角色名册。叙事按压缩前恢复的输入、历史、摘要计算 load。角色按 order 排序，同值按卡顺序排列。模型读取整项或 prompt 时才求值该角色正文，同候选复用结果。叙事从 resources 按 type 与 characterId 选择立绘的 id 和 prompt，独立于正文激活和能力启停。叙事在首次异步等待前另行捕获含 asset 的完整素材目录，用于校验实际输出、保存当时资源。历史立绘旁注只随启用的立绘能力及可用素材加载，只发送原消息已结算且与捕获目录的角色、资源 ID 和 asset 完全一致的条目。两个预设的读取示例见[预设创作](../creator/presets-and-models.md)。
+两类预设从捕获的世界卡构造同一份角色名册。叙事按压缩前恢复的输入、历史、摘要计算 load。角色按 order 排序，同值按卡顺序排列。模型读取整项或 prompt 时才求值该角色正文，同候选复用结果。叙事从 resources 按 type 与 characterId 选择立绘的 id 和 prompt，独立于正文激活和能力启停。两个预设的读取示例见[预设创作](../creator/presets-and-models.md)。
 
 ### 资源目录与 VN 原文
 
@@ -120,15 +120,15 @@ worldState 位于 context 前，按预设提示词渲染。标准预设默认输
 
 组装完成且通过预算和模型消息顺序校验后，在主模型调用前写入 `runs.context_checkpoint_json`，例如 `{"firstRunId":"r5","summaryEntryId":null}`。左界包含 r5；右侧自然延伸至下一次读取时已保存的消息。开局或尚未成功构建的 Run 没有 checkpoint。独立构建在助手尾裁空全部历史时，已发布记录中的空左界表示从该 Run 之后恢复。生成停止或供应商报错时，先前发布的记录仍然有效。重新生成清除本轮旧记录，使用当前配置和前驱窗口。历史删除的粒度是尾部连续的完整 Run，存留轮次的 checkpoint 无需回写。
 
-PreparedContext 以 ok 判别，成功返回 request 和独立的 diagnostics，失败返回 failure.code；两种结果都有 parentEntryId 和可选 summary:{entryId,metrics}。parentEntryId 表示捕获的实际 tip 或本次新保存摘要的 ID；空会话或尚未捕获成功时为 null。读取构建使用同一快照，发布前同步复核实际 tip 与尝试身份，无许可的独立摘要构建另复核原文指纹；发生变化返回 TIP_CONFLICT，不写入过期摘要。request 包含 credentialRef 和本轮完整 characterSpriteCatalog，不包含 API key；素材目录与本轮模型输入使用同一捕获版本。本轮摘要与正文的凭据读取在 narrative 闭包内复用，不进入上下文返回值或数据库。
+PreparedContext 以 ok 判别，成功返回 request 和独立的 diagnostics，失败返回 failure.code；两种结果都有 parentEntryId 和可选 summary:{entryId,metrics}。parentEntryId 表示捕获的实际 tip 或本次新保存摘要的 ID；空会话或尚未捕获成功时为 null。读取构建使用同一快照，发布前同步复核实际 tip 与尝试身份，无许可的独立摘要构建另复核原文指纹；发生变化返回 TIP_CONFLICT，不写入过期摘要。request 包含 credentialRef，不包含 API key；素材目录与本轮模型输入使用同一捕获版本。本轮摘要与正文的凭据读取在 narrative 闭包内复用，不进入上下文返回值或数据库。
 
 narrative/index.ts 先排入执行微任务，再同步调用 prepareContext；入口在首次 await 前捕获领域快照及应用语言，后续准备发生在 run.created 之后。内部进度 summary_started 在凭据就绪、摘要实际调用前发出，summary_saved 在成功保存后发出；外层映射到既有 run.summarizing/run.summarized。
 
 ### 条目级模型旁注
 
-model-notes 构建按 entryId 关联的独立内存数据，历史正文始终不变。叙事内置状态更新、行动建议、角色立绘三个独立来源；节点与材料条件同当前 prompt，未启用或无适用材料的来源不附块。其他来源失败独立隔离；立绘 source 内部捕获读取、校验和序列化异常，仍返回完整空标签。
+model-notes 构建按 entryId 关联的独立内存数据，历史正文始终不变。叙事内置状态更新与行动建议两个独立来源；节点与材料条件同当前 prompt，未启用或无适用材料的来源不附块。各来源独立处理。
 
-在本轮已捕获历史中先选择最近两条有可见正文的 assistant，再按 assistantEntryId 批量读取所属 Run 的 capabilities；没有结果不继续向更早消息补足。状态来源只取成功 updates 的 path/value/reason，建议来源只取有效 items；立绘来源只序列化该消息 success/partial_success 的完整有效 items，不注入行状态、错误诊断或原始失败行。渲染时一次性核对来源条件。
+在本轮已捕获历史中先选择最近两条有可见正文的 assistant，再按 assistantEntryId 批量读取所属 Run 的 capabilities；没有结果不继续向更早消息补足。状态来源只取成功 updates 的 path/value/reason，建议来源只取有效 items。渲染时一次性核对来源条件。
 
 | 消费方 | 输入投影 |
 | --- | --- |
@@ -137,9 +137,9 @@ model-notes 构建按 entryId 关联的独立内存数据，历史正文始终�
 | 主模型 | 干净正文及最终保留条目的旁注 |
 | 输入预算 | 实际发送的最终消息，包含旁注 |
 
-渲染阶段为符合条件的 entry 追加旁注；滑窗删除或被摘要覆盖后，旁注随条目移除。每次从干净正文开始，正文与首个数据块间空一行，随后按 state_update → action_suggestions → character_sprite 顺序仅追加启用来源，各块间一个换行。启用来源无有效数据时，状态为零行 JSONL，建议为单行 []；立绘缺失、空数组、失败或损坏均为 `<character_sprite></character_sprite>`。关闭立绘节点或目录为空时连空标签也不附。JSON 字符串中的保留标签继续转义。
+渲染阶段为符合条件的 entry 追加旁注；滑窗删除或被摘要覆盖后，旁注随条目移除。每次从干净正文开始，正文与首个数据块间空一行，随后按 state_update → action_suggestions 顺序仅追加启用来源，各块间一个换行。启用来源无有效数据时，状态为零行 JSONL，建议为单行 []。JSON 字符串中的保留标签继续转义。
 
-正文编辑保留已保存 output；旁注表示当时的处理记录，不表示依据编辑后的正文重新校验。旁注不回写历史、不把缺失/失败结果改成成功、不重执行更新、不触发状态或立绘事件，也不进入公开聊天、摘要或关键词。无需 notes 表、持久化 schema、contextEligible 或历史重建 API；原文 sourceHash 不包含动态旁注。
+正文编辑保留已保存 output；旁注表示当时的处理记录，不表示依据编辑后的正文重新校验。旁注不回写历史、不把缺失/失败结果改成成功、不重执行更新、不触发状态事件，也不进入公开聊天、摘要或关键词。无需 notes 表、持久化 schema、contextEligible 或历史重建 API；原文 sourceHash 不包含动态旁注。
 
 ### 自动裁剪与滚动摘要
 
@@ -199,7 +199,7 @@ maxOutputTokens 交给 pi 既有预算映射，供应商实际输出参数可能
 <action_suggestions>["继续询问店主。","","离开酒馆。"]</action_suggestions>
 ```
 
-每个能力独立匹配、校验自己大小写不敏感的起止标签，不读取预设或 enabled。状态/建议缺块或空块是正常无结果；立绘缺块不创建结果，完整空块是明确的成功空快照。自身标签损坏、嵌套、配对错误或重复整块为 invalid_tag，该能力不执行数据。其他能力不作为边界或恢复锚点，继续独立匹配；JSON 字符串中的标签使用 Unicode 转义，正文使用 HTML 实体。
+每个能力独立匹配、校验自己大小写不敏感的起止标签，不读取预设或 enabled。状态/建议缺块或空块是正常无结果。自身标签损坏、嵌套、配对错误或重复整块为 invalid_tag，该能力不执行数据。其他能力不作为边界或恢复锚点，继续独立匹配；JSON 字符串中的标签使用 Unicode 转义，正文使用 HTML 实体。
 
 流式隐藏无条件识别三种保留能力标签，不依赖预设开关；缓冲未完成标签前缀，支持跨分片和 UTF-16；最终快照再次分离。postprocess 仅解析 content，不从 reasoning/tool_calls 执行能力，摘要调用不启用此流程。
 
@@ -224,38 +224,11 @@ action_suggestions 保持 JSON 数组。每项 trim、验证字符串及 50 个 
 
 整体 status 为 no_suggestions、success、partial_success、invalid_tag、invalid_json、invalid_suggestions、processing_error。缺失/空标签或 [] 是 no_suggestions；有有效项也有无效项为 partial_success，非空数组中的条目全部无效为 invalid_suggestions。结果只保存 status、items 和可选能力级 errors，不保存逐项 results。
 
-### 角色立绘
-
-立绘是独立服务端能力，与视觉小说和前端左右布局无关。模型每轮输出最新完整快照，每个非空数据行是只有 position、characterId、spriteId 的扁平对象：
-
-```text
-<character_sprite>
-{"position":"left","characterId":"alice","spriteId":"smile"}
-{"position":"center","characterId":"bob","spriteId":"bob-neutral"}
-{"position":"right","characterId":"carol","spriteId":"serious"}
-</character_sprite>
-```
-
-position 允许 left、center、right、top、topleft、topright、truecenter。同一快照中角色与位置分别唯一，因此可展示 3～7 个角色，不受两侧组件限制。按非空行序独立执行严格 JSON、字段、目录引用、位置和唯一性校验；先检查重复角色，再检查重复位置。第一条完整合法行保留，后续冲突行跳过；失败行不占用角色或位置，不覆盖已接受行。原始 JSONL 不设额外行数上限。
-
-| 输入 | characterSprite 结果 | 变化通知 |
-| --- | --- | --- |
-| 无标签 | 无该字段 | 不发 |
-| 完整空标签或只有空白 | success，items=[] | 发空快照 |
-| 所有非空行通过 | success，items 为全部接受项 | 发完整快照 |
-| 部分通过 | partial_success，items 为接受项，errors 记录失败行 | 发完整接受项快照 |
-| 非空且全部失败 | invalid_items，items=[]，errors 为行诊断 | 不发 |
-| 自身标签错误 / 能力级异常 | invalid_tag / processing_error，items=[] | 不发 |
-
-错误项结构为 `{errorCode,line?}`；line 从 1 开始计算非空数据行，空白行不占号，能力级错误可不含 line。结果只保存有效 items 和诊断，不保留重复 updates/results 或完整原始行列表。`[]` 不是合法 JSONL 对象，也不是空标签别名。
-
-success 和 partial_success 的 items 都是一份完整新快照；前一条消息中缺席的角色不会被补回。明确空标签 `<character_sprite></character_sprite>` 表示清场；全部失败的空数组只表示没有可应用结果，消费者须结合 status 判断。两者在已启用的历史来源中均可投影为空标签，历史投影本身不发布清场事件。
-
 ### 保存、失败与历史
 
-各能力独立异常边界，状态和立绘内部逐行隔离。正常叙事的能力失败不改变 completed；模型错误、取消、length、工具请求或正文无效不执行能力，部分助手无 output。读取状态材料失败不能阻止建议、立绘与正文保存。
+各能力独立异常边界，状态更新按行隔离。正常叙事的能力失败不改变 completed；模型错误、取消、length、工具请求或正文无效不执行能力，部分助手无 output。读取状态材料失败不能阻止建议与正文保存。
 
-SessionService.settleRun 在事务内保存干净正文、有效状态、能力、主请求计量和终态。单项能力损坏时，其读取结果为 processing_error，其他能力保持可读。立绘项携带生成时捕获的 asset，历史模型旁注只序列化位置与角色、立绘 ID。
+SessionService.settleRun 在事务内保存干净正文、有效状态、能力、主请求计量和终态。单项能力损坏时，其读取结果为 processing_error，其他能力保持可读。
 
 助手或终态写入失败时，回滚本次结算，并按同一执行身份尝试记录 stopped。先前独立提交的用户和摘要保留。最小结算也失败时，应用报告 STORAGE_UNAVAILABLE、停止受理并关闭 SSE。终态和能力通知只发布已提交事实。
 
@@ -308,11 +281,11 @@ POST 或 SSE 断开不取消叙事；只有显式 stop 或服务正常关闭触�
 | `model.request` | `purpose:summary\|narrative`、实际 provider/model、`source:provider_payload` 与 SDK 发送前钩子取得的真实请求体 `raw` |
 | `model.response` | 相同调用归属及完整 `raw`；`sdk_message` 为归一化前的最终 SDK 消息，`sdk_error` 为 SDK 错误消息，`adapter_error` 表示取消、抛错或缺失终态 |
 | `postprocess.started` | 处理的助手 ID 和本轮允许更新的状态根 |
-| `state_update.raw` / `action_suggestions.raw` / `character_sprite.raw` | 自身标签状态和未经 trim 的原始块内容；坏标签保留完整模型原文并标记 `source:unparsed_model_output`，不会据此恢复执行 |
-| `state_update.result` / `action_suggestions.result` / `character_sprite.result` | 完整能力状态、有效更新/建议、每行/每项处理结果及错误；`phase:prepared` 明确此时仅完成计算 |
-| `postprocess.completed` | 助手事务成功后的 `persisted:true`、实际状态变化标记、建议数及可应用立绘条目数 |
+| `state_update.raw` / `action_suggestions.raw` | 自身标签状态和未经 trim 的原始块内容；坏标签保留完整模型原文并标记 `source:unparsed_model_output`，不会据此恢复执行 |
+| `state_update.result` / `action_suggestions.result` | 完整能力状态、有效更新/建议、每行/每项处理结果及错误；`phase:prepared` 明确此时仅完成计算 |
+| `postprocess.completed` | 助手事务成功后的 `persisted:true`、实际状态变化标记、建议数 |
 | `message.persist_failed` | 助手保存失败原因及 `persisted:false`；先前 prepared 结果不构成已提交声明 |
-| `state.changed` / `action_suggestions.created` / `character_sprite.changed` | 提交成功后的实际通知数据 |
+| `state.changed` / `action_suggestions.created` | 提交成功后的实际通知数据 |
 | `run.stop_requested` | 用户取消或关机的停止请求，与最终停止结果分开 |
 | `run.usage` | 结算用量事件的全部字段，保留零和未知 null 语义 |
 | `run.completed` / `run.stopped` | 完整终态，包括实际 savedMessageIds、tipEntryId 和适用的 stop_reason |

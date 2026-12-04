@@ -199,7 +199,7 @@ describe('preset HTTP operations', () => {
       data: { item: { name: '标准叙事', config: { schemaVersion: 5 } } },
     });
     expect(body.data.item.config.nodes.map((node: { id: string }) => node.id)).toEqual([
-      'main', 'characterInfo', 'worldInfo', 'worldResources', 'worldState', 'context', 'userInput', 'stateUpdate', 'actionSuggestions', 'vn', 'characterSprite',
+      'main', 'characterInfo', 'worldInfo', 'worldResources', 'worldState', 'context', 'userInput', 'stateUpdate', 'actionSuggestions', 'vn',
     ]);
     expect(body.data.item).not.toHaveProperty('id');
     expect(services.presets.list()).toEqual([]);

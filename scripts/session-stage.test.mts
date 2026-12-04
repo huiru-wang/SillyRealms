@@ -93,7 +93,7 @@ test(
       }
       const stage = await request('v1/components/sillyrealms/stage-components');
       assert.deepEqual(stage.items.map(item => item.id).sort(),
-        ['ActionSuggestions', 'CharacterSprites', 'ReadingPane', 'Stage', 'VisualNovel', 'WorldStory']);
+        ['ActionSuggestions', 'ReadingPane', 'Stage', 'VisualNovel', 'WorldStory']);
       const { item, opening } = await request('v1/sessions', {
         method: 'POST',
         body: JSON.stringify({
@@ -110,7 +110,7 @@ test(
         }),
       });
       const flags = configured.capabilities;
-      assert.deepEqual(flags, { characterSprites: true, actionSuggestions: true });
+      assert.deepEqual(flags, { actionSuggestions: true });
       const stored = await request('v1/sessions/' + item.id);
       assert.deepEqual(stored.item.runtimeConfig, configured.runtimeConfig);
       const ops = sessionOperations(item.id, worldId, () => flags, request);

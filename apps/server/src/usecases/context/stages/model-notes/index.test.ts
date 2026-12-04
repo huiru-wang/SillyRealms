@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { NarrativeOutput } from '../../../../modules/sessions/service.js';
 import { buildModelNotes, buildNarrativeNotes as buildSelectedNarrativeNotes, renderModelNotes, type ModelNoteSource } from './index.js';
 
-const standardCapabilities = { stateUpdateNotes: true, actionSuggestions: true, characterSprite: false };
-const buildNarrativeNotes = (entries: readonly NoteEntry[]) => buildSelectedNarrativeNotes(entries, standardCapabilities, []);
+const standardCapabilities = { stateUpdateNotes: true, actionSuggestions: true };
+const buildNarrativeNotes = (entries: readonly NoteEntry[]) => buildSelectedNarrativeNotes(entries, standardCapabilities);
 
 function output(): NarrativeOutput {
   return {
