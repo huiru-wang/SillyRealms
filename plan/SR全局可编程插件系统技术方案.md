@@ -1,6 +1,6 @@
 # SR 全局可编程插件系统技术方案
 
-设计稿，尚未实施。配套[实施任务与验收](SR全局可编程插件系统实施任务.md)。首期接入叙事发送和重新生成，覆盖现有四项官方叙事功能及官方组件包。
+设计稿，尚未实施。配套[实施任务与验收](SR全局可编程插件系统实施任务.md)。首期接入叙事发送和重新生成，覆盖现有三项官方叙事功能及官方组件包。
 
 ## 1. 插件作者面对的接口
 
@@ -90,6 +90,7 @@
 | --- | --- |
 | 已安装列表 | 每行显示名称、启停状态与干预节点名称。纯组件包也列在这里。希望启用但启动失败时显示「加载失败」，在详情给出原因和「重试」 |
 | 详情页头 | SR 展示名称、完整 ID、版本、「启用插件」开关、干预预设节点和更多菜单。下方按需挂载 overview，让作者提供介绍、引导和自动保存的配置。字段保存失败在控件旁显示。插件停用时仍可配置，overview 加载失败时保留宿主的重试、停用及卸载操作 |
+| 执行审计 | 宿主在详情页提供「记录 Hook 执行」开关，按完整插件 ID 单独设置，默认关闭。开启前说明会保存改动消息的前后原文。执行记录按时间倒序分页，可按会话、Run 筛选，展开查看调用状态、耗时和摘要。关闭后可继续查看或清除已有记录。开关、查看和清除均由宿主管理界面提供，与作者的 overview 独立 |
 | 安装和升级 | 选择本地包后，宿主展示名称、发布者标识、版本和干预节点。首次安装成功后打开详情，默认停用。详情的更多菜单提供升级入口，确认时显示当前版本和目标版本 |
 | 执行顺序 | 从已安装列表菜单进入「调整执行顺序」，支持上移、下移。保存后对新 Run 生效，并提示多个插件修改同一节点时，后执行者会看到先前的修改 |
 | 卸载 | 详情的更多菜单提供卸载。确认时提示「将移除插件，保留配置和历史轮次数据」 |
@@ -153,7 +154,7 @@ data/initial/
 └── plugins/<owner>/<name>/<version>/        发布源，使用与安装包相同的目录格式
 
 工作区 <dataRoot>/
-├── database.sqlite                          四字段插件注册表、owner KV 与 Run 数据
+├── database.sqlite                          插件注册表、owner KV、Run 数据、调用审计与宿主设置
 ├── plugins/
 │   ├── .staging/<installId>/                安装临时目录，同文件系统内原子迁移
 │   └── <owner>/<name>/<version>/            校验后只读
@@ -249,9 +250,37 @@ interface Plugin {
 | decode 完成 | 接受可序列化 JSON，只写本次执行的暂存缓存。最终快照匹配时复用；取消、内容修正或过期时丢弃。该阶段不产生提交事件 |
 | run.afterGenerate 返回 void 或草稿 | void 表示处理完成且无新增草稿；有效 OutputDraft 进入本轮暂存。坏返回仅丢弃该次草稿。生成结束后每个有效监听器至多派发一次，宿主收到全部完成或达到各自期限后按确定顺序归并；异常或超时不自动重试有副作用的业务函数 |
 | 停止、超时、runner 退出、重复回包 | 主动结清待完成槽，撤销桥；挂起超时覆盖排队和执行。重复响应、旧执行或代次的响应不再采纳。其余插件继续；整轮被取消时跳过后续插件并丢弃整轮草稿 |
-| 提交完成 | 宿主再次复查身份与有效代次，写正文、插件记录、有效状态和 run 结果。事务回滚时不发布插件提交事件；成功且解锁后才通知。回调返回成功只表示宿主接受计算结果。主动调用 KV、文件或网络时已完成的副作用按相应接口语义处理 |
+| 提交完成 | 宿主再次复查身份与有效代次，写正文、插件记录、有效状态和 run 结果。事务回滚时不发布插件提交事件；成功且解锁后才通知。回调返回成功只表示宿主接受计算结果。主动写入 KV 或文件时已完成的副作用按相应接口语义处理 |
 
-完成槽及指标保留在运行时；v1 不逐条落库 Hook 输入输出。管理诊断可定位包版本、阶段、耗时和错误码。运行遭遇进程崩溃时不承诺对外部网络或文件操作做到恰好一次。
+### 按插件审计 Hook 调用
+
+宿主在每个监听器派发时读取该插件的工作区审计开关。关闭时跳过审计摘要构造、正文复制和数据库写入。开启时先以唯一 `invocationId` 插入一行 `pending`，再派发调用。两种公开 Hook 共用此规则。注册、流式块 `decode` 和预算试算均不产生 Hook 审计行。切换开关只影响此后派发的调用。
+
+宿主用完成槽的判定更新同一行，终态为 `accepted`、`failed`、`timedOut` 或 `cancelled`。只有仍为 `pending` 的行可更新，迟到或重复响应不能覆盖结果。耗时从派发入队到宿主判定终态，用单调时钟计毫秒，包含排队。独占启动恢复时把遗留的 `pending` 标为 `interrupted`，表示未取得持久化终态，耗时留空。审计独立于最终 Run 提交，因此用户能查看后来取消或回滚的尝试。开启审计但无法创建起始行时跳过该次监听器并报告存储错误，其余监听器和正文沿用原有失败隔离。
+
+| Hook | 宿主写入 summary_json 的内容 |
+| --- | --- |
+| `context.afterRender` | `deliveredNodeIds` 为实际交给监听器的节点 ID，保持预设顺序。`changes` 逐条记录实际改动消息的 nodeId、messageIndex、可用的 messageId 以及完整 before、after。相同文本、未改动节点、返回 void 或整批编辑被拒时，均无对应改动项。失败附宿主错误码。 |
+| `run.afterGenerate` | 使用标签订阅时，按注册标签记录最终有效匹配条数（含零）；所有监听器均记录是否返回被宿主接纳的 data 草稿，失败附宿主错误码。摘要省略模型原文、捕获内容和草稿值。 |
+
+小饭馆的行动建议插件收到 `context`，读取上一轮建议并改写 m3。审计详情以「压缩前的上下文修改」展示下列摘要。
+
+```json
+{
+  "deliveredNodeIds": ["context"],
+  "changes": [
+    {
+      "nodeId": "context",
+      "messageIndex": 2,
+      "messageId": "m3",
+      "before": "牛肉面八文一碗。",
+      "after": "牛肉面八文一碗。\n\n上次可选行动：[\"来一碗\",\"问问配菜\"]"
+    }
+  ]
+}
+```
+
+before 取本次交付给监听器的文本，after 取宿主验证并实际应用的文本。下一个插件再改 m3 时，它的 before 就是上一个插件的 after。若预算阶段随后裁掉 m3，记录仍反映本次修改。交付清单只描述宿主可验证的投递范围。用户据此判断插件行为，无须在插件内部跟踪字段读取或按正文内容裁决。
 
 ### 扁平输出协议与流式分流
 
@@ -260,7 +289,7 @@ interface Plugin {
 <sr_ext_state_update>{"path":"coins","value":12}</sr_ext_state_update>
 ```
 
-宿主按区分大小写的前缀 `<sr_ext_` 暂停正文 SSE。记录为 `<sr_ext_NAME>载荷</sr_ext_NAME>`，NAME 以小写 ASCII 字母开头，后接小写字母、数字或下划线。官方标签包括 sr_ext_actions、sr_ext_state_update、sr_ext_character_sprite 和 sr_ext_vn。开标签支持现有 VN 的带引号属性，读取引号外的右尖括号；载荷可含普通 XML，保留标签不可嵌套。字面保留前缀用实体或载荷格式转义。
+宿主按区分大小写的前缀 `<sr_ext_` 暂停正文 SSE。记录为 `<sr_ext_NAME>载荷</sr_ext_NAME>`，NAME 以小写 ASCII 字母开头，后接小写字母、数字或下划线。官方标签包括 sr_ext_actions、sr_ext_state_update 和 sr_ext_vn。开标签支持现有 VN 的带引号属性，读取引号外的右尖括号；载荷可含普通 XML，保留标签不可嵌套。字面保留前缀用实体或载荷格式转义。
 
 | 状态与输入 | 动作及下一个状态 |
 | --- | --- |
@@ -277,7 +306,7 @@ interface Plugin {
 
 ### run.afterGenerate 的交付与结算
 
-`decode` 和 `run.afterGenerate` 有不同的调用保证。decode 是该订阅可选的**单块预解码函数**，块一闭合即可在插件隔离环境执行，无需等待模型结束；仅接收完整块与捕获组，无文件、KV 写入、网络、状态或事件桥。可能因最终快照修正而重算。成功生成后，每个注册的 run.afterGenerate 处理器调用一次，得到最终全文或最终匹配集合，可使用正常插件桥。这样可以尽早执行插件逻辑，同时避免同一笔扣款或外部通知因预解码重放两次。提前执行有外部副作用的半轮通知不属于这两个接口。
+`decode` 和 `run.afterGenerate` 有不同的调用保证。decode 是该订阅可选的**单块预解码函数**，块一闭合即可在插件隔离环境执行，无需等待模型结束；仅接收完整块与捕获组，无文件、KV 写入、网络、状态或事件桥。可能因最终快照修正而重算。成功生成后，每个注册的 run.afterGenerate 处理器调用一次，得到最终全文或最终匹配集合，可使用正常插件桥。这样可以尽早执行插件逻辑，同时避免因预解码重放而重复写入文件或 KV。
 
 | 注册方式或边界 | 插件得到的结果 |
 | --- | --- |
@@ -334,16 +363,16 @@ export default function register(sr) {
 
 | 边界 | 宿主实施方式 |
 | --- | --- |
-| 凭证不过桥 | 模型服务和受信宿主持有密钥、凭据引用、管理令牌和 DB 句柄。插件只获得业务数据；转发请求时不返回宿主注入的鉴权头。此保证针对平台持有的秘密，用户自行写进 prompt 的文本属于上下文 |
+| 凭证不过桥 | 模型服务和受信宿主持有密钥、凭据引用、管理令牌和 DB 句柄。插件只获得本次调用的业务数据。此保证针对平台持有的秘密，用户自行写进 prompt 的文本属于上下文 |
 | 文件限自有空间 | api.files 在插件专属可写根解析相对路径，包资源只读；用实际文件句柄限制逃逸、链接和竞态。iframe 用资源桥读取。各包文件相互隔离，升级复用该插件工作目录 |
 | KV 按 owner 隔离 | 服务端 api.kv.get/set 与详情页 usePluginState 的 owner 由已安装身份绑定，不接受调用者指定 owner。同一经验证 owner 的包共享此 KV，可按包名分键；不同 owner 互不可读写。同名自报 owner 不能取得已有身份。Run 数据按会话核验归属，按 Run 和插件定位 |
-| 网络出口受控 | api.net.fetch 经宿主代理，按工作区配置的目的地、协议、超时和大小控制；重定向重新检查目标，覆盖 DNS 解析与实际连接；默认排除回环、私网与宿主管理面。组件文档与资源加载执行相应出口策略，不能绕过代理直连 |
+| 首版后端禁网 | 安装注册、Hook 和预解码都在禁网 runner 中执行。宿主仅提供预先建立的本地 RPC 通道，桥上无 `api.net.fetch` 或通用请求转发。沙箱阻止插件直接发起 DNS、HTTP、WebSocket 或套接字连接，覆盖公网、局域网、回环和宿主管理接口。模型请求仍由受信宿主发起。详情 iframe 和世界卡组件分别沿用各自的前端隔离边界 |
 
-Run 数据桥绑定当前会话与插件身份。`api.runData.get(runId)` 返回该轮本插件的数据或 null；`getRecord(runId)` 返回版本化记录或 null，用于区分「无记录」与显式 JSON null。同会话历史可批读，提供此桥的会话组件和 Hook 使用相同归属检查。来源消息 ID 只用于识别正文。文件/KV/网络的已完成操作按各自语义生效；需随 Run 回滚的结果通过 OutputDraft 返回。
+Run 数据桥绑定当前会话与插件身份。`api.runData.get(runId)` 返回该轮本插件的数据或 null；`getRecord(runId)` 返回版本化记录或 null，用于区分「无记录」与显式 JSON null。同会话历史可批读，提供此桥的会话组件和 Hook 使用相同归属检查。来源消息 ID 只用于识别正文。文件和 KV 的已完成操作按各自语义生效；需随 Run 回滚的结果通过 OutputDraft 返回。
 
-### 三张插件表
+### 插件存储与审计表
 
-一个工作区共用下列三张表。v24 的 runs.id 是唯一键，权威轮次状态位于 runs.state。实施时按既有版本策略更新精确 schema；以下为待实施 DDL。
+一个工作区共用四张插件表。前三张分别保存注册、配置和正式轮次结果，第四张保存用户选择记录的执行审计。以现有 v25 数据库为基线，runs.id 是唯一键，权威轮次状态位于 runs.state。实施时按既有版本策略更新精确 schema；以下为待实施 DDL。
 
 ```sql
 CREATE TABLE plugins (
@@ -371,6 +400,27 @@ CREATE TABLE plugin_run_data (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (run_id, plugin_id)
 );
+
+CREATE TABLE plugin_hook_audit (
+  invocation_id TEXT PRIMARY KEY NOT NULL,
+  session_id TEXT NOT NULL,
+  run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  assistant_message_id TEXT NOT NULL,
+  plugin_id TEXT NOT NULL,
+  plugin_version TEXT NOT NULL,
+  hook TEXT NOT NULL CHECK (hook IN ('context.afterRender', 'run.afterGenerate')),
+  listener_index INTEGER NOT NULL CHECK (listener_index >= 0),
+  status TEXT NOT NULL CHECK (status IN ('pending','accepted','failed','timedOut','cancelled','interrupted')),
+  duration_ms INTEGER CHECK (duration_ms >= 0),
+  summary_json TEXT CHECK (summary_json IS NULL OR json_valid(summary_json)),
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX idx_plugin_hook_audit_plugin_time
+  ON plugin_hook_audit(plugin_id, created_at DESC, invocation_id DESC);
+CREATE INDEX idx_plugin_hook_audit_run ON plugin_hook_audit(run_id);
+
+ALTER TABLE app_settings ADD COLUMN plugin_hook_audit_json TEXT NOT NULL DEFAULT '{}'
+  CHECK (json_valid(plugin_hook_audit_json) AND json_type(plugin_hook_audit_json) = 'object');
 ```
 
 | 表 | 一行示例（按上述列顺序，JSON 列展示解码后的值） | 读写语义 |
@@ -378,6 +428,9 @@ CREATE TABLE plugin_run_data (
 | plugins | `("sillyrealms/action-suggestions", "1.0.0", 1, 10)` | 当前工作区选用 1.0.0，已启用，排序值 10。顺序按数值升序，NULL 排在显式顺序之后，同序按 id 排。owner 取自 id 并核对安装身份；清单元数据来自所选包。卸载删除这一行 |
 | plugin_kv | `("sillyrealms", "action-suggestions/maxItems", 3, 2, 1780000000000)` | 该 owner 的建议数量配置为数值 3，这是第 2 次写入。JSON 编码让读写保留数字、布尔、字符串、数组、对象或 null 的原类型。每次按键原子写入并增加 revision，可用 expectedRevision 检查竞争，时间为 Unix 毫秒 |
 | plugin_run_data | `("r2", "sillyrealms/action-suggestions", "1.0.0", 1, {"items":["尝一口面","问店主"]}, 1780000000100)` | 插件 1.0.0 给 r2 留下的一份正式结果，按写入时的数据格式版本 1 解码。复合主键保证每个 Run 每个插件至多一行，未返回 data 时无行 |
+| plugin_hook_audit | `("inv-17", "s1", "r2", "m5", "sillyrealms/action-suggestions", "1.0.0", "context.afterRender", 0, "accepted", 7, {"deliveredNodeIds":["context"],"changes":[]}, 1780000000100)` | 此监听器在 7 ms 内完成，本次没有修改文本。同一 Run 重新生成时保留各次调用，以每次预留的 assistant_message_id 区分尝试 |
+
+工作区设置 `app_settings.plugin_hook_audit_json` 只保存开启审计的完整插件 ID，例如 `{"sillyrealms/action-suggestions":true}`。宿主按键原子更新，关闭时移除该键，升级沿用选择，卸载移除开关，重装默认关闭。插件注册表仍为四列。审计行的身份和版本取自宿主派发记录，session_id 由所属 Run 确定，created_at 是派发时的 Unix 毫秒。卸载保留既有审计，可从宿主管理页按历史插件 ID 查看和清除。清除操作删除对应行，在途调用的终态只更新原行，无法重建已清记录。删除 Run 或会话时随 Run 级联清理。审计内容仅由经过管理鉴权的宿主接口读取，插件桥、会话 SSE 和普通日志均不转发这些原文。
 
 **注册与保留。** 同一 owner 的安装管理操作串行。先校验来源及已有 owner 绑定，将不可变包与验证记录就位，再用数据库事务选定版本；切换失败保留原注册，孤立文件不能自行激活。停用只改 enabled。卸载后旧 Run 结果与 owner KV 仍可读回，因此 plugin_run_data 仅对 runs 建级联外键。写入时由宿主核对插件身份、该次执行的有效代次、会话及 Run 写许可。删除 Run 级联删除其插件数据；删除会话沿用宿主的 Run 清理流程。卸载保留的 owner 身份绑定用于核验重装者。
 
@@ -389,9 +442,9 @@ CREATE TABLE plugin_run_data (
 
 ## 7. 迁移、发布与目录
 
-- 以当前 v5 预设为迁移输入，引入插件节点时显式升级格式。原 stateUpdate、actionSuggestions、characterSprite、vn 的已知 postprocess 节点映射到对应官方插件，保留作者的 prompt、role、位置、启停和空文本。按 kind 和 ID 联合识别，保留同名 custom。预设管理仅展示新插件节点。旧存档仍可读；新运行只走通用 Hook。
-- 状态、行动建议、立绘、VN 的解析和提示归各自官方包。完整标签、空结果、部分有效数据、坏标签和 VN 原 XML 用固定样本对照。官方内置提示词改用扁平标签；已有作者 prompt 优先只替换已知协议标签名，保留其他文本和节点设置，动态拼接无法静态判定时在迁移报告中列出。四项内容分别沿用 JSONL、行动数组、立绘 JSONL 和 VN XML；VN 插件复制开标签属性和子树，仅映射外层名称供旧播放器读取。历史已提交正文和旧结果不重跑。旧标签未带保留前缀时作为普通正文。关闭预设节点只移除提示；插件启用时仍可接收模型自发输出的注册标签。原有公开 SDK 和历史事件按需由提交收据适配。组件包沿用既有导出、世界引用和预览边界。
-- 流式分流属于叙事生成。将现有分流器和分片测试一起迁到 `usecases/narrative/`，由同目录的 `model-call.ts` 在增量输出和最终快照上复用同一套协议规则。遇保留前缀暂停正文，同名闭标签结束后立即恢复。分流器给出正文和协议块边界，宿主按完整标签名路由到插件，业务解码由插件负责。四项官方能力迁完后删除整个旧 `postprocess/` 目录、旧节点执行分支、硬编码业务标签列表和重复历史附文。数据库旧结构的只读解码及预设的一次性转换单独放在迁移边界。先在临时数据根验证升级、停用、卸载、重开和回退。完整落地拆为十个任务，详见[实施清单](SR全局可编程插件系统实施任务.md)。
+- 以当前 v5 预设为迁移输入，引入插件节点时显式升级格式。原 stateUpdate、actionSuggestions、vn 的已知 postprocess 节点映射到对应官方插件，保留作者的 prompt、role、位置、启停和空文本。按 kind 和 ID 联合识别，保留同名 custom。预设管理仅展示新插件节点。旧存档仍可读；新运行只走通用 Hook。
+- 状态、行动建议、VN 的解析和提示归各自官方包。完整标签、空结果、部分有效数据、坏标签和 VN 原 XML 用固定样本对照。官方内置提示词改用扁平标签；已有作者 prompt 优先只替换已知协议标签名，保留其他文本和节点设置，动态拼接无法静态判定时在迁移报告中列出。三项内容分别沿用状态 JSONL、行动数组和 VN XML；VN 插件复制开标签属性和子树，仅映射外层名称供旧播放器读取。历史已提交正文和旧结果不重跑。旧标签未带保留前缀时作为普通正文。关闭预设节点只移除提示；插件启用时仍可接收模型自发输出的注册标签。原有公开 SDK 和历史事件按需由提交收据适配。组件包沿用既有导出、世界引用和预览边界。
+- 流式分流属于叙事生成。将现有分流器和分片测试一起迁到 `usecases/narrative/`，由同目录的 `model-call.ts` 在增量输出和最终快照上复用同一套协议规则。遇保留前缀暂停正文，同名闭标签结束后立即恢复。分流器给出正文和协议块边界，宿主按完整标签名路由到插件，业务解码由插件负责。三项官方能力迁完后删除整个旧 `postprocess/` 目录、旧节点执行分支、硬编码业务标签列表和重复历史附文。数据库旧结构的只读解码及预设的一次性转换单独放在迁移边界。先在临时数据根验证升级、停用、卸载、重开和回退。完整落地拆为十一个任务，详见[实施清单](SR全局可编程插件系统实施任务.md)。
 
 以下是实施时的计划范围，本次交付仅为设计文档。
 
@@ -399,19 +452,19 @@ CREATE TABLE plugin_run_data (
 SillyRealms/
 ├── packages/sr-plugin-sdk/                         [新增] 披露清单、详情页 usePluginState、叙事 Hook 与 Run 桥契约
 ├── packages/{sr-sdk,sr-ui-compiler}/               [修改] 插件预设类型、组件导出和读取接口
-├── data/initial/{manifest.json,plugins/}           [修改/新增] 五个官方发行包及默认配置
+├── data/initial/{manifest.json,plugins/}           [修改/新增] 四个官方发行包及默认配置
 ├── apps/server/src/
-│   ├── infrastructure/{plugin-runtime,database}/   [新增/修改] 沙箱、正则执行、KV 和Run 数据迁移
-│   ├── usecases/plugins/                           [新增] 安装校验、切换版本、公开组件解析
+│   ├── infrastructure/{plugin-runtime,database}/   [新增/修改] 禁网沙箱、正则执行、四表与工作区审计设置
+│   ├── usecases/plugins/                           [新增] 安装校验、切换版本、公开组件解析与调用审计
 │   ├── modules/{presets,plugins,sessions,state}/   [修改/新增] 节点、身份、存储和领域结算
 │   ├── usecases/context/                           [修改] 恢复边界、压缩前渲染节点、组装与诊断
 │   ├── usecases/narrative/                         [修改] 正文流、输出冻结、停止与一次结算
 │   ├── usecases/narrative/stream-splitter{,.test}.ts [迁移并修改] 与 model-call.ts 同级，分流正文和插件协议块
 │   ├── usecases/narrative/postprocess/              [删除] 分流器迁出、业务解析迁入官方包后整目录删除
 │   ├── usecases/narrative/postprocess.test.ts       [删除] 回归样本迁入官方包和叙事结算测试
-│   └── routes/                                     [修改] 安装管理、Run 数据和插件事件
+│   └── routes/                                     [修改] 安装管理、审计开关与查询清除、Run 数据和插件事件
 ├── apps/web/src/app/{App,AppShell}.tsx             [修改] 插件页路由、侧栏和抽屉入口
-├── apps/web/src/features/plugins/                  [新增] 已安装列表、插件详情、包管理与 overview 配置
+├── apps/web/src/features/plugins/                  [新增] 已安装列表、插件详情、包管理、审计记录查看与 overview 配置
 ├── apps/web/src/{features/presets,stage-host}/     [修改] 预设管理、会话组件与公开引用加载
 ├── apps/{desktop,android}/、scripts/、deploy/       [修改] 各端打包、安装和出口隔离
 └── docs/{runtime,sdk,reference}/、AGENTS.md         [修改] 实施验收后记录正式协议与迁移说明

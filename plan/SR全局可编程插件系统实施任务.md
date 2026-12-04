@@ -4,16 +4,17 @@
 
 | 任务 | 依赖 | 实施内容 | 完成条件 |
 | --- | --- | --- | --- |
-| T1 契约与基线 | 无 | 定义 capabilities、只读 ctx、文本 edits、扁平标签、Run 草稿及事件。基线为 v5 预设、v24 数据库和世界卡 0.5 | 从真实发送、重做和停止入口固定相同 runId、不同执行身份及旧档读取样本 |
+| T1 契约与基线 | 无 | 定义 capabilities、只读 ctx、文本 edits、扁平标签、Run 草稿及事件。基线为 v5 预设、v25 数据库和世界卡 0.5 | 从真实发送、重做和停止入口固定相同 runId、不同执行身份及旧档读取样本 |
 | T2 节点与管理页面 | T1、T9 | 新增 kind=plugin 和默认位置，保留作者排序、角色及 prompt。插件列表和详情的行为摘要仅展示 presetNodeScope 对应的节点名；详情按需挂载 contributes.overview 的 iframe，通过 usePluginState 绑定 owner KV | 无范围显示「未干预预设节点」；不显示模型输出读取范围。停用时仍可配置；验证缺省入口、关闭详情、换版和卸载时的端口回收 |
-| T3 隔离桥 | T1 | 实现分阶段隔离调用、执行身份、文件、owner KV 单键 get/set 与网络代理，隔离安装检查不需要会话 | 两 owner 隔离，同 owner 文件仍按包隔离，凭据不进入桥；停止和超时能回收 runner |
+| T3 隔离桥 | T1 | 实现分阶段隔离调用、执行身份、文件、owner KV 单键 get/set 与后端 runner 禁网，隔离安装检查不需要会话 | 两 owner 隔离，同 owner 文件仍按包隔离，凭据不进入桥；注册、预解码、Hook 均不可直接联网或借桥转发。停止和超时能回收 runner |
 | T4 上下文文本编辑 | T2、T3、T9 | 宿主按 presetNodeScope 投影节点；只有 edits 中指定消息的 content 可变 | 未声明节点不投递；无输入时 run.input 为 null，存在时保留 input.text。返回整 ctx、增删重排、越界、重复目标、改角色或 runId 时整批丢弃。允许空文本且本候选下标不漂移 |
 | T5 块间正文流 | T1、T3 | 分流器及测试迁至 usecases/narrative/，更新 model-call.ts 的导入；支持块外 → 块内 → 块外循环，闭合即投递异步任务，同一 chunk 恢复 SSE；最终快照复核 | 逐字符、所有二段切分、多块、未知标签、错闭合、中断及迟到结果均有断言，快照修订后草稿只结算一次 |
 | T6 官方插件纵向验收 | T4、T5、T10 | 先迁行动建议，贯通按 runId 查询和提交后事件，状态提议接口定案后再迁状态更新 | 插件结果和 runs.state 同事务。重做立即失效旧建议，同一 runId 上新轮次尝试无建议时显示空。Agent 工具草稿和模型标签产物用同一读桥 |
-| T7 其余迁移及退役 | T6 | 迁移立绘、VN、官方组件、v5 预设与旧 Run 输出适配，业务解析及回归样本随官方插件迁移，删除整个旧 postprocess/ 目录及旧调度测试 | 叙事运行时无旧目录导入，既有成功/损坏/空立绘、VN XML 及旧组件导入可回放；官方与第三方均按 contributes.components 的公开名称加载，未导出及深路径引用拒绝 |
-| T8 发行、运营与性能 | T4–T7、T9、T10 | 各端部署验证；发布 SDK、运行文档和 AGENTS.md；演练备份回退 | 独立报告 Linux、桌面实包和 Android 真机，记录闭合到开始解码延迟、首段可见时间、候选读写量、峰值内存及故障回收 |
+| T7 其余迁移及退役 | T6 | 迁移 VN、官方组件、v5 预设与旧 Run 输出适配，业务解析及回归样本随官方插件迁移，删除整个旧 postprocess/ 目录及旧调度测试 | 叙事运行时无旧目录导入，覆盖已有 VN XML 的回放和旧组件导入；官方与第三方均按 contributes.components 的公开名称加载，未导出及深路径引用拒绝 |
+| T8 发行、运营与性能 | T4–T7、T9–T11 | 各端部署验证；发布 SDK、运行文档和 AGENTS.md；演练备份回退 | 独立报告 Linux、桌面实包和 Android 真机，记录闭合到开始解码延迟、首段可见时间、候选读写量、峰值内存及故障回收 |
 | T9 安装检查与生命周期 | T1、T3 | plugins 只存 id、version、enabled、sort_order。安装器保存受信 owner 绑定及不可变版本校验记录；安装/升级时校验声明、组件入口和公开导出 | 未披露 Hook、标签、错误模式及同版摘要冲突拒绝安装，旧选中版本继续服务；冷启动、启用、每轮调用和回退不重做行为审查；覆盖无节点插件、纯组件包、卸载删除注册行且保留受信 owner 绑定、同 owner 冒用、恢复与并发切换 |
-| T10 两类业务数据与结算 | T3、T9 | 建 plugin_kv、plugin_run_data；复用 run 状态与写锁，重置、查询、SSE 和过期回包统一走 Run 语义 | 验证插件表仅三张及注册表四列、详情与 Hook 读写同一 owner KV、JSON 值类型往返、Run 级联、会话删除清理、卸载保留 KV 与历史轮次数据、同一 Run 重做失败/取消、迟到旧回包、显式 JSON null、跨会话拒读，事务失败无提交事件 |
+| T10 两类业务数据与结算 | T3、T9 | 建 plugin_kv、plugin_run_data；复用 run 状态与写锁，重置、查询、SSE 和过期回包统一走 Run 语义 | 验证三张业务表与独立审计表、注册表四列、详情与 Hook 读写同一 owner KV、JSON 值类型往返、Run 级联、会话删除清理、卸载保留 KV 与历史轮次数据、同一 Run 重做失败/取消、迟到旧回包、显式 JSON null、跨会话拒读，事务失败无提交事件 |
+| T11 逐插件执行审计 | T2、T4、T5、T10 | 在 app_settings 保存逐插件开关，新增 plugin_hook_audit。接入两个 Hook 的派发、完成、启动恢复与宿主管理页的查看、筛选、清除 | 默认关闭且无正文复制或落库；每个受审监听器恰有一行。可按执行尝试还原节点修改，超时与迟到回包只产生一个终态；尾删 Run 级联清理 |
 
 ## 小饭馆验收样本
 
@@ -24,6 +25,10 @@
 - **管理页面。** 从桌面侧栏和手机抽屉打开「插件」，导入本地包后默认停用并定位到详情。覆盖窄屏返回保留列表位置、启用失败重试、overview 失败时宿主操作仍可用、升级显示版本变化、卸载提示数据保留，以及调整执行顺序只影响新 Run。
 - **预设与会话。** 从预设节点的来源跳转到插件详情，分别操作「启用此提示词」和「启用插件」，验证对 prompt 与 Hook 的影响。卸载后检查原节点与编辑文本仍在。用小饭馆会话验证行动建议出现在回复下方。
 - **详情配置。** 已安装的行动建议插件保持停用。打开详情，缺失键显示默认值 3，数据库无新增行；选择 5，同页绑定该键的控件同时更新。保存成功后重新打开及启用插件，详情与服务端 Hook 都读到 5。分别验证两项解构和带 status 的三项解构，覆盖 loading、saving、读写错误、保存失败回退、连续写入时旧响应晚到，以及显式恢复默认值。对 false、0、空字符串和 JSON null 验证原值往返。
+- **开关和归属。** 默认关闭两个插件，运行一轮验证审计表零行且未构造差异。只打开行动建议，验证仅该插件的监听器有记录。派发后关闭仍可结清该行，后续调用零新增。同 owner 的另一插件、overview、世界组件均不能读写审计记录或开关。升级保留选择，卸载后可查看和清除旧记录，重装默认关闭。
+- **上下文审计。** 让两个受审监听器依次改写 m3，验证第二个 before 等于第一个 after，实际交付但未修改的节点仅出现 ID。测试无改动、空文本替换、整批非法编辑、压缩裁掉 m3；逐项对照详情里的原文、终态和修改列表。详情明确显示记录属于压缩前渲染阶段。
+- **输出与恢复。** 覆盖全文监听、零命中、多次命中、预解码重算和草稿被接纳后 Run 回滚。确认仅最终监听器各写一行，数据库摘要无模型原文或草稿值。覆盖抛错、超时、取消、重复回包、崩溃遗留 pending、审计起始行写入失败、记录清除时回包及同一 Run 重做。分别检查终态、错误码、耗时和新助手 ID；尾删 Run 或删除会话后对应原文随行清除。
+- **后端禁网。** 在安装注册、decode 和两个 Hook 的实际 runner 中验证无网络桥，插件直连公网、私网、回环、DNS 与直接套接字均被隔离。验证受信宿主模型请求和既有本地 RPC 仍可用。Linux、桌面、Android 各自记录验证结果。
 - **详情端口。** 绕过 React Hook 向端口发送请求，合法单键写入只落在绑定 owner。验证伪造 owner 无法跨域、未注册操作被拒、直接请求管理 HTTP 无管理身份、直接联网受限，关闭详情、换版本或卸载后旧端口写入无效。未声明 overview 的包仍可打开宿主详情。
 - **世界卡导入。** 从舞台和作者预览分别导入 `sillyrealms/action-suggestions/ActionList`，验证使用各自的 SDK。导入同包未导出的 Overview 或直接引用 TSX 路径均失败。测试同一文件同时作为 overview 和公开组件时，世界卡调用 usePluginState 报缺少详情页环境，拿不到 KV 端口。切换到移除该导出的新版本或停用插件后，再次导入不能命中旧缓存。安装阶段覆盖不存在的入口、重复公开名和越界依赖。
 
@@ -37,9 +42,10 @@ packages/
 └── sr-ui-compiler/src/                                           [修改] 按插件 ID、版本摘要与公开名解析模块
 apps/server/src/
 ├── infrastructure/plugin-runtime/                                [新增] runner、资源桥和隔离匹配器
-├── infrastructure/{database,initial-data}/                       [修改] 三张表、精确 schema 校验、迁移和预置包
-├── modules/plugins/{manifest,registry,storage}.ts                 [新增] 元数据、注册描述和持久化读写
+├── infrastructure/{database,initial-data}/                       [修改] 四张插件表、app_settings 审计设置、精确 schema 校验、迁移和预置包
+├── modules/plugins/{manifest,registry,storage,audit}.ts                 [新增] 元数据、注册描述、业务存储和审计行
 ├── usecases/plugins/{install,activation,uninstall}.ts             [新增] 安装、启停、升级/回退、卸载与重建
+├── modules/settings/                                             [修改] 宿主工作区逐插件审计开关
 ├── modules/{presets,plugins,sessions,state}/                     [修改/新增] 预设转换、KV、Run 记录和状态裁决
 ├── usecases/context/{prepare,diagnostics}.ts、stages/{capture,history,render}/    [修改] 恢复、单次渲染、预算收据
 ├── usecases/context/stages/{render,assemble}/ [修改] 渲染后 Hook 与最终组装
@@ -49,10 +55,10 @@ apps/server/src/
 ├── usecases/narrative/stream-splitter{,.test}.ts                 [迁移并修改] 增量和快照分流、标签边界与分片测试
 ├── usecases/narrative/postprocess/                               [删除] T7 整目录移除
 ├── usecases/narrative/postprocess.test.ts                        [删除] 已迁移的官方协议及叙事结算回归样本
-└── routes/                                                       [修改] 插件数据与管理接口
+└── routes/                                                       [修改] 插件数据与管理接口、审计设置、读取及清除
 data/initial/{manifest.json,plugins/,presets/}                     [修改/新增] 官方包、节点及默认预设
 apps/web/src/app/{App,AppShell}.tsx                               [修改] 插件页路由与导航
-apps/web/src/features/plugins/                                    [新增] 已安装列表、详情、排序、安装管理与隔离配置区
+apps/web/src/features/plugins/                                    [新增] 已安装列表、详情、排序、安装管理、审计开关与记录详情、隔离配置区
 apps/web/src/{features/presets,stage-host}/                       [修改] 预设编辑、组件及状态反馈
 apps/{desktop,android}/、scripts/、deploy/                         [修改] 可信宿主打包、启动和升级
 docs/{sdk,reference,runtime}/、AGENTS.md                           [修改] 实施后交付的开发与维护文档
