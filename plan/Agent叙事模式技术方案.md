@@ -38,7 +38,7 @@ flowchart TD
 ## 预设如何在两种模式下工作
 
 - 由当前 v5 叙事预设迁移，两种模式共享作者的节点顺序与 prompt。插件代码按安装时已验证的模式和注册表选择，预设节点开关只控制提示；旧版同名 custom 节点仍是普通提示。结合当轮数据算出应核对的清单，例如 stateUpdate 需要可写根、characterSprite 需要可用目录。禁用或不可用的原因由 Server 计算，Agent 不能自行缩减清单。
-- 作者已有 EJS、跨节点声明、惰性材料、节点顺序、角色、上下文标记、输入和输出限制照常工作。每个候选按原顺序执行已启用的节点，选定后复用渲染结果。两种模式共用同一历史投影，工具往返不触发 EJS 第二次执行或重新抽取材料。
+- 作者已有 EJS、跨节点声明、惰性材料、节点顺序、角色、上下文标记、输入和输出限制照常工作。每次构建按原顺序一次渲染已启用的节点，压缩只调整历史，沿用[上下文构建方案](叙事上下文构建优化技术方案.md)。两种模式共用同一历史投影，工具往返不触发 EJS 第二次执行或重新抽取材料。
 - 现有能力 prompt 混合了业务要求与模型输出格式。例如“根据最终局面给三个选择”和“用 XML 标签包裹字符串数组”。建议首版保留作者完整渲染结果及原位置，在 Agent 请求的宿主协议中明确：内容、风格、选择标准取自该节点，传输一律使用对应 tool，正文只输出故事。提供方适配需验证消息角色与顺序。即使模型照着旧提示在正文输出标签，流式分离器也要隐藏这些块；Agent 写入只接受工具，遇到漏调由终审补交，避免双写。任意作者提示的语义保留需要用真实自定义预设抽查。
 - narrativeMode 不决定具体模型。开启 Agent 时验证实际模型、API 路由和 thinking 配置能发送 tool schema、保留关联 ID、续调并完成终审；不支持则明确报告能力限制。AI 帮答、摘要继续使用现有独立请求规则。
 
@@ -88,8 +88,8 @@ Agent 普通 assistant 文本就是叙事，可跨多次模型请求持续写入
 │   ├── modules/sessions/{output,run}.ts（复用，正式结果与回读契约）
 │   ├── usecases/create-session.ts、routes/sessions.ts（核对并接通创建和局部更新）
 │   ├── infrastructure/model/{client,adapters/pi/client,adapters/pi/stream-content}.ts（修改，工具声明、续调、终审工具选择）
-│   ├── usecases/context/{capture,types,prepare,capabilities,candidate}.ts（修改，模式快照、应核对项及共用材料）
-│   ├── usecases/context/{stages/assemble/index,lib/estimate,stages/model-notes/index}.ts（修改，工具预算和 VN 旁注）
+│   ├── usecases/context/{types,prepare,capabilities}.ts、stages/{capture,render}/（修改，模式快照、应核对项及共用材料）
+│   ├── usecases/context/stages/{assemble,budget,model-notes}/（修改，工具预算和 VN 旁注）
 │   ├── usecases/context/stages/model-notes/vn.ts（新增，按消息读取已捕获的 VN）
 │   ├── usecases/narrative/{execute,model-call}.ts（修改，模式分派、公开正文流及统一结算）
 │   ├── usecases/narrative/stream-splitter.ts（复用插件基础层的分流器，处理模型正文中的保留协议块）

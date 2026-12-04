@@ -7,7 +7,7 @@
 | 入口 | 作者可以做什么 | 宿主保证什么 |
 | --- | --- | --- |
 | 预设节点 | 声明适用的预设类型、初始位置、角色和默认 prompt | 编辑器展示、编辑、移动和启停节点，保存作者配置 |
-| `context.afterRender` | 读取声明范围内的候选节点，按节点 ID 和消息下标返回渲染文本修改项 | 依序传递修改，按修改后的内容计入预算，原会话和已保存预设保持各自的存储语义 |
+| `context.afterRender` | 读取声明范围内的压缩前渲染节点，按节点 ID 和消息下标返回渲染文本修改项 | 依序传递修改，按修改后的内容计入预算，原会话和已保存预设保持各自的存储语义 |
 | `run.afterGenerate` | 注册时省略正则可接收全部输出；提供正则可接收匹配、捕获组和位置 | 遇保留前缀暂停正文，遇同名闭标签立即恢复推送。生成结束后，宿主按权威原文确认结果；流中闭合的块可立即交给插件解码 |
 | 详情页与公开组件 | 用 `contributes.overview` 指定引导和配置入口，用 `contributes.components` 按名称导出供世界卡引用的组件 | 详情组件用 `usePluginState` 读写 owner KV；世界卡按公开名称加载，沿用其所在舞台或预览的 SDK |
 | Run 数据与事件 | 按 runId 读本插件的数据，组件在提交后刷新 | 助手正文、插件轮次结果、有效状态与 Run 同事务结算 |
@@ -188,7 +188,7 @@ type Role = "system" | "user" | "assistant"
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 type Message = Readonly<{ role: Role; content: string; timestamp?: number; messageId?: string; runId?: string }>
 type Node = Readonly<{ id: string; kind: "system" | "custom" | "context" | "plugin"; messages: readonly Message[] }>
-type Candidate = Readonly<{ nodes: readonly Node[] }>
+type RenderedContext = Readonly<{ nodes: readonly Node[] }>
 type ContextEdits = { edits: { nodeId: string; messageIndex: number; content: string }[] }
 type RunInfo = {
   sessionId: string; runId: string; assistantMessageId: string
@@ -210,7 +210,7 @@ type Subscription = {
 
 interface Plugin {
   on(name: "context.afterRender",
-     handler: (ctx: Candidate, run: Readonly<RunInfo>, api: Bridge) => Awaitable<void | ContextEdits>): void
+     handler: (ctx: RenderedContext, run: Readonly<RunInfo>, api: Bridge) => Awaitable<void | ContextEdits>): void
   on(name: "run.afterGenerate", options: { match?: Subscription },
      handler: (output: Output, run: Readonly<RunInfo>, api: Bridge) => Awaitable<void | OutputDraft>): void
 }
@@ -236,7 +236,7 @@ interface Plugin {
 
 **返回协议。** void 或空 edits 表示无修改。每一项只含 nodeId、messageIndex（本节点内从 0 起）、content（完整替换文本）。宿主对照这次交付的节点、稳定下标、类型和大小校验整批修改；同目标重复、额外操作或越界时整批丢弃。不能增加、删除、重排节点或消息，也不能改 ID、角色、来源或时间。content 允许空字符串；保留原槽位供下一监听器使用，最终组装时才过滤空文本。源模板、历史存档和 run.input 均保持原值。只修改一个文本时无需回传整个节点或 ctx。后执行的插件看到前一插件成功应用的修改；用最终文本估算预算。
 
-每次候选评估从干净源数据开始，预算候选及真实摘要候选都可能触发回调；不能假设每个 run 只调用一次。摘要模型本身不派发这两个叙事 Hook。run 绑定的精确历史数据由宿主从一致视图读取。需要跨候选复用的外部读取可按本轮自行缓存；显式文件、网络和 KV 操作可能重复或已生效，宿主不承诺为这类外部副作用回滚。停止时终止等待并丢弃迟到的工作副本。未来 Agent 复用已经组装的上下文时不额外触发，实际重建上下文时遵循相同契约。
+每次主叙事上下文构建先恢复有效历史、激活并渲染一次，随后对每个适用的 context.afterRender 监听器至多派发一次，再做预算与历史压缩。滑窗删轮、滚动摘要试算和真实摘要复核均不会重放 Hook。若某条历史随后被移出窗口，对它的临时 edits 随之移出；其他节点保持已应用的修改。重新生成属于新尝试。取消会丢弃未采用的工作副本，已完成的外部操作无法回滚。见[叙事上下文构建优化方案](叙事上下文构建优化技术方案.md)。
 
 ### 宿主怎样判定一次调用已经完成
 
@@ -404,7 +404,7 @@ SillyRealms/
 │   ├── infrastructure/{plugin-runtime,database}/   [新增/修改] 沙箱、正则执行、KV 和Run 数据迁移
 │   ├── usecases/plugins/                           [新增] 安装校验、切换版本、公开组件解析
 │   ├── modules/{presets,plugins,sessions,state}/   [修改/新增] 节点、身份、存储和领域结算
-│   ├── usecases/context/                           [修改] 捕获、候选工作副本、组装与诊断
+│   ├── usecases/context/                           [修改] 恢复边界、压缩前渲染节点、组装与诊断
 │   ├── usecases/narrative/                         [修改] 正文流、输出冻结、停止与一次结算
 │   ├── usecases/narrative/stream-splitter{,.test}.ts [迁移并修改] 与 model-call.ts 同级，分流正文和插件协议块
 │   ├── usecases/narrative/postprocess/              [删除] 分流器迁出、业务解析迁入官方包后整目录删除

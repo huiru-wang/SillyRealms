@@ -17,7 +17,7 @@
 
 ## 小饭馆验收样本
 
-- **渲染。** 宿主候选有六个节点，行动建议声明仅干预 context。历史 m3 属于 r1，用户 m4 属于本轮 r2。Hook 只收到 context，仍可通过 run.input.text 读到 m4 原文；通过 runData.get("r1") 取历史建议，仅回传下标 2 的新文本。第二个订阅者看到新值，未订阅 userInput 的插件不能编辑它。换候选时复测，前次下标和 edits 不复用。
+- **渲染。** 宿主候选有六个节点，行动建议声明仅干预 context。历史 m3 属于 r1，用户 m4 属于本轮 r2。Hook 只收到 context，仍可通过 run.input.text 读到 m4 原文；通过 runData.get("r1") 取历史建议，仅回传下标 2 的新文本。第二个订阅者看到新值，未订阅 userInput 的插件不能编辑它。强制触发多轮滑窗试算或滚动摘要，断言每次构建只执行一次该监听器，编辑随所属历史保留或裁掉。
 - **流式。** 投喂 `店主把面端上桌。<sr_ext_actions>["尝一口"]</sr_ext_actions>窗外的雨停了。<sr_ext_state_update>{"path":"coins","value":12}</sr_ext_state_update>客人起身。`。公开文本严格等于「店主把面端上桌。窗外的雨停了。客人起身。」。暂停第一个 decode 的 Promise，仍须收到中间正文并开始处理第二块。替换成未知合法块、错闭标签、未闭块、半前缀停机及供应商改写最终快照，分别核对 UI、入参与存档。
 - **重做。** 首次提交 r2 建议后，重做保持 r2、预留新助手 ID。重置事务成功即清掉 r2 的全部旧插件结果并通知 UI 失效；重置事务失败则保留。新尝试停止、提交失败或未返回 data 时不复活旧行。按相同 runId 重查，忽略旧请求返回的 UI 数据和已撤销的插件草稿。
 - **安装与展示。** 清单不含模型输出读取量字段。只在安装/升级新版本时校验 hooks、modes 与 outputTags；详情在空范围/单节点/多节点下只说明干预节点。计数验证再启用与多轮生成不会重复做静态审查，运行时仍拒绝越界 edits。
@@ -41,8 +41,8 @@ apps/server/src/
 ├── modules/plugins/{manifest,registry,storage}.ts                 [新增] 元数据、注册描述和持久化读写
 ├── usecases/plugins/{install,activation,uninstall}.ts             [新增] 安装、启停、升级/回退、卸载与重建
 ├── modules/{presets,plugins,sessions,state}/                     [修改/新增] 预设转换、KV、Run 记录和状态裁决
-├── usecases/context/{capture,candidate,prepare,diagnostics}.ts    [修改] 快照、候选、预算收据
-├── usecases/context/{lib/preset-prompts,stages/assemble/index}.ts [修改] 渲染后 Hook 与最终组装
+├── usecases/context/{prepare,diagnostics}.ts、stages/{capture,history,render}/    [修改] 恢复、单次渲染、预算收据
+├── usecases/context/stages/{render,assemble}/ [修改] 渲染后 Hook 与最终组装
 ├── usecases/context/stages/model-notes/                          [迁/删] 同步替换为官方插件回注；保留必要源数据读取
 ├── usecases/narrative/{model-call,execute,start,events,regenerate}.ts        [修改] 流式分流、输出冻结、停止和结算
 ├── usecases/narrative/output-hooks.ts                            [新增] 精确路由、闭合块队列、预解码与终态核对

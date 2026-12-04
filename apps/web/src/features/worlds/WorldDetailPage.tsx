@@ -132,7 +132,7 @@ function SectionContent({section,world,roles,character,onChoose,onInspect,inspec
      </div>}
     </div>
     <WorldPresentation presentation={opening.presentation} title={opening.name} fallbackText={opening.content}/>
-    {stateOpen&&<Modal title={t('openingState')} size="editor" onClose={()=>setStateOpen(false)}><OpeningState key={opening.id} openingName={opening.name} state={data.stateDefinition??undefined} override={opening.state}/></Modal>}</>:<p>{t('thisWorldHasNoOpenings')}</p>;
+    {stateOpen&&<Modal title={t('openingState')} size="editor" onClose={()=>setStateOpen(false)}><OpeningState key={opening.id} state={data.stateDefinition??undefined} override={opening.state}/></Modal>}</>:<p>{t('thisWorldHasNoOpenings')}</p>;
   if(section==='configuration')return <WorldConfig world={world} onSaved={onSaved}/>;
   return <WorldPresentation presentation={data.presentation} title={t('worldIntroduction')} emptyText={t('thisWorldHasNoIntroductionYet')}/>;
 }
