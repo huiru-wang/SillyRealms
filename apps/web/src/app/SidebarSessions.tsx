@@ -37,7 +37,7 @@ export function SidebarSessions() {
   }
 
   return <section className={styles.tree} aria-label={t('sessions')} aria-busy={groups.loading}>
-    <h2>{t('sessions')}</h2>
+    <h2><MessageCircleMore size={17} aria-hidden="true"/>{t('sessions')}</h2>
     {!groups.loading && !groups.error && groups.page?.items.length === 0 && (
       <div className={styles.emptySessions} role="status">
         <MessageCircleMore size={22} strokeWidth={1.6} aria-hidden="true"/>

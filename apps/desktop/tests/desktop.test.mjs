@@ -3,10 +3,18 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { desktopDataRoot, webOrigin, stageOrigin, authHeader, managementPage, stagePage } from '../src/config.ts';
+import { desktopDataRoot, webOrigin, stageOrigin, authHeader, managementPage, sidebarMaterial, stagePage } from '../src/config.ts';
 import { surface } from '../src/surfaces.ts';
 import { remoteVault, windowsVault } from '../src/credentials.ts';
 import { stagePolicy } from '../../web/entry-policy.ts';
+
+test('sidebar uses the native material available on the running OS', () => {
+  assert.equal(sidebarMaterial('darwin', '25.0.0'), 'sidebar');
+  assert.equal(sidebarMaterial('win32', '10.0.22621'), 'acrylic');
+  assert.equal(sidebarMaterial('win32', '10.0.26100'), 'acrylic');
+  assert.equal(sidebarMaterial('win32', '10.0.22000'), undefined);
+  assert.equal(sidebarMaterial('win32', '10.0.19045'), undefined);
+});
 
 test('desktop selects native app data regardless of the source checkout', () => {
   assert.equal(desktopDataRoot('win32', 'unused', 'C:\\Users\\玩家\\AppData\\Local'), 'C:\\Users\\玩家\\AppData\\Local\\SillyRealms\\data');

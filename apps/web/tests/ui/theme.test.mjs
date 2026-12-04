@@ -111,8 +111,12 @@ test('independent light and dark themes restore by ID and scope and clear their 
  const catalog=createThemeCatalog(basic);
  const packages=['light','dark'].map(mode=>{
    const file='cream-wild-pixel-'+mode;
-   const dir=new URL('../../../../docs/design/examples/themes/'+file+'/',import.meta.url);
-   return {file,theme:{manifest:JSON.parse(readFileSync(new URL('manifest.json',dir),'utf8')),css:readFileSync(new URL('theme.css',dir),'utf8')}};
+   const base=basic[mode==='dark'?'neutral-gray':'warm-white'];
+   const css=base.css+`
+     [data-model-list] .sr-workspace-item{border-color:var(--stroke)}
+     [data-preset-list] .sr-workspace-item[aria-current="page"]{border-color:var(--accent)}
+     .sr-composer{border-color:var(--stroke)}`;
+   return {file,theme:{manifest:{...base.manifest,id:file},css}};
  });
  catalog.loadThemeFiles(packages);
  const [light,dark]=catalog.getThemeOptions().slice(2);

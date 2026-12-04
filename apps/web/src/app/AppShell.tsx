@@ -7,6 +7,7 @@ import {tabStops} from '../components/ui/focus-navigation';
 import {IconButton} from '../components/ui/Button';
 import type {SidebarControls} from '../components/ui/SidebarToggle';
 import {SidebarSessions} from './SidebarSessions';
+import {useDrawerGesture} from './useDrawerGesture';
 import styles from './AppShell.module.css';
 
 const minWidth=208;
@@ -35,6 +36,8 @@ export function AppShell(){
  const desktopOpener=useRef<HTMLButtonElement>(null);
  const {pathname}=useLocation();
  const sessionDetail=useMatch('/sessions/:sessionId');
+ const shell=useRef<HTMLDivElement>(null);
+ useDrawerGesture(shell,narrow&&!sessionDetail,drawer,width,pathname,setDrawer);
  const separateWindowBar=desktopPlatform&&!sessionDetail;
  function visibleToggle(){
   if(desktopOpener.current)return desktopOpener.current;
@@ -55,9 +58,9 @@ export function AppShell(){
    requestAnimationFrame(()=>{const next=collapsed?closer.current:visibleToggle();if(next)restoreDialogFocus(next,keyboard);});
   }
  }
- return <div className={styles.layout} data-desktop={desktopPlatform} data-open={shown} data-dragging={dragging} style={{'--sidebar-width':width+'px'} as CSSProperties}>
+ return <div ref={shell} className={styles.layout} data-desktop={desktopPlatform} data-open={shown} data-dragging={dragging} style={{'--sidebar-width':width+'px'} as CSSProperties}>
   <a className={styles.skipLink} href="#main-content">{t('skipToContent')}</a>
-  {narrow&&drawer&&<button className={styles.shade} tabIndex={-1} aria-label={t('closeNavigationShade')} onClick={()=>setDrawer(false)}/>}
+  {narrow&&<button className={styles.shade} inert={!drawer} tabIndex={-1} aria-label={t('closeNavigationShade')} onClick={()=>setDrawer(false)}/>}
   <aside id="sr-sidebar" className={styles.sidebar} inert={!shown} aria-label={t('navigation')} role={narrow&&drawer?'dialog':undefined} aria-modal={narrow&&drawer||undefined}
    onClick={e=>{if(narrow&&(e.target as Element).closest('a[href]'))setDrawer(false);}}
    onKeyDown={e=>{

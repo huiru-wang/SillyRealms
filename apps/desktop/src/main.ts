@@ -1,9 +1,9 @@
 import { app, BrowserWindow, dialog, Menu, safeStorage, session, shell, utilityProcess } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { homedir, release } from 'node:os';
 import { join } from 'node:path';
-import { authHeader, desktopDataRoot, managementPage, stagePage, webOrigin } from './config.ts';
+import { authHeader, desktopDataRoot, managementPage, sidebarMaterial, stagePage, webOrigin } from './config.ts';
 import { windowsVault, type CredentialCall } from './credentials.ts';
 
 let window: BrowserWindow | null = null;
@@ -46,18 +46,29 @@ function showWindow() {
     window.focus();
     return;
   }
+  const material = sidebarMaterial(process.platform, release());
   const current = new BrowserWindow({
-    title: 'SillyRealms', width: 1240, height: 860, backgroundColor: '#17151f',
+    title: 'SillyRealms', width: 1240, height: 860,
+    backgroundColor: material ? '#00000000' : '#17151f',
     titleBarStyle: 'hidden',
     ...(process.platform === 'darwin'
-      ? { trafficLightPosition: { x: 16, y: 13 } }
-      : { titleBarOverlay: { height: 40 }, autoHideMenuBar: true }),
+      ? { vibrancy: 'sidebar', trafficLightPosition: { x: 16, y: 13 } }
+      : { backgroundMaterial: material === 'acrylic' ? material : 'none', titleBarOverlay: { height: 40 }, autoHideMenuBar: true }),
     webPreferences: { partition, sandbox: true, nodeIntegration: false, contextIsolation: true, webSecurity: true },
   });
   window = current;
   current.on('page-title-updated', event => event.preventDefault());
   current.on('closed', () => { window = null; });
   const contents = current.webContents;
+  if (material) {
+    contents.on('dom-ready', () => {
+      if (managementPage(new URL(contents.getURL()))) {
+        void contents.insertCSS(':root { --sr-window-backdrop: transparent; }').catch(error => {
+          if (!contents.isDestroyed()) console.warn('Could not enable sidebar material', error);
+        });
+      }
+    });
+  }
   contents.on('will-frame-navigate', event => {
     const url = new URL(event.url);
     if (!(event.isMainFrame ? managementPage(url) : stagePage(url))) event.preventDefault();

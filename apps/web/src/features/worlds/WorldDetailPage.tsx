@@ -76,28 +76,7 @@ const WorldDetailContent=memo(function WorldDetailContent(props:DetailContentPro
   const active=section==='overview'?presentationPreview(world.presentation,'introduction',t('worldIntroduction'))
     :section==='characters'&&inspectedCharacter?presentationPreview(inspectedCharacter.presentation,'character:'+inspectedCharacter.id,inspectedCharacter.name)
     :section==='openings'&&opening?presentationPreview(opening.presentation,'opening:'+opening.id,opening.name):null;
-  const touch=useRef<Pick<Touch,'clientX'|'clientY'>|null>(null);
-  const frameCleanup=useRef<(()=>void)|null>(null);
-  useLayoutEffect(()=>()=>{frameCleanup.current?.();frameCleanup.current=null;touch.current=null;},[section,opening?.id]);
-  const finishSwipe=(end:Pick<Touch,'clientX'|'clientY'>|undefined)=>{
-    const start=touch.current;
-    touch.current=null;
-    if(!start||!end||section!=='openings')return;
-    const dx=end.clientX-start.clientX,dy=end.clientY-start.clientY;
-    if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)){
-      moveOpening(dx<0?1:-1);
-    }
-  };
-  return <div onTouchStart={event=>{touch.current=event.touches.length!==1||section!=='openings'||event.target instanceof Element&&event.target.closest('button,[role=dialog],[role=menu],[data-opening-roles]')?null:event.touches[0]??null;}} onTouchEnd={event=>finishSwipe(event.changedTouches[0])} onLoadCapture={event=>{
-    if(section!=='openings'||!(event.target instanceof HTMLIFrameElement)||event.target.closest('[role=dialog]'))return;
-    // Prose documents are same-origin; author previews retain their isolated origin.
-    const doc=event.target.contentDocument;if(!doc)return;
-    frameCleanup.current?.();
-    const start=(e:TouchEvent)=>{touch.current=e.touches.length===1?e.touches[0]??null:null;};
-    const end=(e:TouchEvent)=>finishSwipe(e.changedTouches[0]);
-    doc.addEventListener('touchstart',start,{passive:true});doc.addEventListener('touchend',end,{passive:true});
-    frameCleanup.current=()=>{doc.removeEventListener('touchstart',start);doc.removeEventListener('touchend',end);};
-  }}>
+  return <div>
     <SectionContent key={section+worldReleaseIdentity(world)} {...props} roles={roles} character={character} onChoose={setChosen} openingIndex={openingIndex} moveOpening={moveOpening}/>
     <WorldComponentCache world={world} active={active}/>
   </div>;
