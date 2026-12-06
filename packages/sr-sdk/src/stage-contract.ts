@@ -1,3 +1,5 @@
+import type { ResourceMedia } from './world-resources.js';
+
 export type Value = null | boolean | number | string | Value[] | { [k: string]: Value };
 export type Scope = 'global' | 'session' | 'run';
 export type Target = { scope: 'global' | 'session' } | { scope: 'run'; runId?: string };
@@ -83,12 +85,13 @@ export type RunPage = {
   tipEntryId: string | null;
 };
 
-export type StageResource = { id: string; asset: string } & (
-  { type: 'sprite'; characterId: string } | { type: 'music' | 'background' | 'sound' }
-);
-
+export type StageResourceGroup = {
+  type: string;
+  media: ResourceMedia;
+  items: readonly { id: string; asset: string }[];
+};
 export type WorldView = {
-  resources: readonly StageResource[];
+  resources: readonly StageResourceGroup[];
   id: string;
   name: string;
   characters: readonly { id: string; name: string; avatar?: string }[];

@@ -26,7 +26,8 @@ function resourceReferences(card:WorldCard):ResourceReference[] {
   const add=(value:string|undefined,location:string,literal?:boolean)=>{
     if(value && /^sr-asset:/i.test(value.trim()))references.push({uri:value,location,literal});
   };
-  card.data.resources?.forEach((item, i) => add(item.asset, '$.data.resources[' + i + '].asset', true));
+  card.data.resources?.forEach((group, g) => group.items.forEach((item, i) =>
+    add(item.asset, '$.data.resources[' + g + '].items[' + i + '].asset', true)));
   add(card.data.cover,'$.data.cover');
   const prose=(value:string|undefined,location:string)=>{
     if(!value)return;

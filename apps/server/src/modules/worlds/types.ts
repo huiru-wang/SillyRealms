@@ -1,3 +1,4 @@
+import type { ResourceGroup } from '@sillyrealms/sdk/world-resources';
 import type { Presentation } from '@sillyrealms/sdk/presentation';
 import type { JsonObject, JsonValue } from '../../infrastructure/database/connection.js';
 
@@ -12,8 +13,6 @@ export type WorldPublication = {
 };
 export type WorldUpdateSource = { worldId: string; packageId: string; updateUrl: string };
 
-export type WorldResource = { id: string; asset: string; prompt: string } & ({ type: 'background' | 'music' | 'sound' } | { type: 'sprite'; characterId: string });
-
 export type WorldPresentation = Presentation;
 
 export type WorldContent = {
@@ -24,7 +23,7 @@ export type WorldContent = {
   cover: string | null;
   characters: JsonValue[];
   openings: JsonValue[];
-  resources: WorldResource[] | null;
+  resources: ResourceGroup[] | null;
   lorebook: JsonValue | null;
   stateDefinition: JsonValue | null;
   messageRender: JsonValue | null;

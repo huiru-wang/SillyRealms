@@ -2,7 +2,7 @@ import type { MaterialBody } from '../../../../infrastructure/template-runtime/i
 import { languageNames, type AppLocale } from '@sillyrealms/sdk/locale';
 import { narrativeForActivation } from '@sillyrealms/roleplay';
 import type { StateService, StateViews } from '../../../../modules/state/service.js';
-import type { World, WorldCard } from '../../../../modules/worlds/service.js';
+import { narrativeResourceVariables, type World, type WorldCard } from '../../../../modules/worlds/service.js';
 import type { NarrativeHistoryMessage } from '../history/index.js';
 import type { ContextMaterialDiagnostic } from '../../diagnostics.js';
 import type { PreparedState } from '../capture/state-material.js';
@@ -101,7 +101,7 @@ export function selectContextMaterials(input: MaterialSources, conditions: Condi
   return {
     data: { system: { language: languageNames[input.locale] }, user: { id: userCharacterId, name: userName },
       characters: roster, lorebook: { entries }, state: records },
-    resources: (world.resources ?? []).map(r => ({ id: r.id, type: r.type, prompt: r.prompt, ...(r.type === 'sprite' ? { characterId: r.characterId } : {}) })),
+    narrativeVariables: narrativeResourceVariables(world),
     bodies, context: { history, summary: input.summary ?? '' }, diagnostics, selection,
     activation: { lorebook: entries.map(entry => entry.id), characters: activeCharacters },
   };

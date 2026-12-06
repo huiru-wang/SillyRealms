@@ -40,8 +40,8 @@ describe('export world use case', () => {
   it('round-trips an ordered typed catalogue through ZIP, storage and export', async () => {
     const source = worldCardFixture();
     const resources = [
-      { id:'wind', type:'sound', asset:'sr-asset://assets/wind.ogg', prompt:'短风声' },
-      { id:'hall', type:'background', asset:'https://example.org/hall.webp', prompt:'晴天前堂' },
+      { type:'sound', items:[{ id:'wind', asset:'sr-asset://assets/wind.ogg', prompt:'短风声' }] },
+      { type:'background', items:[{ id:'hall', asset:'https://example.org/hall.webp', prompt:'晴天前堂' }] },
     ];
     const bytes = await zipBytes([
       { name:'world.json', data:JSON.stringify({...source, data:{...source.data, resources}}) },
@@ -58,6 +58,18 @@ describe('export world use case', () => {
     }
     const missing = await zipBytes([{name:'world.json',data:JSON.stringify({...source,data:{...source.data,resources}})}]);
     await expect(importWorld({format:'zip',bytes:missing})).rejects.toThrow('INVALID_WORLD_CARD');
+  });
+
+  it('preserves omission, explicit empty catalogues and empty groups on export', async () => {
+    const card = worldCardFixture();
+    for (const resources of [undefined, [], [{ type: 'sprite', media: 'image', items: [] }]]) {
+      const bytes = Buffer.from(JSON.stringify({ ...card, data: { ...card.data, resources } }));
+      const imported = await importWorld({ format: 'json', bytes });
+      expect(services.worlds.require(imported.id).resources).toEqual(resources ?? null);
+      const result = await exportWorld(imported.id);
+      const files = await unzipBytes(new Uint8Array(await new Response(result.body).arrayBuffer()));
+      expect(JSON.parse(files['world.json']!.toString()).data.resources).toEqual(resources);
+    }
   });
 
   it('builds ZIP from current definition, tags and package while retaining the unchanged original', async () => {

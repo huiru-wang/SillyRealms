@@ -13,7 +13,7 @@
 | 林舟的身世、习惯和知情边界 | 世界卡角色 prompt |
 | 灯塔规矩和任务背景 | 世界书 |
 | 当前银币和已知线索 | 状态定义及更新规则 |
-| 有哪些表情、姿态或服装图片 | 世界卡 resources 中 type 为 sprite 的条目 |
+| 有哪些表情、姿态或服装图片 | 世界卡 resources 中 sprite 组的 items |
 | 整体采用简短对白、慢节奏描写 | 预设 main / 自定义风格节点 |
 | 服务地址、API Key、可用模型 | 模型配置 |
 | 温度、top-p、思考开关等请求偏好 | 预设模型参数；实际支持取决于模型路线 |
@@ -52,7 +52,7 @@
 | `user.id`、`user.name` | 会话选中的角色身份 |
 | `user.input` | 叙事待回应的末尾用户输入。帮答的草稿由末尾任务消息承载 |
 | `characters` | 按角色顺序排列的数组。每项有 id、name、可选 avatar，以及命中加载条件的 prompt |
-| `resources` | 叙事预设可读的有序世界资源数组，每项含 id、type、prompt，立绘另有 characterId。未声明时为空数组 |
+| `resources` | 主叙事资源分组，每组含 type、可选 prompt 和 items；每项含 id、prompt。未声明时为空数组 |
 | `lorebook.entries` | 本次激活命中的条目，包含 id、可选 title 和 prompt |
 | `state.global`、`state.session`、`state.run` | 各域最新的已声明状态记录数组。每条带 id、type、description，以及有值时的 value 和作者填写的 rules |
 | `session.reply.assist.goal` | 仅帮答可读的会话目标 |
@@ -77,7 +77,13 @@
 
 ## 世界资源
 
-标准叙事的「世界资源」位于世界书之后。默认提示词把资源按 `type` 分组输出为 YAML。每个类型只出现一次，组内按世界卡顺序列出 `id` 和 `prompt`，立绘另带 `characterId`。空目录或关闭节点时省略整条消息。自定义节点可以用 EJS 筛选资源，例如 `resources.filter(r => r.type === 'music')`。
+标准叙事的「世界资源」位于世界书之后，按声明顺序输出非空组及说明。所有组都为空时省略整条消息。其他节点可用 `resources.find(g => g.type === 'evidence')?.prompt` 读分类说明，或遍历该组的 items 读素材。
+
+已有工作区保留已保存的预设。将正在使用的叙事预设的「世界资源」节点更新为以下 EJS，或导入并选用新版标准叙事预设。使用旧扁平字段的自定义节点同样需要改为按组读取。
+
+```ejs
+<%- resources.some(g => g.items.length) ? yaml(resources.filter(g => g.items.length)) : '' %>
+```
 
 ## 上下文与长篇游玩
 

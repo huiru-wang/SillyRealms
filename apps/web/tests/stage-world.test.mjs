@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {loadStageWorld, loadStageRender} from '../src/features/worlds/stage-world.ts';
+import {loadStageWorld, loadStageRender, worldInfo} from '../src/features/worlds/stage-world.ts';
 
 const world=()=>({
   id:'world/one',publication:{release:{version:'1.0.0'}},revision:2,name:'世界',characters:[],openings:[],components:[{id:'stage',path:'components/stage.tsx'},{id:'bad',path:'components/bad.tsx'}],
@@ -78,8 +78,8 @@ test('reconnect checks the current release without recompiling unchanged author 
 
 test('default SDK reader accepts independent plugins and rescue bypasses package compilation', async () => {
   const work = {...world(), id:'work', stageComponent:null, resources:[
-    {id:'calm',type:'sprite',characterId:'keeper',asset:'sr-asset://assets/calm.webp',prompt:'Author note'},
-    {id:'hall',type:'background',asset:'sr-asset://assets/hall.webp',prompt:'Author note'},
+    {type:'sprite',prompt:'Author group',items:[{id:'calm',asset:'sr-asset://assets/calm.webp',prompt:'Author note'}]},
+    {type:'clue',media:'image',prompt:'Evidence',items:[{id:'hall',asset:'sr-asset://assets/hall.webp',prompt:'Author note'}]},
   ]};
   const root = 'sillyrealms/stage-components/Stage', compiled = [];
   const deps = {
@@ -91,7 +91,11 @@ test('default SDK reader accepts independent plugins and rescue bypasses package
   const signal = new AbortController().signal;
   const result = await loadStageRender(work.id,false,false,signal,undefined,deps);
   assert.equal(result.render.world.id, work.id);
-  assert.deepEqual(result.render.world.resources,work.resources.map(({prompt,...media})=>media));
+  assert.deepEqual(worldInfo(work).resources, []);
+  assert.deepEqual(result.render.world.resources, [
+    {type:'sprite',media:'image',items:[{id:'calm',asset:'sr-asset://assets/calm.webp'}]},
+    {type:'clue',media:'image',items:[{id:'hall',asset:'sr-asset://assets/hall.webp'}]},
+  ]);
   assert.equal(result.render.main, root);
   assert.equal(result.render.modules.code.Stage, 'local');
   assert.equal(result.render.modules.code[root], undefined);
@@ -105,6 +109,8 @@ test('default SDK reader accepts independent plugins and rescue bypasses package
   assert.equal(explicit.render.main, 'Stage');
   assert.equal(explicit.render.stageBaseUrl, explicit.render.assetBaseUrl);
   const recovery = await loadStageRender(work.id,true,false,signal,explicit.sources,deps);
+  assert.deepEqual(explicit.render.world.resources, result.render.world.resources);
+  assert.deepEqual(recovery.render.world.resources, result.render.world.resources);
   assert.equal(recovery.render.main, root);
   assert.deepEqual(recovery.render.rules, []);
   assert.deepEqual(recovery.render.modules.code,{});

@@ -6,11 +6,14 @@
 | --- | --- |
 | `id`、`name` | 世界 ID、名称，均为 string |
 | `characters` | 只读角色数组，每项为 `{ id: string, name: string, avatar?: string }` |
+| `resources` | 会话舞台按序提供 `{type,media,items:[{id,asset}]}`，media 为 image 或 audio。世界详情的组件预览收到空数组。 |
 | `stateRoots` | `Readonly<Record<Scope, readonly string[]>>`，按作用域列出根名。根名本身不包含值 |
 | `queryGlobal(paths, options?)` | `Promise<readonly Field[]>`。显式给出路径，最多 100 条，每条至多 2048 个 UTF-16 码元；格式无效时以 INVALID_STATE_PATH 拒绝。支持 AbortSignal |
 | `assetUrl(ref, source?)` | `string \| null`，同步解析资源引用。这个方法只计算地址，资源是否存在要等浏览器加载 |
 
 ## 解析资源
+
+已知文件路径时可直接调用 `world.assetUrl('sr-asset://assets/scene.webp')`，文件只需在该世界包中，无须出现在 resources 中。按目录选素材时，可先查 `world.resources.find(g => g.type === 'background')?.items`，然后将选中项的 asset 传给同一个方法。
 
 默认 `source` 为 `'world'`。传入世界卡中的原始引用，如 `sr-asset://assets/角色/李鱼儿.png`，由 SDK 编码各路径段；绝对 HTTP(S) 地址也可以使用。`null` 或 `undefined` 返回 null。空串、普通相对路径、非法协议、带凭据的 URL 或不可用的包内资源基址会抛出异常。
 

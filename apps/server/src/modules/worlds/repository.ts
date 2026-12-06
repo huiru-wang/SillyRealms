@@ -1,7 +1,8 @@
+import { parseStoredResources } from './validation.js';
 import { transaction } from '../../infrastructure/database/transaction.js';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { encodeJson, type JsonObject, type JsonValue } from '../../infrastructure/database/connection.js';
-import type { WorldPresentation, WorldResource, WorldListOptions, WorldPublication, WorldUpdateSource } from './types.js';
+import type { WorldPresentation, WorldContent, WorldListOptions, WorldPublication, WorldUpdateSource } from './types.js';
 
 /** Decoded storage rows stay inside this module; only the Service exposes domain objects. */
 export type WorldContentRow = {
@@ -12,7 +13,7 @@ export type WorldContentRow = {
   cover: string | null;
   characters_json: JsonValue[];
   openings_json: JsonValue[];
-  resources_json: WorldResource[] | null;
+  resources_json: WorldContent['resources'];
   lorebook_json: JsonValue | null;
   state_definition_json: JsonValue | null;
   message_render_json: JsonValue | null;
@@ -59,6 +60,14 @@ export class WorldRepository {
     return this.db.prepare('SELECT 1 FROM worlds WHERE id = ?').get(id) !== undefined;
   }
 
+  fileIdentity(id: string) {
+    const row = this.db.prepare(`
+      SELECT revision, json_extract(publication_json, '$.package_id') AS packageId,
+        json_extract(publication_json, '$.release.version') AS version FROM worlds WHERE id = ?
+    `).get(id);
+    return row ? { id, revision: Number(row.revision), packageId: String(row.packageId), version: String(row.version) } : null;
+  }
+
   get(id: string): WorldRow | null {
     const row = this.db.prepare('SELECT * FROM worlds WHERE id = ?').get(id);
     if (!row) return null;
@@ -73,7 +82,7 @@ export class WorldRepository {
       cover: row.cover === null ? null : String(row.cover),
       characters_json: JSON.parse(String(row.characters_json)) as JsonValue[],
       openings_json: JSON.parse(String(row.openings_json)) as JsonValue[],
-      resources_json: nullableJson('resources_json') as WorldResource[] | null,
+      resources_json: parseStoredResources(nullableJson('resources_json')),
       lorebook_json: nullableJson('lorebook_json'),
       state_definition_json: nullableJson('state_definition_json'),
       message_render_json: nullableJson('message_render_json'),

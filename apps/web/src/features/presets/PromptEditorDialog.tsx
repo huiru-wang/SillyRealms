@@ -49,10 +49,7 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
     ...textVariables,
     ...(replyAssist ? [['session.reply.assist.goal', t('sessions:assistGoal')] as const] : []),
     ...(!replyAssist ? [['user.input', t('currentTurnInput')] as const,
-      [`resources.length ? yaml(resources.reduce((groups, { type, ...item }) => {
-  (groups[type] ??= []).push(item);
-  return groups;
-}, {})) : ''`, t('worldResources')] as const] : []),
+      [`resources.some(g => g.items.length) ? yaml(resources.filter(g => g.items.length)) : ''`, t('worldResources')] as const] : []),
   ];
   useEffect(() => {alive.current = true; return () => {alive.current = false;};}, []);
   useEffect(() => {

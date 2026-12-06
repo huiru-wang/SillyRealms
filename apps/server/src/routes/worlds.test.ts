@@ -99,11 +99,25 @@ async function resources(worldId: string) {
 
 describe('world routes', () => {
   it('serves sprite declarations in world detail without a separate catalog endpoint', async () => {
-    const sprite = { id: 'default', asset: 'sr-asset://assets/traveler.webp', type: 'sprite' as const, characterId: 'traveler', prompt: '平静' };
+    const sprite = { type: 'sprite', items: [{ id: 'default', asset: 'sr-asset://assets/traveler.webp', prompt: '平静' }] };
     const world = services.worlds.create({ ...content(), resources: [sprite] });
     const url = base + '/' + world.id;
     expect(await data(await app.request(url))).toMatchObject({ item: { resources: [sprite] } });
     expect((await app.request(url + '/character-sprites')).status).toBe(404);
+  });
+
+  it('serves undeclared file bytes and the original independently of a stale resource catalogue', async () => {
+    const file = 'assets/unlisted.png';
+    const bytes = await zipBytes([{ name: 'world.json', data: JSON.stringify(worldCardFixture()) }, { name: file, data: 'image bytes' }]);
+    const world = await createImportWorld(services)({ format: 'zip', bytes });
+    const url = base + '/' + world.id;
+    db.prepare('UPDATE worlds SET resources_json = ? WHERE id = ?').run(JSON.stringify([{ type: 'background', id: 'legacy', asset: 'sr-asset://' + file, prompt: 'Old' }]), world.id);
+    await failure(await app.request(url), 'INVALID_WORLD_CARD', 422);
+    await failure(await app.request(url + '/export'), 'INVALID_WORLD_CARD', 422);
+    const response = await app.request(url + '/resources/' + file);
+    expect(await response.text()).toBe('image bytes');
+    expect((await app.request(url + '/resources/' + file, { headers: { 'if-none-match': response.headers.get('etag')! } })).status).toBe(304);
+    expect(Buffer.from(await (await app.request(url + '/original')).arrayBuffer())).toEqual(bytes);
   });
 
   it('reads, updates and deletes management details without exposing state', async () => {
@@ -401,7 +415,7 @@ describe('world routes', () => {
 
   it('imports multipart JSON and exports the current card as ZIP with a safe Unicode filename', async () => {
     const fixture = worldCardFixture();
-    const sprites = [{ id: 'default', asset: 'https://images.example/traveler.webp', type: 'sprite' as const, characterId: 'traveler', prompt: '平静' }];
+    const sprites = [{ type: 'sprite', items: [{ id: 'default', asset: 'https://images.example/traveler.webp', prompt: '平静' }] }];
     const original = JSON.stringify({ ...fixture, data: { ...fixture.data, resources: sprites } });
     const form = new FormData();
     form.set('file', new File([original], 'old-upload.json', { type: 'application/json' }));

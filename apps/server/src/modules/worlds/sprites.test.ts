@@ -15,7 +15,7 @@ const assetPath = 'assets/characters/traveler/default.webp';
 const cardWithSprite = (asset = 'sr-asset://' + assetPath) => {
   const raw = worldCardFixture();
   return parseCard({ ...raw, data: { ...raw.data, resources: [
-    { type: 'sprite', characterId: 'traveler', id: 'default', asset, prompt: '平静站立' },
+    { type: 'sprite', items: [{ id: 'default', asset, prompt: '平静站立' }] },
   ] } });
 };
 
@@ -32,7 +32,7 @@ describe('character sprite resources', () => {
   it('rejects packaged sprite references in standalone JSON and does not fetch online assets', async () => {
     const card = cardWithSprite();
     const staged = await files.stageImport('json-card', 'json', Buffer.from(JSON.stringify(card)));
-    await expect(readImportPackage(staged)).rejects.toThrow('$.data.resources[0].asset');
+    await expect(readImportPackage(staged)).rejects.toThrow('$.data.resources[0].items[0].asset');
     const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('No network expected'));
     await expect(validateAssets(cardWithSprite('https://images.example/traveler.webp'), null)).resolves.toBeUndefined();
     expect(fetch).not.toHaveBeenCalled();
@@ -43,7 +43,7 @@ describe('character sprite resources', () => {
     const staged = await files.stageImport('missing-file', 'zip', await zipBytes([
       { name: 'world.json', data: JSON.stringify(card) },
     ]));
-    await expect(readImportPackage(staged)).rejects.toThrow('$.data.resources[0].asset');
+    await expect(readImportPackage(staged)).rejects.toThrow('$.data.resources[0].items[0].asset');
   });
 
   it('preserves sprite metadata and resource bytes through ZIP import and export', async () => {
@@ -70,7 +70,7 @@ describe('character sprite resources', () => {
     const card = cardWithSprite();
     await mkdir(join(source, 'assets/characters/traveler'), { recursive: true });
     await writeFile(join(source, 'world.json'), JSON.stringify(card));
-    await expect(inspectWorldSource(source)).rejects.toThrow('$.data.resources[0].asset');
+    await expect(inspectWorldSource(source)).rejects.toThrow('$.data.resources[0].items[0].asset');
     await writeFile(join(source, assetPath), 'sprite bytes');
     const inspected = await inspectWorldSource(source);
     expect(inspected.card.data.resources).toEqual(card.data.resources);

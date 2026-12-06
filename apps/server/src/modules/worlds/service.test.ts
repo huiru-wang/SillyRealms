@@ -40,21 +40,31 @@ function model() {
 }
 
 describe('world definitions and tags', () => {
-  it('reads the complete ordered sprite catalog without prompts, load rules or preset gating', () => {
+  it('rejects sprite declarations nested under a character', () => {
     const sprites = [
-      { id: 'smile', asset: 'https://images.example/alice/smile.webp', type: 'sprite' as const, characterId: 'alice', prompt: '微笑' },
-      { id: 'default', asset: 'https://images.example/alice/default.webp', type: 'sprite' as const, characterId: 'alice', prompt: '平静' },
+      { id: 'smile', asset: 'https://images.example/alice/smile.webp', prompt: '微笑' },
+      { id: 'default', asset: 'https://images.example/alice/default.webp', prompt: '平静' },
     ];
     const original = worlds.create({ ...content(), id: 'sprite-world', characters: [
       { id: 'alice', name: 'Alice', prompt: 'private narrative prompt', load: { mode: 'never' } },
       { id: 'traveler', name: 'Traveler', user_selectable: true },
       { id: 'bob', name: 'Bob' },
-    ], resources: [...sprites, { type: 'sprite' as const, characterId: 'bob', id: 'bob-serious', asset: 'https://images.example/bob.webp', prompt: '严肃' }] });
+    ], resources: [{ type: 'sprite', items: sprites }] });
     expect(worlds.require(original.id).characters).toEqual(original.characters);
     expect(() => worlds.update(original.id, { characters: [
       { id: 'traveler', name: 'Traveler', user_selectable: true, sprites: [{ ...sprites[0] }] },
     ] })).toThrow('INVALID_WORLD_CARD');
     expect(worlds.require(original.id).characters).toEqual(original.characters);
+  });
+
+  it('retains resources when a character is removed and rejects old stored definitions', () => {
+    const group = { type: 'sprite', items: [{ id: 'alice-face', asset: 'https://example.test/a', prompt: 'Smile' }] };
+    const world = worlds.create({ ...content(), characters: [...content().characters, { id: 'alice', name: 'Alice' }], resources: [group] });
+    expect(worlds.update(world.id, { characters: content().characters })?.resources).toEqual([group]);
+    db.prepare('UPDATE worlds SET resources_json = ? WHERE id = ?').run(JSON.stringify(group.items), world.id);
+    expect(() => worlds.require(world.id)).toThrow('$.data.resources[0]');
+    expect(worlds.listPage({}).items.map(item => item.id)).toContain(world.id);
+    expect(worlds.requireFileIdentity(world.id).id).toBe(world.id);
   });
 
   it('persists the approved fields and ordered, deduplicated tag bindings', () => {

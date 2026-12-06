@@ -207,7 +207,7 @@ describe('session HTTP operations', () => {
     services.worlds.update('world', { characters: [
       { id: 'traveler', name: 'Traveler', user_selectable: true },
       { id: 'keeper', name: 'Keeper' },
-    ], resources: [{ type: 'sprite', characterId: 'keeper', id: 'default', prompt: 'At rest', asset: 'https://example.test/keeper.png' }] });
+    ], resources: [{ type: 'sprite', items: [{ id: 'default', prompt: 'At rest', asset: 'https://example.test/keeper.png' }] }] });
     await check();
     for (const id of ['blocked', 'missing', '']) {
       await failure(await request('GET', path + '?sessionId=' + id), 'SESSION_NOT_FOUND', 404);

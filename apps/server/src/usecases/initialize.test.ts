@@ -12,7 +12,7 @@ import { loadInitialData } from '../infrastructure/initial-data/catalog.js';
 import { createUsecases } from '../usecases.js';
 import { createServices, type Services } from '../services.js';
 import { memoryCredentials } from '../testing/credentials.js';
-import { promptNode, narrativePreset } from '../testing/fixtures.js';
+import { promptNode, narrativePreset, worldPublication } from '../testing/fixtures.js';
 import { unzipBytes } from '../modules/worlds/test-fixtures.js';
 import { createImportWorld } from './import-world.js';
 import { createInitialize } from './initialize.js';
@@ -268,29 +268,33 @@ describe('application initialization', () => {
       return node.messageIndexes.map(index => prepared.request.messages[index]!.content);
     }
     const [spriteDirectory] = resourceMessages(narrative);
-    expect(loadYaml(spriteDirectory!)).toEqual({
-      sprite: world.resources!.map(resource => ({ id: resource.id, prompt: resource.prompt,
-        characterId: resource.type === 'sprite' ? resource.characterId : undefined })),
-    });
+    expect(world.resources!.map(group => [group.type, group.items.length])).toEqual([['sprite', 18], ['background', 5]]);
+    expect(loadYaml(spriteDirectory!)).toEqual(world.resources!.map(({ type, prompt, items }) => ({
+      type, prompt, items: items.map(({ id, prompt }) => ({ id, prompt })),
+    })));
     expect(reply.messages.some(m => m.content.includes('keeper-default'))).toBe(false);
-    services.worlds.update(world.id, { resources: [] });
+    services.worlds.update(world.id, { resources: [{ type: 'background', items: [] }] });
     const empty = await prepareContext(deps, request);
     if (!empty.ok) throw new Error(empty.failure.code);
     expect(resourceMessages(empty)).toEqual([]);
     services.worlds.update(world.id, { resources: [
-      { id: 'hall', type: 'background', asset: 'https://example.org/private.webp', prompt: '正午的饭馆' },
-      { id: 'bell', type: 'sound', asset: 'https://example.org/bell.ogg', prompt: '门铃' },
-      { id: 'night', type: 'background', asset: 'https://example.org/night.webp', prompt: '入夜的饭馆' },
+      { type: 'background', items: [
+        { id: 'hall', asset: 'https://example.org/private.webp', prompt: '正午的饭馆' },
+        { id: 'night', asset: 'https://example.org/night.webp', prompt: '入夜的饭馆' },
+      ] },
+      { type: 'ambience', media: 'audio', prompt: '环境音', items: [
+        { id: 'bell', asset: 'https://example.org/bell.ogg', prompt: '门铃' },
+      ] },
     ] });
     const standard = services.presets.require(defaultPresetId!, 'narrative');
     services.presets.update(standard.id, {config:standard.config});
     const withResources = await prepareContext(deps, request);
     if (!withResources.ok) throw new Error(withResources.failure.code);
     const [catalogue] = resourceMessages(withResources);
-    expect(loadYaml(catalogue!)).toEqual({
-      background: [{ id: 'hall', prompt: '正午的饭馆' }, { id: 'night', prompt: '入夜的饭馆' }],
-      sound: [{ id: 'bell', prompt: '门铃' }],
-    });
+    expect(loadYaml(catalogue!)).toEqual([
+      { type: 'background', items: [{ id: 'hall', prompt: '正午的饭馆' }, { id: 'night', prompt: '入夜的饭馆' }] },
+      { type: 'ambience', prompt: '环境音', items: [{ id: 'bell', prompt: '门铃' }] },
+    ]);
     promptNode(standard.config.nodes,'worldResources').enabled = false;
     services.presets.update(standard.id, {config:standard.config});
     const disabled = await prepareContext(deps, request);
@@ -298,9 +302,22 @@ describe('application initialization', () => {
     expect(resourceMessages(disabled)).toEqual([]);
 
     const replyConfig = services.presets.require(replyInput.presetId, 'reply_assist').config;
-    promptNode(replyConfig.nodes, 'currentState').prompt = "余额=<%- state.session.find(r => r.id === '组件账本').value %>";
+    promptNode(replyConfig.nodes, 'currentState').prompt = "余额=<%- state.session.find(r => r.id === '组件账本').value %>,目录=<%= typeof resources %>";
     services.presets.update(replyInput.presetId, { config: replyConfig });
-    expect((await prepareReplyAssistContext(deps, replyInput)).messages.some(message => message.content === '余额=120')).toBe(true);
+    expect((await prepareReplyAssistContext(deps, replyInput)).messages.some(message => message.content === '余额=120,目录=undefined')).toBe(true);
+  });
+
+  it('skips existing initial worlds without interpreting their saved resource declarations', async () => {
+    const entry = services.initialWorlds[0]!;
+    const world = services.worlds.create({ id: entry.id, specVersion: '0.5', name: 'Saved',
+      publication: worldPublication(), characters: [{ id: 'me', name: 'Me', user_selectable: true }],
+      openings: [{ id: 'start', name: 'Start', content: 'Hello' }],
+    });
+    database.prepare('UPDATE worlds SET resources_json = ? WHERE id = ?').run('[{"id":"old"}]', world.id);
+    const read = vi.spyOn(entry, 'readBytes');
+    await createInitialize({ ...dependencies(), initialWorlds: [entry] })();
+    expect(read).not.toHaveBeenCalled();
+    expect(() => services.worlds.require(world.id)).toThrow('$.data.resources[0]');
   });
 
   it('preserves a same-name manual world and session when adding the release world to an old database', async () => {

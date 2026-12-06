@@ -93,17 +93,26 @@ describe('world card protocol', () => {
     }
   });
 
-  it('validates globally unique sprite resources, their owner and image reference', () => {
+  it.each(['0.5', '0.6'])('validates ordered resource groups for world %s', version => {
     const raw = worldCardFixture();
-    const sprite = { type: 'sprite', characterId: 'traveler', id: 'smile', asset: 'sr-asset://assets/smile.webp', prompt: '微笑' };
-    const parse = (resources: unknown) => parseCard({ ...raw, data: { ...raw.data, resources } });
-    for (const id of ['smile', 'default']) {
-      expect(parse([{ ...sprite, id }]).data.resources).toEqual([{ ...sprite, id }]);
+    const parse = (resources: unknown) => parseCard({ spec_version: version, data: { ...raw.data, resources } });
+    const item = { id: 'smile', asset: 'sr-asset://assets/smile.webp', prompt: '微笑' };
+    const group = { type: 'sprite', items: [item] };
+    const custom = { type: '__proto__', media: 'audio', prompt: '环境音', items: [] };
+    for (const groups of [[], [group, custom], [{ ...group, media: 'image' }],
+      [{ ...group, items: [item, { ...item, id: 'shared' }] }]]) {
+      expect(parse(groups).data.resources).toEqual(groups);
     }
-    for (const resources of [[sprite, sprite], [{ ...sprite, characterId: 'missing' }], [{ ...sprite, type: 'background' }],
-      [{ ...sprite, characterId: undefined }], [{ ...sprite, prompt: ' ' }], [{ ...sprite, asset: 'sr-asset://assets/smile.ogg' }],
-      [{ ...sprite, asset: 'file:///private/smile.webp' }], [{ ...sprite, position: 'left' }]]) {
-      expect(() => parse(resources)).toThrow('$.data.resources');
+    const old = { ...item, type: 'sprite', characterId: 'traveler' };
+    for (const invalid of [null, [old], [group, old], [group, group], [{ ...group, extra: true }],
+      [group, { ...group, type: 'background' }], [{ ...group, characterId: 'traveler' }],
+      [{ ...group, type: ' ' }], [{ ...group, media: 'audio' }], [{ ...custom, prompt: ' ' }],
+      [{ ...custom, media: undefined }], [{ ...custom, prompt: undefined }], [{ type: 'sprite' }],
+      ...[{ characterId: 'traveler' }, { prompt: ' ' }, { asset: 'sr-asset://assets/bad.ogg' },
+        { asset: 'file:///bad.png' }, { asset: 'https://me@host.test/image' }].map(fields => [
+        { ...group, items: [{ ...item, ...fields }] },
+      ])]) {
+      expect(() => parse(invalid)).toThrow('$.data.resources');
     }
     expect(() => parseCard({ ...raw, data: { ...raw.data, characters: [{ ...raw.data.characters[0], sprites: [] }] } })).toThrow();
   });

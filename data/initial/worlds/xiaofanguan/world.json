@@ -10,9 +10,9 @@
       ],
       "creator_notes": "SR 内置整理版本；此记录不表示 SR 拥有原作版权，也未配置公开更新源。",
       "release": {
-        "version": "1.0.13",
-        "published_at": "2026-12-06T00:00:00+08:00",
-        "notes": "迁移至世界卡 0.6，使用舞台插槽加载作品界面。"
+        "version": "1.0.14",
+        "published_at": "2026-12-06T10:02:08+08:00",
+        "notes": "按组声明 18 张立绘和 5 张场景背景，移除两首背景音乐。"
       }
     },
     "name": "小饭馆",
@@ -249,130 +249,131 @@
     },
     "resources": [
       {
-        "id": "keeper-default",
-        "asset": "sr-asset://assets/sprites/keeper/default.webp",
-        "prompt": "站定迎客，目光温和，手自然垂落。",
         "type": "sprite",
-        "characterId": "keeper"
+        "prompt": "按当前动作或神态选择立绘。",
+        "items": [
+          {
+            "id": "keeper-default",
+            "asset": "sr-asset://assets/sprites/keeper/default.webp",
+            "prompt": "站定迎客，目光温和，手自然垂落。"
+          },
+          {
+            "id": "keeper-tea",
+            "asset": "sr-asset://assets/sprites/keeper/tea.webp",
+            "prompt": "双手递来一盏茶，笑着请人歇脚。"
+          },
+          {
+            "id": "keeper-cooking",
+            "asset": "sr-asset://assets/sprites/keeper/cooking.webp",
+            "prompt": "握着炒勺，专注看着勺中菜色。"
+          },
+          {
+            "id": "keeper-serving",
+            "asset": "sr-asset://assets/sprites/keeper/serving.webp",
+            "prompt": "托起一盘刚出锅的菜，眉眼带笑。"
+          },
+          {
+            "id": "keeper-pondering",
+            "asset": "sr-asset://assets/sprites/keeper/pondering.webp",
+            "prompt": "手托下巴，皱眉盘算新菜的做法。"
+          },
+          {
+            "id": "keeper-praise",
+            "asset": "sr-asset://assets/sprites/keeper/praise.webp",
+            "prompt": "笑弯了眼，朝对方竖起大拇指。"
+          },
+          {
+            "id": "li-yuer-default",
+            "asset": "sr-asset://assets/sprites/li-yuer/default.webp",
+            "prompt": "双手交叠，带着浅笑听人说话。"
+          },
+          {
+            "id": "li-yuer-counting",
+            "asset": "sr-asset://assets/sprites/li-yuer/counting.webp",
+            "prompt": "低头拨动算盘，凝神核对账目。"
+          },
+          {
+            "id": "li-yuer-windfall",
+            "asset": "sr-asset://assets/sprites/li-yuer/windfall.webp",
+            "prompt": "将赏银捧在胸前，眼中藏不住喜色。"
+          },
+          {
+            "id": "li-yuer-refusing",
+            "asset": "sr-asset://assets/sprites/li-yuer/refusing.webp",
+            "prompt": "轻轻抬起手掌，含笑而坚定地劝人省钱。"
+          },
+          {
+            "id": "li-yuer-calligraphy",
+            "asset": "sr-asset://assets/sprites/li-yuer/calligraphy.webp",
+            "prompt": "手执毛笔，对照手中摊开的字帖。"
+          },
+          {
+            "id": "li-yuer-concern",
+            "asset": "sr-asset://assets/sprites/li-yuer/concern.webp",
+            "prompt": "手指攥着袖口，眉头轻蹙，担忧地望着家人。"
+          },
+          {
+            "id": "li-niaoer-default",
+            "asset": "sr-asset://assets/sprites/li-niaoer/default.webp",
+            "prompt": "一手叉腰，笑着应下客人的招呼。"
+          },
+          {
+            "id": "li-niaoer-serving",
+            "asset": "sr-asset://assets/sprites/li-niaoer/serving.webp",
+            "prompt": "双手托着茶盘，脚步轻快地去招呼客人。"
+          },
+          {
+            "id": "li-niaoer-news",
+            "asset": "sr-asset://assets/sprites/li-niaoer/news.webp",
+            "prompt": "身子前倾，一手拢在嘴边，兴冲冲地说悄悄话。"
+          },
+          {
+            "id": "li-niaoer-salty",
+            "asset": "sr-asset://assets/sprites/li-niaoer/salty.webp",
+            "prompt": "捏着小瓷勺，尝了一口后皱起鼻子。"
+          },
+          {
+            "id": "li-niaoer-protective",
+            "asset": "sr-asset://assets/sprites/li-niaoer/protective.webp",
+            "prompt": "向前站定，双臂交叠，拧眉瞪着欺负家人的人。"
+          },
+          {
+            "id": "li-niaoer-sewing",
+            "asset": "sr-asset://assets/sprites/li-niaoer/sewing.webp",
+            "prompt": "低头捧着绣绷，小心地给家人缝补。"
+          }
+        ]
       },
       {
-        "id": "keeper-tea",
-        "asset": "sr-asset://assets/sprites/keeper/tea.webp",
-        "prompt": "双手递来一盏茶，笑着请人歇脚。",
-        "type": "sprite",
-        "characterId": "keeper"
-      },
-      {
-        "id": "keeper-cooking",
-        "asset": "sr-asset://assets/sprites/keeper/cooking.webp",
-        "prompt": "握着炒勺，专注看着勺中菜色。",
-        "type": "sprite",
-        "characterId": "keeper"
-      },
-      {
-        "id": "keeper-serving",
-        "asset": "sr-asset://assets/sprites/keeper/serving.webp",
-        "prompt": "托起一盘刚出锅的菜，眉眼带笑。",
-        "type": "sprite",
-        "characterId": "keeper"
-      },
-      {
-        "id": "keeper-pondering",
-        "asset": "sr-asset://assets/sprites/keeper/pondering.webp",
-        "prompt": "手托下巴，皱眉盘算新菜的做法。",
-        "type": "sprite",
-        "characterId": "keeper"
-      },
-      {
-        "id": "keeper-praise",
-        "asset": "sr-asset://assets/sprites/keeper/praise.webp",
-        "prompt": "笑弯了眼，朝对方竖起大拇指。",
-        "type": "sprite",
-        "characterId": "keeper"
-      },
-      {
-        "id": "li-yuer-default",
-        "asset": "sr-asset://assets/sprites/li-yuer/default.webp",
-        "prompt": "双手交叠，带着浅笑听人说话。",
-        "type": "sprite",
-        "characterId": "li-yuer"
-      },
-      {
-        "id": "li-yuer-counting",
-        "asset": "sr-asset://assets/sprites/li-yuer/counting.webp",
-        "prompt": "低头拨动算盘，凝神核对账目。",
-        "type": "sprite",
-        "characterId": "li-yuer"
-      },
-      {
-        "id": "li-yuer-windfall",
-        "asset": "sr-asset://assets/sprites/li-yuer/windfall.webp",
-        "prompt": "将赏银捧在胸前，眼中藏不住喜色。",
-        "type": "sprite",
-        "characterId": "li-yuer"
-      },
-      {
-        "id": "li-yuer-refusing",
-        "asset": "sr-asset://assets/sprites/li-yuer/refusing.webp",
-        "prompt": "轻轻抬起手掌，含笑而坚定地劝人省钱。",
-        "type": "sprite",
-        "characterId": "li-yuer"
-      },
-      {
-        "id": "li-yuer-calligraphy",
-        "asset": "sr-asset://assets/sprites/li-yuer/calligraphy.webp",
-        "prompt": "手执毛笔，对照手中摊开的字帖。",
-        "type": "sprite",
-        "characterId": "li-yuer"
-      },
-      {
-        "id": "li-yuer-concern",
-        "asset": "sr-asset://assets/sprites/li-yuer/concern.webp",
-        "prompt": "手指攥着袖口，眉头轻蹙，担忧地望着家人。",
-        "type": "sprite",
-        "characterId": "li-yuer"
-      },
-      {
-        "id": "li-niaoer-default",
-        "asset": "sr-asset://assets/sprites/li-niaoer/default.webp",
-        "prompt": "一手叉腰，笑着应下客人的招呼。",
-        "type": "sprite",
-        "characterId": "li-niaoer"
-      },
-      {
-        "id": "li-niaoer-serving",
-        "asset": "sr-asset://assets/sprites/li-niaoer/serving.webp",
-        "prompt": "双手托着茶盘，脚步轻快地去招呼客人。",
-        "type": "sprite",
-        "characterId": "li-niaoer"
-      },
-      {
-        "id": "li-niaoer-news",
-        "asset": "sr-asset://assets/sprites/li-niaoer/news.webp",
-        "prompt": "身子前倾，一手拢在嘴边，兴冲冲地说悄悄话。",
-        "type": "sprite",
-        "characterId": "li-niaoer"
-      },
-      {
-        "id": "li-niaoer-salty",
-        "asset": "sr-asset://assets/sprites/li-niaoer/salty.webp",
-        "prompt": "捏着小瓷勺，尝了一口后皱起鼻子。",
-        "type": "sprite",
-        "characterId": "li-niaoer"
-      },
-      {
-        "id": "li-niaoer-protective",
-        "asset": "sr-asset://assets/sprites/li-niaoer/protective.webp",
-        "prompt": "向前站定，双臂交叠，拧眉瞪着欺负家人的人。",
-        "type": "sprite",
-        "characterId": "li-niaoer"
-      },
-      {
-        "id": "li-niaoer-sewing",
-        "asset": "sr-asset://assets/sprites/li-niaoer/sewing.webp",
-        "prompt": "低头捧着绣绷，小心地给家人缝补。",
-        "type": "sprite",
-        "characterId": "li-niaoer"
+        "type": "background",
+        "prompt": "按剧情发生的地点和时段选择场景背景。",
+        "items": [
+          {
+            "id": "hall-morning",
+            "asset": "sr-asset://assets/backgrounds/hall-morning.webp",
+            "prompt": "清晨开门迎客，适合前堂早市和客人进店的场景。"
+          },
+          {
+            "id": "kitchen-prep",
+            "asset": "sr-asset://assets/backgrounds/kitchen-prep.webp",
+            "prompt": "后厨备菜，适合切配、掌勺和出餐。"
+          },
+          {
+            "id": "lane-storefront",
+            "asset": "sr-asset://assets/backgrounds/lane-storefront.webp",
+            "prompt": "巷里的饭馆门面，适合客人抵达、送客或街坊在门外说话。"
+          },
+          {
+            "id": "west-market",
+            "asset": "sr-asset://assets/backgrounds/west-market.webp",
+            "prompt": "西市街面，适合出门采买食材和逛市集。"
+          },
+          {
+            "id": "hall-closing",
+            "asset": "sr-asset://assets/backgrounds/hall-closing.webp",
+            "prompt": "收铺时的前堂，适合送走末桌客人、盘账和晚间闲谈。"
+          }
+        ]
       }
     ],
     "lorebook": {

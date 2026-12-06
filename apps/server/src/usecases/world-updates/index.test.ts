@@ -225,6 +225,18 @@ describe('world update orchestration', () => {
     expect(await readdir(join(root, 'staging'))).toEqual([]);
   });
 
+  it('rejects flat resource declarations before replacing a supported world release', async () => {
+    await updates.refresh(world.id);
+    const candidate = card('2.0.0');
+    const bytes = Buffer.from(JSON.stringify({ ...candidate, data: { ...candidate.data,
+      resources: [{ type: 'sound', id: 'bell', asset: 'https://example.test/bell.ogg', prompt: 'Bell' }],
+    } }));
+    downloads.getArtifact.mockResolvedValueOnce({ format: 'json', bytes });
+    await expect(apply()).rejects.toThrow('$.data.resources[0]');
+    expect(services.worlds.require(world.id)).toEqual(world);
+    expect((await services.worlds.readOriginal(world.id))?.bytes).toEqual(Buffer.from(artifact('1.0.0').bytes));
+  });
+
   it('rechecks revision and active runs after downloading without modifying the installed version', async () => {
     await updates.refresh(world.id);
     const started = deferred<void>(), download = deferred<WorldImportInput>();

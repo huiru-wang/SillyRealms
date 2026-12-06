@@ -109,7 +109,7 @@ describe('compiled context composition', () => {
     services.worlds.update('world', { characters: [
       { id: 'traveler', name: 'Traveler', user_selectable: true, prompt: 'Known at the harbor',
         load: { mode: 'on_mention', keywords: ['harbor'] } },
-    ], resources: [{ id: 'default', type: 'sprite', characterId: 'traveler', prompt: 'Travel clothes', asset: 'sr-asset://assets/traveler.png' }] });
+    ], resources: [{ type: 'sprite', items: [{ id: 'default', prompt: 'Travel clothes', asset: 'sr-asset://assets/traveler.png' }] }] });
     append('prior', 'assistant', 'harbor');
     const snapshot = capture('continue');
     promptNode(snapshot.preset.config.nodes, 'main').prompt = '<%- user.id %>/<%- user.name %>';
@@ -636,18 +636,24 @@ describe('character sprite context', () => {
     services.worlds.update('world', { characters: [
       { id: 'traveler', name: 'Traveler', user_selectable: true, prompt: 'Traveler prompt' },
       { id: 'alice', name: 'Alice', prompt: 'Hidden character prompt', load: { mode: 'never' } },
-    ], resources: [
-          { id: 'default', type: 'sprite', characterId: 'alice', prompt: 'calm sprite description', asset: 'https://example.com/default.png' },
-          { id: 'smile', type: 'sprite', characterId: 'alice', prompt: 'smiling sprite description', asset: 'https://example.com/smile.png' },
-    ] });
+    ], resources: [{ type: 'sprite', items: [
+      { id: 'default', prompt: 'calm sprite description', asset: 'https://example.com/default.png' },
+      { id: 'smile', prompt: 'smiling sprite description', asset: 'https://example.com/smile.png' },
+    ] }] });
   }
 
   it('captures the entire directory independently of character load and renders only selection metadata', async () => {
     spritesWorld(); append('prior', 'assistant', 'Earlier scene');
-    const snapshot = capture(), compiled = await compileNarrativeContext(snapshot, model);
+    const snapshot = capture();
+    services.worlds.update('world', { resources: [] });
+    promptNode(snapshot.preset.config.nodes, 'characterInfo').prompt = "<%= resources.find(g => g.type === 'sprite').items[1].prompt %>";
+    const compiled = await compileNarrativeContext(snapshot, model);
+    expect(compiled.messages.map(message => message.content)).toContain('smiling sprite description');
     const alice = snapshot.materials.data.characters.find(c => c.id === 'alice')!;
     expect(alice).not.toHaveProperty('sprites');
-    expect(snapshot.materials.resources).toEqual([{ id: 'default', type: 'sprite', characterId: 'alice', prompt: 'calm sprite description' }, { id: 'smile', type: 'sprite', characterId: 'alice', prompt: 'smiling sprite description' }]);
+    expect(snapshot.materials.narrativeVariables.resources).toEqual([{ type: 'sprite', items: [
+      { id: 'default', prompt: 'calm sprite description' }, { id: 'smile', prompt: 'smiling sprite description' },
+    ] }]);
     expect(alice).not.toHaveProperty('prompt');
     expect(compiled.estimatedInputTokens).toBe(estimateInputTokens(compiled.messages));
   });

@@ -7,6 +7,7 @@
     ".": "./src/stage/index.tsx",
     "./stage-ui": "./src/stage-ui.ts",
     "./preset-nodes": "./src/preset-nodes.ts",
+    "./world-resources": "./src/world-resources.ts",
     "./assets": "./src/asset-url.ts",
     "./id-selector": "./src/id-selector.ts",
     "./state-reference": "./src/state-reference.ts",

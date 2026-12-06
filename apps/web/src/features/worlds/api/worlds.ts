@@ -1,3 +1,4 @@
+import type { ResourceGroup } from '@sillyrealms/sdk/world-resources';
 import type {Presentation} from '@sillyrealms/sdk/presentation';
 import type {StateSchema} from '@sillyrealms/sdk/state-validation';
 export type {StateDefinition} from '@sillyrealms/sdk/state-validation';
@@ -31,7 +32,7 @@ export type Opening={user_character_ids?:string[];presentation?:Presentation;id:
 export type LoreEntry={id:string;title?:string;prompt:string;enabled?:boolean;load?:ContentLoad & {order?:number}};
 export type WorldDetail=WorldVersionSummary & {id:string;revision:number;specVersion:string;publication:WorldPublication;name:string;cover:string|null;coverMosaicEnabled:boolean;tags:string[];
  presentation:Presentation|null;characters:Character[];openings:Opening[];
- resources:({id:string;asset:string;prompt:string} & ({type:'background'|'music'|'sound'}|{type:'sprite';characterId:string}))[]|null;
+ resources:ResourceGroup[]|null;
  lorebook:{entries:LoreEntry[]}|null;stateDefinition:StateSchema|null;
  components:Array<{id:string;path?:string;component?:string}>|null;stageComponent:string|null;stageExtensions?:import('@sillyrealms/sdk/stage-ui').StageExtension[]|null;messageRender:unknown;extensions:unknown;
  defaultPresetId:string|null;defaultReplyAssistPresetId:string|null;defaultApiModelConfigId:string|null;createdAt:number;updatedAt:number};

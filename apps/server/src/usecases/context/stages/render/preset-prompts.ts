@@ -25,7 +25,7 @@ export async function renderPresetPrompts(nodes: readonly PresetNode[], material
 
 export function renderMaterialNodes(materials: ContextMaterials, nodes: TextNode[],
   task: { input: string } | { goal: string }, signal?: AbortSignal) {
-  const data = 'input' in task ? { ...materials.data, resources: materials.resources, user: { ...materials.data.user, input: task.input } }
+  const data = 'input' in task ? { ...materials.data, ...materials.narrativeVariables, user: { ...materials.data.user, input: task.input } }
     : { ...materials.data, session: { reply: { assist: { goal: task.goal } } } };
   return renderTemplates({ nodes, data, bodies: materials.bodies }, signal);
 }

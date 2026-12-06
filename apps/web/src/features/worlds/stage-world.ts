@@ -1,3 +1,4 @@
+import { builtinResourceMedia } from '@sillyrealms/sdk/world-resources';
 import {defaultStage} from '@sillyrealms/ui-compiler/stage-package';
 import { i18n } from '../../i18n/instance.ts';
 import type { CompiledComponents } from '../../../../../packages/sr-ui-compiler/src/index.js';
@@ -126,9 +127,11 @@ export async function loadStageRender(
     render: {
       world: {
         ...worldInfo(work.world),
-        resources: (work.world.resources ?? []).map(r => r.type === 'sprite'
-          ? { id: r.id, type: r.type, asset: r.asset, characterId: r.characterId }
-          : { id: r.id, type: r.type, asset: r.asset }),
+        resources: (work.world.resources ?? []).map(group => {
+          const media = group.media ?? builtinResourceMedia(group.type);
+          if (!media) throw Error(i18n.t('worlds:invalidWorldResponse'));
+          return { type: group.type, media, items: group.items.map(({ id, asset }) => ({ id, asset })) };
+        }),
       },
       main, rescue, legacyImports,
       modules,

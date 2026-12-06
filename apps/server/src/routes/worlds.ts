@@ -68,17 +68,17 @@ export function createWorldRoutes({ worlds, sessions, importWorld, exportWorld, 
     worldId: string, path: string, file: WorldContentDownload,
     head: boolean, ifNoneMatch: string | undefined, attachment = false,
   ): Promise<Response> {
-    let world: World;
+    let world: ReturnType<WorldService['requireFileIdentity']>;
     try {
       cache.assertWorldRead(worldId, file.readEpoch);
-      world = worlds.require(worldId);
+      world = worlds.requireFileIdentity(worldId);
       if (world.revision !== file.revision) throw new AppError('WORLD_REVISION_CONFLICT');
     } catch (error) {
       await file.body.cancel().catch(() => {});
       throw error;
     }
-    const identity = JSON.stringify([world.id, world.publication.package_id,
-      world.publication.release.version, world.revision, path, file.size]);
+    const identity = JSON.stringify([world.id, world.packageId,
+      world.version, world.revision, path, file.size]);
     const etag = '"' + createHash('sha256').update(identity).digest('hex') + '"';
     if (ifNoneMatch?.split(',').some(value => value.trim().replace(/^W\//, '') === etag || value.trim() === '*')) {
       await file.body.cancel();

@@ -92,11 +92,11 @@ SQLite v29 使用 runs 和 entries。每次发送先预留 assistantEntryId。Ru
 
 worldState 位于 context 前，按预设提示词渲染。标准预设默认输出全部 run 记录和可选规则，空域输出 []。每次请求按卡上顺序构建三域记录，缺失快照值时省略 value。
 
-两类预设从捕获的世界卡构造同一份角色名册。叙事按压缩前恢复的输入、历史、摘要计算 load。角色按 order 排序，同值按卡顺序排列。模型读取整项或 prompt 时才求值该角色正文，同候选复用结果。叙事从 resources 按 type 与 characterId 选择立绘的 id 和 prompt，独立于正文激活。两个预设的读取示例见[预设创作](../creator/presets-and-models.md)。
+两类预设从捕获的世界卡构造同一份角色名册。叙事按压缩前恢复的输入、历史、摘要计算 load。角色按 order 排序，同值按卡顺序排列。模型读取整项或 prompt 时才求值该角色正文，同候选复用结果。主叙事可以独立读取世界资源分组。两个预设的读取示例见[预设创作](../creator/presets-and-models.md)。
 
 ### 资源目录
 
-内置 worldResources 系统节点支持关闭。EJS 从捕获的世界目录投影 id/type/prompt 和立绘的 characterId。默认模板按 type 将资源归为 YAML 列表，保留各组内的世界卡顺序，遇到空目录时省略整条消息。系统和自定义节点按保存的相对顺序共享一次候选作用域，原生上下文在标记处插入。
+世界模块从已捕获的目录生成主叙事变量 `resources`，每组包含 type、可选 prompt 和 items，每项包含 id、prompt。context 将绑定交给预设，节点按需要读取。默认 worldResources 输出所有非空组的 YAML，只有空组时省略整条消息。关闭该节点不影响其他节点读取目录。帮答不暴露这个变量；系统和自定义节点的顺序与原生上下文标记仍由预设决定。
 
 ### 叙事输出语言
 

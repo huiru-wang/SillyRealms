@@ -9,7 +9,7 @@ import type { createImportWorld } from './import-world.js';
 type Dependencies = {
   presets: Pick<PresetService, 'ensureBuiltins' | 'defaultReplyAssistId'>;
   settings: Pick<SettingsService, 'ensure'>;
-  worlds: Pick<WorldService, 'get'>;
+  worlds: Pick<WorldService, 'exists'>;
   initializePlugins?: () => Promise<void>;
   initialWorlds: readonly InitialWorld[];
   importWorld: ReturnType<typeof createImportWorld>;
@@ -23,7 +23,7 @@ export function createInitialize({ presets, settings, worlds, initializePlugins,
       locale: DEFAULT_LOCALE, defaultPresetId: presets.ensureBuiltins(), defaultReplyAssistPresetId: presets.defaultReplyAssistId, defaultApiModelConfigId: null,
     }));
     for (const { id, file, readBytes } of initialWorlds) {
-      if (worlds.get(id)) continue;
+      if (worlds.exists(id)) continue;
       try {
         await importWorld({ format: 'zip', bytes: await readBytes() }, id);
       } catch (error) {

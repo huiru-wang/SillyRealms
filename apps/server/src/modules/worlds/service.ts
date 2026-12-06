@@ -22,10 +22,11 @@ export type { CreateWorld, WorldContent, WorldPresentation, WorldListOptions, Wo
 export type { OriginalFormat, PackageFile, WorldDownload, WorldOriginal, WorldPaths, ReleaseIndexSnapshot } from './files.js';
 
 export { assertWorldReplacementCompatible } from './update-validation.js';
+export { narrativeResourceVariables } from './resource-variables.js';
 export { validateWorldPublication } from './validation.js';
 
 export type WorldContentDownload = WorldDownload & { revision: number; readEpoch: number };
-type WorldReadSnapshot = World & { readEpoch: number };
+type WorldReadSnapshot = Pick<World, 'id' | 'revision'> & { readEpoch: number };
 export type WorldReplacementOptions = {
   expectedRevision: number;
   packageId: string;
@@ -162,6 +163,14 @@ export class WorldService {
     return world;
   }
 
+  exists(id: string): boolean { return this.#repository.exists(id); }
+
+  requireFileIdentity(id: string) {
+    const identity = this.#repository.fileIdentity(id);
+    if (!identity) throw new AppError('WORLD_NOT_FOUND');
+    return identity;
+  }
+
   listUpdateSources(): WorldUpdateSource[] {
     return this.#repository.listUpdateSources();
   }
@@ -238,7 +247,8 @@ export class WorldService {
   }
 
   async getComponents(id: string) {
-    const world = this.captureRead(id);
+    const readEpoch = this.#dependencies.cache.captureWorldRead(id);
+    const world = { ...this.require(id), readEpoch };
     const result = await readComponents(world.components ?? [], path => this.#files.resolvePackageFile(id, path))
       .catch(error => this.failRead(world, error));
     this.assertRead(world);
@@ -346,7 +356,7 @@ export class WorldService {
 
   async readOriginal(worldId: string): Promise<WorldOriginal | null> {
     const readEpoch = this.#dependencies.cache.captureWorldRead(worldId);
-    const world = this.get(worldId);
+    const world = this.#repository.fileIdentity(worldId);
     if (!world) return null;
     const snapshot = { ...world, readEpoch };
     const result = await this.#files.readOriginal(worldId).catch(error => this.failRead(snapshot, error));
@@ -503,12 +513,12 @@ export class WorldService {
 
   private captureRead(id: string): WorldReadSnapshot {
     const readEpoch = this.#dependencies.cache.captureWorldRead(id);
-    return { ...this.require(id), readEpoch };
+    return { ...this.requireFileIdentity(id), readEpoch };
   }
 
-  private assertRead(world: Pick<WorldReadSnapshot, 'id' | 'revision' | 'readEpoch'>): void {
+  private assertRead(world: WorldReadSnapshot): void {
     this.#dependencies.cache.assertWorldRead(world.id, world.readEpoch);
-    if (this.require(world.id).revision !== world.revision) throw new AppError('WORLD_REVISION_CONFLICT');
+    if (this.requireFileIdentity(world.id).revision !== world.revision) throw new AppError('WORLD_REVISION_CONFLICT');
   }
 
   private failRead(world: WorldReadSnapshot, error: unknown): never {

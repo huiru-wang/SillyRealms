@@ -10,6 +10,7 @@
 - [作品发行信息](#作品发行信息)
 - [角色](#角色)
 - [角色立绘](#角色立绘)
+- [世界资源目录](#世界资源目录)
 - [开局](#开局)
 - [世界书](#世界书)
 - [加载条件](#加载条件)
@@ -56,7 +57,7 @@
 | `presentation` | 否 | 世界介绍，使用 Markdown 文本或组件展示对象，见下文 |
 | `cover` | 否 | 图片地址字符串；包内素材用 sr-asset URI |
 | `tags` | 否 | 非空字符串数组 |
-| `resources` | 否 | 有序的立绘、背景、音乐与音效目录，ID 在目录内唯一 |
+| `resources` | 否 | 按 type 分组的有序资源目录；条目 ID 全卡唯一 |
 | `lorebook` | 否 | `{entries: [...世界书条目]}` |
 | `state` | 否 | 状态定义与运行时 定义 |
 | `components` | 否 | 组件声明数组，最多 100 项 |
@@ -165,17 +166,7 @@ publication、authors 各项及 release 均拒绝未知键；其他作者扩展�
 
 ### 角色立绘
 
-在 `data.resources` 中用 `type: "sprite"` 声明立绘，用 `characterId` 引用本卡角色。资源 ID 在整张世界卡内唯一。角色可以有任意数量的立绘。`default` 是普通 ID，作者可自由命名。
-
-~~~json
-{"type":"sprite","id":"alice-smile","characterId":"alice","asset":"sr-asset://assets/alice/smile.webp","prompt":"勉强微笑，适合掩饰担忧。"}
-~~~
-
-叙事 EJS 可用 `resources.filter(r => r.type === 'sprite' && r.characterId === 'alice')` 读取素材说明。资源 prompt 以原文提供。角色 load 控制角色提示词的激活，资源可单独被预设读取。
-
-引用包内图片时，必须将文件放进 ZIP 的对应 assets/ 路径。导入、导出、`world:check` 与打包都会检查声明的包内资源；单独 JSON 导入不能引用包内文件。在线地址只校验 URI，不在导入时下载或探测。
-
-舞台组件可从 `useSRWorld().resources` 按角色与资源 ID 选择立绘。
+在[世界资源目录](#世界资源目录)的 sprite 组声明立绘。素材按 ID 选择，同一张立绘可以在多个角色或场景中使用。角色的 load 只控制角色提示词的激活。
 
 ## 开局
 
@@ -230,13 +221,15 @@ when 仅允许安全子集：字符串、数字、布尔、null、`! + -` 一元
 
 ## 世界资源目录
 
-`data.resources` 可省略，也可以显式声明有序数组。每项包含唯一的 `id`、用途 `type`（background、music、sound 或 sprite）、资源引用 `asset` 和非空说明 `prompt`。包内引用需要 ZIP 中存在对应图片或音频；远程资源使用 HTTP(S)。例如：
+世界卡 0.5 和 0.6 共用一个可选的有序分组数组。type 在卡内唯一，items 中的 id 跨组唯一。内置 sprite、background 使用 image，music、sound 使用 audio；可省略 media 或显式填写相同值。自定义 type 需要声明 media（image 或 audio）和非空白的分类 prompt。内置组的 prompt 可省略。每一项都需要 id、asset 和非空白的 prompt。资源说明以原文提供。
 
 ```json
-{"id":"hall-morning","type":"background","asset":"sr-asset://assets/hall.webp","prompt":"早晨开门营业的前堂"}
+{"resources":[{"type":"evidence","media":"image","prompt":"调查时可展示的证物。","items":[{"id":"receipt","asset":"sr-asset://assets/receipt.webp","prompt":"柜台上的收据。"}]}]}
 ```
 
-仅 sprite 必须声明 characterId。导出保留资源顺序，并区分省略目录和空数组。叙事模型通过 resources 读取 id、type 和 prompt，包内路径与远程地址用于资源读取。
+导出保留组与条目的顺序、显式 media，以及省略字段、空数组和空组的区别。旧扁平结构、characterId 和未声明的字段均会报错。包内素材按媒体类别检查扩展名，ZIP 必须包含声明的文件。独立 JSON 可以引用不带凭据的 HTTP(S) 地址；导入时不下载远端文件。组件也可用世界资源基址直接读取包中未登记的文件。
+
+安装新版后，数据库中的旧资源目录在读取世界详情、启动游玩或导出当前定义时也会报错。仍可下载保存的原件，手动修改后导入为新世界；原会话保留原 worldId。内置清单只安装缺失的世界与预设。已安装预设的更新方法见[预设创作](../creator/presets-and-models.md)。
 
 ## 作者正文模板
 

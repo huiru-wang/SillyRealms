@@ -1,10 +1,11 @@
 import {componentEntries,extensionList} from '../stage-ui.js';
+import { builtinResourceMedia } from '@sillyrealms/sdk/world-resources';
 import { mediaType } from '../../lib/media-type.js';
 import { z } from 'zod';
 import { isReleaseVersion } from '@sillyrealms/sdk/release-version';
 import type { WorldPublication } from './types.js';
 import { parseWhen } from '@sillyrealms/sdk/when-expression';
-import { parseSRAssetUri } from '@sillyrealms/sdk/assets';
+import { parseSRAssetUri, resolveSRAssetUrl } from '@sillyrealms/sdk/assets';
 import {
   openingStateOverrides, validateStateItems, validateStateSchema,
   type StateSchema, type StateItem,
@@ -45,25 +46,45 @@ const assetReference = nonblank.superRefine((value, ctx) => {
   try {
     if (/^sr-asset:/i.test(value)) parseSRAssetUri(value, 'assets');
     else {
-      const url = new URL(value);
-      if (!['http:', 'https:'].includes(url.protocol) || !/^https?:\/\//i.test(value)) throw new Error('Unsupported asset protocol');
+      if (!/^https?:\/\//i.test(value)) throw new Error('Expected an absolute HTTP(S) URL');
+      resolveSRAssetUrl(value, null);
     }
   } catch {
     ctx.addIssue({ code: 'custom', message: 'Expected an HTTP(S) URL or sr-asset://assets/ package path' });
   }
 });
-const resourceFields = { id, asset: assetReference, prompt: nonblank };
-const worldResource = z.discriminatedUnion('type', [
-  z.object({ ...resourceFields, type: z.enum(['background','music','sound']) }).strict(),
-  z.object({ ...resourceFields, type: z.literal('sprite'), characterId: id }).strict(),
-]).superRefine((item, ctx) => {
-  if (!/^sr-asset:/i.test(item.asset)) return;
-  // assetReference reports malformed package URIs separately.
-  const category = item.type === 'background' || item.type === 'sprite' ? 'image/' : 'audio/';
-  if (!mediaType(item.asset).startsWith(category)) {
-    ctx.addIssue({ code: 'custom', path: ['asset'], message: 'Unexpected media type for ' + item.type });
+const resourceGroup = z.object({
+  type: id, media: z.enum(['image', 'audio']).optional(), prompt: nonblank.optional(),
+  items: z.array(z.object({ id, asset: assetReference, prompt: nonblank }).strict()),
+}).strict().superRefine((group, ctx) => {
+  const builtin = builtinResourceMedia(group.type);
+  if (!builtin && group.prompt === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['prompt'], message: 'Custom resource groups require a prompt' });
   }
+  const media = group.media ?? builtin;
+  if (!media || (builtin && builtin !== media)) {
+    ctx.addIssue({ code: 'custom', path: ['media'], message: builtin ? 'Expected ' + builtin : 'Custom resource groups require media' });
+    return;
+  }
+  group.items.forEach((item, i) => {
+    if (item.asset.startsWith('sr-asset://') && !mediaType(item.asset).startsWith(media + '/')) {
+      ctx.addIssue({ code: 'custom', path: ['items', i, 'asset'], message: 'Expected ' + media + ' asset' });
+    }
+  });
 });
+const resourceGroups = z.array(resourceGroup).superRefine((groups, ctx) => {
+  const types = new Set<string>();
+  const ids = new Set<string>();
+  groups.forEach((group, g) => {
+    if (types.has(group.type)) ctx.addIssue({ code: 'custom', path: [g, 'type'], message: 'Duplicate resource type' });
+    types.add(group.type);
+    group.items.forEach((item, i) => {
+      if (ids.has(item.id)) ctx.addIssue({ code: 'custom', path: [g, 'items', i, 'id'], message: 'Duplicate resource ID' });
+      ids.add(item.id);
+    });
+  });
+});
+
 const componentId=z.string().regex(/^[A-Za-z_$][A-Za-z0-9_$-]*$/);
 const componentView=z.object({type:z.literal('component'),component:componentId}).strict();
 const presentationSchema=z.discriminatedUnion('type', [
@@ -155,7 +176,7 @@ const worldData=z.object({
   name:id,presentation:presentationSchema.optional(),tags:z.array(id).optional(),cover:z.string().optional(),
   characters,
   openings:z.array(openingSchema).min(1).superRefine(unique),state:atomicStateSchema.optional(),
-  resources:z.array(worldResource).superRefine(unique).optional(),
+  resources:resourceGroups.optional(),
   lorebook:z.object({entries:z.array(lore).superRefine(unique)}).strict().optional(),message_render:messageRender.optional(),components:components.optional(),stage_component:componentId.optional(),extensions:extensions.optional()
 }).strict();
 const schema = z.object({ spec_version: z.literal('0.5'), data: worldData }).strict();
@@ -209,12 +230,6 @@ export function validateCard(raw: unknown): WorldCard {
     throw new CardError(location(issue.path), issue.message);
   }
   const card: WorldCard = parsed.data;
-  const characterIds = new Set(card.data.characters.map(c => c.id));
-  card.data.resources?.forEach((resource, i) => {
-    if (resource.type === 'sprite' && !characterIds.has(resource.characterId)) {
-      throw new CardError('$.data.resources[' + i + '].characterId', 'Character not found');
-    }
-  });
   const components = new Set(card.data.components?.map(component => component.id));
   const reference = (id: string | undefined, path: string) => {
     if (id !== undefined && !components.has(id)) throw new CardError(path, 'Component not found');
@@ -265,6 +280,14 @@ export function validateCharacters(value: unknown): WorldCard['data']['character
     throw new CardError(location(['data', 'characters', ...issue.path]), issue.message);
   }
   return result.data;
+}
+
+export function parseStoredResources(value: unknown) {
+  if (value === null) return null;
+  const result = resourceGroups.safeParse(value);
+  if (result.success) return result.data;
+  const issue = result.error.issues[0]!;
+  throw new CardError(location(['data', 'resources', ...issue.path]), issue.message);
 }
 
 export function validateComponents(value: unknown) { return components.parse(value); }
