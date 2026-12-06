@@ -8,6 +8,9 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pipeline } from 'node:stream/promises';
+import { transformSync } from 'esbuild';
+import { createModuleLoader } from '../packages/sr-ui-compiler/src/loader.ts';
+import { buildWorldNpm } from './world-card-checks.mjs';
 import { inspectWorldSource } from '../apps/server/src/modules/worlds/service.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -25,8 +28,8 @@ async function fixture(t: TestContext) {
     spec_version: '0.5',
     data: {
       name: '测试旅店',
+      id: 'f52b3090-3d5f-4d09-89b4-b6507cb1a4f6',
       publication: {
-        package_id: 'f52b3090-3d5f-4d09-89b4-b6507cb1a4f6',
         authors: [{ name: '测试作者' }],
         release: { version: '1.0.0', published_at: '2026-11-26T00:00:00Z', notes: '测试用发行。' },
       },
@@ -177,6 +180,33 @@ test('component checks reject syntax, unsupported imports and cycles before publ
     assert.equal(result.report.code, 'INVALID_WORLD_COMPONENT');
     assert.equal(await exists(f.directory + '.zip'), false);
   }
+});
+
+test('packs browser npm roots and scoped subpaths once and resolves default and named exports in the stage', async t => {
+  const f = await fixture(t);
+  const dir = join(f.directory, 'node_modules', '@fixture', 'geometry');
+  await mkdir(dir, {recursive:true});
+  await writeFile(join(dir, 'package.json'), JSON.stringify({
+    name:'@fixture/geometry', type:'module', exports:{'.':'./index.js','./loader':'./loader.js'}
+  }));
+  await writeFile(join(dir, 'index.js'), 'export default class Scene {}');
+  await writeFile(join(dir, 'loader.js'), "import Scene from './index.js';export const createScene = () => new Scene()");
+  const component = "import Scene from '@fixture/geometry'; import {createScene} from '@fixture/geometry/loader'; export default function Stage(){return createScene() instanceof Scene}";
+  await f.save({...f.card,data:{...f.card.data,stage_component:'Stage',components:[{id:'Stage',component}]}});
+  const zip = join(f.temporary,'geometry.zip');
+  assert.equal(run(['check',f.directory],f.temporary).status,0);
+  const packed = run(['pack',f.directory,'--out',zip],f.temporary);
+  assert.equal(packed.status,0,packed.stderr);
+  assert.deepEqual((await inspectWorldSource(zip)).packageFiles,['assets/sr-stage-npm.cjs','world.json']);
+  const bundle = await buildWorldNpm(f.directory,await inspectWorldSource(f.directory));
+  assert.ok(bundle);
+  const load = createModuleLoader({Stage:transformSync(component,{format:'cjs'}).code},{},{},
+    (code,module,require)=>Function('module','exports','require',code)(module,module.exports,require),
+    undefined,new TextDecoder().decode(bundle.bytes));
+  assert.equal(load('Stage')(),true);
+  assert.equal(await exists(join(f.directory,'assets/sr-stage-npm.cjs')),false);
+  await rm(dir,{recursive:true});
+  assert.equal(run(['check',zip],f.temporary).status,0);
 });
 
 test('checks declared TSX files without executing them', async t => {

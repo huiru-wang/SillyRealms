@@ -33,6 +33,7 @@ export const ERRORS = {
   SERVER_SHUTTING_DOWN: { message: '服务正在关闭', status: 503 },
   INVALID_WORLD_CARD: { message: '世界卡内容无效', status: 422 },
   INVALID_WORLD_PACKAGE: { message: '世界资源包无效', status: 422 },
+  WORLD_IMPORT_CONFIRMATION: { message: '请选择覆盖或导入新世界卡', status: 409 },
   WORLD_IMPORT_FAILED: { message: '世界导入失败', status: 500 },
   WORLD_IMPORT_CLEANUP_FAILED: { message: '世界导入失败且资源清理未完成，请重试清理', status: 500 },
   WORLD_EXPORT_FAILED: { message: '世界导出失败', status: 500 },

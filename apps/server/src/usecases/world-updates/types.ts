@@ -16,7 +16,7 @@ export type WorldReleaseRecord = {
 
 export type WorldVersionIndex = {
   schema_version: 1;
-  package_id: string;
+  id: string;
   versions: WorldReleaseRecord[];
   [key: string]: unknown;
 };
@@ -39,6 +39,6 @@ export type ApplyWorldVersionInput = {
   expectedSha256: string;
   expectedRevision: number;
 };
-export type WorldUpdateSource = { worldId: string; packageId: string; updateUrl: string };
+export type WorldUpdateSource = { worldId: string; sourceId: string; updateUrl: string };
 export type CheckRecord = { lastAttemptAt: number; errorCode: string | null };
 export type CheckTask = { source: WorldUpdateSource; controller: AbortController; promise: Promise<WorldVersions> };

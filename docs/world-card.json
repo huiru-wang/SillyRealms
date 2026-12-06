@@ -1,8 +1,8 @@
 {
   "spec_version": "0.5",
   "data": {
+    "id": "fog-harbor",
     "publication": {
-      "package_id": "8da0e392-2ea6-4ac1-a93a-b94abf6828a1",
       "authors": [
         {
           "name": "世界作者",

@@ -8,7 +8,7 @@ const typography = new Set((
   'line-height letter-spacing word-spacing tab-size text-align text-indent text-transform text-underline-offset ' +
   'text-decoration text-decoration-line text-decoration-color text-decoration-style text-decoration-thickness ' +
   'white-space overflow-wrap word-break vertical-align list-style-type list-style-position width max-width inline-size ' +
-  'max-inline-size height max-height object-fit outline outline-offset outline-width outline-style outline-color'
+  'max-inline-size height max-height object-fit box-shadow outline outline-offset outline-width outline-style outline-color'
 ).split(' '));
 const border = /^border(?:-(?:collapse|spacing|radius|width|style|color|(?:top|right|bottom|left|inline(?:-start|-end)?|block(?:-start|-end)?)(?:-(?:width|style|color))?))?$/;
 const spacing = /^(?:margin|padding)(?:-(?:inline|block)(?:-(?:start|end))?|-(?:top|right|bottom|left))?$/;

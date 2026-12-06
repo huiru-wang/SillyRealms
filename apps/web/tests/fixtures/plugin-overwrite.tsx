@@ -8,6 +8,7 @@ async function run() {
   Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT:true});
   let confirmations = 0;
   let uploads = 0;
+  let orphan = false;
   const item = {id:'acme/weather', name:'Weather', version:'2.0.0', enabled:true};
   window.fetch = async (_input, init) => {
     let data: unknown = {items:[item]};
@@ -16,7 +17,7 @@ async function run() {
       uploads++;
       const body = init.body as FormData;
       if (!body.has('confirmation')) {
-        data = {id:item.id,name:item.name,currentVersion:item.version,incomingVersion:'1.0.0',pending:false,token:'valid'};
+        data = {id:item.id,name:item.name,currentVersion:orphan ? null : item.version,incomingVersion:'1.0.0',pending:false,token:'valid'};
         status = 409;
       } else {
         if (body.get('confirmation') !== 'valid' || (body.get('file') as File).name !== 'weather.zip') throw Error('wrong confirmation');
@@ -61,6 +62,21 @@ async function run() {
   await waitForDialog(false);
   if (Number(confirmations)!==1 || Number(uploads)!==3 || document.querySelector('[role=dialog]')) throw Error('Overwrite not completed');
   if (!document.querySelector('dd') || !document.body.textContent?.includes('1.0.0')) throw Error('Catalog version not refreshed');
+  orphan = true;
+  await selectFile();
+  const dialog = document.querySelector('[role=dialog]')!;
+  if (!dialog.textContent?.includes('覆盖旧插件文件') || dialog.textContent.includes('当前版本')) throw Error('Incorrect orphan prompt');
+  const summary = dialog.querySelector('dl');
+  if (summary?.textContent !== '插件：Weather acme/weather版本：1.0.0'
+    || [...summary.querySelectorAll('dd > .sr-badge')].map(badge => badge.textContent).join('|') !== 'Weather acme/weather|1.0.0') {
+    throw Error('Incorrect plugin or version badge');
+  }
+  await act(async () => click('取消'));
+  if (Number(uploads)!==4) throw Error('Cancel must preserve old files');
+  await selectFile();
+  await act(async () => click('确认覆盖'));
+  await waitForDialog(false);
+  if (Number(confirmations)!==2 || Number(uploads)!==6) throw Error('Old files were not confirmed');
   await act(async () => root.unmount());
 }
 run().then(()=>document.title='passed', error=>{

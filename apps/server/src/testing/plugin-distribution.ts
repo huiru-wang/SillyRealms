@@ -1,16 +1,22 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { ZipFile } from 'yazl';
+import type { Readable } from 'node:stream';
 import { loadInitialData } from '../infrastructure/initial-data/catalog.js';
 
 export const fixtureOfficialId = 'example/builtin';
 
-export function testPluginDistribution(workspace: string) {
-  const root = join(workspace, 'distribution');
-  const directory = join(root, fixtureOfficialId, 'ui/components');
-  mkdirSync(directory, {recursive:true});
-  writeFileSync(join(root, fixtureOfficialId, 'manifest.json'), JSON.stringify({
-    specVersion:1, id:fixtureOfficialId, version:'1.0.0', name:'Bundled panel', ui:{components:['Panel.tsx']},
-  }));
-  writeFileSync(join(directory, 'Panel.tsx'), 'export default function Panel(){return null}');
-  return {...loadInitialData(), plugins:{root, entries:[{id:fixtureOfficialId,official:true}]}};
+export async function zipPluginFiles(files: Record<string, string>) {
+  const zip = new ZipFile();
+  for (const [name, value] of Object.entries(files)) zip.addBuffer(Buffer.from(value), name, {mtime:new Date('2024-01-01T00:00:00Z')});
+  zip.end();
+  const chunks: Buffer[] = [];
+  for await (const chunk of zip.outputStream as Readable) chunks.push(chunk);
+  return new Uint8Array(Buffer.concat(chunks));
+}
+
+export function testPluginDistribution() {
+  const id = fixtureOfficialId, version = '1.0.0';
+  return {...loadInitialData(), plugins:[{id, version, file:'builtin.zip', official:true, readBytes:() => zipPluginFiles({
+    'manifest.json': JSON.stringify({specVersion:1, id, version, name:'Bundled panel', ui:{components:['Panel.tsx']}}),
+    'ui/components/Panel.tsx':'export default function Panel(){return null}',
+  })}]};
 }

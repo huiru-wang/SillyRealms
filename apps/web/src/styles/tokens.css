@@ -18,7 +18,7 @@
  --font-18:18px;--font-24:24px;
  --weight-regular:400;--weight-strong:600;
  --line-body:1.6;--line-label:1.5;
- --page-inset:clamp(24px, 3.6vw, 54px);--page-header-top:28px;--page-header-height:40px;--page-header-gap:16px;
+ --page-inset:var(--space-3);--page-header-top:28px;--page-header-height:40px;--page-header-gap:16px;
  --page-title-size:24px;--page-title-line:32px;
  --control-height:36px;--control-compact-height:32px;--control-prominent-height:44px;
  --control-padding:12px;--control-gap:8px;--control-font:14px;--input-font:14px;--touch-target:32px;
@@ -32,7 +32,7 @@
 }
 @media(max-width:760px){
  /* Compact geometry follows the shared scale; pointer type does not enlarge controls (§3.2, §3.5). */
- :root{--page-inset:12px;--page-header-top:calc(8px + env(safe-area-inset-top));--page-header-gap:12px;
+ :root{--page-inset:var(--space-2);--page-header-top:calc(8px + env(safe-area-inset-top));--page-header-gap:12px;
  --control-gap:4px;--section-gap:12px;--item-padding:8px;
  --input-font:16px;--panel-padding:12px;--overlay-padding:12px}
 }

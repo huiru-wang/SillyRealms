@@ -45,10 +45,11 @@ class StageSpeech(private val activity: Activity) {
         active?.let { if (granted) listen(it) else finish(it, "voicePermission") }
     }
 
-    private fun emit(item: Attempt, phase: String, key: String? = null, value: Any? = null) {
+    private fun emit(item: Attempt, phase: String, key: String? = null, value: Any? = null, confirmedText: String? = null) {
         if (item !== active) return
         val event = JSONObject().put("id", item.id).put("phase", phase)
         if (key != null) event.put(key, value)
+        if (confirmedText != null) event.put("confirmedText", confirmedText)
         item.reply.postMessage(event.toString())
     }
 
@@ -65,7 +66,7 @@ class StageSpeech(private val activity: Activity) {
         item.recognizer?.destroy()
     }
 
-    fun leave() { active?.let { finish(it) } }
+    fun leave() { active?.let { emit(it, "cancelled"); cancel() } }
 
     private fun listen(item: Attempt) {
         if (!SpeechRecognizer.isRecognitionAvailable(activity)) { finish(item, "voiceUnavailable"); return }
@@ -73,12 +74,12 @@ class StageSpeech(private val activity: Activity) {
             val engine = SpeechRecognizer.createSpeechRecognizer(activity)
             item.recognizer = engine
             engine.setRecognitionListener(object : RecognitionListener {
-                fun text(bundle: Bundle?) {
+                fun text(bundle: Bundle?, finalResult: Boolean) {
                     bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                        ?.let { emit(item, "result", "text", it) }
+                        ?.let { text -> emit(item, "result", "text", text, if (finalResult) text else null) }
                 }
-                override fun onPartialResults(results: Bundle?) = text(results)
-                override fun onResults(results: Bundle?) { text(results); finish(item) }
+                override fun onPartialResults(results: Bundle?) = text(results, false)
+                override fun onResults(results: Bundle?) { text(results, true); finish(item) }
                 override fun onError(error: Int) = finish(item, when (error) {
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "voicePermission"
                     SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "voiceUnavailable"

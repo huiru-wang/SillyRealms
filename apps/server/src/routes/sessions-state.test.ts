@@ -413,11 +413,11 @@ describe('state field queries', () => {
     expect(await data(await request('POST', '/state/query', owner))).toEqual([
       { path: 'coins', value: 1 }, { path: 'inventory', value: { items: ['map'], reward: null } },
     ]);
-    expect(await data(await request('POST', '/state/query', { ...owner, paths: ['inventory.reward', 'inventory.items', 'missing'] }))).toEqual([
-      { path: 'inventory.reward', value: null }, { path: 'inventory.items', value: ['map'] }, { path: 'missing' },
+    expect(await data(await request('POST', '/state/query', { ...owner, paths: ['inventory.reward', 'inventory.items', 'inventory.items[0]', 'missing'] }))).toEqual([
+      { path: 'inventory.reward', value: null }, { path: 'inventory.items', value: ['map'] }, { path: 'inventory.items[0]', value: 'map' }, { path: 'missing' },
     ]);
     expect(await data(await request('POST', '/state/query', { ...owner, paths: [] }))).toEqual([]);
-    for (const paths of [null, {}, '', [1], [''], ['coins', 'a..b'], ['constructor'], ['inventory.items[0]']]) {
+    for (const paths of [null, {}, '', [1], [''], ['coins', 'a..b'], ['constructor'], ['inventory.items[]']]) {
       await failure(await request('POST', '/state/query', { ...owner, paths }), 'INVALID_REQUEST', 400);
     }
   });

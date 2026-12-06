@@ -1,4 +1,11 @@
 export const sessionsZh = {
+  groupGeneral: "基本信息",
+  groupNarrative: "主叙事",
+  groupReading: "阅读",
+  voiceGesture: "短按听写，长按 2 秒后松开发送",
+  voiceTapStop: "再按停止",
+  voiceReleaseSend: "松开发送",
+  voiceFinishing: "正在完成转写",
   voiceSecure: "请通过 HTTPS 或本机 localhost 打开工作区后使用语音输入。",
   voiceStart: "开始语音输入",
   voiceStop: "结束听写",
@@ -177,6 +184,13 @@ export const sessionsZh = {
 };
 
 export const sessionsEn = {
+  groupGeneral: "General",
+  groupNarrative: "Narrative",
+  groupReading: "Reading",
+  voiceGesture: "Tap to dictate, or hold for 2 seconds and release to send",
+  voiceTapStop: "Tap to stop",
+  voiceReleaseSend: "Release to send",
+  voiceFinishing: "Finishing dictation",
   voiceSecure: "Open the workspace over HTTPS or localhost to use dictation.",
   voiceStart: "Start dictation",
   voiceStop: "Stop dictation",
@@ -355,6 +369,13 @@ export const sessionsEn = {
 };
 
 export const sessionsJa = {
+  groupGeneral: "基本情報",
+  groupNarrative: "メインストーリー",
+  groupReading: "読書",
+  voiceGesture: "タップで音声入力、2秒長押しして離すと送信",
+  voiceTapStop: "再度押して停止",
+  voiceReleaseSend: "離して送信",
+  voiceFinishing: "認識を完了中",
   voiceSecure: "音声入力を使うには HTTPS または localhost でワークスペースを開いてください。",
   voiceStart: "音声入力を開始",
   voiceStop: "音声入力を終了",

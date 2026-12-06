@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DATABASE_APPLICATION_ID, DATABASE_VERSION, encodeJson, openDatabase, schemaV30 } from './connection.js';
+import { DATABASE_APPLICATION_ID, DATABASE_VERSION, encodeJson, openDatabase, schemaV30, schemaV31 } from './connection.js';
 import { PLUGIN_TABLES, SCHEMA_SQL as v27 } from './schema-v27.js';
 import { SCHEMA_SQL as v26 } from './schema-v26.js';
 import { SCHEMA_SQL as v25 } from './schema-v25.js';
@@ -63,6 +63,23 @@ describe('V2 database lifecycle and constraints', () => {
       expect(untouched.prepare('PRAGMA user_version').get()?.user_version).toBe(version);
       expect(untouched.prepare('SELECT updated_at FROM app_settings').get()?.updated_at).toBe(456);
     } finally { untouched.close(); }
+  });
+
+  it('upgrades v31 without changing local world IDs and retains the remote identity only for online updates', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sr-v31-'));
+    directories.push(dir);
+    const path = join(dir, 'workspace.sqlite');
+    const old = new DatabaseSync(path);
+    old.exec(schemaV31);
+    old.exec('PRAGMA application_id='+DATABASE_APPLICATION_ID+'; PRAGMA user_version=31');
+    const insert = old.prepare("INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at) VALUES(?,'0.5',?,'Local','[]','[]','{}',1,1)");
+    for (const id of ['online','offline']) insert.run(id, JSON.stringify({package_id:'old-id',...(id==='online'?{update_url:'https://example.org/index'}:{})}));
+    old.close();
+    const migrated = openDatabase(path);
+    try {
+      expect(migrated.prepare("SELECT id,update_source_id,json_type(publication_json,'$.package_id') AS old FROM worlds ORDER BY id").all())
+        .toEqual([{id:'offline',update_source_id:null,old:null},{id:'online',update_source_id:'old-id',old:null}]);
+    } finally { migrated.close(); }
   });
 
   it('rebuilds only the two plugin runtime tables once when opening v30', () => {

@@ -108,7 +108,7 @@ modelParameters 包含可选有限数值 temperature（0–2）、topP（0–1�
 
 `GET /providers/models` 返回 `data.items: ProviderModelGroup[]`，应用目录将 Pi 的公开元数据与随版本发布的服务商声明按 providerId 分组，保留已有分组名和顺序。Pi 内同一 modelId 优先展示聊天元数据。MOSI 新增 moss-image-sft-1.0，MiniMax 国内在原 minimax-cn 分组下提供 MiniMax-H3-Image。纯生图或分类器条目仅显示标识、名称、协议与输入模态。前端先选 provider，再从该组 models 选择模型。
 
-配置写入时从同一应用目录按 providerId/modelId 读取只读 taskTags，取值为 `text-generation`、`image-text-to-text`、`text-to-image`、`image-text-to-image`。兼收图文的生图条目只有已确认可省略参考图的路由才附加 text-to-image。列表和详情直接读取保存的数组，未知新模型拒绝创建；原身份下架后可保留标签并修改名称或凭据。
+配置写入时从同一应用目录按 providerId/modelId 读取只读 taskTags，取值为 `text-generation`、`image-text-to-text`、`text-to-image`、`image-text-to-image`、`text-to-speech`。其中 `text-to-speech` 表示文本转语音。兼收图文的生图条目只有已确认可省略参考图的路由才附加 text-to-image。列表和详情直接读取保存的数组，未知新模型拒绝创建；原身份下架后可保留标签并修改名称或凭据。
 
 | ModelInfo 字段 | 含义 |
 | --- | --- |
@@ -139,15 +139,18 @@ promptCache 是 SDK 提供的最佳估计保留时长，缺失表示未提供，
 | GET | /worlds | 摘要列表，名称和标签筛选，当前/最新版本与检查状态 |
 | POST | /worlds/import | multipart file 字段上传 JSON 或 ZIP 世界卡 |
 | GET / HEAD | /worlds/:id/export | 按当前世界重建 ZIP / 下载头 |
+| GET | /worlds/:id/session-count | 查询该世界的关联会话数，返回 `{sessionCount}`，禁止缓存 |
 | GET / PATCH / DELETE | /worlds/:id | 领域详情 / 管理字段修改 / 删除世界及确认后的关联会话 |
 | GET | /worlds/tags | 已绑定标签 `{name,worldCount}` |
 | GET | /worlds/:id/components | 已解析组件源码及按组件 ID 返回的错误 |
 | GET / HEAD | /worlds/:id/original | 下载或检查已保存原件 |
 | GET / HEAD | /worlds/:id/resources/* | 读取或检查包内组件、素材等资源 |
 
+手动导入首先提交 multipart 的 `file`。无匹配时返回 201。按 `data.id` 或 trim 后名称查询所有匹配副本，命中时返回 409 `WORLD_IMPORT_CONFIRMATION`，data 包含 id、name、version、token 和 candidates（id、name、version、revision、createdAt、sessionCount）。再次提交同一文件，附带 token 和 action。copy 创建独立副本（201），replace 还需 targetId，原位覆盖成功返回 200。token 绑定文件、匹配依据及候选副本的修订。按名称跨作品覆盖时保留所选本地 ID，采用导入卡的更新源，清除旧发行目录。
+
 世界列表支持 q（名称包含匹配，最多 200 字符）、tag（精确标签名）、limit（1–200，默认 24）、cursor；不接受 offset/tagId。按 createdAt/id 倒序进行 keyset 分页，编辑内容或状态不改变顺序。游标绑定名称及标签筛选，不能挪到其他查询。Repository 读取摘要、正式发行信息并批量读取本页标签，不逐世界读取作者正文；sessionCount 由 route 调 SessionService 批量组合，版本摘要由同一 worldUpdates.getSummaries 读取本地目录后批量聚合，不跨模块 JOIN，也不访问远端。
 
-列表项为 `{id,name,cover,coverMosaicEnabled,tags:string[],sessionCount,createdAt,updatedAt,currentVersion,latestVersion,updateStatus}`。详情为 `data.item`，顶层字段包括 id、revision、specVersion、name、presentation、cover、coverMosaicEnabled、tags、characters、resources、openings、lorebook、stateDefinition、messageRender、components、stageComponent、extensions、publication、currentVersion、latestVersion、updateStatus、defaultPresetId、defaultReplyAssistPresetId、defaultApiModelConfigId、createdAt、updatedAt。不再包装 item.data 或返回空 warnings；stateDefinition 是作者声明，详情不包含运行 state。presentation 为 null 或 `{type:"markdown",text:string}` / `{type:"component",component:string}`；不接受字符串简写。角色和开局的 presentation 使用相同结构，角色正文为 prompt；作者对象内部协议键不递归转换。publication 为严格 WorldPublication 对象，内部沿用 package_id、creator_notes、release.published_at、update_url 等作者协议键；不是任意 metadata 字典。
+列表及详情的 contentKey 用于使同版本覆盖后的渲染缓存失效。列表项为 `{id,contentKey,name,cover,coverMosaicEnabled,tags:string[],sessionCount,createdAt,updatedAt,currentVersion,latestVersion,updateStatus}`。详情为 `data.item`，顶层字段包括 id、revision、specVersion、name、presentation、cover、coverMosaicEnabled、tags、characters、resources、openings、lorebook、stateDefinition、messageRender、components、stageComponent、extensions、publication、currentVersion、latestVersion、updateStatus、defaultPresetId、defaultReplyAssistPresetId、defaultApiModelConfigId、createdAt、updatedAt。不再包装 item.data 或返回空 warnings；stateDefinition 是作者声明，详情不包含运行 state。presentation 为 null 或 `{type:"markdown",text:string}` / `{type:"component",component:string}`；不接受字符串简写。角色和开局的 presentation 使用相同结构，角色正文为 prompt；作者对象内部协议键不递归转换。publication 为严格 WorldPublication 对象，内部沿用 creator_notes、release.published_at、update_url 等作者协议键；不是任意 metadata 字典。
 
 PATCH 仅接受 name、tags、coverMosaicEnabled、defaultPresetId、defaultReplyAssistPresetId、defaultApiModelConfigId 的非空子集，以及必填 expectedRevision。只写提交的管理列；标签 trim、去重并保留顺序，与 revision 更新在同一事务中完成。成功 revision 加一；过期返回 WORLD_REVISION_CONFLICT/409，引用不存在或校验失败不部分保存。显式 null 清除世界默认引用；defaultReplyAssistPresetId 仅接受 reply_assist 类型预设，创建会话时预填到 runtimeConfig.replyAssistPresetId，null 继续表示跟随应用默认。默认预设和模型引用是本机配置，不随世界卡导出。不提供 POST /worlds、PUT /worlds/:id/tags 或旧 /tags 别名；除上述马赛克保留键外，作者内容与运行状态不通过管理 PATCH 更新。
 
@@ -159,7 +162,7 @@ PATCH 仅接受 name、tags、coverMosaicEnabled、defaultPresetId、defaultRepl
 
 原件下载固定文件名为 `original.json` 或 `original.zip`，反映已保存的原始字节。包资源路径允许子目录，拒绝路径穿越和符号链接；资源响应包含 MIME、nosniff、只读文档 CSP 和 Access-Control-Allow-Origin: *；使用再验证缓存策略和随当前内容变化的验证标识，使同路径资源在发行覆盖后重新获取。文件打开和流生命周期在世界模块内部处理，资源范围不包含世界根部 releases.json。
 
-DELETE `/worlds/:id` 未确认关联删除时，有关联会话返回 WORLD_HAS_SESSIONS/409，errorMessage 提示会话数量及再次确认会一并删除会话和消息；此时不修改数据库或文件。再次确认发送 `?deleteSessions=true`；省略或显式 `false` 均不授权删除会话，deleteSessions 的其他取值返回 INVALID_REQUEST/400。没有关联会话时直接删除。
+DELETE `/worlds/:id` 在 `deleteSessions=true` 时一并删除关联会话；省略或显式传 `false` 时，若存在会话则返回 WORLD_HAS_SESSIONS/409。可传 `expectedSessionCount`（非负安全整数），服务端在删除事务内核对数量，发生变化返回同一冲突并保留世界和会话。Web 在打开确认弹窗前读取计数，确认后提交对应参数。
 
 删除由用例编排：在同一个同步数据库事务中，通过 SessionService 删除该世界的全部关联会话及其消息，再删除世界和标签；沿用 SESSION_WRITE_LOCKED，任一会话正在运行或任一步骤失败时，整个事务回滚。配置 canAccessSession 时逐一检查关联会话的访问权限；异步检查后在事务内重新查询，发现未授权的新会话时返回 WORLD_HAS_SESSIONS，保持数据不变。数据库提交后同步撤销该世界的检查/下载，再清理整个世界根目录，包括 source/、package/ 和 releases.json。世界覆盖占用期间拒绝冲突删除；晚到检查不能重建已删除目录。目录缺失视为已清理；DB 已不存在但目录残留时，重试同一 DELETE 仍会清理并返回成功。两者均不存在返回 WORLD_NOT_FOUND。
 
@@ -167,9 +170,9 @@ DELETE `/worlds/:id` 未确认关联删除时，有关联会话返回 WORLD_HAS_
 
 世界模块内部职责：`parser.ts` 解码 JSON、调用统一校验并转换卡片与领域对象；`validation.ts` 校验卡结构、引用、状态与条件表达式；`assets.ts` 读取组件源码并检查资源引用；`archive.ts` 处理导入文件、ZIP 解压和导出打包；`files.ts` 管理目录、暂存、发布、清理和文件流。条件表达式只做静态验证，不执行。上述实现通过 `service.ts` 对外提供能力，不改变本节 HTTP 和磁盘布局契约。
 
-世界导入采用multipart/form-data，HTTP 层按实际字节限制读取正文流并保留 boundary，不依赖 Node 适配器 Request 对象具有原生 Fetch 内部状态。只接受一个file字段，扩展名为.json或.zip。上传原名只用于判断格式，不保存、不参与导出命名；保留上传原始字节。ZIP根目录为world.json，资源只能位于components/和assets/，允许子目录；验证重复/冲突路径、符号链接、大小、资源引用和世界卡内容。JSON导入不能引用不存在的包内资源。卡使用spec_version和data，不再要求固定spec标识，导出也不生成spec。只接受0.5且必须有正式publication；旧格式、旧展示字段、角色content与旧消息替换content均明确拒绝。不会从extensions推断作品身份或发行版本。
+世界导入采用multipart/form-data，HTTP 层按实际字节限制读取正文流并保留 boundary，不依赖 Node 适配器 Request 对象具有原生 Fetch 内部状态。只接受一个file字段，扩展名为.json或.zip。上传原名只用于判断格式，不保存、不参与导出命名；保留上传原始字节。ZIP根目录为world.json，资源只能位于components/和assets/，允许子目录；验证重复/冲突路径、符号链接、大小、资源引用和世界卡内容。JSON导入不能引用不存在的包内资源。卡使用spec_version和data，不再要求固定spec标识，导出也不生成spec。接受 0.5 和 0.6，且必须有正式 publication；旧格式、旧展示字段、角色content与旧消息替换content均明确拒绝。不会从extensions推断作品身份或发行版本。
 
-启动安装内置 ZIP 和手动上传共用世界导入流程。前者按发行清单的固定 ID 补齐，后者每次生成独立的 UUID。
+启动安装内置 ZIP 和手动上传共用世界导入流程。启动时只要清单 ID 或名称匹配便跳过。手动首次导入使用 data.id，选择继续导入时生成独立 UUID，覆盖保留目标 worldId。已有数据库升级到 v32 时保留所有 worldId 和会话，仅迁移旧发行元数据。副本在本机继续跟踪原更新源；导出时若本机 ID 与更新源 ID 不同，则省略该源的 update_url。
 
 导入由用例读取应用默认预设/模型引用，调用WorldService暂存、校验、发布文件并写入世界及标签；失败清理本次操作产生的数据和文件。数据库事务不包围异步文件操作；清理失败显式返回WORLD_IMPORT_CLEANUP_FAILED。
 
@@ -206,7 +209,7 @@ DELETE `/worlds/:id` 未确认关联删除时，有关联会话返回 WORLD_HAS_
 
 currentVersion 来自当前 publication。lastSuccessAt 来自有效目录文件 mtime，lastAttemptAt 为当前进程最近尝试时间，两者均为 Unix 毫秒；errorCode 只表示本进程最近一次失败。updateStatus 优先表达无源、有效进行中检查、最近失败，再区分有有效目录的 ready 和尚无目录的 not_checked。文件缺失、损坏或作品身份不符时按无可用目录返回，不隐式联网。
 
-刷新不需要业务请求体，不接受外部传入的来源地址。Server 只使用该世界的 package_id/update_url，和启动单次检查共用同一应用实例；相同绑定的进行中请求复用到文件发布结束，结束后再次 POST 会重新请求。普通 GET、打开详情/弹窗和导入完成不会发起远端检查。启动检查在 HTTP 监听成功后非阻塞执行一轮，不增加周期任务。
+刷新不需要业务请求体，不接受外部传入的来源地址。Server 只使用该世界的 更新来源 ID 和 update_url，和启动单次检查共用同一应用实例；相同绑定的进行中请求复用到文件发布结束，结束后再次 POST 会重新请求。普通 GET、打开详情/弹窗和导入完成不会发起远端检查。启动检查在 HTTP 监听成功后非阻塞执行一轮，不增加周期任务。
 
 刷新失败使用标准错误包络，保留旧目录及其 mtime；本次尝试与失败只在内存。成功按远端目录整体替换本地原始 JSON，已撤下条目不累计保留；返回版本投影用于客户端立即同步弹窗、详情和列表红点。刷新不改变 publication、world revision、作者内容或运行状态，不发 world.updated。
 
@@ -419,7 +422,7 @@ metrics.requests 每项为 `{requestId,provider,modelId,usage,durationMs?,firstT
 }
 ```
 
-指定字段从同一份目标快照读取，按输入顺序返回，保留重复路径。只有缺失行省略 value。空 paths 通过目标与权限检查后返回空数组。显式 null、非法路径、尝试访问数组元素等查询错误整体返回 400。对象路径遵守现有点分语法，支持直接读取完整数组。run 查询直接读取目标轮快照。SQL NULL 和空数组均返回空集合。
+指定字段从同一份目标快照读取，按输入顺序返回，保留重复路径。只有缺失行省略 value。空 paths 通过目标与权限检查后返回空数组。paths 为 null、路径文法错误或容器类型不匹配时返回 400。对象属性使用点号，数组元素使用从零开始的 [n] 下标。超出数组长度的路径按缺失行返回。run 查询直接读取目标轮快照。SQL NULL 和空数组均返回空集合。
 
 ### 更新字段
 
@@ -434,7 +437,7 @@ metrics.requests 每项为 `{requestId,provider,modelId,usage,durationMs?,firstT
 }
 ```
 
-每项必须且只能包含非空字符串 path 和显式 value。请求结构错误整体拒绝。合法批次按输入顺序逐项开启同步事务，读取最新值、计算候选并校验受影响的根。已存在的对象属性或整数组可被替换。缺失路径、没有对应定义的根和同值更新成功忽略。rules 是模型提示，不能授权或阻止公共字段更新。run 更新以本次请求选定的轮次快照为起点，只保存实际变化。
+每项必须且只能包含非空字符串 path 和显式 value。请求结构错误整体拒绝。合法批次按输入顺序逐项开启同步事务，读取最新值、计算候选并校验受影响的根。已存在的对象属性、数组元素或整个数组可被替换。缺失路径、没有对应定义的根和同值更新成功忽略。rules 是模型提示，不能授权或阻止公共字段更新。run 更新以本次请求选定的轮次快照为起点，只保存实际变化。
 
 批次接受后返回 200，失败行含业务 errorCode/errorMessage，校验失败可含 stateScope、statePath、rulePath。单项失败仅回滚该项，其他项继续处理。写锁在批次开始和每项事务内检查，冲突返回 `409 STATE_WRITE_LOCKED`。空 updates 同样检查目标、权限和锁。
 
@@ -488,7 +491,7 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 
 ## 插件管理
 
-`POST /api/v1/plugins/install` 接收 multipart 文件字段 `file`（插件 ZIP）。首次安装和初始化完成后返回 201 和 `data.item`。同 ID 普通插件返回 409 `PLUGIN_OVERWRITE_CONFIRMATION`，其 `data` 包含 `id`、`name`、`currentVersion`、`incomingVersion`、`pending` 和 `token`。用户核对两个版本并确认后，以同一文件和 multipart 文本字段 `confirmation=token` 重传。覆盖成功返回 200 和 `data.item`。文件、安装代次改变或服务重启后须重新确认。插件仍参与活动 Run 时返回 409 `PLUGIN_IN_USE`。发行保留 ID 或安装并发冲突返回 409 `PLUGIN_INSTALL_CONFLICT`。无效包或初始化失败返回 422，待完成安装可显式重试或重新导入。
+`POST /api/v1/plugins/install` 接收 multipart 文件字段 `file`（插件 ZIP）。首次安装和初始化完成后返回 201 和 `data.item`。同 ID 普通插件返回 409 `PLUGIN_OVERWRITE_CONFIRMATION`，其 `data` 包含 `id`、`name`、`currentVersion`、`incomingVersion`、`pending` 和 `token`。只有同 ID 目录而没有安装记录时也返回此确认响应，currentVersion 为 null。管理页提示覆盖旧文件，确认后首次安装成功返回 201。用户确认后，以同一文件和 multipart 文本字段 `confirmation=token` 重传。覆盖成功返回 200 和 `data.item`。文件、安装代次改变或服务重启后须重新确认。插件仍参与活动 Run 时返回 409 `PLUGIN_IN_USE`。发行保留 ID 或安装并发冲突返回 409 `PLUGIN_INSTALL_CONFLICT`。无效包或初始化失败返回 422，待完成安装可显式重试或重新导入。
 
 `POST /api/v1/plugins/:publisher/:name/run-data/query` 接受 `{sessionId, runId}`。服务端验证会话访问权、插件启用状态、插件清单的舞台组件导出以及 Run 归属。所有世界均可引用已启用插件的公开组件。成功信封的 data 为 `{runId, dataVersion, data}` 或 null。无权访问的会话和跨会话 Run 返回 404；插件已停用或未导出舞台组件时返回 409 `PLUGIN_RUN_DATA_UNAVAILABLE`。
 

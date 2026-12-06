@@ -29,8 +29,9 @@ export type WorldContentDownload = WorldDownload & { revision: number; readEpoch
 type WorldReadSnapshot = Pick<World, 'id' | 'revision'> & { readEpoch: number };
 export type WorldReplacementOptions = {
   expectedRevision: number;
-  packageId: string;
+  sourceId: string;
   updateUrl?: string;
+  manualMatch?: 'id' | 'name';
   userCharacterIds: readonly string[];
   permit: WorldUpdatePermit;
   guard?: (snapshot: ReleaseIndexSnapshot | null) => void;
@@ -43,7 +44,7 @@ export interface WorldReader {
 }
 export const worldImportLimits = { json: WORLD_JSON_LIMIT, zip: WORLD_ZIP_LIMIT } as const;
 export type WorldImportInput = { format: OriginalFormat; bytes: Uint8Array };
-export type PreparedWorldImport = Readonly<{ id: string; content: CreateWorld }>;
+export type PreparedWorldImport = Readonly<{ id: string; content: CreateWorld & { id: string } }>;
 export type { WorldCard } from './validation.js';
 export { inspectWorldSource, prepareWorldSourcePackage } from './authoring.js';
 export type { WorldSourceInspection, PreparedWorldSourcePackage } from './authoring.js';
@@ -117,6 +118,7 @@ function withCoverMosaic(extensions: JsonValue, enabled: boolean): JsonObject {
 
 function toWorld(row: WorldRow): World {
   return {
+    ...(row.updateSourceId ? {updateSourceId: row.updateSourceId} : {}),
     id: row.id, revision: row.revision, coverMosaicEnabled: coverMosaicEnabled(row.extensions_json), specVersion: row.spec_version, publication: row.publication_json, name: row.name, presentation: row.presentation_json, cover: row.cover,
     resources: row.resources_json,
     characters: row.characters_json, openings: row.openings_json, lorebook: row.lorebook_json,
@@ -143,6 +145,8 @@ export class WorldService {
   readonly #repository: WorldRepository;
   readonly #files: WorldFileStore;
   readonly #dependencies: WorldDependencies;
+  readonly #initialContentKey = randomUUID();
+  readonly #installedContentKeys = new Map<string, string>();
   readonly #imports = new WeakMap<PreparedWorldImport, ImportFileStage>();
 
   constructor(db: DatabaseSync, dependencies: WorldDependencies, dataRoot: string) {
@@ -171,6 +175,14 @@ export class WorldService {
     return identity;
   }
 
+  contentKey(worldId: string): string {
+    return this.#installedContentKeys.get(worldId) ?? this.#initialContentKey;
+  }
+
+  importCandidates(id: string, name: string) {
+    return this.#repository.importCandidates(id, name);
+  }
+
   listUpdateSources(): WorldUpdateSource[] {
     return this.#repository.listUpdateSources();
   }
@@ -183,12 +195,12 @@ export class WorldService {
 
   saveReleaseIndex(
     worldId: string,
-    input: { packageId: string; updateUrl: string; text: string },
+    input: { sourceId: string; updateUrl: string; text: string },
     isCurrent: () => boolean,
   ): Promise<ReleaseIndexSnapshot | null> {
     return this.#files.saveReleaseIndex(worldId, input.text, () => {
       const current = this.get(worldId);
-      return current?.publication.package_id === input.packageId &&
+      return !!current && (current.updateSourceId ?? current.id) === input.sourceId &&
         current.publication.update_url === input.updateUrl && isCurrent();
     });
   }
@@ -208,7 +220,7 @@ export class WorldService {
   listPage(options: WorldListOptions = {}): WorldPage {
     const pagination = this.listOptions(options);
     const items = this.#repository.listSummaries({ ...pagination, limit: pagination.limit + 1 });
-    return { items: items.slice(0, pagination.limit).map(row => ({ id: row.id, name: row.name, publication: row.publication, cover: row.cover, coverMosaicEnabled: row.cover_mosaic_enabled, tags: row.tags, createdAt: row.created_at, updatedAt: row.updated_at })), hasMore: items.length > pagination.limit };
+    return { items: items.slice(0, pagination.limit).map(row => ({ ...(row.updateSourceId ? {updateSourceId: row.updateSourceId} : {}), id: row.id, name: row.name, publication: row.publication, cover: row.cover, coverMosaicEnabled: row.cover_mosaic_enabled, tags: row.tags, createdAt: row.created_at, updatedAt: row.updated_at })), hasMore: items.length > pagination.limit };
   }
 
   private listOptions(options: WorldListOptions) {
@@ -255,18 +267,18 @@ export class WorldService {
     return result;
   }
 
-  create(input: CreateWorld): World {
+  create(input: CreateWorld, sourceId?: string): World {
     inputKeys(input, [...worldContentFields, 'id', 'state', 'tags']);
     const id = input.id ?? randomUUID();
     assertWorldId(id);
     this.#dependencies.cache.assertWorldWrite(id);
     const content = normalizeContent(initialContent(input));
     const tags = tagsFrom(input.tags === undefined ? [] : input.tags);
-    const { data } = worldToCard({ ...content, tags });
+    const { data } = worldToCard({ ...content, id, tags });
     content.characters = data.characters;
     content.resources = data.resources ?? null;
     this.checkReferences(content);
-    return toWorld(this.#repository.create(id, toContentRow(content), tags, input.state === undefined ? {} : input.state));
+    return toWorld(this.#repository.create(id, toContentRow(content), tags, input.state === undefined ? {} : input.state, content.publication.update_url && sourceId !== id ? sourceId : undefined));
   }
 
   update(id: string, patch: WorldPatch): World | null {
@@ -279,12 +291,11 @@ export class WorldService {
     if (!changes.length) return current;
     const next = normalizeContent({ ...current, ...Object.fromEntries(changes) });
     // Source changes require a future queued cache invalidation operation.
-    if (current.publication.package_id !== next.publication.package_id ||
-      current.publication.update_url !== next.publication.update_url) throw new AppError('WORLD_UPDATE_SOURCE_CHANGED');
+    if (current.publication.update_url !== next.publication.update_url) throw new AppError('WORLD_UPDATE_SOURCE_CHANGED');
     if (patch.stateDefinition != null) validateWorldStateDefinition(patch.stateDefinition);
     if (patch.characters !== undefined) next.characters = validateCharacters(patch.characters);
     const tags = patch.tags === undefined ? undefined : tagsFrom(patch.tags);
-    next.resources = worldToCard({ ...next, tags: tags ?? current.tags }).data.resources ?? null;
+    next.resources = worldToCard({ ...next, id, tags: tags ?? current.tags }).data.resources ?? null;
     this.checkReferences(next);
     return toWorld(this.#repository.update(id, toContentRow(next), tags));
   }
@@ -296,7 +307,9 @@ export class WorldService {
   deleteRecord(id: string): boolean {
     assertWorldId(id);
     this.#dependencies.cache.assertWorldWrite(id);
-    return this.#repository.delete(id);
+    const deleted = this.#repository.delete(id);
+    if (deleted) this.#installedContentKeys.delete(id);
+    return deleted;
   }
 
   async deleteFiles(id: string): Promise<boolean> {
@@ -391,16 +404,17 @@ export class WorldService {
     return exportFilename(worldName);
   }
 
-  async prepareImport(input: WorldImportInput, id: string = randomUUID()): Promise<PreparedWorldImport> {
+  async prepareImport(input: WorldImportInput, targetId?: string): Promise<PreparedWorldImport> {
     let files: ImportFileStage;
-    try { files = await this.#files.stageImport(id, input.format, input.bytes); }
+    try { files = await this.#files.stageImport(targetId ?? randomUUID(), input.format, input.bytes); }
     catch (error) {
       if (error instanceof AppError) throw error;
       throw new AppError('WORLD_IMPORT_FAILED');
     }
     try {
       const card = await readImportPackage(files);
-      const stage = Object.freeze({ id, content: cardToWorld(card) });
+      files.worldId = targetId ?? card.data.id;
+      const stage = Object.freeze({ id: files.worldId, content: cardToWorld(card) });
       this.#imports.set(stage, files);
       return stage;
     } catch (error) {
@@ -430,15 +444,17 @@ export class WorldService {
     const files = this.importFiles(stage);
     if (files.published) throw new AppError('INVALID_REQUEST', '替换必须使用独立暂存包');
     const incoming = normalizeContent(initialContent(stage.content));
-    worldToCard({ ...incoming, tags: stage.content.tags ?? [] });
+    worldToCard({ ...incoming, id: stage.content.id, tags: stage.content.tags ?? [] });
+    const changesSource = options.manualMatch !== undefined && stage.content.id !== options.sourceId;
     const current = (snapshot: ReleaseIndexSnapshot | null): World => {
       this.#dependencies.cache.assertWorldWrite(stage.id, options.permit);
       const world = this.require(stage.id);
       if (world.revision !== options.expectedRevision) throw new AppError('WORLD_REVISION_CONFLICT');
-      if (world.publication.package_id !== options.packageId ||
+      if ((world.updateSourceId ?? world.id) !== options.sourceId ||
         world.publication.update_url !== options.updateUrl) throw new AppError('WORLD_UPDATE_SOURCE_CHANGED');
-      assertWorldReplacementCompatible(world, incoming, options.userCharacterIds);
-      if (world.publication.release.version === incoming.publication.release.version) {
+      const expectedId = options.manualMatch ? world.id : options.sourceId;
+      assertWorldReplacementCompatible({ ...world, id: expectedId }, { ...incoming, id: stage.content.id }, options.userCharacterIds, options.manualMatch);
+      if (!options.manualMatch && world.publication.release.version === incoming.publication.release.version) {
         throw new AppError('WORLD_UPDATE_INCOMPATIBLE', '不能覆盖为当前发行版本');
       }
       options.guard?.(snapshot);
@@ -447,12 +463,14 @@ export class WorldService {
     // replaceImport now owns cleanup; never let ordinary discard delete a recovery backup.
     this.#imports.delete(stage);
     try {
-      return await this.#files.replaceImport(files, snapshot => { current(snapshot); }, snapshot => {
+      const installed = await this.#files.replaceImport(files, snapshot => { current(snapshot); }, snapshot => {
         const world = current(snapshot);
         const publication = { ...incoming.publication! };
         // Retain the installed source. Local-only packages omit this optional JSON key.
-        if (options.updateUrl === undefined) delete publication.update_url;
-        else publication.update_url = options.updateUrl;
+        if (!changesSource) {
+          if (options.updateUrl === undefined) delete publication.update_url;
+          else publication.update_url = options.updateUrl;
+        }
         const content: WorldContent = {
           ...incoming,
           name: world.name,
@@ -462,10 +480,13 @@ export class WorldService {
           extensions: withCoverMosaic(incoming.extensions, world.coverMosaicEnabled),
           publication,
         };
-        const row = this.#repository.replaceContent(stage.id, toContentRow(content), options.expectedRevision);
+        const row = this.#repository.replaceContent(stage.id, toContentRow(content), options.expectedRevision,
+          publication.update_url && stage.content.id !== stage.id ? stage.content.id : undefined);
         if (!row) throw new AppError('WORLD_REVISION_CONFLICT');
         return toWorld(row);
-      });
+      }, changesSource);
+      this.#installedContentKeys.set(stage.id, randomUUID());
+      return installed;
     } catch (error) {
       if (error instanceof AppError) throw error;
       throw new AppError('WORLD_UPDATE_REPLACE_FAILED');
@@ -497,6 +518,8 @@ export class WorldService {
     const snapshot = { ...world, readEpoch: this.#dependencies.cache.captureWorldRead(world.id) };
     this.assertRead(snapshot);
     const card = worldToCard(world);
+    // An independently exported ID cannot advertise an index that identifies another card.
+    if (world.updateSourceId) delete card.data.publication.update_url;
     try {
       const exported = await buildWorldPackage(this.#files, world.id, card);
       try {

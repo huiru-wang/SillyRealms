@@ -12,7 +12,7 @@ import {SettingsPage} from '../features/settings/SettingsPage';
 import {ManagementProvider} from './ManagementData';
 import {PresetProvider} from '../features/presets/PresetStore';
 import {PresetLibraryPage} from '../features/presets/PresetLibraryPage';
-import {SessionDetailPage,SessionListPage} from '../features/sessions/Sessions';
+import {SessionPage} from '../features/sessions/SessionPage';
 class AppErrorBoundary extends Component<{children: ReactNode}, {failure: {reason: unknown} | null}> {
   state: {failure: {reason: unknown} | null} = {failure: null};
   static getDerivedStateFromError(reason: unknown) { return {failure: {reason}}; }
@@ -27,7 +27,8 @@ export default function App(){
     <Route element={<AppShell/>}>
       <Route path="/" element={<Navigate to="/presets" replace/>}/>
       <Route path="/worlds" element={<WorldLibraryPage/>}/><Route path="/worlds/:worldId" element={<WorldDetailPage/>}/>
-      <Route path="/sessions" element={<SessionListPage/>}/><Route path="/sessions/:sessionId" element={<SessionDetailPage/>}/>
+      <Route path="/sessions" element={<Navigate to="/worlds" replace/>}/>
+      <Route path="/sessions/:sessionId" element={<SessionPage/>}/>
       <Route path="/presets/:presetId?" element={<PresetLibraryPage/>}/>
       <Route path="/models/:modelId?" element={<ModelsPage/>}/>
       <Route path="/providers" element={<Navigate to="/models" replace/>}/>

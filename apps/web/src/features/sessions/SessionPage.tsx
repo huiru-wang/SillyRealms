@@ -5,6 +5,7 @@ import {useNotify} from '../../components/ui/Notifications';
 import {Button,IconButton} from '../../components/ui/Button';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useParams } from 'react-router-dom';
 import { api } from '../../api';
 import type { RunPage } from '../../../../../packages/sr-sdk/src/stage-contract';
 import { Settings2 } from 'lucide-react';
@@ -20,7 +21,9 @@ import { sessionStopNotices } from './session-error-notices';
 import type { Session } from './types';
 import styles from './Sessions.module.css';
 
-export function SessionPage({ id }: { id: string }) {
+export function SessionPage() {
+  const { sessionId: id } = useParams();
+  if (!id) return null;
   return <SessionScreen key={id} id={id} />;
 }
 function SessionScreen({ id }: { id: string }) {
@@ -50,8 +53,7 @@ function SessionScreen({ id }: { id: string }) {
     [rootError, setRootError] = useState(''),
     [rescue, setRescue] = useState(false);
   const [label, setLabel] = useState('connecting'),
-    [settings, showSettings] = useState(false),
-    [font, setFont] = useState<number | null>(null);
+    [settingsSession, setSettingsSession] = useState<Session | null>(null);
   useEffect(() => {
     const stream = new SessionChannel(id);
     const reportStop = sessionStopNotices(notify);
@@ -143,7 +145,6 @@ function SessionScreen({ id }: { id: string }) {
       });
     return () => ac.abort();
   }, [id, rescue, attempt, revision]);
-  const cfg = session?.runtimeConfig;
   function reload(useDefault: boolean) {
     setError('');
     setRootError('');
@@ -170,7 +171,7 @@ function SessionScreen({ id }: { id: string }) {
           </span>
           <IconButton
             disabled={!session}
-            onClick={() => showSettings(true)}
+            onClick={() => setSettingsSession(session ?? null)}
             aria-label={t('settings')}
           >
             <Settings2 size={18} />
@@ -185,29 +186,25 @@ function SessionScreen({ id }: { id: string }) {
       )}
       <div className={styles.stageSlot}>
         {!error && !rootError && !stageReady && <Loading fill text={t('preparingStage')} />}
-        {!error && !rootError && channel && config && content && (
+        {!error && !rootError && channel && config && content && session && (
           <StageHost
             key={content.key + ':' + attempt}
             sessionId={id}
             channel={channel}
             config={config}
             render={content.render}
-            fontSize={font ?? cfg!.fontSize}
+            fontSize={(settingsSession ?? session).runtimeConfig.fontSize}
             ready={stageReady}
             onReadyChange={setStageReady}
             onFailure={setRootError}
           />
         )}
       </div>
-      {settings && session && (
+      {settingsSession && (
         <SessionConfiguration
-          session={session}
+          session={settingsSession}
           disabled={label === 'generating' || label === 'summarizing'}
-          onFontSize={setFont}
-          onClose={() => {
-            showSettings(false);
-            setFont(null);
-          }}
+          onClose={() => setSettingsSession(null)}
           onSaved={(s) => {
             setSession(s);
             countUsage((n) => n + 1);

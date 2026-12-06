@@ -4,28 +4,32 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {readThemeDirectory, type BasicColors} from '@sillyrealms/sdk/theme-directory';
 import { z } from 'zod';
+import { pluginId, pluginVersion } from '../../lib/plugin-identity.js';
 
 const bundledRoot = fileURLToPath(new URL('../../../../../data/initial/', import.meta.url));
 const id = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/);
-const pluginId = z.string().regex(/^[a-z0-9][\w-]*\/[a-z0-9][\w-]*$/);
-const pluginEntry = z.union([pluginId.transform(id=>({id,official:true})),z.object({id:pluginId,official:z.boolean()}).strict()]);
 const filename = z.string().min(1).regex(/^[^/\\:\x00]+$/);
+const pluginEntry = z.object({
+  id: pluginId, file: filename.endsWith('.zip'), version: pluginVersion,
+  official: z.boolean().default(false),
+}).strict();
 const manifestSchema = z.object({
   defaultPresetId: id,
   defaultReplyAssistPresetId: id.optional(),
-  plugins: z.array(pluginEntry).refine(entries=>new Set(entries.map(e=>e.id)).size===entries.length).optional(),
+  plugins: z.array(pluginEntry).optional(),
   interfaceThemes: z.array(id).optional(),
   presets: z.array(z.object({ id, file: filename.endsWith('.json') }).strict()).min(1),
-  worlds: z.array(z.object({ id, file: filename.endsWith('.zip') }).strict()),
+  worlds: z.array(z.object({ id, name: z.string().trim().min(1).optional(), file: filename.endsWith('.zip') }).strict()),
 }).strict();
 
 type Entry = { id: string; file: string };
-export type InitialWorld = Entry & { readBytes: () => Promise<Uint8Array> };
+export type InitialWorld = Entry & { name?: string; readBytes: () => Promise<Uint8Array> };
+export type InitialPlugin = z.infer<typeof pluginEntry> & { readBytes: () => Promise<Uint8Array> };
 export type InitialData = {
   defaultPresetId: string;
   defaultReplyAssistPresetId?: string;
   basicThemeColors?: BasicColors;
-  plugins?: {root:string; entries:{id:string;official:boolean}[]};
+  plugins?: InitialPlugin[];
   presets: (Entry & { document: unknown })[];
   worlds: InitialWorld[];
 };
@@ -54,10 +58,10 @@ export function loadInitialData(root = bundledRoot): InitialData {
       throw new Error('unknown defaultReplyAssistPresetId ' + manifest.defaultReplyAssistPresetId);
     }
 
-    function loadEntries<T>(group: 'presets' | 'worlds', load: (entry: Entry, path: string) => T): T[] {
+    function loadEntries<E extends Entry, T>(group: string, entries: readonly E[], load: (entry: E, path: string) => T): T[] {
       const seen = new Set<string>();
       const directory = join(root, group);
-      return manifest[group].map(entry => {
+      return entries.map(entry => {
         try {
           if (seen.has(entry.id)) throw new Error('duplicate ID');
           seen.add(entry.id);
@@ -79,13 +83,15 @@ export function loadInitialData(root = bundledRoot): InitialData {
     }
     return {
       basicThemeColors,
-      plugins: {root:join(root,'..','plugins'),entries:manifest.plugins ?? []},
+      plugins: loadEntries('plugins', manifest.plugins ?? [], entry => ({
+        ...entry, readBytes: async () => readFile(checkedFile(join(root, 'plugins'), entry.file)),
+      })),
       defaultReplyAssistPresetId: manifest.defaultReplyAssistPresetId,
       defaultPresetId: manifest.defaultPresetId,
-      presets: loadEntries('presets', (entry, path) => ({
+      presets: loadEntries('presets', manifest.presets, (entry, path) => ({
         ...entry, document: JSON.parse(readFileSync(path, 'utf8')) as unknown,
       })),
-      worlds: loadEntries('worlds', entry => ({
+      worlds: loadEntries('worlds', manifest.worlds, entry => ({
         ...entry, readBytes: async () => readFile(checkedFile(join(root, 'worlds'), entry.file)),
       })),
     };

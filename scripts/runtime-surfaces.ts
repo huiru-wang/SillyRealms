@@ -20,7 +20,6 @@ function reject(response: ServerResponse, status: number) {
 export function surface(directory: string, api?: { listener: RequestListener; secret: string }): RequestListener {
   const isolated = api === undefined;
   const origin = isolated ? stageOrigin : webOrigin;
-  const csp = stagePolicy([webOrigin]) + '; frame-ancestors ' + webOrigin;
   return async (request, response) => {
     try {
       const raw = request.url ?? '';
@@ -49,7 +48,7 @@ export function surface(directory: string, api?: { listener: RequestListener; se
       if (!info.isFile()) return reject(response, 404);
       if (filename.endsWith('.html')) {
         response.setHeader('Cache-Control', 'no-store');
-        response.setHeader('Content-Security-Policy', isolated ? csp : "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; frame-src " + stageOrigin);
+        response.setHeader('Content-Security-Policy', isolated ? stagePolicy([webOrigin], path) + '; frame-ancestors ' + webOrigin : "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; frame-src " + stageOrigin);
       }
       response.setHeader('Content-Length', info.size);
       response.setHeader('Content-Type', mime[extname(filename)] ?? 'application/octet-stream');

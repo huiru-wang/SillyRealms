@@ -54,21 +54,18 @@ const assetReference = nonblank.superRefine((value, ctx) => {
   }
 });
 const resourceGroup = z.object({
-  type: id, media: z.enum(['image', 'audio']).optional(), prompt: nonblank.optional(),
+  type: id, prompt: nonblank.optional(),
   items: z.array(z.object({ id, asset: assetReference, prompt: nonblank }).strict()),
 }).strict().superRefine((group, ctx) => {
   const builtin = builtinResourceMedia(group.type);
   if (!builtin && group.prompt === undefined) {
     ctx.addIssue({ code: 'custom', path: ['prompt'], message: 'Custom resource groups require a prompt' });
   }
-  const media = group.media ?? builtin;
-  if (!media || (builtin && builtin !== media)) {
-    ctx.addIssue({ code: 'custom', path: ['media'], message: builtin ? 'Expected ' + builtin : 'Custom resource groups require media' });
-    return;
-  }
   group.items.forEach((item, i) => {
-    if (item.asset.startsWith('sr-asset://') && !mediaType(item.asset).startsWith(media + '/')) {
-      ctx.addIssue({ code: 'custom', path: ['items', i, 'asset'], message: 'Expected ' + media + ' asset' });
+    if (!item.asset.startsWith('sr-asset://')) return;
+    const category = mediaType(item.asset).split('/')[0];
+    if (builtin ? category !== builtin : category !== 'image' && category !== 'audio') {
+      ctx.addIssue({ code: 'custom', path: ['items', i, 'asset'], message: 'Expected ' + (builtin ?? 'image or audio') + ' asset' });
     }
   });
 });
@@ -160,7 +157,6 @@ function publicationUrl(protocols: readonly string[], update = false) {
   }, update ? 'Expected an absolute HTTPS update URL without credentials or fragment' : 'Expected an absolute HTTP(S) URL');
 }
 const publicationSchema = z.object({
-  package_id: z.uuid().regex(/^[0-9a-f-]+$/, 'Expected a canonical lowercase UUID'),
   authors: z.array(z.object({ name: nonblank, url: publicationUrl(['http:', 'https:']).optional() }).strict()).min(1),
   creator_notes: z.string().optional(),
   release: z.object({
@@ -172,6 +168,7 @@ const publicationSchema = z.object({
   update_url: publicationUrl(['https:'], true).optional(),
 }).strict();
 const worldData=z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/),
   publication: publicationSchema,
   name:id,presentation:presentationSchema.optional(),tags:z.array(id).optional(),cover:z.string().optional(),
   characters,
@@ -282,9 +279,23 @@ export function validateCharacters(value: unknown): WorldCard['data']['character
   return result.data;
 }
 
+// Older installations and released files may include the former group field.
+export function withoutLegacyResourceMedia(value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  return value.map(group => {
+    if (!group || typeof group.type !== 'string' || !Array.isArray(group.items) ||
+        (group.media !== 'image' && group.media !== 'audio')) return group;
+    const builtin = builtinResourceMedia(group.type);
+    if (builtin && builtin !== group.media) return group;
+    const current = { ...group };
+    delete current.media;
+    return current;
+  });
+}
+
 export function parseStoredResources(value: unknown) {
   if (value === null) return null;
-  const result = resourceGroups.safeParse(value);
+  const result = resourceGroups.safeParse(withoutLegacyResourceMedia(value));
   if (result.success) return result.data;
   const issue = result.error.issues[0]!;
   throw new CardError(location(['data', 'resources', ...issue.path]), issue.message);

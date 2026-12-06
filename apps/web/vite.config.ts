@@ -5,9 +5,10 @@ import {resolve} from 'node:path';
 import {localWebOrigins} from '../../scripts/local-network.mts';
 import {allowsEntry, stagePolicy} from './entry-policy';
 
-function surface(preview: boolean, hosts: string[], csp: string): Plugin {
-  const applyPolicy = (html: string) =>
-    html.replace(/content="default-src[^"]*"/, () => 'content="' + csp + '"');
+function surface(preview: boolean, hosts: string[]): Plugin {
+  const policy = (path: string) => stagePolicy(hosts, path);
+  const applyPolicy = (html: string, path: string) =>
+    html.replace(/content="default-src[^"]*"/, () => 'content="' + policy(path) + '"');
 
   function configure(server: ViteDevServer | PreviewServer) {
     server.printUrls = () => {
@@ -26,13 +27,14 @@ function surface(preview: boolean, hosts: string[], csp: string): Plugin {
         res.end('Not found');
         return;
       }
+      if (preview) res.setHeader('Content-Security-Policy', policy(path) + '; frame-ancestors ' + hosts.join(' '));
       next();
     });
   }
 
   return {
     name: 'web-entry-boundary',
-    transformIndexHtml: html => preview ? applyPolicy(html) : html,
+    transformIndexHtml: (html, context) => preview ? applyPolicy(html, context.path) : html,
     configureServer: configure,
     configurePreviewServer(server) {
       configure(server);
@@ -46,8 +48,8 @@ function surface(preview: boolean, hosts: string[], csp: string): Plugin {
         void readFile(file, 'utf8').then(html => {
           res.setHeader('Content-Type', 'text/html; charset=utf-8');
           res.setHeader('Cache-Control', 'no-cache');
-          res.setHeader('Content-Security-Policy', csp + '; frame-ancestors ' + hosts.join(' '));
-          res.end(req.method === 'HEAD' ? undefined : applyPolicy(html));
+          res.setHeader('Content-Security-Policy', policy(path) + '; frame-ancestors ' + hosts.join(' '));
+          res.end(req.method === 'HEAD' ? undefined : applyPolicy(html, path));
         }).catch(next);
       });
     },
@@ -63,18 +65,15 @@ export default defineConfig(({mode, command}) => {
   }
   // Static deployments use their configured origin. Local servers trust only this machine's Web origins.
   const hosts = web ? [web] : command === 'build' ? ['http://127.0.0.1:5176'] : localWebOrigins();
-  const sources = hosts.join(' ');
-  const csp = stagePolicy(hosts);
   const api = env.SR_WEB_SERVER_URL ?? 'http://127.0.0.1:' + (env.SERVER_PORT ?? '3001');
   const listener = {
     host: '0.0.0.0', port: preview ? 5177 : 5176, strictPort: true,
-    headers: preview ? {'Content-Security-Policy': csp + '; frame-ancestors ' + sources} : undefined,
     proxy: preview ? undefined : {'/api': {target: api, changeOrigin: false}},
   };
   return {
     clearScreen: false,
     cacheDir: preview ? 'node_modules/.vite-stage' : 'node_modules/.vite',
-    plugins: [react(), surface(preview, hosts, csp)],
+    plugins: [react(), surface(preview, hosts)],
     appType: preview ? 'mpa' : 'spa',
     resolve: {dedupe: ['react', 'react-dom']},
     server: {

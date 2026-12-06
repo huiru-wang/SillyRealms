@@ -15,10 +15,10 @@ vi.mock('node:fs/promises', async importOriginal => {
   return { ...actual, rename: vi.fn(actual.rename), writeFile: vi.fn(actual.writeFile) };
 });
 const realFs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
-const packageId = '8da0e392-2ea6-4ac1-a93a-b94abf6828a1';
+const sourceId = '8da0e392-2ea6-4ac1-a93a-b94abf6828a1';
 const updateUrl = 'https://cdn.example.org/fog/releases.json';
 const publication = (version = '1.0.0'): WorldPublication => ({
-  package_id: packageId, authors: [{ name: '雾灯' }], creator_notes: '作者说明',
+  authors: [{ name: '雾灯' }], creator_notes: '作者说明',
   release: { version, published_at: '2026-11-10T12:00:00+08:00', notes: '版本说明' },
   update_url: updateUrl,
 });
@@ -27,7 +27,7 @@ const card = (version = '1.0.0') => {
   return { ...value, spec_version: '0.5', data: { ...value.data, publication: publication(version) } };
 };
 const bytes = (value: unknown) => Buffer.from(JSON.stringify(value));
-const rawIndex = '{\n  "package_id": "' + packageId + '", "schema_version": 1, "versions": []\n}\n';
+const rawIndex = '{\n  "id": "' + sourceId + '", "schema_version": 1, "versions": []\n}\n';
 let db: DatabaseSync, root: string, services: ReturnType<typeof createServices>;
 
 beforeEach(async () => {
@@ -45,14 +45,14 @@ afterEach(async () => {
 
 async function install(format: 'json' | 'zip' = 'json', source = card()) {
   const content = format === 'zip' ? await zipBytes([{ name: 'world.json', data: bytes(source) }]) : bytes(source);
-  const stage = await services.worlds.prepareImport({ format, bytes: content }, 'installed');
+  const stage = await services.worlds.prepareImport({ format, bytes: content });
   const world = await services.worlds.publishImport(stage, () => services.worlds.create({ ...stage.content, id: stage.id }));
   services.worlds.finishImport(stage);
   return world;
 }
 
 async function cacheIndex(world: World, text = rawIndex) {
-  return services.worlds.saveReleaseIndex(world.id, { packageId, updateUrl, text }, () => true);
+  return services.worlds.saveReleaseIndex(world.id, { sourceId, updateUrl, text }, () => true);
 }
 
 async function replacement(world: World, value = card('1.1.0'), guard?: () => void) {
@@ -60,7 +60,7 @@ async function replacement(world: World, value = card('1.1.0'), guard?: () => vo
   const permit = services.cache.acquireWorldUpdate(world.id);
   try {
     return await services.worlds.applyPreparedReplacement(stage, {
-      expectedRevision: world.revision, packageId, updateUrl: world.publication.update_url, userCharacterIds: ['traveler'], permit, guard,
+      expectedRevision: world.revision, sourceId, updateUrl: world.publication.update_url, userCharacterIds: ['traveler'], permit, guard,
     });
   } finally {
     services.cache.releaseWorldUpdate(permit);
@@ -85,12 +85,12 @@ describe('raw release directory storage', () => {
     expect(await services.worlds.readReleaseIndex(world.id)).toEqual(before);
     expect(before?.text).toBe(rawIndex);
     let checks = 0;
-    expect(await services.worlds.saveReleaseIndex(world.id, { packageId, updateUrl, text: '{"new":true}' },
+    expect(await services.worlds.saveReleaseIndex(world.id, { sourceId, updateUrl, text: '{"new":true}' },
       () => ++checks === 1)).toBeNull();
     expect(checks).toBe(2);
     expect(await services.worlds.readReleaseIndex(world.id)).toEqual(before);
     const changed = { ...world.publication!, update_url: 'https://other.example.org/releases.json' };
-    expect(await services.worlds.saveReleaseIndex(world.id, { packageId, updateUrl, text: '{"new":true}' }, () => {
+    expect(await services.worlds.saveReleaseIndex(world.id, { sourceId, updateUrl, text: '{"new":true}' }, () => {
       db.prepare('UPDATE worlds SET publication_json=? WHERE id=?').run(JSON.stringify(changed), world.id);
       return true;
     })).toBeNull();
@@ -102,7 +102,7 @@ describe('raw release directory storage', () => {
     const world = await install();
     const before = await cacheIndex(world);
     vi.mocked(rename).mockRejectedValueOnce(new Error('disk full'));
-    await expect(services.worlds.saveReleaseIndex(world.id, { packageId, updateUrl, text: '{"new":true}' }, () => true))
+    await expect(services.worlds.saveReleaseIndex(world.id, { sourceId, updateUrl, text: '{"new":true}' }, () => true))
       .rejects.toThrow('WORLD_RELEASE_INDEX_WRITE_FAILED');
     expect(await services.worlds.readReleaseIndex(world.id)).toEqual(before);
     const pending = cacheIndex(world, '{"late":true}');
@@ -184,7 +184,7 @@ describe('in-place world replacement', () => {
     expect(await services.worlds.readOriginal(world.id)).toEqual({ format: 'json', bytes: bytes(value) });
     expect(await services.worlds.readReleaseIndex(world.id)).toEqual(saved);
     expect(services.worlds.listPage().items[0]?.publication).toEqual(updated.publication);
-    expect(services.worlds.listUpdateSources()).toEqual([{ worldId: world.id, packageId, updateUrl }]);
+    expect(services.worlds.listUpdateSources()).toEqual([{ worldId: world.id, sourceId, updateUrl }]);
     const exported = await services.worlds.buildExport(updated);
     const archive = await unzipBytes(await new Response(exported.body).arrayBuffer().then(value => new Uint8Array(value)));
     expect(Object.keys(archive)).toEqual(['world.json']);
@@ -283,7 +283,7 @@ describe('in-place world replacement', () => {
 
 describe('retained-state compatibility', () => {
   const definition = () => ({
-    specVersion: '0.5', publication: publication(),
+    id: sourceId, name: 'World', specVersion: '0.5', publication: publication(),
     characters: card().data.characters,
     stateDefinition: {
       global: [{ id: "coins", type: 'number', value: 3, description: 'coins', min: 0, max: 100 }],
@@ -314,7 +314,7 @@ describe('retained-state compatibility', () => {
     next.stateDefinition.run = [];
     expect(() => assertWorldReplacementCompatible(current, next, [])).not.toThrow();
     expect(() => assertWorldReplacementCompatible(current, next, ['traveler'])).toThrow('session.mood');
-    const other = { ...current, publication: { ...publication(), package_id: 'd952f219-48ce-426d-997b-938d7558a214' } };
-    expect(() => assertWorldReplacementCompatible(current, other, [])).toThrow('package_id');
+    const other = { ...current, id: 'unrelated' };
+    expect(() => assertWorldReplacementCompatible(current, other, [])).toThrow('data.id');
   });
 });

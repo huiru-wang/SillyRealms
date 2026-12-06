@@ -17,7 +17,7 @@ Web 使用 React、CSS Modules 和 CSS 自定义属性。共享组件负责视�
 | 页面标题栏 | [PageHeader.tsx](../../apps/web/src/components/ui/PageHeader.tsx) |
 | Field / Input / Textarea / Panel / Badge | [Field.tsx](../../apps/web/src/components/ui/Field.tsx) |
 | Select / Switch / Menu / Modal | [ui 目录](../../apps/web/src/components/ui) |
-| 会话条目 | [SessionRow.tsx](../../apps/web/src/features/sessions/SessionRow.tsx) |
+| 侧栏会话分组与条目 | [SidebarSessions.tsx](../../apps/web/src/app/SidebarSessions.tsx) |
 
 ## Token 使用规则
 
@@ -49,7 +49,7 @@ Web 使用 React、CSS Modules 和 CSS 自定义属性。共享组件负责视�
 
 | 项目 | 桌面 | 移动端（≤760px） |
 |---|---|---|
-| 主页面左右 inset | 24px | 12px |
+| 主页面左右 inset | 12px | 8px |
 | 标题栏顶部 | 20px | 8px + safe-area top |
 | 标题栏最小高度 | 40px | 40px |
 | 主标题字号／行高 | 24／32px | 24／32px |
@@ -117,6 +117,8 @@ Web 使用 React、CSS Modules 和 CSS 自定义属性。共享组件负责视�
 <Button variant="primary" intent="danger" loading={deleting} onClick={remove}>确认删除</Button>
 ```
 
+会话输入框的作者按钮在编辑行上方排列，展开时单行横向滚动，折叠时一同收起。默认胶囊使用输入框的材质、主题边线和可见焦点。受控按钮用 `aria-pressed` 表达选中态。
+
 ## 表单、选择与状态
 
 - 单行与多行输入使用 `Input`、`Textarea`。多行输入尊重 `rows` 与内容用途，共享最小高度为 64px；长提示词编辑器保留自己的编辑高度，不把短标签输入框撑成大文本区。`Field` 关联可见 label、说明和错误；错误通知显示在视口右下角，错误说明通过 `aria-describedby` 与控件关联，控件设置 `aria-invalid`。
@@ -127,7 +129,7 @@ Web 使用 React、CSS Modules 和 CSS 自定义属性。共享组件负责视�
 - Select 支持方向键、Home/End、Enter/Space、文字检索和 Escape；禁用选项不可选，收起后焦点保留在触发器。
 - Web 的应用默认和世界默认配置允许选择“未设置”，并保存 null；会话创建仍必须明确选择有效预设和模型。
 - 布尔设置使用 `Switch`，提供可读名称和 `aria-checked`。互斥策略保留原生 radio 语义；选中态同时显示选择标记，不能只改变底色。
-- Badge 是信息标签，不承担选择或点击行为。成功、警告、危险标签消费各自语义颜色。
+- Badge 是信息标签，所有变体统一使用 `--shadow-control` 轻阴影。成功、警告、危险标签消费各自语义颜色。选择和点击操作由相应控件承担。
 - 请求错误通过共享通知显示，支持重试的内容区保留重试按钮。加载使用 `role="status"`，错误通知使用 `role="alert"`。加载、空结果、失败不能使用相同文案。
 
 ## 页面与列表
@@ -162,7 +164,7 @@ Web 的管理入口使用 `PageHeader`。主标题位于固定标题锚点，操
 
 会话顶栏桌面和移动端统一为 48px，文字只占一行：显示会话名称（缺省时使用世界名称），超长省略，完整名称与所属世界通过 title 提示保留，不额外显示第二行世界名。顶栏高度与 `--session-toolbar-height` 使用同一值。
 
-舞台会话设置按会话标题、API 模型、叙事预设、帮答预设、帮答目标、字体大小排列。字体大小使用同一行的标签、共享 Range 滑块和随字号变化的短示例；不显示解释文案、当前像素数或两端范围，保留可访问名称与当前值。
+舞台会话设置分四组：基本信息包含标题，主叙事包含叙事预设和 API 模型，AI 帮答包含帮答预设和目标，阅读包含字体大小。各组共用保存与取消操作。字号在弹窗内预览，保存并关闭后应用到舞台。字体大小使用同一行的标签、共享 Range 滑块和随字号变化的短示例；不显示解释文案、当前像素数或两端范围，保留可访问名称与当前值。
 
 会话连接指示灯由会话 SSE 的连接状态决定：已连接为绿色，未连接（包括连接中）为红色；生成或整理上下文时不改成强调色。状态文字保留，指示灯本身不重复朗读。
 
@@ -223,7 +225,7 @@ ZIP 中的 `manifest.json` 与 `theme.css` 必填，可选的 `reading.css` 提�
 | --- | --- |
 | 公共操作 | `.sr-button`、`.sr-icon-button`、`.sr-row-button`、`.sr-spinner` |
 | 模型 → 配置列表、预设 → 预设列表、插件 → 插件列表 | `.sr-workspace-item`，父级分别为 `[data-model-list]`、`[data-preset-list]` 和 `[data-plugin-list]` |
-| 世界 → 世界列表、会话 → 会话列表 | `.sr-world-card`、`.sr-session-row` |
+| 世界 → 世界列表 | `.sr-world-card` |
 | 页面标题与说明 | `.sr-page-header`、`.sr-page-title`、`.sr-page-description` |
 | 表单与选择 | `.sr-field`、`.sr-field-caption`、`.sr-field-description`、`.sr-input`、`.sr-textarea`、`.sr-select-trigger`、`.sr-select-panel`、`.sr-select-option`、`.sr-switch`、`.sr-switch-track`、`.sr-switch-thumb`、`.sr-range` |
 | 面板、弹窗、菜单与通知 | `.sr-panel`、`.sr-badge`、`.sr-flyout`、`.sr-menu`、`.sr-menu-item`、`.sr-dialog`、`.sr-dialog-header`、`.sr-dialog-footer`、`.sr-dialog-backdrop`、`.sr-toast` |

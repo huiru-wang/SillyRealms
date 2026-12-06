@@ -22,7 +22,7 @@ export function createWorldUpdates(dependencies: WorldUpdatesDependencies) {
   let shutdown: Promise<void> | undefined;
   return {
     getVersions: (worldId: string) => getWorldVersions(ctx, worldId),
-    async getSummaries(worlds: readonly Pick<World, 'id' | 'publication'>[]): Promise<Record<string, WorldVersionSummary>> {
+    async getSummaries(worlds: readonly Pick<World, 'id' | 'publication' | 'updateSourceId'>[]): Promise<Record<string, WorldVersionSummary>> {
       const unique = new Map(worlds.map(world => [world.id, world]));
       const entries = await Promise.all([...unique.values()].map(async world => [world.id, await getWorldSummary(ctx, world)] as const));
       return Object.fromEntries(entries);

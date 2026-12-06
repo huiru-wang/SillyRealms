@@ -53,10 +53,27 @@ export function isSafeStateKey(key: string): boolean {
   return key.trim().length > 0 && !key.includes('.') && !key.includes('[') && !key.includes(']') && !unsafeKeys.has(key);
 }
 
-export function statePathParts(path: unknown): string[] | null {
+export function statePathParts(path: unknown): [string, ...(string | number)[]] | null {
   if (typeof path !== 'string') return null;
-  const parts = path.split('.');
-  return parts.length <= STATE_MAX_DEPTH && parts.every(isSafeStateKey) ? parts : null;
+  const root = /^[^.[\]]+/u.exec(path)?.[0];
+  if (!root || !isSafeStateKey(root)) return null;
+  const parts: [string, ...(string | number)[]] = [root];
+  const segment = /\.([^.[\]]+)|\[(0|[1-9]\d*)\]/yu;
+  segment.lastIndex = root.length;
+  while (segment.lastIndex < path.length) {
+    const match = segment.exec(path);
+    if (!match || parts.length >= STATE_MAX_DEPTH) return null;
+    const key = match[1];
+    if (key !== undefined) {
+      if (!isSafeStateKey(key)) return null;
+      parts.push(key);
+    } else {
+      const index = Number(match[2]);
+      if (!Number.isSafeInteger(index)) return null;
+      parts.push(index);
+    }
+  }
+  return parts;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

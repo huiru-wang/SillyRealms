@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   inspectWorldSource, prepareWorldSourcePackage, type WorldSourceInspection,
 } from '../apps/server/src/modules/worlds/service.js';
-import { assertOutsidePackage, checkWorldComponents as checkComponents, WorldCardToolError as ToolError } from './world-card-checks.mjs';
+import { assertOutsidePackage, buildWorldNpm, checkWorldComponents as checkComponents, WorldCardToolError as ToolError } from './world-card-checks.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../', import.meta.url));
 const usage = [
@@ -49,7 +49,7 @@ async function main() {
   const { action, source, output } = options;
   if (action === 'check') {
     const inspection = await inspectWorldSource(source);
-    checkComponents(inspection);
+    await buildWorldNpm(source, inspection);
     console.log(JSON.stringify(report(action, source, inspection), null, 2));
     return;
   }
@@ -60,7 +60,7 @@ async function main() {
     throw error;
   });
   if (exists) throw new ToolError('OUTPUT_EXISTS', '输出已存在，请更换 --out 路径：' + output);
-  const staged = await prepareWorldSourcePackage(source);
+  const staged = await prepareWorldSourcePackage(source, {buildAsset: inspection => buildWorldNpm(source, inspection)});
   try {
     checkComponents(staged.inspection);
     await mkdir(dirname(output!), { recursive: true });

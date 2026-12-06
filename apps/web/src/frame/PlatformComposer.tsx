@@ -13,7 +13,7 @@ import {ComposerVoiceMeter} from './ComposerVoiceMeter';
 import {trackVoiceAnchor} from './voice-anchor';
 import {voiceDraft} from './voice-draft';
 
-export function PlatformComposer({ runtime: r, channel }: { runtime: SessionRuntime; channel: MessagePort }) {
+export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: SessionRuntime; channel: MessagePort; buttons?: React.ReactNode[] }) {
   const { t } = useTranslation();
   const report = useContext(ErrorReporterContext)!;
   useSyncExternalStore(r.watch, r.version);
@@ -28,6 +28,7 @@ export function PlatformComposer({ runtime: r, channel }: { runtime: SessionRunt
   const attempt = useRef<{id: string; update: ReturnType<typeof voiceDraft>} | null>(null);
   const level = useRef(0);
   const [voice, setVoice] = useState<number|null>(null);
+  const [voiceHint, setVoiceHint] = useState<'listening' | 'armed' | 'finishing'>('listening');
   const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement|null>(null);
   const openMenuAnchor = useRef(menuAnchor);
   openMenuAnchor.current = menuAnchor;
@@ -53,9 +54,22 @@ export function PlatformComposer({ runtime: r, channel }: { runtime: SessionRunt
         }
         attempt.current = {id:data.id, update:voiceDraft(r, captureVoice.current())};
         level.current = 0;
+        setVoiceHint('listening');
         setVoice(Date.now());
-      } else if (attempt.current?.id === data.id) {
-        if (data.phase === 'end') { attempt.current = null; setVoice(null); }
+      } else if (attempt.current && attempt.current.id === data.id) {
+        if (data.phase === 'armed' || data.phase === 'finishing') setVoiceHint(data.phase);
+        if (data.phase === 'end') {
+          const current = attempt.current;
+          attempt.current = null;
+          setVoice(null);
+          if (r.connected && r.status === 'idle' && !r.assistId && !lock.current &&
+              typeof data.textToSend === 'string' && data.textToSend.trim()) {
+            const result = current.update(data.textToSend);
+            if (result === 'ok') submit(r.draft);
+            else if (result === 'limit') report('sessions:messageTooLong');
+          }
+          return;
+        }
         if (data.phase === 'result' && typeof data.text === 'string') {
           const result = attempt.current?.update(data.text);
           if (result !== 'ok') {
@@ -132,7 +146,8 @@ export function PlatformComposer({ runtime: r, channel }: { runtime: SessionRunt
   }
   return (
     <div ref={overlay} className="frame-composer">
-      {voice && <ComposerVoiceMeter started={voice} amplitude={level}/>}
+      {voice && <ComposerVoiceMeter started={voice} amplitude={level} hint={voiceHint}/>}
+      {expanded && !!buttons?.length && <div className={styles.composerButtons}>{buttons}</div>}
       <div className={expanded ? styles.composer+' sr-composer' : styles.collapsedActions}>
         <button
           type="button"

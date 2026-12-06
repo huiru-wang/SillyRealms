@@ -18,11 +18,12 @@ import { currentLocale } from '../../i18n/instance';
 import { PluginSetting } from './setting-host';
 import styles from './Plugins.module.css';
 
-type Overwrite = {id:string; name:string; currentVersion:string; incomingVersion:string; pending:boolean; token:string};
+type Overwrite = {id:string; name:string; currentVersion:string | null; incomingVersion:string; pending:boolean; token:string};
 function isOverwrite(value: unknown): value is Overwrite {
   if (!value || typeof value !== 'object') return false;
   const fields = value as Record<string, unknown>;
-  return ['id','name','currentVersion','incomingVersion','token'].every(key => typeof fields[key] === 'string')
+  return ['id','name','incomingVersion','token'].every(key => typeof fields[key] === 'string')
+    && (fields.currentVersion === null || typeof fields.currentVersion === 'string')
     && typeof fields.pending === 'boolean';
 }
 
@@ -183,17 +184,24 @@ export function PluginsPage() {
         </section> : publisher && <div className={styles.empty}><p>{t('pluginMissing')}</p></div>}
       </>}
     </div>
-    {overwrite && <Modal title={t('pluginOverwriteTitle')} onClose={() => setOverwrite(undefined)} onBeforeClose={() => !installing}
+    {overwrite && <Modal title={t(overwrite.details.currentVersion === null ? 'pluginOrphanTitle' : 'pluginOverwriteTitle')} onClose={() => setOverwrite(undefined)} onBeforeClose={() => !installing}
       footer={<>
         <Button disabled={installing} onClick={() => setOverwrite(undefined)}>{t('cancel')}</Button>
         <Button variant="primary" loading={installing} disabled={installing}
           onClick={() => void install(overwrite.file, overwrite.details.token)}>{t('pluginOverwriteConfirm')}</Button>
       </>}>
-      <p><strong>{overwrite.details.name}</strong> <code>{overwrite.details.id}</code></p>
-      <dl className={styles.facts}>
-        <dt>{t('pluginCurrentVersion')}</dt><dd>{overwrite.details.currentVersion}</dd>
-        <dt>{t('pluginIncomingVersion')}</dt><dd>{overwrite.details.incomingVersion}</dd>
-      </dl>
+      {overwrite.details.currentVersion === null ? (
+        <dl className={styles.orphanSummary}>
+          <dt>{t('pluginOrphanPluginLabel')}</dt><dd><Badge>{overwrite.details.name} {overwrite.details.id}</Badge></dd>
+          <dt>{t('pluginOrphanVersionLabel')}</dt><dd><Badge>{overwrite.details.incomingVersion}</Badge></dd>
+        </dl>
+      ) : <>
+        <p><strong>{overwrite.details.name}</strong> <code>{overwrite.details.id}</code></p>
+        <dl className={styles.facts}>
+          <dt>{t('pluginCurrentVersion')}</dt><dd>{overwrite.details.currentVersion}</dd>
+          <dt>{t('pluginIncomingVersion')}</dt><dd>{overwrite.details.incomingVersion}</dd>
+        </dl>
+      </>}
       {overwrite.details.pending && <p>{t('pluginInstallPending')}</p>}
     </Modal>}
     {clearing && <ConfirmDeleteDialog title={t('pluginClear')} message={t('pluginConfirm', { id: clearing })}

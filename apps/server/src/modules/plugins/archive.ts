@@ -1,11 +1,11 @@
 import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { crc32 } from 'node:zlib';
 import { fromBufferPromise } from 'yauzl';
 import { validatePackagePath } from '@sillyrealms/sdk/assets';
-import { pluginId } from './package.js';
+import { pluginId } from '../../lib/plugin-identity.js';
 
 export const MAX_PLUGIN_ZIP = 16 * 1024 * 1024;
 const maxExpanded = 32 * 1024 * 1024;
@@ -38,8 +38,8 @@ export async function cleanInstallStages(root: string, committedRevision: (id: s
         const {id, previousRevision, hadTarget} = JSON.parse(readFileSync(journal, 'utf8'));
         pluginId.parse(id);
         validatePackagePath(id);
-        if (typeof previousRevision !== 'string' || typeof hadTarget !== 'boolean') throw Error('无效的插件覆盖记录');
-        if (committedRevision(id) === previousRevision) {
+        if ((previousRevision !== null && typeof previousRevision !== 'string') || typeof hadTarget !== 'boolean') throw Error('无效的插件覆盖记录');
+        if ((committedRevision(id) ?? null) === previousRevision) {
           await directory(dirname(join(root, id)));
           restoreReplacement(root, stage, id, hadTarget);
         }
@@ -104,20 +104,25 @@ export async function stageArchive(root: string, bytes: Uint8Array) {
     await directory(dirname(source));
     await rename(unpacked, source);
     const target = join(root, id);
-    async function checkTarget(replace: boolean) {
+    function targetIdentity() {
+      if (!lstatSync(dirname(target)).isDirectory()) throw Error('无效的插件目录');
+      const stat = lstatSync(target, {bigint:true, throwIfNoEntry:false});
+      if (!stat) return null;
+      if (!stat.isDirectory()) throw Error('插件目标目录已占用');
+      return [stat.dev, stat.ino, stat.ctimeNs].join(':');
+    }
+    async function checkTarget() {
       await directory(dirname(target));
-      const stat = await lstat(target).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== 'ENOENT') throw error;
-      });
-      if (stat && (!replace || !stat.isDirectory())) throw Error('插件目标目录已占用');
-      return !!stat;
+      return targetIdentity();
     }
     async function publish() {
-      await checkTarget(false);
+      if (targetIdentity() !== null) throw Error('插件目标目录已占用');
       await rename(source, target);
     }
     // Keep the directory swap and the SQLite commit in one synchronous turn.
-    function replace<T>(previousRevision: string, hadTarget: boolean, commit: () => T) {
+    function replace<T>(previousRevision: string | null, expectedTarget: string | null, commit: () => T) {
+      if (targetIdentity() !== expectedTarget) throw Error('插件目标目录已变化');
+      const hadTarget = expectedTarget !== null;
       const journal = join(stage, 'replacement.json');
       writeFileSync(journal + '.tmp', JSON.stringify({id, previousRevision, hadTarget}), {flag:'wx'});
       renameSync(journal + '.tmp', journal);

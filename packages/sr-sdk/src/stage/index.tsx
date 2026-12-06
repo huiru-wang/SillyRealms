@@ -1,3 +1,4 @@
+import { ComposerButton } from './composer-button';
 import { WorldStory } from './world-story';
 import { ErrorNotification } from '../error-notification.js';
 import { MessageContent } from '../message-content.js';
@@ -36,7 +37,7 @@ export type {
   Write,
   WriteResult,
 } from '../stage-contract.js';
-export const SR = Object.freeze({ WorldStory, ErrorNotification, MessageBody: MessageContent, Document: WorldDocumentRenderer });
+export const SR = Object.freeze({ ComposerButton, WorldStory, ErrorNotification, MessageBody: MessageContent, Document: WorldDocumentRenderer });
 
 /** The session stage binds this export to the importing plugin package. */
 export function useSRPlugin(): import('../stage-contract.js').PluginView {

@@ -8,7 +8,7 @@ export async function readIndex(ctx: WorldUpdatesContext, source: WorldUpdateSou
 }> {
   try {
     const snapshot = await ctx.worlds.readReleaseIndex(source.worldId);
-    return { snapshot, index: snapshot ? parseReleaseIndex(snapshot.text, source.packageId) : null };
+    return { snapshot, index: snapshot ? parseReleaseIndex(snapshot.text, source.sourceId) : null };
   } catch {
     // A damaged/missing cache never becomes a persisted check failure or blocks the installed world.
     return { snapshot: null, index: null };
@@ -24,7 +24,7 @@ function checkState(ctx: WorldUpdatesContext, source: WorldUpdateSource, hasInde
 }
 
 /** Reuse an existing list/detail projection instead of loading whole worlds or building version DTOs. */
-export async function getWorldSummary(ctx: WorldUpdatesContext, world: Pick<World, 'id' | 'publication'>): Promise<WorldVersionSummary> {
+export async function getWorldSummary(ctx: WorldUpdatesContext, world: Pick<World, 'id' | 'publication' | 'updateSourceId'>): Promise<WorldVersionSummary> {
   const source = sourceOf(world);
   const currentVersion = world.publication.release.version;
   if (!source) return { currentVersion, latestVersion: null, updateStatus: 'no_source' };

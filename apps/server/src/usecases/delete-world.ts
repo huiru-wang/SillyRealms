@@ -5,6 +5,7 @@ import type { WorldService } from '../modules/worlds/service.js';
 
 export type DeleteWorldOptions = {
   deleteSessions?: boolean;
+  expectedSessionCount?: number;
   authorizeSession?: (sessionId: string) => Promise<void>;
 };
 export type DeleteWorld = (worldId: string, options?: DeleteWorldOptions) => Promise<boolean>;
@@ -23,7 +24,7 @@ function requireConfirmation(count: number, changed = false): never {
 
 /** Commit all database deletions together; file cleanup remains independently retryable. */
 export function createDeleteWorld({ worlds, sessions, transaction, onWorldDeleted }: Dependencies): DeleteWorld {
-  return async (worldId, { deleteSessions = false, authorizeSession } = {}) => {
+  return async (worldId, { deleteSessions = false, authorizeSession, expectedSessionCount } = {}) => {
     let authorized: Set<string> | undefined;
     if (deleteSessions && authorizeSession) {
       const ids = sessions.listIdsByWorld(worldId);
@@ -32,6 +33,7 @@ export function createDeleteWorld({ worlds, sessions, transaction, onWorldDelete
     }
     const dbDeleted = transaction(() => {
       const ids = sessions.listIdsByWorld(worldId);
+      if (expectedSessionCount !== undefined && ids.length !== expectedSessionCount) requireConfirmation(ids.length, true);
       if (ids.length && !deleteSessions) requireConfirmation(ids.length);
       // An access adapter may have awaited while another session was created.
       if (authorized && ids.some(id => !authorized.has(id))) requireConfirmation(ids.length, true);

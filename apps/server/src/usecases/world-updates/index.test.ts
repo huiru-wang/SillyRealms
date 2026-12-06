@@ -17,12 +17,12 @@ import { createImportWorld } from '../import-world.js';
 import { createDeleteWorld } from '../delete-world.js';
 import { createWorldUpdates, type WorldUpdates, type WorldReleaseRecord } from './index.js';
 
-const packageId = '49e876ea-152b-4d13-a75d-6d342211a127';
+const sourceId = '49e876ea-152b-4d13-a75d-6d342211a127';
 const updateUrl = 'https://publisher.example/releases.json';
 function card(version: string) {
   const value = worldCardFixture();
   return { ...value, spec_version: '0.5', data: { ...value.data,
-    publication: { package_id: packageId, authors: [{ name: '作者' }], creator_notes: '作者说明',
+    id: sourceId, publication: { authors: [{ name: '作者' }], creator_notes: '作者说明',
       release: { version, published_at: '2026-11-26T00:00:00Z', notes: 'Release ' + version }, update_url: updateUrl },
     characters: value.data.characters.map(character => ({ ...character, prompt: 'Prompt ' + version })),
   } };
@@ -34,7 +34,7 @@ function record(version: string): WorldReleaseRecord {
     artifact: { format: 'json', url: 'https://cdn.example/' + version + '.json', sha256: createHash('sha256').update(input.bytes).digest('hex'), size_bytes: input.bytes.length } };
 }
 function indexText(versions = ['1.0.0', '2.0.0']) {
-  return JSON.stringify({ schema_version: 1, package_id: packageId, publisher_extension: { keep: true }, versions: versions.map(record) }, null, 3) + '\n';
+  return JSON.stringify({ schema_version: 1, id: sourceId, publisher_extension: { keep: true }, versions: versions.map(record) }, null, 3) + '\n';
 }
 function deferred<T>() {
   let resolve!: (value: T) => void, reject!: (error: unknown) => void;
@@ -70,6 +70,16 @@ afterEach(async () => {
 });
 
 describe('world update orchestration', () => {
+  it('updates an independently imported copy from its original release index', async () => {
+    const copy = await createImportWorld(services)(artifact('1.0.0'), 'independent-copy');
+    await updates.refresh(copy.id);
+    const installed = await updates.applyVersion(copy.id, {
+      version: '2.0.0', expectedRevision: copy.revision, expectedSha256: record('2.0.0').artifact.sha256,
+    });
+    expect(installed).toMatchObject({ id: copy.id, publication: { release: { version: '2.0.0' } } });
+    expect(services.worlds.require(world.id).publication.release.version).toBe('1.0.0');
+  });
+
   it('keeps reads offline, shares in-flight refresh and saves only the exact successful response', async () => {
     expect(await updates.getVersions(world.id)).toMatchObject({ currentVersion: '1.0.0', updateStatus: 'not_checked', versions: [] });
     expect(downloads.getIndex).not.toHaveBeenCalled();
@@ -110,8 +120,8 @@ describe('world update orchestration', () => {
   });
 
   it('treats corrupt or foreign local files as no usable cache, without making network calls', async () => {
-    for (const text of ['{broken', indexText().replace(packageId, 'aa317326-b7fa-4850-ad52-1e7e98fa6b6f')]) {
-      await services.worlds.saveReleaseIndex(world.id, { packageId, updateUrl, text }, () => true);
+    for (const text of ['{broken', indexText().replace(sourceId, 'aa317326-b7fa-4850-ad52-1e7e98fa6b6f')]) {
+      await services.worlds.saveReleaseIndex(world.id, { sourceId, updateUrl, text }, () => true);
       expect(await updates.getVersions(world.id)).toMatchObject({ updateStatus: 'not_checked', latestVersion: null,
         lastSuccessAt: null, lastAttemptAt: null, errorCode: null, versions: [] });
     }
@@ -160,7 +170,7 @@ describe('world update orchestration', () => {
   });
 
   it('runs startup once with bounded concurrency and reuses a manual in-flight check', async () => {
-    for (let i = 0; i < 5; i++) await createImportWorld(services)(artifact('1.0.0'));
+    for (let i = 0; i < 5; i++) await createImportWorld(services)(artifact('1.0.0'), 'copy-' + i);
     const sources = services.worlds.listUpdateSources().sort((a, b) => a.worldId === world.id ? -1 : b.worldId === world.id ? 1 : a.worldId.localeCompare(b.worldId));
     vi.spyOn(services.worlds, 'listUpdateSources').mockReturnValue(sources);
     const ready = deferred<void>(), gate = deferred<string>();
@@ -188,7 +198,7 @@ describe('world update orchestration', () => {
     expect(await updates.getVersions(offline.id)).toMatchObject({ currentVersion: '1.0.0', updateStatus: 'no_source' });
     expect(() => updates.refresh(offline.id)).toThrow('WORLD_UPDATE_NO_SOURCE');
     const future = { ...record('3.0.0'), spec_version: '0.9' };
-    downloads.getIndex.mockResolvedValueOnce(JSON.stringify({ schema_version: 1, package_id: packageId, versions: [record('2.0.0'), future] }));
+    downloads.getIndex.mockResolvedValueOnce(JSON.stringify({ schema_version: 1, id: sourceId, versions: [record('2.0.0'), future] }));
     expect(await updates.refresh(world.id)).toMatchObject({ latestVersion: '3.0.0', versions: [{ version: '3.0.0', supported: false }, { version: '2.0.0', supported: true }] });
     await expect(apply('3.0.0')).rejects.toThrow('WORLD_RELEASE_UNSUPPORTED');
     expect(downloads.getArtifact).not.toHaveBeenCalled();

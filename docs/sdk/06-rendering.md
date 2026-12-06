@@ -87,7 +87,7 @@ Place.srDisplay = 'inline' as const;
 
 可使用逗号分组、空格、`>`、`+`、`~`，以及公开属性的存在或精确值。支持 `:first-child`、`:last-child`、`:only-child`、`:nth-child()`、`:nth-of-type()`、`:hover`、`:focus-visible`、简单参数的 `:is()`、`:where()`、`:not()` 和 `::first-line`、`::first-letter`、`::marker`、`::selection`。选择器限定在所属正文；组件插槽内新建的 SDK 文档独立应用通用规则。
 
-可调字体、行高、字距、缩进、对齐、装饰线、换行、内外边距、边框与圆角、背景色与本地渐变、宽度与最大宽度、列表和表格间距。图片还可设置 height、max-height 和 object-fit，链接可设置焦点轮廓。支持自定义 `--md-*` 变量、var 回退、calc、min、max、clamp、rgb/hsl、color-mix 以及 linear/radial-gradient。主题颜色可取 `--reading-text`、`--reading-muted`、`--reading-surface`、`--reading-border`、`--reading-bg` 和 `--accent`，会话字号可取 `--sr-story-font-size`。
+可调字体、行高、字距、缩进、对齐、装饰线、换行、内外边距、边框、圆角、盒阴影（`box-shadow`）、背景色与本地渐变、宽度与最大宽度、列表和表格间距。图片还可设置 height、max-height 和 object-fit，链接可设置焦点轮廓。支持自定义 `--md-*` 变量、var 回退、calc、min、max、clamp、rgb/hsl、color-mix 以及 linear/radial-gradient。主题颜色可取 `--reading-text`、`--reading-muted`、`--reading-surface`、`--reading-border`、`--reading-bg` 和 `--accent`，会话字号可取 `--sr-story-font-size`。
 
 可用单一 min-width / max-width、print 或 prefers-color-scheme 条件。明暗条件跟随 SR 所选主题。样式表使用本地字体栈，导入时校验声明、变量、选择器及其作用域。正文按默认排版、作品样式、作品行内排版、用户阅读样式的顺序覆盖。
 
@@ -95,6 +95,7 @@ Place.srDisplay = 'inline' as const;
 blockquote { border-inline-start: 3px solid var(--accent); }
 .sr-markdown[data-md-role="user"] { color: var(--reading-muted); }
 .sr-markdown[data-md-role="assistant"] { line-height: 1.9; }
+.sr-markdown[data-md-role] { border: 2px solid #594033; box-shadow: 4px 4px 0 #795c45; }
 ```
 
 内置阅读样式只有默认样式。需要自定义时，可在设置中导入自己的 CSS 文件。

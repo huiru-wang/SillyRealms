@@ -25,26 +25,31 @@ const recordSchema = z.object({
 }).passthrough();
 const indexSchema = z.object({
   schema_version: z.literal(1),
-  package_id: z.uuid().refine(value => value === value.toLowerCase()),
+  id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/),
   versions: z.array(recordSchema).max(releaseIndexLimits.versions),
 }).passthrough();
 
 /** Pure protocol validation, shared with the creator release tool. */
 export function validateReleaseIndex(
-  value: unknown, expectedPackageId?: string, previous?: WorldVersionIndex | null,
+  value: unknown, expectedSourceId?: string, previous?: WorldVersionIndex | null,
 ): WorldVersionIndex {
   try {
     const encoded = JSON.stringify(value);
     if (encoded === undefined || Buffer.byteLength(encoded, 'utf8') > releaseIndexLimits.bytes) throw new Error('Index too large');
   } catch { throw new AppError('INVALID_WORLD_RELEASE_INDEX'); }
+  if (value && typeof value === 'object' && 'package_id' in value) {
+    if ('id' in value || !z.uuid().safeParse(value.package_id).success) throw new AppError('INVALID_WORLD_RELEASE_INDEX');
+    const { package_id, ...rest } = value;
+    value = { ...rest, id: package_id };
+  }
   const parsed = indexSchema.safeParse(value);
   if (!parsed.success) throw new AppError('INVALID_WORLD_RELEASE_INDEX');
   const index = parsed.data as WorldVersionIndex;
-  if (expectedPackageId !== undefined && index.package_id !== expectedPackageId) {
+  if (expectedSourceId !== undefined && index.id !== expectedSourceId) {
     throw new AppError('WORLD_UPDATE_SOURCE_CHANGED');
   }
   const versions = new Set<string>();
-  const oldHashes = new Map(previous?.package_id === index.package_id
+  const oldHashes = new Map(previous?.id === index.id
     ? previous.versions.map(item => [item.version, item.artifact.sha256]) : []);
   for (const release of index.versions) {
     if (versions.has(release.version)) throw new AppError('INVALID_WORLD_RELEASE_INDEX', '版本号重复：' + release.version);
@@ -57,11 +62,11 @@ export function validateReleaseIndex(
   return { ...index, versions: [...index.versions].sort((a, b) => compareReleaseVersion(b.version, a.version)) };
 }
 
-export function parseReleaseIndex(text: string, packageId: string, previous?: WorldVersionIndex | null): WorldVersionIndex {
+export function parseReleaseIndex(text: string, sourceId: string, previous?: WorldVersionIndex | null): WorldVersionIndex {
   if (Buffer.byteLength(text, 'utf8') > releaseIndexLimits.bytes) throw new AppError('INVALID_WORLD_RELEASE_INDEX');
   let value: unknown;
   try { value = JSON.parse(text); } catch { throw new AppError('INVALID_WORLD_RELEASE_INDEX'); }
-  return validateReleaseIndex(value, packageId, previous);
+  return validateReleaseIndex(value, sourceId, previous);
 }
 
 export function requireRelease(index: WorldVersionIndex | null, version: string): WorldReleaseRecord {

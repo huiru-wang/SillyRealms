@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Presentation } from '@sillyrealms/sdk/presentation';
 import { mkdtemp, open, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -62,9 +63,9 @@ describe('export world use case', () => {
 
   it('preserves omission, explicit empty catalogues and empty groups on export', async () => {
     const card = worldCardFixture();
-    for (const resources of [undefined, [], [{ type: 'sprite', media: 'image', items: [] }]]) {
+    for (const resources of [undefined, [], [{ type: 'sprite', items: [] }]]) {
       const bytes = Buffer.from(JSON.stringify({ ...card, data: { ...card.data, resources } }));
-      const imported = await importWorld({ format: 'json', bytes });
+      const imported = await importWorld({ format: 'json', bytes }, randomUUID());
       expect(services.worlds.require(imported.id).resources).toEqual(resources ?? null);
       const result = await exportWorld(imported.id);
       const files = await unzipBytes(new Uint8Array(await new Response(result.body).arrayBuffer()));
@@ -109,7 +110,7 @@ describe('export world use case', () => {
     expect(JSON.stringify(card)).not.toContain(worldReply.id);
     expect(card.data).not.toHaveProperty('defaultReplyAssistPresetId');
     expect(card.data).not.toHaveProperty('default_reply_assist_preset_id');
-    const imported = await importWorld({ format: 'zip', bytes });
+    const imported = await importWorld({ format: 'zip', bytes }, randomUUID());
     expect(imported.defaultReplyAssistPresetId).toBe(appReply.id);
     expect(services.worlds.require(world.id).defaultReplyAssistPresetId).toBe(worldReply.id);
   });
@@ -130,7 +131,7 @@ describe('export world use case', () => {
     expect(card.data.extensions).toEqual({ author, cover_mosaic_enabled: enabled });
     expect(card.data).not.toHaveProperty('coverMosaicEnabled');
     for (const input of [{ format: 'zip' as const, bytes }, { format: 'json' as const, bytes: entries['world.json']! }]) {
-      const imported = await importWorld(input);
+      const imported = await importWorld(input, randomUUID());
       expect(imported).toMatchObject({ coverMosaicEnabled: enabled, extensions: { author, cover_mosaic_enabled: enabled } });
     }
     expect(await services.worlds.readOriginal(world.id)).toEqual({ format: 'json', bytes: source });
@@ -168,7 +169,7 @@ describe('export world use case', () => {
     expect(card.data.openings[0]).not.toHaveProperty('type');
     expect(card.data.openings[0]).not.toHaveProperty('component');
     for (const input of [{ format: 'zip' as const, bytes }, { format: 'json' as const, bytes: next['world.json']! }]) {
-      expect(await importWorld(input)).toMatchObject(fields);
+      expect(await importWorld(input, randomUUID())).toMatchObject(fields);
     }
     await expect(exportWorld('missing')).rejects.toThrow('WORLD_NOT_FOUND');
   });

@@ -13,7 +13,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const script = join(root, 'scripts/release-world.ts');
 const serverRequire = createRequire(new URL('../apps/server/package.json', import.meta.url));
 const loader = serverRequire.resolve('tsx');
-const packageId = '8da0e392-2ea6-4ac1-a93a-b94abf6828a1';
+const sourceId = '8da0e392-2ea6-4ac1-a93a-b94abf6828a1';
 const publishedAt = '2026-11-26T12:00:00+08:00';
 
 async function fixture(t: TestContext) {
@@ -24,9 +24,9 @@ async function fixture(t: TestContext) {
   const card = {
     spec_version: '0.5',
     data: {
-      name: '测试旅店',
+      id: sourceId, name: '测试旅店',
       publication: {
-        package_id: packageId, authors: [{ name: '旅店作者' }],
+        authors: [{ name: '旅店作者' }],
         creator_notes: '作品说明与更新说明分别保存。', homepage: 'https://example.org/inn',
         update_url: 'https://cdn.example.org/inn/releases.json',
         release: { version: '1.0.0', published_at: '2026-01-01T00:00:00Z', notes: '源卡版本' },
@@ -71,7 +71,7 @@ function replaceArgument(args: string[], name: string, value: string) {
 }
 function oldIndex() {
   return {
-    schema_version: 1, package_id: packageId, community: { label: '保留扩展' },
+    schema_version: 1, id: sourceId, community: { label: '保留扩展' },
     versions: [{
       version: '1.9.0', published_at: '2026-01-02T00:00:00Z', notes: '旧发行',
       spec_version: '0.4', attribution: '旧版本扩展',
@@ -166,7 +166,7 @@ test('invalid release input and conflicting old indexes leave the old directory 
     assert.equal(await readFile(f.index, 'utf8'), previous);
     assert.equal(await exists(f.zip), false);
   }
-  const otherPackage = { ...oldIndex(), package_id: '4ae38d75-6309-4bdc-b84b-e7735447084d' };
+  const otherPackage = { ...oldIndex(), id: '4ae38d75-6309-4bdc-b84b-e7735447084d' };
   await writeFile(f.index, JSON.stringify(otherPackage));
   const conflict = run(f.args, f.temporary);
   assert.equal(conflict.status, 1);

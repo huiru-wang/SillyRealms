@@ -28,6 +28,8 @@
 
 组件需要先登记在 components；普通文字无需写 React。presentation 不自动进入模型，角色设定写 prompt。角色缺少 presentation 时不展示 prompt；开局缺少 presentation 时预览公开的 content，创建会话仍始终保存 content 作为首条助手消息。配置的组件加载失败时显示错误，不偷偷替换为角色正文。
 
+《教妹妹开车》的[世界封面](../../data/initial/worlds/driving-lesson/components/ReleaseCover.tsx)使用游戏实拍。两个开局复用[俯视图组件](../../data/initial/worlds/driving-lesson/components/OpeningPhoto.tsx)，各自传入场地图片和练习目标。
+
 ## 1. 在官方正文旁边显示银币
 
 创建 `components/MyStage.tsx`：
@@ -105,7 +107,7 @@ JSON 中的反斜线需要转义；可先复制示例规则再改场景键。完
 
 - 舞台直接呈现正文，不另加「故事」「正文」等重复标题栏。日期、地点、当前目标和必要操作可放在紧凑场景栏中。已有自定义状态栏或账页时使用 `<WorldStory />`，官方正文不会保留空工具栏。
 - 每个模块默认导出一个组件。卡内模块通过已登记 ID 引用，例如 `import Panel from './Panel'`；这不是磁盘相对文件路径解析。
-- 普通组件使用平台提供的 React 和 `@sillyrealms/sdk` 包根。不能从卡内导入任意 npm 包或 SDK 子路径；不支持动态 import、require、转发导出或循环依赖。
+- 普通组件使用平台提供的 React 和 `@sillyrealms/sdk` 包根。世界卡会话舞台还支持[静态导入浏览器 npm 依赖](packaging.md#会话舞台使用-npm)。SDK 子路径、动态 import、require、转发导出和循环依赖不受支持。
 - 在组件或自定义 Hook 顶层调用 Hook。订阅、定时器和异步查询要在 effect 清理；详情切换可能隐藏并保留组件，隐藏不等于卸载。
 - Stage 与管理页独立来源。通过 SDK 操作当前会话；不要访问父页面 DOM、直接请求业务 HTTP、读取模型凭据。
 - 新组件先处理空历史、状态加载、连接中断和错误。排错信息只写真正失败的部分，不要让一张图片失败阻断全部故事。

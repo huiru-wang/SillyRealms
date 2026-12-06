@@ -31,7 +31,7 @@ export async function compileWorldComponents(
     errors[id]=i18n.t('worlds:component')+id+(path?'（'+path+'）':'')+'：'+reason;
   }
   Object.assign(errors,resolved.errors);
-  const work = {code:compiled.code,errors,imports:compiled.imports};
+  const work = {...compiled,errors};
   if (resolveImports && compiled.imports.length) {
     return withStagePackage(work, await loadStagePackage(signal));
   }

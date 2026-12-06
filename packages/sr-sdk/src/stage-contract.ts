@@ -1,4 +1,3 @@
-import type { ResourceMedia } from './world-resources.js';
 
 export type Value = null | boolean | number | string | Value[] | { [k: string]: Value };
 export type Scope = 'global' | 'session' | 'run';
@@ -87,7 +86,6 @@ export type RunPage = {
 
 export type StageResourceGroup = {
   type: string;
-  media: ResourceMedia;
   items: readonly { id: string; asset: string }[];
 };
 export type WorldView = {

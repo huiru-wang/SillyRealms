@@ -4,14 +4,13 @@ import type { JsonObject, JsonValue } from '../../infrastructure/database/connec
 
 /** Author-declared publication data retains its wire-format keys. */
 export type WorldPublication = {
-  package_id: string;
   authors: { name: string; url?: string }[];
   creator_notes?: string;
   release: { version: string; published_at: string; notes: string };
   homepage?: string;
   update_url?: string;
 };
-export type WorldUpdateSource = { worldId: string; packageId: string; updateUrl: string };
+export type WorldUpdateSource = { worldId: string; sourceId: string; updateUrl: string };
 
 export type WorldPresentation = Presentation;
 
@@ -42,6 +41,7 @@ export type CreateWorld = Pick<WorldContent, 'specVersion' | 'publication' | 'na
 export type WorldPatch = Partial<WorldContent> & { tags?: readonly string[] };
 export type World = WorldContent & {
   id: string;
+  updateSourceId?: string;
   revision: number;
   coverMosaicEnabled: boolean;
   state: JsonObject;
@@ -50,7 +50,7 @@ export type World = WorldContent & {
   updatedAt: number;
 };
 export type WorldTag = { name: string; worldCount: number };
-export type WorldSummary = Pick<World, 'id' | 'name' | 'publication' | 'cover' | 'coverMosaicEnabled' | 'tags' | 'createdAt' | 'updatedAt'>;
+export type WorldSummary = Pick<World, 'id' | 'updateSourceId' | 'name' | 'publication' | 'cover' | 'coverMosaicEnabled' | 'tags' | 'createdAt' | 'updatedAt'>;
 export type WorldDetail = Omit<World, 'state'>;
 export type WorldManagementPatch = Partial<Pick<World, 'name' | 'tags' | 'coverMosaicEnabled' | 'defaultPresetId' | 'defaultReplyAssistPresetId' | 'defaultApiModelConfigId'>> & { expectedRevision: number };
 export type WorldListOptions = { q?: string; tag?: string; limit?: number; offset?: number; before?: { createdAt: number; id: string } };

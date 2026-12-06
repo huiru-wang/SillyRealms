@@ -1,6 +1,7 @@
-import { lstat, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { validatePackagePath } from '@sillyrealms/sdk/assets';
 import { AppError } from '../../errors.js';
 import type { WorldPublication } from './types.js';
 import { parseCard, parseCardBytes } from './parser.js';
@@ -83,7 +84,10 @@ export async function inspectWorldSource(source: string): Promise<WorldSourceIns
 }
 
 /** Return a verified staged ZIP; the caller publishes it only after its extra component checks pass. */
-export async function prepareWorldSourcePackage(source: string, options: { publication?: WorldPublication } = {}): Promise<PreparedWorldSourcePackage> {
+export async function prepareWorldSourcePackage(source: string, options: {
+  publication?: WorldPublication;
+  buildAsset?: (inspection: WorldSourceInspection) => Promise<{path: string; bytes: Uint8Array} | undefined>;
+} = {}): Promise<PreparedWorldSourcePackage> {
   const inspection = await inspectWorldSource(source);
   if (inspection.format !== 'directory') throw new AppError('INVALID_WORLD_DIRECTORY', '打包输入必须是包含 world.json 的源码目录');
   const card = options.publication === undefined ? inspection.card : parseCard({
@@ -92,9 +96,20 @@ export async function prepareWorldSourcePackage(source: string, options: { publi
   const temporary = await mkdtemp(join(tmpdir(), 'sr-world-pack-'));
   const cleanup = () => rm(temporary, { recursive: true, force: true });
   try {
+    const names = inspection.packageFiles.filter(name => name !== 'world.json');
+    const asset = await options.buildAsset?.(inspection);
+    const generatedFile = join(temporary, 'generated-asset');
+    if (asset) {
+      validatePackagePath(asset.path, 'assets');
+      if (names.includes(asset.path)) throw new Error('无效的舞台依赖资源路径');
+      await writeFile(generatedFile, asset.bytes, {flag: 'wx'});
+      names.push(asset.path);
+    }
     const path = await writeWorldPackageArchive(
-      temporary, inspection.packageFiles.filter(name => name !== 'world.json'), card,
-      name => resolvePackagePath(source, name),
+      temporary, names, card,
+      async name => asset && name === asset.path
+        ? {path: generatedFile, stat: await lstat(generatedFile)}
+        : resolvePackagePath(source, name),
     );
     const packaged = await inspectWorldSource(path);
     return { path, inspection: { ...packaged, ignoredRootEntries: inspection.ignoredRootEntries }, cleanup };

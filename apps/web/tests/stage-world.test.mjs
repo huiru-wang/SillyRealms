@@ -66,6 +66,11 @@ test('reconnect checks the current release without recompiling unchanged author 
   });
   assert.equal(unchanged.modules,modules);
   assert.equal(unchanged.world.name,'Local name');
+  const reinstalled={...renamed,contentKey:'new-install'};
+  const refreshed=await loadStageWorld(first.id,undefined,{
+    previous:unchanged,request:async()=>({item:reinstalled}),loadComponents:async()=>({code:{stage:'changed'},errors:{}}),
+  });
+  assert.equal(refreshed.modules.code.stage,'changed');
   const updated={...renamed,publication:{release:{version:'1.3.0'}}};
   const compiled={code:{stage:'new content at the same file path'},errors:{}};
   const next=await loadStageWorld(first.id,undefined,{
@@ -79,7 +84,7 @@ test('reconnect checks the current release without recompiling unchanged author 
 test('default SDK reader accepts independent plugins and rescue bypasses package compilation', async () => {
   const work = {...world(), id:'work', stageComponent:null, resources:[
     {type:'sprite',prompt:'Author group',items:[{id:'calm',asset:'sr-asset://assets/calm.webp',prompt:'Author note'}]},
-    {type:'clue',media:'image',prompt:'Evidence',items:[{id:'hall',asset:'sr-asset://assets/hall.webp',prompt:'Author note'}]},
+    {type:'clue',prompt:'Evidence',items:[{id:'hall',asset:'sr-asset://assets/hall.webp',prompt:'Author note'}]},
   ]};
   const root = 'sillyrealms/stage-components/Stage', compiled = [];
   const deps = {
@@ -93,8 +98,8 @@ test('default SDK reader accepts independent plugins and rescue bypasses package
   assert.equal(result.render.world.id, work.id);
   assert.deepEqual(worldInfo(work).resources, []);
   assert.deepEqual(result.render.world.resources, [
-    {type:'sprite',media:'image',items:[{id:'calm',asset:'sr-asset://assets/calm.webp'}]},
-    {type:'clue',media:'image',items:[{id:'hall',asset:'sr-asset://assets/hall.webp'}]},
+    {type:'sprite',items:[{id:'calm',asset:'sr-asset://assets/calm.webp'}]},
+    {type:'clue',items:[{id:'hall',asset:'sr-asset://assets/hall.webp'}]},
   ]);
   assert.equal(result.render.main, root);
   assert.equal(result.render.modules.code.Stage, 'local');

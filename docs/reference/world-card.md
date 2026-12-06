@@ -26,9 +26,9 @@
 {
   "spec_version": "0.5",
   "data": {
+    "id": "my-world",
     "name": "我的世界",
     "publication": {
-      "package_id": "8da0e392-2ea6-4ac1-a93a-b94abf6828a1",
       "authors": [{"name": "世界作者"}],
       "release": {
         "version": "1.0.0",
@@ -46,10 +46,11 @@
 }
 ~~~
 
-这是 0.5 正式卡的结构最小值，示例 UUID 应替换为自己作品首次生成并长期保留的值。实际作品应补充角色 prompt 和世界资料，让模型知道应该怎样继续故事。每张卡都必须声明 publication；不配置 update_url 即可作为离线作品使用。
+这是 0.5 正式卡的结构最小值，示例 id 应替换为自己作品首次生成并长期保留的值。实际作品应补充角色 prompt 和世界资料，让模型知道应该怎样继续故事。每张卡都必须声明 publication；不配置 update_url 即可作为离线作品使用。
 
 | 字段（位于 data） | 必填 | 类型 / 约束 |
 | --- | --- | --- |
+| `id` | 是 | 稳定的世界 ID，匹配 `^[a-z0-9][a-z0-9_-]{0,127}$` |
 | `name` | 是 | 去掉首尾空白后非空的字符串 |
 | `publication` | 是 | 固定结构的作品发行信息 |
 | `characters` | 是 | 角色数组，至少一项可扮演，数组内 ID 唯一 |
@@ -113,7 +114,6 @@ Markdown 的 text 必须非空且不超过 100000 UTF-8 字节，纯文本也使
 
 ~~~json
 {
-  "package_id": "8da0e392-2ea6-4ac1-a93a-b94abf6828a1",
   "authors": [
     { "name": "世界作者", "url": "https://creator.example.org/" }
   ],
@@ -130,7 +130,6 @@ Markdown 的 text 必须非空且不超过 100000 UTF-8 字节，纯文本也使
 
 | 字段 | 约束与含义 |
 | --- | --- |
-| `package_id` | 必填规范小写 UUID；标识作者作品，发版、改名与回退不变，不等于本机 worldId |
 | `authors` | 至少一位，按数组顺序署名；每项 `name` 非空，`url` 可选 HTTP(S) |
 | `creator_notes` | 可省略，缺省为空字符串；整体玩法建议、说明与致谢 |
 | `release.version` | 稳定 `MAJOR.MINOR.PATCH`，三段均为非负安全整数，不允许多余前导零 |
@@ -221,13 +220,13 @@ when 仅允许安全子集：字符串、数字、布尔、null、`! + -` 一元
 
 ## 世界资源目录
 
-世界卡 0.5 和 0.6 共用一个可选的有序分组数组。type 在卡内唯一，items 中的 id 跨组唯一。内置 sprite、background 使用 image，music、sound 使用 audio；可省略 media 或显式填写相同值。自定义 type 需要声明 media（image 或 audio）和非空白的分类 prompt。内置组的 prompt 可省略。每一项都需要 id、asset 和非空白的 prompt。资源说明以原文提供。
+世界卡 0.5 和 0.6 共用一个可选的有序分组数组。type 在卡内唯一，items 中的 id 跨组唯一。资源组不声明 media。内置 sprite、background 接受图片，music、sound 接受音频。自定义 type 可以包含图片或音频，需要非空白的分类 prompt。内置组的 prompt 可省略。每一项都需要 id、asset 和非空白的 prompt。资源说明以原文提供。
 
 ```json
-{"resources":[{"type":"evidence","media":"image","prompt":"调查时可展示的证物。","items":[{"id":"receipt","asset":"sr-asset://assets/receipt.webp","prompt":"柜台上的收据。"}]}]}
+{"resources":[{"type":"evidence","prompt":"调查时可展示的证物。","items":[{"id":"receipt","asset":"sr-asset://assets/receipt.webp","prompt":"柜台上的收据。"}]}]}
 ```
 
-导出保留组与条目的顺序、显式 media，以及省略字段、空数组和空组的区别。旧扁平结构、characterId 和未声明的字段均会报错。包内素材按媒体类别检查扩展名，ZIP 必须包含声明的文件。独立 JSON 可以引用不带凭据的 HTTP(S) 地址；导入时不下载远端文件。组件也可用世界资源基址直接读取包中未登记的文件。
+读取旧文件或已安装资源时会移除旧版分组的有效 media 字段。导出保留组与条目的顺序，以及省略字段、空数组和空组的区别。旧扁平结构、characterId 和未声明的字段均会报错。包内素材按媒体类别检查扩展名，ZIP 必须包含声明的文件。独立 JSON 可以引用不带凭据的 HTTP(S) 地址；导入时不下载远端文件。组件也可用世界资源基址直接读取包中未登记的文件。
 
 安装新版后，数据库中的旧资源目录在读取世界详情、启动游玩或导出当前定义时也会报错。仍可下载保存的原件，手动修改后导入为新世界；原会话保留原 worldId。内置清单只安装缺失的世界与预设。已安装预设的更新方法见[预设创作](../creator/presets-and-models.md)。
 
@@ -269,7 +268,7 @@ state 可包含 global、session、run 三个数组。域内按 id 唯一，省�
 
 根名和对象字段允许中文，但不能含点号或方括号，不能使用 `__proto__/prototype/constructor`。规则路径可写 `hero.name`、`clues[]` 等；数组元素规则只描述语义，不成为可直接写入的路径，也不要求每个字段都有规则。
 
-状态根只接受上表字段，包含 load 的定义会被拒绝。标准预设默认输出全部 run 记录。启用状态更新时，主叙事可更新已声明且有当前值的 run 根。SDK 可按已有路径提交允许的作用域写入；生成期间受运行锁约束。数组按完整字段替换，不支持数组下标或 add/remove 操作协议。具体示例见[状态与规则](../creator/state-and-rules.md)，精确运行契约见[状态定义与运行时](../runtime/state-v2.md)。
+状态根只接受上表字段，包含 load 的定义会被拒绝。标准预设默认输出全部 run 记录。启用状态更新时，主叙事可更新已声明且有当前值的 run 根。SDK 可按已有路径提交允许的作用域写入；生成期间受运行锁约束。使用 [n] 下标定位已有数组元素，增删元素时替换完整数组。具体示例见[状态与规则](../creator/state-and-rules.md)，精确运行契约见[状态定义与运行时](../runtime/state-v2.md)。
 
 ## 组件与挂载
 
@@ -287,12 +286,12 @@ state 可包含 global、session、run 三个数组。域内按 id 唯一，省�
 | 角色介绍 | `characters[].presentation: {type:"component", component:"CharacterIntroduction"}` |
 | 开局预览 | `openings[].presentation: {type:"component", component:"OpeningPreview"}` |
 | 会话舞台 | 0.6 为 `data.ui.stage_component`，0.5 为 `data.stage_component` |
-| 舞台扩展 | 0.6 使用 `data.ui.stage_extensions: [{id, slot, component}]`，可选位置见[舞台组件与插槽](../sdk/07-components.md) |
+| 舞台扩展 | 0.6 使用 `data.ui.stage_extensions: [{id, slot, component}]`，其中 `composer.button` 引用输入框上排的同包组件，全部位置见[舞台组件与插槽](../sdk/07-components.md) |
 | 消息片段 | 显示规则的 replacement.component |
 
 所有显式组件引用都必须存在；stage_component 也不例外。不指定 stage_component 才使用官方舞台。仅登记组件不会自动挂载。
 
-每个模块必须默认导出；内部依赖通过 `./组件ID` 默认静态导入。允许的外部模块为 react、react-dom/client、react/jsx-runtime 和 @sillyrealms/sdk；通常只需 React 和 SDK。不支持任意 npm 包、SDK 子路径、动态 import、require、转发导出或循环依赖。[编译规则](../../packages/sr-ui-compiler/src/modules.ts)
+每个模块必须默认导出；内部依赖通过 `./组件ID` 默认静态导入。内置模块包括 react、react-dom/client、react/jsx-runtime 和 @sillyrealms/sdk。世界卡会话舞台还支持静态导入由作者打进 ZIP 的浏览器 npm 包和子路径。组件源码不支持 SDK 子路径、动态 import、require、转发导出或循环依赖。[npm 依赖打包](../creator/packaging.md#会话舞台使用-npm) · [编译规则](../../packages/sr-ui-compiler/src/modules.ts)
 
 世界介绍、角色介绍和开局预览只有受限只读 global API，舞台才有会话/历史/状态操作。两个环境不是同一权限集。具体接口见[SDK 手册](../sdk/README.md)。
 
@@ -336,7 +335,7 @@ ZIP 只允许根 world.json、components/、assets/；拒绝重复或大小写/U
 
 world:check 使用当前导入和模块检查能力，但不执行组件、调用模型、下载远程素材或评判剧情效果。声明式资源可检查，组件运行中动态拼出的路径仍需实际打开验证。
 
-普通导入创建新世界副本；修改源码、重新打包不会自动更新既有世界或会话。带正式更新源的卡可由玩家明确选择并确认[应用指定发行版](world-updates.md#应用指定版本)，在同一 worldId 下替换作者内容并保留会话和运行状态。世界导出重建作者卡与资源，不是运行数据库备份。默认叙事预设、帮答预设和模型绑定由应用管理，不随世界卡导出；不能依赖作者本地 ID 让接收者自动取得同样模型。
+手动导入列出 ID 相同或名称去除首尾空白后相同的全部副本。首次导入采用 data.id，继续导入为新世界卡时生成新 UUID，覆盖沿用目标 ID。导出写入当前安装的 ID。旧卡仅在缺少 data.id 时从旧发行 UUID 读取身份。发现候选时显示已安装与待导入的发行版本，可覆盖指定副本或继续导入为独立世界。兼容的覆盖保留该副本的会话、状态与管理设置，支持同版本重装。带正式更新源的卡可由玩家明确选择并确认[应用指定发行版](world-updates.md#应用指定版本)，在同一 worldId 下替换作者内容并保留会话和运行状态。世界导出重建作者卡与资源，不是运行数据库备份。默认叙事预设、帮答预设和模型绑定由应用管理，不随世界卡导出；不能依赖作者本地 ID 让接收者自动取得同样模型。
 
 参考来源：[解析/导出](../../apps/server/src/modules/worlds/parser.ts) · [资源校验](../../apps/server/src/modules/worlds/assets.ts) · [ZIP 处理](../../apps/server/src/modules/worlds/archive.ts) · [资源路径](../../packages/sr-sdk/src/asset-url.ts)。
 

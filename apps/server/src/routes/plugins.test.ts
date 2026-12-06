@@ -1,10 +1,9 @@
-import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ZipFile } from 'yazl';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { openDatabase } from '../infrastructure/database/connection.js';
-import { fixtureOfficialId, testPluginDistribution } from '../testing/plugin-distribution.js';
+import { fixtureOfficialId, testPluginDistribution, zipPluginFiles } from '../testing/plugin-distribution.js';
 import { errorHandler } from '../http/response.js';
 import { createServices } from '../services.js';
 import { createPluginUsecases } from '../usecases/plugins/index.js';
@@ -20,17 +19,8 @@ beforeEach(() => {
 });
 afterEach(() => { db.close(); rmSync(root, {recursive:true, force:true}); });
 
-async function zipBytes(files: Record<string, string>) {
-  const zip = new ZipFile();
-  for (const [name, value] of Object.entries(files)) zip.addBuffer(Buffer.from(value), name, {mtime:new Date('2024-01-01T00:00:00Z')});
-  zip.end();
-  const chunks: Buffer[] = [];
-  for await (const chunk of zip.outputStream as import('node:stream').Readable) chunks.push(chunk);
-  return new Uint8Array(Buffer.concat(chunks));
-}
-
 async function start(canAccessSession?: (id: string) => boolean) {
-  const services = createServices(db, root, undefined, testPluginDistribution(root));
+  const services = createServices(db, root, undefined, testPluginDistribution());
   const service = services.plugins;
   await service.initialize();
   const routes = createPluginRoutes(service, createPluginUsecases(services, bindTransaction(db)), { sessions: services.sessions, canAccessSession });
@@ -38,7 +28,7 @@ async function start(canAccessSession?: (id: string) => boolean) {
   async function upload(files: Record<string, string>, confirmation?: string) {
     const body = new FormData();
     if (confirmation) body.set('confirmation', confirmation);
-    body.set('file', new Blob([await zipBytes(files)]), 'weather.zip');
+    body.set('file', new Blob([await zipPluginFiles(files)]), 'weather.zip');
     return routes.request('/install', {method:'POST', body});
   }
   return {routes, services, service, upload};
@@ -77,12 +67,12 @@ it('loads v2 UI by declared ID, keeps settings separate and rejects unknown slot
   expect((await routes.request('/'+id+'/setting')).status).toBe(200);
 });
 it('imports the archived action plugin independently and caps matched output at four suggestions', async () => {
-  const services = createServices(db, root);
+  const services = createServices(db, root, undefined, testPluginDistribution());
   const plugins = services.plugins;
   await plugins.initialize();
   const routes = createPluginRoutes(plugins, createPluginUsecases(services, bindTransaction(db)), services);
   const body = new FormData();
-  const archive = readFileSync(new URL('../../../../plugins/releases/action-suggestions-2.0.0.zip', import.meta.url));
+  const archive = readFileSync(new URL('../../../../data/initial/plugins/action-suggestions-2.0.0.zip', import.meta.url));
   body.set('file', new Blob([new Uint8Array(archive)]), 'action-suggestions-2.0.0.zip');
   const response = await routes.request('/install', {method:'POST', body});
   expect(response.status).toBe(201);
@@ -206,6 +196,50 @@ it.each(['handle() {}','async handle() { return 1; }',"async handle(api) { await
     expect(reopened.service.getValue(id,'units')).toBe('metric');
   },
 );
+it('only replaces unregistered files after confirmation and initializes the new installation', async () => {
+  const {upload, service} = await start();
+  const target = join(root, 'plugins', id);
+  mkdirSync(target, {recursive:true});
+  const old = join(target, 'legacy.txt');
+  writeFileSync(old, 'keep');
+  const prompt = await upload(files);
+  expect(prompt.status).toBe(409);
+  const {data, errorCode} = await prompt.json();
+  expect(errorCode).toBe('PLUGIN_OVERWRITE_CONFIRMATION');
+  expect(data).toMatchObject({id, currentVersion:null, incomingVersion:'1.0.0', pending:false});
+  expect((await upload({...files, 'config/defaults.json':'{}'}, data.token)).status).toBe(409);
+  expect(db.prepare('SELECT id FROM plugins WHERE id=?').get(id)).toBeUndefined();
+  expect(readFileSync(old, 'utf8')).toBe('keep');
+
+  const broken = {...files, 'main.js':"export default {'plugin:installed':{async handle(){throw Error('failed')}}}"};
+  const brokenPrompt = await (await upload(broken)).json();
+  expect((await upload(broken, brokenPrompt.data.token)).status).toBe(422);
+  expect(readFileSync(old, 'utf8')).toBe('keep');
+
+  db.exec("CREATE TRIGGER reject_init BEFORE INSERT ON plugin_kv BEGIN SELECT RAISE(ABORT,'forced failure'); END");
+  expect((await upload(files, data.token)).status).toBe(422);
+  expect(readFileSync(old, 'utf8')).toBe('keep');
+  expect(db.prepare('SELECT id FROM plugins WHERE id=?').get(id)).toBeUndefined();
+  db.exec('DROP TRIGGER reject_init');
+  const retry = await (await upload(files)).json();
+  expect((await upload(files, retry.data.token)).status).toBe(201);
+  expect(existsSync(old)).toBe(false);
+  expect(service.getValue(id, 'units')).toBe('metric');
+  expect((await start()).service.requirePlugin(id).enabled).toBe(true);
+});
+
+it('restores an unregistered directory on startup after an interrupted swap', async () => {
+  const {service} = await start();
+  const target = join(root, 'plugins', id);
+  mkdirSync(target, {recursive:true});
+  writeFileSync(join(target, 'old'), 'keep');
+  const stage = await service.stageInstall(await zipPluginFiles(files));
+  stage.replace(null, await stage.checkTarget(), () => {});
+  await start();
+  expect(readFileSync(join(target, 'old'), 'utf8')).toBe('keep');
+  expect(existsSync(join(target, 'manifest.json'))).toBe(false);
+});
+
 it('requires confirmation for upgrades, same-version replacements and downgrades, and preserves local state', async () => {
   const {upload, service} = await start();
   await upload(files);
@@ -259,8 +293,8 @@ it.each([false, true])('recovers an interrupted directory replacement using the 
   const {upload, service} = await start();
   await upload(files);
   const next = {...files,'manifest.json':JSON.stringify({...JSON.parse(files['manifest.json']),version:'2.0.0'})};
-  const stage = await service.stageInstall(await zipBytes(next));
-  stage.replace('', true, () => {
+  const stage = await service.stageInstall(await zipPluginFiles(next));
+  stage.replace('', await stage.checkTarget(), () => {
     if (committed) db.prepare("UPDATE plugins SET version='2.0.0',settings_json=json_set(settings_json,'$.installRevision','next') WHERE id=?").run(id);
   });
   // Simulate exit after the directory swap, before normal staging cleanup.

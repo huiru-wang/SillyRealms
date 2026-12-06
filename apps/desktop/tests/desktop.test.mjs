@@ -30,7 +30,8 @@ test('only SPA documents and isolated stage entries may navigate', () => {
   assert.equal(managementPage(new URL(stageOrigin)), false);
   assert.equal(stagePage(new URL('/world-component.html', stageOrigin)), true);
   assert.equal(stagePage(new URL('/frame.html', webOrigin)), false);
-  assert.match(stagePolicy([webOrigin]), /connect-src 'none'/);
+  assert.match(stagePolicy([webOrigin], '/world-component.html'), /connect-src 'none'/);
+  assert.match(stagePolicy([webOrigin], '/frame.html'), /connect-src 'self' http: https: ws: wss:/);
 });
 
 test('business API requires the desktop secret, stage has no API; public assets are read-only', async () => {

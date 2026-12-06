@@ -5,7 +5,7 @@ import type { SessionReader } from '../sessions/service.js';
 import type { WorldReader } from '../worlds/service.js';
 import { statePathParts, validateStateJson } from '@sillyrealms/sdk/state-validation';
 import { evaluateWhen, type StateViews } from './when.js';
-import { parseStatePath, prepareStatePatch } from './patch.js';
+import { parseStatePath, prepareStatePatch, readSnapshotPath } from './patch.js';
 import { foldModelUpdates } from './model-updates.js';
 import { runValues, replaceRunValue } from './snapshot.js';
 import { prepareInitialSnapshots } from './initial.js';
@@ -71,14 +71,10 @@ export class StateService {
 
   /** Describe an effective change without publishing; empty path replaces the whole scope. */
   describeChange(scope: StateEvent['data']['scope'], before: JsonObject, after: JsonObject, path = ''): StateEvent | null {
-    const read = (snapshot: JsonObject): JsonValue | undefined => {
-      let value: JsonValue | undefined = snapshot;
-      for (const key of path === '' ? [] : parseStatePath(path, scope)) {
-        if (value === null || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, key)) return undefined;
-        value = value[key];
-      }
-      return value;
-    };
+    const parts = path === '' ? [] : parseStatePath(path, scope);
+    const read = (snapshot: JsonObject) => readSnapshotPath(snapshot, parts, () => {
+      throw new AppError('INVALID_REQUEST', '状态路径与容器类型不匹配');
+    });
     const previous = read(before), next = read(after);
     if (isDeepStrictEqual(previous, next)) return null;
     // A missing value cannot be represented as JSON; replacement also communicates deletion.
@@ -92,13 +88,10 @@ export class StateService {
     return paths.map(path => {
       const parts = statePathParts(path);
       if (!parts) throw new AppError('INVALID_REQUEST', '查询路径无效');
-      let value: JsonValue = values;
-      for (const part of parts) {
-        if (Array.isArray(value)) throw new AppError('INVALID_REQUEST', '数组只能作为完整字段读取');
-        if (value === null || typeof value !== 'object' || !Object.hasOwn(value, part)) return { path };
-        value = value[part]!;
-      }
-      return { path, value };
+      const value = readSnapshotPath(values, parts, () => {
+        throw new AppError('INVALID_REQUEST', '查询路径与容器类型不匹配');
+      });
+      return value === undefined ? { path } : { path, value };
     });
   }
 

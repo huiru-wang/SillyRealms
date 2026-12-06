@@ -9,8 +9,8 @@ export function presentationPreview(presentation:Presentation|null|undefined,id:
 export type PreviewModules={code:Record<string,string>;errors:Record<string,string>};
 export const PREVIEW_LIMIT=10;
 
-export function previewContentIdentity(world:Pick<WorldDetail,'id'|'components'|'publication'>):string {
-  return JSON.stringify([world.id,world.publication.release.version,world.components??[]]);
+export function previewContentIdentity(world:Pick<WorldDetail,'id'|'components'|'publication'|'contentKey'>):string {
+  return JSON.stringify([world.id,world.contentKey,world.publication.release.version,world.components??[]]);
 }
 
 /** First opened, first evicted. Revisiting or retrying never promotes an entry. */

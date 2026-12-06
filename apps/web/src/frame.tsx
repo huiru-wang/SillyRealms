@@ -127,6 +127,7 @@ function render(payload: StageRender, r: SessionRuntime, initial: FrameStartup, 
           return { ...SDK, useSRUIState:<T,>(key:string,initial:T)=>useBoundState(state,key,initial), useSRPlugin: () => view };
         },
       },
+      modules.npmBundle,
     );
   // Static imports retain component identity while the package behind them is replaced.
   const imports = new Map<string, React.ComponentType<Record<string,unknown>>>();
@@ -173,7 +174,7 @@ function render(payload: StageRender, r: SessionRuntime, initial: FrameStartup, 
   function LiveStage({children}:{children:React.ReactNode}) {
     const entries = React.useSyncExternalStore(subscribe,()=>extensions);
     return <StageFrame load={loadContribution} store={store} instances={instances} extensions={entries}
-      composer={<PlatformComposer runtime={r} channel={channel}/>}>{children}</StageFrame>;
+      composer={buttons => <PlatformComposer runtime={r} channel={channel} buttons={buttons}/>}>{children}</StageFrame>;
   }
   let Component: React.ComponentType;
   try {

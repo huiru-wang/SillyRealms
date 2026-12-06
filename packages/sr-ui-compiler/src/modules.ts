@@ -3,7 +3,15 @@ import {parse} from '@babel/parser';
 export type ComponentSource={id:string;component:string};
 export const externalModules=new Set(['react','react-dom/client','react/jsx-runtime','@sillyrealms/sdk']);
 
-export function inspectModule(source:string, ids:ReadonlySet<string>=new Set()):string[] {
+export function npmSpecifier(name: string): string | undefined {
+  const specifier = name.startsWith('npm:') ? name.slice(4) : name;
+  if (!/^(?:@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*(?:\/[\w@.+~-]+)*$/i.test(specifier)
+    || specifier.split('/').some(part => part === '.' || part === '..')
+    || specifier.startsWith('@sillyrealms/sdk/') || specifier.startsWith('sillyrealms/stage-components/')) return;
+  return specifier;
+}
+
+export function inspectModule(source:string, ids:ReadonlySet<string>=new Set(), npm?:Set<string>):string[] {
   const ast=parse(source,{sourceType:'module',plugins:['typescript','jsx']});
   const dependencies:string[]=[];
   let hasDefault=false;
@@ -20,6 +28,10 @@ export function inspectModule(source:string, ids:ReadonlySet<string>=new Set()):
         }
       }
       if(externalModules.has(name))continue;
+      if (npm && !isStageImport(name) && !isRetiredStageImport(name) && npmSpecifier(name)) {
+        if (node.importKind !== 'type' && !(node.specifiers.length && node.specifiers.every(s => s.type === 'ImportSpecifier' && s.importKind === 'type'))) npm.add(name);
+        continue;
+      }
       if(!isRetiredStageImport(name) && !isStageImport(name) && (!name.startsWith('./')||name.slice(2).includes('/')||!ids.has(name.slice(2))))throw Error('不支持的依赖：'+name);
       if(node.specifiers.length!==1||node.specifiers[0]?.type!=='ImportDefaultSpecifier')throw Error('内部组件只支持默认导入：'+name);
       if(isRetiredStageImport(name))continue;
@@ -39,10 +51,10 @@ export function inspectModule(source:string, ids:ReadonlySet<string>=new Set()):
   return dependencies;
 }
 
-export function moduleGraph(sources:ComponentSource[]) {
+export function moduleGraph(sources:ComponentSource[], npm?:Set<string>) {
   const ids=new Set(sources.map(item=>item.id));
   if(ids.size!==sources.length)throw Error('组件 ID 重复');
-  const graph=new Map(sources.map(item=>[item.id,inspectModule(item.component,ids)]));
+  const graph=new Map(sources.map(item=>[item.id,inspectModule(item.component,ids,npm)]));
   const complete=new Set<string>(),active=new Set<string>();
   function visit(id:string){
     if(active.has(id))throw Error('组件循环依赖：'+id);

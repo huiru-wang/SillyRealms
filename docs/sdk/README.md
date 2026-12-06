@@ -10,7 +10,7 @@
 | 04 | [状态读写](04-state.md) | `useSRState`、`useSRStateAPI`、`Scope`、`Target`、`Field`、`Value`、`Write`、`WriteResult`、`ReadStatus`、`ReadOptions` |
 | 05 | [世界与资源](05-world.md) | `useSRWorld`、`WorldView`、`AssetSource`、`queryGlobal`、`assetUrl` |
 | 06 | [文档、正文与消息组件](06-rendering.md) | `SR.Document`、`SR.MessageBody`、`MessageComponentProps` |
-| 07 | [舞台组件](07-components.md) | `SR.WorldStory`、`useSRUIState`、五个舞台插槽 |
+| 07 | [舞台组件](07-components.md) | `SR.WorldStory`、`useSRUIState`、六个舞台插槽和输入框胶囊按钮 |
 
 制作、登记和打包作品见[创作指南](../creator/README.md)。服务端原始 HTTP 与事件见[HTTP 参考](../runtime/server-http.md)和[事件协议](../runtime/server-events.md)。
 

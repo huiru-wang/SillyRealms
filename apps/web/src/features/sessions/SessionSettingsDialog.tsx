@@ -23,22 +23,34 @@ export function SessionSettingsDialog(props:Props){
       <Button type="button" variant="secondary" onClick={props.onCancel}>{i18n.t("common:cancel")}</Button>
       <Button type="button" variant="primary" disabled={!props.canSave} onClick={props.onSave}>{props.saving?i18n.t("sessions:saving"):i18n.t("sessions:saveSettings")}</Button>
     </>}>
-    <div className="host-settings-fields">
-      <label>{i18n.t("sessions:title")}<Input value={props.title} onChange={event=>props.onTitleChange(event.target.value)} maxLength={120} disabled={props.disabled}/></label>
-      <SelectField label={i18n.t("sessions:apiModel")} clearLabel={i18n.t("sessions:clearSessionModel")} value={props.model} onChange={event=>props.onModelChange(event.target.value)} disabled={props.disabled}><option value="">{i18n.t("sessions:followNarrativePreset")}</option>{props.models.map(item=><option value={item.id} key={item.id}>{item.name}{item.modelId?' · '+item.modelId:''}</option>)}</SelectField>
-      <SelectField label={props.narrativeLabel} value={props.preset} onChange={event=>props.onPresetChange(event.target.value)} disabled={props.disabled}><option value="">{i18n.t("sessions:selectPreset")}</option>{props.presets.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}</SelectField>
-      <SelectField label={props.replyLabel} value={props.replyPreset??''} disabled={props.disabled} onChange={event=>props.onReplyPresetChange(event.target.value||null)}>
-          <option value="">{i18n.t("sessions:followAppDefault")}</option>
-          {props.replyPresets.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}
-        </SelectField>
-      <label>{i18n.t("sessions:assistGoal")}<Textarea value={props.goal} maxLength={2000} disabled={props.disabled} onChange={event=>props.onGoalChange(event.target.value)}/></label>
+    <div className="host-session-settings">
+      <fieldset className="host-settings-fields">
+        <legend>{i18n.t("sessions:groupGeneral")}</legend>
+        <label>{i18n.t("sessions:title")}<Input value={props.title} onChange={event=>props.onTitleChange(event.target.value)} maxLength={120} disabled={props.disabled}/></label>
+      </fieldset>
+      <fieldset className="host-settings-fields">
+        <legend>{i18n.t("sessions:groupNarrative")}</legend>
+        <SelectField label={props.narrativeLabel} value={props.preset} onChange={event=>props.onPresetChange(event.target.value)} disabled={props.disabled}><option value="">{i18n.t("sessions:selectPreset")}</option>{props.presets.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}</SelectField>
+        <SelectField label={i18n.t("sessions:apiModel")} clearLabel={i18n.t("sessions:clearSessionModel")} value={props.model} onChange={event=>props.onModelChange(event.target.value)} disabled={props.disabled}><option value="">{i18n.t("sessions:followNarrativePreset")}</option>{props.models.map(item=><option value={item.id} key={item.id}>{item.name}{item.modelId?' · '+item.modelId:''}</option>)}</SelectField>
+      </fieldset>
+      <fieldset className="host-settings-fields">
+        <legend>{i18n.t("sessions:assist")}</legend>
+        <SelectField label={props.replyLabel} value={props.replyPreset??''} disabled={props.disabled} onChange={event=>props.onReplyPresetChange(event.target.value||null)}>
+            <option value="">{i18n.t("sessions:followAppDefault")}</option>
+            {props.replyPresets.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}
+          </SelectField>
+        <label>{i18n.t("sessions:assistGoal")}<Textarea value={props.goal} maxLength={2000} disabled={props.disabled} onChange={event=>props.onGoalChange(event.target.value)}/></label>
+      </fieldset>
+      <fieldset className="host-settings-fields">
+        <legend>{i18n.t("sessions:groupReading")}</legend>
+        <div className="host-reading-settings">
+          <label id="host-reading-title" htmlFor="host-reading-font-size">{i18n.t("sessions:fontSize")}</label>
+          <Range id="host-reading-font-size" aria-labelledby="host-reading-title" disabled={props.disabled} min={13} max={21} step={1}
+            value={props.fontSize} onChange={event=>props.onFontSizeChange(Number(event.target.value))}
+            aria-valuetext={props.fontSize+" " + i18n.t("sessions:pixels")}/>
+          <span className="host-reading-preview" style={{fontSize:props.fontSize+'px'}}>{i18n.t("sessions:fontPreview")}</span>
+        </div>
+      </fieldset>
     </div>
-    <section className="host-reading-settings" aria-labelledby="host-reading-title">
-      <label id="host-reading-title" htmlFor="host-reading-font-size">{i18n.t("sessions:fontSize")}</label>
-      <Range id="host-reading-font-size" aria-labelledby="host-reading-title" disabled={props.disabled} min={13} max={21} step={1}
-        value={props.fontSize} onChange={event=>props.onFontSizeChange(Number(event.target.value))}
-        aria-valuetext={props.fontSize+" " + i18n.t("sessions:pixels")}/>
-      <span className="host-reading-preview" style={{fontSize:props.fontSize+'px'}}>{i18n.t("sessions:fontPreview")}</span>
-    </section>
   </Modal>;
 }

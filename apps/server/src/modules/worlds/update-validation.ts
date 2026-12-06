@@ -3,7 +3,7 @@ import { AppError } from '../../errors.js';
 import type { WorldContent } from './types.js';
 import { validateCharacters, validateWorldStateDefinition } from './validation.js';
 
-type ReplacementDefinition = Pick<WorldContent, 'specVersion' | 'publication' | 'characters' | 'stateDefinition'>;
+type ReplacementDefinition = Pick<WorldContent, 'name' | 'specVersion' | 'publication' | 'characters' | 'stateDefinition'> & { id: string };
 
 function stateSchema(value: WorldContent['stateDefinition']): StateSchema {
   if (value === null) return {};
@@ -16,10 +16,13 @@ export function assertWorldReplacementCompatible(
   current: ReplacementDefinition,
   next: ReplacementDefinition,
   userCharacterIds: readonly string[],
+  match: 'id' | 'name' = 'id',
 ): void {
   const fail = (detail: string): never => { throw new AppError('WORLD_UPDATE_INCOMPATIBLE', detail); };
+  const identityMatches = match === 'name' ? current.name.trim() === next.name.trim()
+    : current.id === next.id;
   if (!['0.5','0.6'].includes(next.specVersion) ||
-    current.publication.package_id !== next.publication.package_id) fail('publication.package_id 或卡片协议不匹配');
+    !identityMatches) fail('data.id 或卡片协议不匹配');
   const selectableCharacterIds = new Set(validateCharacters(next.characters).filter(character => character.user_selectable === true).map(character => character.id));
   for (const id of userCharacterIds) if (!selectableCharacterIds.has(id)) fail('会话玩家角色不可用：' + id);
   const before = stateSchema(current.stateDefinition), after = stateSchema(next.stateDefinition);

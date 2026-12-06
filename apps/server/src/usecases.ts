@@ -15,7 +15,8 @@ import { createDeleteWorld } from './usecases/delete-world.js';
 import { createExportWorld } from './usecases/export-world.js';
 import { createPluginUsecases } from './usecases/plugins/index.js';
 import { createImportTheme } from './usecases/import-theme.js';
-import { createImportWorld } from './usecases/import-world.js';
+import { createManualWorldImport } from './usecases/manual-world-import.js';
+import { createInstallInitialWorld } from './usecases/import-world.js';
 import { createInitialize } from './usecases/initialize.js';
 import { createStateUsecase } from './usecases/state.js';
 import { createWorldUpdates } from './usecases/world-updates/index.js';
@@ -29,7 +30,7 @@ export function createUsecases({ services, transaction, events, modelClient: sup
   const modelClient = suppliedClient ?? pi;
   const catalog = createModelCatalog(pi, [mosiModels, minimaxCnModels]);
   const { worlds, sessions, presets, settings } = services;
-  const importWorld = createImportWorld({ worlds, settings });
+  const installWorld = createInstallInitialWorld({ worlds, settings });
   const storageFailure = new AbortController();
   const worldUpdates = createWorldUpdates({ worlds, sessions, cache: services.cache, events });
   return {
@@ -40,12 +41,12 @@ export function createUsecases({ services, transaction, events, modelClient: sup
     testModel: createTestModel({ models: services.models, credentials: services.credentials, modelClient }),
     listProviders: catalog.listProviders,
     modelConfigs: createModelConfigUsecases({ ...services, catalog }),
-    initialize: createInitialize({ presets, settings, worlds, initializePlugins: () => services.plugins.initialize(), initialWorlds: services.initialWorlds, importWorld, transaction }),
+    initialize: createInitialize({ presets, settings, worlds, initializePlugins: () => services.plugins.initialize(), initialWorlds: services.initialWorlds, installWorld, transaction }),
     state: createStateUsecase({ worlds, sessions, state: services.state, transaction, events, cache: services.cache }),
     deleteWorld: createDeleteWorld({ worlds, sessions, transaction, onWorldDeleted: worldUpdates.cancelForWorld }),
     importTheme: createImportTheme(services),
     plugins: createPluginUsecases(services, transaction),
-    importWorld,
+    importWorld: createManualWorldImport({ ...services, events, cancelUpdates: worldUpdates.cancelForWorld }),
     exportWorld: createExportWorld({ worlds }),
     deletePreset: createDeletePreset(services, transaction),
   };

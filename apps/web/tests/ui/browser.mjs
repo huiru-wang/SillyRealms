@@ -49,7 +49,7 @@ try{
   for(const width of [320,375,820,1280]){
    await call('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:width<=760});
    let anchor;
-   for(const kind of ['worlds','presets','sessions','models','settings']){
+   for(const kind of ['worlds','presets','models','settings']){
     await call('Page.navigate',{url:origin+'/'+kind+(mode==='dark'?'?sidebar=collapsed':'')});await until('!!document.querySelector("[data-page-header] h1")');
     await evaluate(`import('/src/styles/theme.ts').then(m=>m.setTheme(m.builtinTheme('${mode}')))`);await pause(100);
     const geometry=await evaluate(`(()=>{const title=document.querySelector('[data-page-header] h1'),r=title.getBoundingClientRect(),style=getComputedStyle(title);return {x:r.x,y:r.y,size:style.fontSize,line:style.lineHeight,overflow:document.documentElement.scrollWidth>innerWidth,buttons:[...document.querySelectorAll('.sr-page-actions .sr-button')].map(b=>({height:b.getBoundingClientRect().height,bottom:b.getBoundingClientRect().bottom,right:b.getBoundingClientRect().right,compact:b.dataset.size==='compact'||b.classList.contains('sr-icon-button')}))}})()`);
@@ -145,10 +145,8 @@ try{
  await evaluate(`import('/src/styles/theme.ts').then(m=>m.setTheme(m.builtinTheme('dark')))`);
  const session=(await data('sessions?limit=1')).items[0];
  if(session){
-  await call('Page.navigate',{url:origin+'/sessions'});await until('!!document.querySelector("[data-session-row]")');
-  await evaluate(`document.querySelector('[data-session-actions] button').focus();document.querySelector('[data-session-actions] button').click()`);await until('!!document.querySelector("[role=dialog]")');
-  assert(await evaluate(`document.querySelector('[role=dialog]').textContent.includes('确认删除')`),'Delete confirmation missing');
-  await click('取消');await until('!document.querySelector("[role=dialog]")');
+  await call('Page.navigate',{url:origin+'/sessions?worldId='+encodeURIComponent(world.id)});
+  await until('location.pathname==="/worlds" && !!document.querySelector("[data-page-header] h1")');
   await call('Page.navigate',{url:origin+'/sessions/'+encodeURIComponent(session.id)});await until('!!document.querySelector("iframe[src*=frame]")');await pause(1000);
   const sessionTitleOpener='document.querySelector("[data-session-detail] [data-sidebar-toggle]")';
   const sidebarCloser='document.querySelector("#sr-sidebar:not([inert]) header button")';

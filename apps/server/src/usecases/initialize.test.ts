@@ -12,8 +12,8 @@ import { createUsecases } from '../usecases.js';
 import { createServices, type Services } from '../services.js';
 import { memoryCredentials } from '../testing/credentials.js';
 import { promptNode, narrativePreset, worldPublication } from '../testing/fixtures.js';
-import { unzipBytes } from '../modules/worlds/test-fixtures.js';
-import { createImportWorld } from './import-world.js';
+import { unzipBytes, worldCardFixture, zipBytes } from '../modules/worlds/test-fixtures.js';
+import { createImportWorld, createInstallInitialWorld } from './import-world.js';
 import { createInitialize } from './initialize.js';
 
 describe('application initialization', () => {
@@ -32,7 +32,7 @@ describe('application initialization', () => {
   function dependencies() {
     return {
       presets: services.presets, settings: services.settings, worlds: services.worlds,
-      initialWorlds: [], importWorld: createImportWorld(services), transaction: bindTransaction(database),
+      initialWorlds: [], installWorld: createInstallInitialWorld(services), transaction: bindTransaction(database),
     };
   }
 
@@ -186,7 +186,7 @@ describe('application initialization', () => {
     const world = services.worlds.require('sr-world-xiaofanguan');
     const lian = services.worlds.require('sr-world-lian');
     expect(lian).toMatchObject({
-      stageComponent: 'JianghuStage', publication: { package_id: 'ec30e941-0eae-412a-a5b1-70da13301b04' },
+      id: 'sr-world-lian', stageComponent: 'JianghuStage',
     });
     expect((await services.worlds.getComponents(lian.id)).errors).toEqual({});
     expect(world).toMatchObject({
@@ -236,7 +236,7 @@ describe('application initialization', () => {
     const files = await unzipBytes(bytes);
     const { characters, state: definition } = JSON.parse(files['world.json']!.toString()).data;
     expect(characters.map((item: { user_selectable: boolean }) => item.user_selectable)).toEqual([true, false, false]);
-    const world = await createImportWorld(services)({ format: 'zip', bytes });
+    const world = await createImportWorld(services)({ format: 'zip', bytes }, 'local-copy');
     const model = services.models.create({ name: 'Test', providerId: 'test', modelId: 'test', credentialRef: 'test' });
     const privateRoot = { id: '组件账本', type: 'number', value: 120, description: 'SESSION_ONLY_MARKER' };
     services.worlds.update(world.id, { stateDefinition: { ...definition, session: [privateRoot],
@@ -268,12 +268,17 @@ describe('application initialization', () => {
     }
     const [directory] = resourceMessages(narrative);
     expect(world.resources!.map(group => [group.type, group.items.length])).toEqual([['人物立绘', 18], ['场景背景', 5]]);
+    for (const item of world.resources![0]!.items) {
+      const [characterId, pictureId] = item.id.split(':');
+      expect(world.characters).toContainEqual(expect.objectContaining({ id: characterId }));
+      expect(item.asset).toBe(`sr-asset://assets/sprites/${characterId}/${pictureId}.webp`);
+    }
     expect(directory!.split('\n\n').map(section => section.split('\n').slice(0, 3))).toEqual([
-      ['【人物立绘】', '按当前动作或神态选择立绘。', '- keeper-default：站定迎客，目光温和，手自然垂落。'],
+      ['【人物立绘】', '立绘资源 ID 由角色 ID 和立绘 ID 组成，格式为「角色id:立绘id」，例如 li-yuer:counting。按角色当前的动作或神态选择立绘。', '- keeper:default：站定迎客，目光温和，手自然垂落。'],
       ['【场景背景】', '按剧情发生的地点和时段选择场景背景。', '- hall-morning：清晨开门迎客，适合前堂早市和客人进店的场景。'],
     ]);
     expect(directory!.split('\n').filter(line => line.startsWith('- '))).toHaveLength(23);
-    expect(reply.messages.some(m => m.content.includes('keeper-default'))).toBe(false);
+    expect(reply.messages.some(m => m.content.includes('keeper:default'))).toBe(false);
     services.worlds.update(world.id, { resources: [{ type: 'background', items: [] }] });
     const empty = await prepareContext(deps, request);
     if (!empty.ok) throw new Error(empty.failure.code);
@@ -283,7 +288,7 @@ describe('application initialization', () => {
         { id: 'hall', asset: 'https://example.org/private.webp', prompt: '正午的饭馆' },
         { id: 'night', asset: 'https://example.org/night.webp', prompt: '入夜的饭馆' },
       ] },
-      { type: 'ambience', media: 'audio', prompt: '环境音', items: [
+      { type: 'ambience', prompt: '环境音', items: [
         { id: 'bell', asset: 'https://example.org/bell.ogg', prompt: '门铃' },
       ] },
     ] });
@@ -318,21 +323,36 @@ describe('application initialization', () => {
     expect(() => services.worlds.require(world.id)).toThrow('$.data.resources[0]');
   });
 
-  it('preserves a same-name manual world and session when adding the release world to an old database', async () => {
+  it('keeps exactly one inn after deletion, a manual upload of its bundled ZIP, and restart', async () => {
+    const make = () => createUsecases({services, events:new EventHub(), transaction:bindTransaction(database)});
+    const app = make();
+    await app.initialize();
+    const entry = services.initialWorlds.find(item => item.id === 'sr-world-xiaofanguan')!;
+    await app.deleteWorld(entry.id, {deleteSessions:false});
+    const manual = await app.importWorld({format:'zip', bytes:await entry.readBytes()});
+    expect(manual.id).toBe(entry.id);
+    database.close();
+    database = openDatabase(join(dataRoot, 'database.sqlite'));
+    services = createServices(database, dataRoot, memoryCredentials());
+    await make().initialize();
+    expect(services.worlds.importCandidates(entry.id, manual.name).map(item => item.id)).toEqual([manual.id]);
+  });
+
+  it.each([undefined, 'old-random-id'])('skips a manually installed world on restart (local ID override %s)', async localId => {
     const preset = services.presets.create(narrativePreset('Custom'));
     const model = services.models.create({ name: 'Chosen', providerId: 'test', modelId: 'test', credentialRef: 'test' });
     const defaults = { defaultPresetId: preset.id, defaultApiModelConfigId: model.id };
     services.settings.ensure(defaults);
     const importWorld = createImportWorld(services);
-    const manual = await importWorld({ format: 'zip', bytes: await services.initialWorlds[0]!.readBytes() });
+    const manual = await importWorld({ format: 'zip', bytes: await services.initialWorlds[0]!.readBytes() }, localId);
     const session = services.sessions.create({
       worldId: manual.id, runtimeConfig: { narrativePresetId: preset.id, apiModelConfigId: model.id }, userCharacterId: 'keeper',
     });
     await createInitialize({ ...dependencies(), initialWorlds: services.initialWorlds })();
-    expect(services.worlds.require('sr-world-xiaofanguan')).toMatchObject({ name: manual.name, ...defaults });
+    expect(services.worlds.exists('sr-world-xiaofanguan')).toBe(localId === undefined);
     expect(services.worlds.require(manual.id)).toEqual(manual);
     expect(services.sessions.get(session.id)).toEqual(session);
-    expect(services.worlds.list().map(item => item.id).sort()).toEqual([manual.id, ...services.initialWorlds.map(item => item.id)].sort());
+    expect(services.worlds.list().map(item => item.id).sort()).toEqual([manual.id, ...services.initialWorlds.slice(1).map(item => item.id)].sort());
   });
 
   it('retries only missing resources after a later world fails to import', async () => {
@@ -349,7 +369,9 @@ describe('application initialization', () => {
     await expect(init()).rejects.toThrow(/worlds\/extra.zip.*extra-world.*INVALID_WORLD_PACKAGE/);
     expect(services.presets.require('extra-template').name).toBe('标准叙事(1)');
     expect(services.worlds.list().map(item => item.id).sort()).toEqual(installedIds);
-    broken.readBytes = loadInitialData().worlds[0]!.readBytes;
+    const fixture = worldCardFixture();
+    fixture.data.id = broken.id; fixture.data.name = 'Extra';
+    broken.readBytes = () => zipBytes([{name:'world.json', data:JSON.stringify(fixture)}]);
     await init();
     expect(readFirst).toHaveBeenCalledOnce();
     expect(services.worlds.list().map(item => item.id).sort()).toEqual([...installedIds, broken.id].sort());

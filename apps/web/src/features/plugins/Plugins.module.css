@@ -48,6 +48,9 @@
 .facts { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: var(--space-3); margin: 0; }
 .facts { font-size: var(--font-13); line-height: var(--line-body); }
 .facts dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.orphanSummary { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: var(--space-3) var(--space-1); margin: 0; }
+.orphanSummary dd { margin: 0; }
+.orphanSummary :global(.sr-badge) { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .identifier { flex-wrap: wrap; }
 .identifier code { min-width: 0; user-select: all; }
 .hooks { flex-wrap: wrap; }

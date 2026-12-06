@@ -3,7 +3,7 @@ import { createStateUsecase } from '../state.js';
 import { createPluginUsecases } from '../plugins/index.js';
 import { seedMessage, storedMetrics } from '../../testing/run-fixtures.js';
 import { worldPublication } from '../../testing/fixtures.js';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
@@ -890,8 +890,7 @@ it.each([
 
 async function installActions() {
   await services.plugins.initialize();
-  const zip = readFileSync(new URL('../../../../../plugins/releases/action-suggestions-2.0.0.zip', import.meta.url));
-  await createPluginUsecases(services, bindTransaction(db)).install(zip);
+  services.plugins.enable('sillyrealms/character-sprite', false);
 }
 
 describe('imported action suggestions', () => {
@@ -1044,6 +1043,21 @@ describe('built-in narrative run state', () => {
     services.sessions.createOpening('session', 'opening-run', {
       id: 'opening', parentId: null, timestamp: 1, payload: { message: { role: 'assistant', content: '开门。', timestamp: 1 } },
     }, [{ id: '收支账', value: 12 }]);
+  });
+
+  it('settles a model update to a single dish on a restaurant order', async () => {
+    const id = '饭馆营业', path = '饭馆营业.客单[0].菜饭[1].待上';
+    const value = {客单:[{菜饭:[{待上:2}, {待上:1}]}]};
+    services.worlds.update('world', {stateDefinition:{run:[{id, type:'json', value, description:'营业',
+      rules:{'饭馆营业.客单[].菜饭[].待上':'这道菜待上的份数'}}]}});
+    services.sessions.setRunState('session', 'opening-run', [{id, value}]);
+    script([done('菜上齐了。<sr_ext_state>' + JSON.stringify({path, value:0}) + '</sr_ext_state>')]);
+    const run = submit('上菜');
+    expect((await run.finished).event).toBe('run.completed');
+    const api = createStateUsecase({...services, transaction:bindTransaction(db), events});
+    expect(api.query(target, [path])).toEqual([{path, value:0}]);
+    expect(api.query({...target, runId:'opening-run'}, [path])).toEqual([{path, value:1}]);
+    expect(finalMessage()?.snapshot?.content).toBe('菜上齐了。');
   });
 
   it.each([false, true])('projects state and commits a single snapshot with actions installed = %s', async installed => {

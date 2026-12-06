@@ -61,6 +61,8 @@ describe('world definitions and tags', () => {
     const group = { type: 'sprite', items: [{ id: 'alice-face', asset: 'https://example.test/a', prompt: 'Smile' }] };
     const world = worlds.create({ ...content(), characters: [...content().characters, { id: 'alice', name: 'Alice' }], resources: [group] });
     expect(worlds.update(world.id, { characters: content().characters })?.resources).toEqual([group]);
+    db.prepare('UPDATE worlds SET resources_json = ? WHERE id = ?').run(JSON.stringify([{ ...group, media: 'image' }]), world.id);
+    expect(worlds.require(world.id).resources).toEqual([group]);
     db.prepare('UPDATE worlds SET resources_json = ? WHERE id = ?').run(JSON.stringify(group.items), world.id);
     expect(() => worlds.require(world.id)).toThrow('$.data.resources[0]');
     expect(worlds.listPage({}).items.map(item => item.id)).toContain(world.id);

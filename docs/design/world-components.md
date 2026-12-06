@@ -47,7 +47,7 @@
 
 ## 会话和预览
 
-平台在会话 frame 内常驻输入区，顶栏留在外层。作者控制内容区。世界和插件通过 ui.stage_extensions 声明扩展，平台将 header、sidebar、floating 挂载到舞台，将 story.before、story.after 挂载到官方正文的滚动区。预览只读绑定世界显式 global 路径。默认根和正文的组合参见 [组件边界](../sdk/07-components.md)。
+平台在会话 frame 内常驻输入区，顶栏留在外层。作者控制内容区。世界和插件通过 ui.stage_extensions 声明扩展，平台将 header、sidebar、floating 挂载到舞台，将 story.before、story.after 挂载到官方正文的滚动区，将 composer.button 挂载到输入框上排。预览只读绑定世界显式 global 路径。默认根和正文的组合参见 [组件边界](../sdk/07-components.md)。
 
 ## 存储契约
 

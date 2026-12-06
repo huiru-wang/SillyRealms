@@ -5,7 +5,7 @@ import { fromBuffer, type Entry, type ZipFile as InputZip } from 'yauzl';
 export const worldCardFixture = () => ({
   spec_version: '0.5',
   data: {
-    publication: worldPublication(),
+    id: '8da0e392-2ea6-4ac1-a93a-b94abf6828a1', publication: worldPublication(),
     name: '雾港',
     tags: ['冒险'],
     characters: [{ id: 'traveler', name: '旅人', user_selectable: true }],

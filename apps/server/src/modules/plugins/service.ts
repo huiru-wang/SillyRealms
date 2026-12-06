@@ -7,6 +7,10 @@ import { z } from 'zod';
 import type { NarrativeExecution } from '@sillyrealms/plugin-sdk';
 import { PluginRepository } from './repository.js';
 import { executePlugin } from '../../infrastructure/plugin-runtime/index.js';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { resourceError, type InitialPlugin } from '../../infrastructure/initial-data/catalog.js';
+import { comparePluginVersions } from '../../lib/plugin-identity.js';
 import { readPlugin, type PluginPackage } from './package.js';
 
 function auditDetail<T>(collect: () => T): T | undefined {
@@ -23,6 +27,7 @@ const hookSchema = z.array(
     sources: z.array(z.enum(['narrative', 'plugin'])).optional(),
   }),
 );
+type StagedPlugin = Awaited<ReturnType<typeof stageArchive>>;
 type Hooks = z.infer<typeof hookSchema>;
 type PackageLocation = { root: string; official: boolean };
 type Plugin = PluginPackage & {
@@ -68,7 +73,7 @@ export class PluginService {
     db: DatabaseSync,
     private executionId: (sessionId: string, runId: string) => string | undefined,
     private workspaceRoot: string,
-    private distribution?: { root: string; entries: { id: string; official: boolean }[] },
+    private initialPlugins: InitialPlugin[] = [],
   ) {
     this.repository = new PluginRepository(db);
   }
@@ -115,47 +120,54 @@ export class PluginService {
     this.registered.sort((a, b) => Buffer.compare(Buffer.from(a.manifest.id), Buffer.from(b.manifest.id)));
   }
 
-  async installStaged(stage: Awaited<ReturnType<typeof stageArchive>>, confirmation?: string) {
+  private async publishPackage(stage: StagedPlugin, inspected: {pkg:PluginPackage; hooks:Hooks},
+    existing: ReturnType<PluginRepository['installation']>, target: string | null, location: PackageLocation) {
+    const {id} = stage;
+    const writes = !existing || existing.pending ? await this.initialWrites(id, inspected.pkg, inspected.hooks) : new Map<string,unknown>();
+    if (this.activeAttempts.has(id)) throw new AppError('PLUGIN_IN_USE');
+    const enabled = this.repository.installation(id)?.enabled ?? true;
+    const revision = randomUUID();
+    const pkg = stage.replace(existing?.revision ?? null, target, () => {
+      const published = readPlugin(location.root, id);
+      this.repository.publishReplacement(id, inspected.pkg.manifest.version, revision, writes, !!existing, location.official);
+      return published;
+    });
+    this.packages.set(id, location);
+    this.ready(pkg, inspected.hooks, location, location.official || enabled);
+  }
+
+  async installStaged(stage: StagedPlugin, confirmation?: string) {
     const {id} = stage;
     const existing = this.repository.installation(id);
-    if (this.installing.has(id) || (confirmation && !existing) ||
-      this.distribution?.entries.some(entry => entry.id === id)) throw new AppError('PLUGIN_INSTALL_CONFLICT');
+    if (this.installing.has(id) ||
+      this.initialPlugins.some(entry => entry.id === id && entry.official)) throw new AppError('PLUGIN_INSTALL_CONFLICT');
     this.installing.add(id);
     const location = {root: this.workspaceRoot, official: false};
     try {
-      let inspected, hadTarget: boolean;
+      let inspected, target: string | null;
       try {
         inspected = await this.inspect(stage.sourceRoot, id);
-        hadTarget = await stage.checkTarget(!!existing);
+        target = await stage.checkTarget();
       } catch (error) { throw new AppError('INVALID_PLUGIN_PACKAGE', String(error)); }
-      if (existing) {
+      if (existing || target !== null) {
         const incoming = inspected.pkg.manifest;
         const token = createHmac('sha256', this.confirmationKey)
-          .update(JSON.stringify([id, existing.version, existing.revision, existing.pending, stage.digest])).digest('hex');
+          .update(JSON.stringify([id, existing?.version, existing?.revision, existing?.pending, existing ? null : target, stage.digest])).digest('hex');
         if (confirmation !== token) {
           return {kind:'confirmation' as const, conflict:{
-            id, name:incoming.name, currentVersion:existing.version, incomingVersion:incoming.version,
-            pending:existing.pending, token,
+            id, name:incoming.name, currentVersion:existing?.version ?? null, incomingVersion:incoming.version,
+            pending:existing?.pending ?? false, token,
           }};
         }
         try {
-          const writes = existing.pending ? await this.initialWrites(id, inspected.pkg, inspected.hooks) : new Map<string,unknown>();
-          if (this.activeAttempts.has(id)) throw new AppError('PLUGIN_IN_USE');
-          const {enabled} = this.repository.installation(id)!;
-          const revision = randomUUID();
-          const pkg = stage.replace(existing.revision, hadTarget, () => {
-            const published = readPlugin(location.root, id);
-            this.repository.replaceInstallation(id, incoming.version, revision, writes);
-            return published;
-          });
-          this.packages.set(id, location);
-          this.ready(pkg, inspected.hooks, location, enabled);
-          return {kind:'replaced' as const, item:this.catalogItem(this.requirePlugin(id))};
+          await this.publishPackage(stage, inspected, existing, target, location);
+          return {kind:existing ? 'replaced' as const : 'installed' as const, item:this.catalogItem(this.requirePlugin(id))};
         } catch (error) {
           if (error instanceof AppError) throw error;
           throw new AppError('PLUGIN_INSTALL_FAILED', String(error));
         }
       }
+      if (confirmation) throw new AppError('PLUGIN_INSTALL_CONFLICT');
       const {enabled} = this.repository.register(id, inspected.pkg.manifest.version, 'import');
       this.packages.set(id, location);
       try {
@@ -179,20 +191,41 @@ export class PluginService {
     this.ready(pkg, hooks, location, enabled);
   }
 
+  private async initializePackage(entry: InitialPlugin) {
+    const existing = this.repository.installation(entry.id);
+    if (existing) {
+      const order = comparePluginVersions(entry.version, existing.version);
+      // Older releases kept official code outside the workspace. Restore a missing
+      // directory from the matching ZIP, but never replace a newer installation.
+      if (order < 0 || (order === 0 && existsSync(join(this.workspaceRoot, entry.id)))) return;
+    }
+    const stage = await this.stageInstall(await entry.readBytes());
+    try {
+      if (stage.id !== entry.id) throw Error('插件 ID 与初始化清单不一致');
+      const inspected = await this.inspect(stage.sourceRoot, entry.id);
+      if (inspected.pkg.manifest.version !== entry.version) throw Error('插件版本与初始化清单不一致');
+      await this.publishPackage(stage, inspected, existing, await stage.checkTarget(),
+        {root:this.workspaceRoot, official:entry.official});
+    } finally { await stage.cleanup(); }
+  }
+
   async initialize() {
     await cleanInstallStages(this.workspaceRoot, id => this.repository.installation(id)?.revision);
     this.packages.clear();
     this.errors.clear();
     for (const old of this.registered) old.generation.abort();
     this.registered.length = 0;
-    for (const id of this.repository.installedIds()) this.packages.set(id, {root: this.workspaceRoot, official: false});
-    if (this.distribution) {
-      for (const {id, official} of this.distribution.entries) {
-        this.packages.set(id, {root: this.distribution.root, official});
-      }
+    for (const entry of this.initialPlugins) {
+      try { await this.initializePackage(entry); }
+      catch (error) { throw resourceError('plugins/' + entry.file + ' (' + entry.id + ')', error); }
     }
-    for (const [id, location] of this.packages) {
-      if (this.repository.installation(id)?.pending) {
+    for (const id of this.repository.installedIds()) {
+      if (this.packages.has(id)) continue;
+      const installation = this.repository.installation(id)!;
+      const official = installation.official && this.initialPlugins.some(entry => entry.id === id && entry.official);
+      const location = {root:this.workspaceRoot, official};
+      this.packages.set(id, location);
+      if (installation.pending) {
         this.errors.set(id, '插件安装未完成，请重试或重新导入安装包');
         continue;
       }

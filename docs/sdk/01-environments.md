@@ -33,6 +33,6 @@ export default function WorldTitle() {
 | 世界卡登记的其他组件 | `import Panel from './Panel'`，其中 `Panel` 是登记的组件 ID |
 | 官方会话阅读器 | 从包根导入 SR 后放置 `<SR.WorldStory />` |
 
-每个卡内模块默认导出一个 React 组件。卡内和官方组件使用静态默认导入。编译器允许的外部模块为 `react`、`react-dom/client`、`react/jsx-runtime` 和 SDK 包根；不接受裸 npm 依赖、SDK 子路径、动态导入、手写 `require`、转发导出和循环依赖。组件包的可用名称由当前编译白名单决定。根组件通过世界卡的 `data.ui.stage_component（0.5 为 data.stage_component）` 指向卡内登记 ID；省略时加载官方 `Stage`。[模块规则](../../packages/sr-ui-compiler/src/modules.ts) · [世界卡登记示例](../creator/presentation.md)
+每个卡内模块默认导出一个 React 组件。卡内和官方组件使用静态默认导入。平台内置模块为 `react`、`react-dom/client`、`react/jsx-runtime` 和 SDK 包根；世界卡会话组件还可静态导入随 ZIP 构建的浏览器 npm 依赖。作者 TSX 不支持 SDK 子路径、动态导入、手写 `require`、转发导出和循环依赖。详情预览使用内置模块、卡内组件和现有插件组件。根组件通过世界卡的 `data.ui.stage_component（0.5 为 data.stage_component）` 指向卡内登记 ID；省略时加载官方 `Stage`。[npm 依赖打包](../creator/packaging.md#会话舞台使用-npm) · [模块规则](../../packages/sr-ui-compiler/src/modules.ts) · [世界卡登记示例](../creator/presentation.md)
 
 下一章：[02 会话与轮次](02-session.md)

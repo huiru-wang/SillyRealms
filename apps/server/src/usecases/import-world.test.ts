@@ -71,7 +71,7 @@ describe('import world use case', () => {
     expect(world).toMatchObject({ name: '雾港', tags: ['冒险'], state: { coins: 3 }, defaultPresetId: preset.id, defaultApiModelConfigId: model.id, defaultReplyAssistPresetId: reply.id });
     services.settings.update({ defaultReplyAssistPresetId: null });
     expect(services.worlds.require(world.id).defaultReplyAssistPresetId).toBe(reply.id);
-    const withoutReply = await importWorld({ format: 'json', bytes });
+    const withoutReply = await importWorld({ format: 'json', bytes }, 'second-install');
     expect(withoutReply.defaultReplyAssistPresetId).toBeNull();
     expect(await services.worlds.readOriginal(world.id)).toEqual({ format: 'json', bytes });
     expect(await names('staging')).toEqual([]);
@@ -162,7 +162,7 @@ describe('import world use case', () => {
   it('removes the newly committed world if finalization fails', async () => {
     const existing = await importWorld({ format: 'json', bytes: json(worldCardFixture()) });
     vi.spyOn(services.worlds, 'finishImport').mockImplementationOnce(() => { throw new Error('finalization failed'); });
-    await expect(importWorld({ format: 'json', bytes: json(worldCardFixture()) })).rejects.toThrow('finalization failed');
+    await expect(importWorld({ format: 'json', bytes: json(worldCardFixture()) }, 'second-install')).rejects.toThrow('finalization failed');
     expect(services.worlds.list().map(world => world.id)).toEqual([existing.id]);
     expect(await names('worlds')).toEqual([existing.id]);
     expect(await names('staging')).toEqual([]);

@@ -15,6 +15,7 @@ import { createServices } from '../services.js';
 import { createExportWorld } from '../usecases/export-world.js';
 import { createDeleteWorld } from '../usecases/delete-world.js';
 import { bindTransaction } from '../infrastructure/database/transaction.js';
+import { createManualWorldImport } from '../usecases/manual-world-import.js';
 import { createImportWorld } from '../usecases/import-world.js';
 import {
   createWorldUpdates, type WorldUpdates, type WorldReleaseRecord, type WorldVersions,
@@ -22,17 +23,17 @@ import {
 import { createWorldRoutes } from './worlds.js';
 
 const base = '/api/v1/worlds';
-const packageId = '76e9723c-ab6e-4b59-a384-6f34f1b0b4a1';
+const sourceId = '76e9723c-ab6e-4b59-a384-6f34f1b0b4a1';
 const updateUrl = 'https://publisher.example/releases.json';
 const publishedAt = '2026-11-26T00:00:00Z';
 const publication = (version: string) => ({
-  package_id: packageId, authors: [{ name: '作者', url: 'https://publisher.example/' }],
+  authors: [{ name: '作者', url: 'https://publisher.example/' }],
   creator_notes: '作者说明', release: { version, published_at: publishedAt, notes: 'Release ' + version },
   update_url: updateUrl,
 });
 function card(version: string) {
   const value = worldCardFixture();
-  return { ...value, spec_version: '0.5', data: { ...value.data, publication: publication(version),
+  return { ...value, spec_version: '0.5', data: { ...value.data, id: sourceId, publication: publication(version),
     cover: 'sr-asset://assets/scene.txt',
     characters: value.data.characters.map(character => ({ ...character, prompt: 'Prompt ' + version })),
   } };
@@ -51,7 +52,7 @@ function record(version: string): WorldReleaseRecord {
       sha256: createHash('sha256').update(input.bytes).digest('hex'), size_bytes: input.bytes.length } };
 }
 function indexText() {
-  return JSON.stringify({ schema_version: 1, package_id: packageId, versions: ['1.0.0', '2.0.0'].map(record) });
+  return JSON.stringify({ schema_version: 1, id: sourceId, versions: ['1.0.0', '2.0.0'].map(record) });
 }
 async function data<T>(response: Response): Promise<T> {
   expect(response.status).toBe(200);
@@ -84,7 +85,7 @@ beforeEach(async () => {
   world = await createImportWorld(services)(artifacts.get('1.0.0')!);
   updates = createWorldUpdates({ ...services, events: new EventHub(), downloads });
   app = new Hono().onError(errorHandler).route(base, createWorldRoutes({
-    ...services, worldUpdates: updates, importWorld: createImportWorld(services), exportWorld: createExportWorld(services),
+    ...services, worldUpdates: updates, importWorld: createManualWorldImport({ ...services, events: new EventHub(), cancelUpdates: updates.cancelForWorld }), exportWorld: createExportWorld(services),
     deleteWorld: createDeleteWorld({ ...services, transaction: bindTransaction(db), onWorldDeleted: updates.cancelForWorld }),
   }));
 });

@@ -6,7 +6,7 @@
 | --- | --- |
 | `id`、`name` | 世界 ID、名称，均为 string |
 | `characters` | 只读角色数组，每项为 `{ id: string, name: string, avatar?: string }` |
-| `resources` | 会话舞台按序提供 `{type,media,items:[{id,asset}]}`，media 为 image 或 audio。世界详情的组件预览收到空数组。 |
+| `resources` | 会话舞台按序提供 `{type,items:[{id,asset}]}`。世界详情的组件预览收到空数组。 |
 | `stateRoots` | `Readonly<Record<Scope, readonly string[]>>`，按作用域列出根名。根名本身不包含值 |
 | `queryGlobal(paths, options?)` | `Promise<readonly Field[]>`。显式给出路径，最多 100 条，每条至多 2048 个 UTF-16 码元；格式无效时以 INVALID_STATE_PATH 拒绝。支持 AbortSignal |
 | `assetUrl(ref, source?)` | `string \| null`，同步解析资源引用。这个方法只计算地址，资源是否存在要等浏览器加载 |

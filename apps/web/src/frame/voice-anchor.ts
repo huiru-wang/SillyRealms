@@ -1,5 +1,5 @@
 // The trusted host paints the microphone over this reserved spot. A frame message can only
-// position the control; opening a microphone always requires a click in the host document.
+// position the control; opening a microphone always requires a trusted gesture in the host document.
 export function trackVoiceAnchor(element: HTMLElement, port: MessagePort, menu:boolean) {
   let last = '';
   const measure = () => {

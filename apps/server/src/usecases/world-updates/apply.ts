@@ -46,19 +46,19 @@ export function applyWorldVersion(ctx: WorldUpdatesContext, worldId: string, inp
       stage = await ctx.worlds.prepareImport(artifact, worldId);
       assertActive(ctx, controller.signal);
       const publication = stage.content.publication;
-      if (stage.content.specVersion !== release.spec_version || publication.package_id !== source.packageId
+      if (stage.content.specVersion !== release.spec_version || stage.content.id !== source.sourceId
         || publication.release.version !== release.version) throw new AppError('WORLD_UPDATE_CONFLICT');
       const permit = ctx.cache.acquireWorldUpdate(worldId);
       try {
         assertWorld(ctx, source, value);
         const userCharacterIds = ctx.sessions.listIdsByWorld(worldId).map(id => ctx.sessions.require(id).userCharacterId);
         installed = await ctx.worlds.applyPreparedReplacement(stage, {
-          expectedRevision: value.expectedRevision, packageId: source.packageId, updateUrl: source.updateUrl,
+          expectedRevision: value.expectedRevision, sourceId: source.sourceId, updateUrl: source.updateUrl,
           userCharacterIds, permit,
           guard(snapshot) {
             assertActive(ctx, controller.signal);
             assertWorld(ctx, source, value);
-            const latest = requireRelease(snapshot ? parseReleaseIndex(snapshot.text, source.packageId) : null, value.version);
+            const latest = requireRelease(snapshot ? parseReleaseIndex(snapshot.text, source.sourceId) : null, value.version);
             if (latest.artifact.sha256 !== value.expectedSha256 || latest.spec_version !== release.spec_version) {
               throw new AppError('WORLD_UPDATE_CONFLICT');
             }

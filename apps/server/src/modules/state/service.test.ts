@@ -189,7 +189,8 @@ describe('read-only field preparation with state v2 definitions', () => {
   });
 
   it('rejects unsafe or unsupported paths even when the root is absent', () => {
-    for (const path of ['', 'missing..value', '__proto__.value', 'profile.constructor', 'profile.items[0]', 'profile.items.0.name']) {
+    for (const path of ['', 'missing..value', '__proto__.value', 'profile.constructor', 'profile.items[]', 'profile.items[-1]', 'profile.items[1.0]', 'profile.items[01]',
+      'profile.items[0]name', 'profile.items.[0]', 'profile.items[0].constructor', 'profile[0]', 'profile.items.0.name']) {
       expect(() => prepareObject('global', { path, value: 7 })).toThrow('INVALID_STATE_PATH');
     }
     expect(() => prepareObject('global', { path: 'profile', value: JSON.parse('{"__proto__":{"polluted":true}}') }))
@@ -244,6 +245,34 @@ describe('model JSONL state updates', () => {
   ] };
   const initial = [{ id: '收支账', value: 12 }, { id: '账本', value: null }];
   const apply = (...blocks: string[]) => state.prepareModelUpdates(initial, definition, ['收支账', '账本'], blocks);
+
+  it('updates an existing restaurant dish in order and preserves siblings and the inherited snapshot', () => {
+    const id = '饭馆营业', path = '饭馆营业.客单[0].菜饭[1].待上';
+    const value = { 客单: [{ 菜饭: [{ 待上: 2 }, { 待上: 1 }] }] };
+    const inherited = [{id, value}];
+    const blocks = [
+      {path, value: 0},
+      {path: '饭馆营业.客单[1]', value: {}},
+    ].map(row => JSON.stringify(row)).join('\n');
+    const result = state.prepareModelUpdates(inherited, {run: [{id, type:'json', value, description:'饭馆'}]}, [id], [blocks]);
+    expect(result.diagnostics).toEqual({status:'partial_success', accepted:1,
+      issues:[{block:1, line:2, code:'STATE_NOT_FOUND'}]});
+    const updated = { 客单: [{ 菜饭: [{ 待上: 2 }, { 待上: 0 }] }] };
+    expect(result.nextState).toEqual([{id, value:updated}]);
+    expect(state.selectPaths(result.nextState!, [path])).toEqual([{path, value:0}]);
+    expect(state.describeChange('session', {[id]:value}, {[id]:updated}, path)?.data)
+      .toEqual({scope:'session', path, value:0});
+    expect(value.客单[0]!.菜饭[1]!.待上).toBe(1);
+  });
+
+  it('addresses a root array and consecutive indices without extending it', () => {
+    const value = [[null, 3]], snapshot = {grid:value};
+    const schema = {global:[{id:'grid', type:'json', description:'Grid', value}]};
+    const patch = (path:string) => state.prepareObjectPatch('global', snapshot, schema, {path, value:0});
+    expect(patch('grid[0][0]').snapshot).toEqual({grid:[[0,3]]});
+    expect(patch('grid[0][2]').changed).toBe(false);
+    expect(state.selectPaths(snapshot, ['grid[0][0]', 'grid[1]'])).toEqual([{path:'grid[0][0]',value:null},{path:'grid[1]'}]);
+  });
 
   it('keeps valid lines, their order and their block and line diagnostics', () => {
     const first = '\r\n{"path":"收支账","value":20,"reason":"实收八文"}\r\n{"path":"收支账","value":-1}';

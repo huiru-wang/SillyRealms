@@ -1,8 +1,10 @@
 import {useLayoutEffect, useRef, type RefObject} from 'react';
+import {useTranslation} from 'react-i18next';
 import styles from '../features/sessions/Sessions.module.css';
 
 /** Suggestions belong to the story's scroll container; the meter stays with the platform Composer. */
-export function ComposerVoiceMeter({started, amplitude}: {started: number; amplitude:RefObject<number>}) {
+export function ComposerVoiceMeter({started, amplitude, hint}: {started: number; amplitude:RefObject<number>; hint:'listening'|'armed'|'finishing'}) {
+  const {t} = useTranslation('sessions');
   const meter = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = meter.current!;
@@ -31,7 +33,8 @@ export function ComposerVoiceMeter({started, amplitude}: {started: number; ampli
     const interval = window.setInterval(paint, 120);
     return () => window.clearInterval(interval);
   }, [started, amplitude]);
-  return <div className={styles.voiceMeter} ref={meter} aria-hidden="true">
-    <span>{Array.from({length:40}, (_, i) => <i key={i}/>)}</span><time>0:00</time>
+  return <div className={styles.voiceMeter} ref={meter}>
+    <strong role="status">{t({listening:'voiceTapStop',armed:'voiceReleaseSend',finishing:'voiceFinishing'}[hint])}</strong>
+    <span aria-hidden="true">{Array.from({length:40}, (_, i) => <i key={i}/>)}</span><time aria-hidden="true">0:00</time>
   </div>;
 }

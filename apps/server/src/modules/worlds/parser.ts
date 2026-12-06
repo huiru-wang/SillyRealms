@@ -1,7 +1,8 @@
+import { z } from 'zod';
 import type { StateScope } from '@sillyrealms/sdk/state-validation';
 import type { JsonObject, JsonValue } from '../../infrastructure/database/connection.js';
 import type { CreateWorld, WorldContent } from './types.js';
-import { CardError, validateCard, type WorldCard } from './validation.js';
+import { CardError, validateCard, withoutLegacyResourceMedia, type WorldCard } from './validation.js';
 
 /** Parse a decoded author document through the shared validation rules. */
 export function parseCard(raw: unknown): WorldCard {
@@ -17,6 +18,17 @@ export function parseCardBytes(bytes: Uint8Array): WorldCard {
   if (raw && typeof raw === 'object' && 'data' in raw && raw.data && typeof raw.data === 'object' && 'required_plugins' in raw.data) {
     delete raw.data.required_plugins;
   }
+  // Previously published files carried the author ID inside publication.
+  if (raw && typeof raw === 'object' && 'data' in raw && raw.data && typeof raw.data === 'object') {
+    const data = raw.data as Record<string, unknown>;
+    if ('resources' in data) data.resources = withoutLegacyResourceMedia(data.resources);
+    const pub = data.publication;
+    if (!('id' in data) && pub && typeof pub === 'object' && 'package_id' in pub &&
+        typeof pub.package_id === 'string' && pub.package_id === pub.package_id.toLowerCase() && z.uuid().safeParse(pub.package_id).success) {
+      data.id = pub.package_id;
+      delete pub.package_id;
+    }
+  }
   return parseCard(raw);
 }
 
@@ -25,10 +37,10 @@ export function initialCardState(card: WorldCard, scope: StateScope): JsonObject
     .map(({ id, value }) => [id, structuredClone(value)]));
 }
 
-export function cardToWorld(card: WorldCard): CreateWorld {
+export function cardToWorld(card: WorldCard): CreateWorld & { id: string } {
   const data = card.data;
   return {
-    specVersion: card.spec_version, publication: data.publication, name: data.name, presentation: data.presentation ?? null, cover: data.cover ?? null,
+    id: data.id, specVersion: card.spec_version, publication: data.publication, name: data.name, presentation: data.presentation ?? null, cover: data.cover ?? null,
     characters: data.characters as JsonValue[], openings: data.openings as JsonValue[],
     resources: data.resources ?? null,
     lorebook: (data.lorebook as JsonValue) ?? null, stateDefinition: (data.state as JsonValue) ?? null,
@@ -38,11 +50,11 @@ export function cardToWorld(card: WorldCard): CreateWorld {
   };
 }
 
-export function worldToCard(world: WorldContent & { tags: readonly string[] }): WorldCard {
+export function worldToCard(world: WorldContent & { id: string; tags: readonly string[] }): WorldCard {
   return parseCard({
     spec_version: world.specVersion,
     data: {
-      publication: world.publication,
+      id: world.id, publication: world.publication,
       name: world.name, characters: world.characters, openings: world.openings, tags: world.tags,
       ...(world.presentation !== null ? { presentation: world.presentation } : {}),
       ...(world.cover !== null ? { cover: world.cover } : {}),

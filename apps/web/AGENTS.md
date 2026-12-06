@@ -1,6 +1,6 @@
 # Web
 
-- 本项目仅对接 Server：世界内容库、预设、模型配置、设置、会话运行。世界详情只允许名称、标签、默认配置及封面马赛克开关管理；角色、开局、世界书、状态定义和组件只读。会话路由挂载 SessionPage，只调用 Server 已实现的接口。
+- 本项目仅对接 Server：世界内容库、预设、模型配置、设置、会话运行。世界详情只允许名称、标签、默认配置及封面马赛克开关管理；角色、开局、世界书、状态定义和组件只读。会话详情路由 /sessions/:sessionId 挂载 SessionPage，旧列表地址 /sessions 跳转世界库，只调用 Server 已实现的接口。
 - 复用本项目的 components/ui、styles/theme.ts 和 tokens.css，遵守 docs/design/UI-SPEC.md。业务对接不顺带重做视觉系统。平台错误统一由右下角通知展示，包括字段校验和隔离舞台、预览的错误；重试按钮与输入定位保留在原控件。
 - 内置的「暗色」和「亮色」使用 data/initial/interface-themes 中的 manifest.json 和 theme.css。每个主题 ID 只有一种固定外观，亮暗版分别打包。设置支持 ZIP 主题和旧 JSON 配色。管理端通过 /api/v1/themes 加载、导入和删除。主题包可选配套 reading.css。成功后在当前客户端选中主题及随包样式，无配套样式时保留现有阅读选择。单独导入 CSS 也立即启用。两者单独管理。导入项在下拉选项行内提供删除按钮，复用 ConfirmDeleteDialog。删除当前项后，主题回退至同模式内置主题，阅读样式回退至默认。舞台再次校验外观，组件规则限定在平台界面。
 - 主题通过 Button 的 data-variant 统一设置操作层级。开局、预设和模型操作的公开 data-action 与 data-status 见 UI-SPEC；在宿主和隔离渲染器沿用同一选择器校验。
@@ -16,7 +16,7 @@
 - 开发端口 5176，代理默认 127.0.0.1:3001，可配置 SR_WEB_SERVER_URL。启动和断点调试见[根目录 README](../../README.md)，部署边界见[管理工作区](../../docs/runtime/web-management.md)。
 - 本轮只运行函数测试和类型检查，不启动服务，不增加浏览器/链路 mock 验证环境。
 
-- 世界与会话共用 CreateSessionDialog；世界叙事预设/模型默认显式为空时不从应用设置补值；帮答默认从世界详情预填，null 沿会话契约表示跟随应用默认，创建必须提交 openingId，由服务端原子初始化状态并保存首条消息。两个会话表单在预设标签后显示本机绑定的模型配置名称。会话模型框支持右侧清除并提交 null，后续叙事跟随当前叙事预设。ManagementData 同步目录、会话数量和本次文件清理重试入口。
+- 会话从世界详情的 CreateSessionDialog 创建，从侧栏世界分组打开；世界叙事预设/模型默认显式为空时不从应用设置补值；帮答默认从世界详情预填，null 沿会话契约表示跟随应用默认，创建必须提交 openingId，由服务端原子初始化状态并保存首条消息。两个会话表单在预设标签后显示本机绑定的模型配置名称。会话模型框支持右侧清除并提交 null，后续叙事跟随当前叙事预设。ManagementData 同步目录、会话数量和本次文件清理重试入口。
 - 世界管理表单分离基线与草稿，只提交变化字段及 expectedRevision，冲突保留修改。资源走 /api/v1/worlds/:id/resources/，不请求 runtime/web-config。
 - 作者预览使用独立 origin（默认 5177）、独立构建 dist-preview 和只读 global bridge；管理页默认 5176。预览无 API 代理，不与管理页同源，不开放模型、消息、会话或写操作。部署约束见管理工作区文档。
 - 世界详情的 WorldComponentCache 在固定 DOM 位置按世界介绍/开局/角色身份共用最多 10 个作者 iframe，超限 FIFO 淘汰最早打开者，重访/重试不更新顺序。Tab 切换只隐藏，保留内部状态及开局选择；离开详情统一释放。源码请求归预览池共享，单实例淘汰不能取消其他实例加载；重试刷新源码且只重建本实例。组件声明内容决定失效，名称/标签/默认配置及数组引用变化不重建。隐藏通知仅控制媒体、CSS 动画与高度测量，不宣称暂停任意作者代码；不扩展 SDK 权限或会话缓存。
@@ -26,13 +26,13 @@
 - 世界详情以本模块的 WorldDetailPage.tsx / WorldDetailPage.module.css 为 UI 基线，完整保留折叠头部、角色条同步、六个图标 Tab、开局导航、弹窗和滚动交互；禁止用新面板布局替换。只适配 V2 顶层领域字段、分页、刷新和管理写入约束。
 - 世界状态说明由 worlds/state-description 投影已验证的规则路径与默认结构。WorldState 按非空 scope 分组，仅作用域解释使用 info。字段说明随名称展示，左侧展开入口与同级叶子预留同宽位置。数组仅展示一份元素模板；移动深层详情保留返回位置和展开状态。开局初始值由 StateInspector 独立展示。
 - OpeningState 只展示 openingStateRows 验证后的 run 初始值，覆盖按完整根替换，不按 rules 补字段。字段 key/value 保持同排，数组按实际元素分批展示，来源只标根节点；与 WorldState 共用 StateBrowser 的帮助和深层导航，滚动恢复分别使用 data-modal-body / data-world-content，Escape 优先收起帮助。
-- 世界入口在头部选择角色，创建确认沿用该角色；提交当前 openingId 和角色，开局名称可作为会话标题；全局会话入口增加开局选择，单个默认选中、多个要求选择。创建后进入会话舞台，消息与正则组件替换统一在独立来源 frame 渲染，不增加开场标记或专用分支。名称标签在更多菜单弹窗编辑，叙事预设、帮答预设、模型默认项与封面马赛克在世界配置 Tab 编辑。马赛克仅替换列表封面图层，复用共享 Switch/Range；密度草稿由 ManagementData 共享并保存，封面采用 Canvas 缩小采样和最近邻放大，文字/渐变不参与像素化。
+- 世界入口在头部选择角色，创建确认沿用该角色；提交当前 openingId 和角色，开局名称可作为会话标题。创建后进入会话舞台，消息与正则组件替换统一在独立来源 frame 渲染，不增加开场标记或专用分支。名称标签在更多菜单弹窗编辑，叙事预设、帮答预设、模型默认项与封面马赛克在世界配置 Tab 编辑。马赛克仅替换列表封面图层，复用共享 Switch/Range；密度草稿由 ManagementData 共享并保存，封面采用 Canvas 缩小采样和最近邻放大，文字/渐变不参与像素化。
 
 - 隔离 world-preview 服务/构建同时提供 frame.html 与 world-component.html，管理来源拒绝这两个入口。runtime/config 使用明确的 stage.origin/entryPath/debug，不接受 port 推导。SessionPage 挂载 stage-host/StageHost；后者只管理 iframe、受限 bridge 和外观，不保存业务状态，不因 frame 重载停止生成。
 
 ## 会话运行与 Stage SDK
 
-- 舞台只向管理宿主报告语音入口的位置。宿主接收用户点击、管理系统识别生命周期；frame 按开始时的选区更新草稿，状态条居中置于可见行动建议上方。维持 iframe 和公开 SDK 的权限边界。
+- 舞台只向管理宿主报告语音入口的位置。宿主处理语音按钮上的可信指针、空格和辅助技术激活，管理识别生命周期；短按听写，再按停止，连续按满两秒并正常松开才允许用最终转写提交；frame 按开始时的选区更新草稿，状态条居中置于可见行动建议上方。维持 iframe 和公开 SDK 的权限边界。
 
 - 平台「重新生成」向绑定的会话发空 POST，服务端按受理时的最新 Run 执行。停止仍传当前 runId 和 assistantEntryId。
 
@@ -47,6 +47,6 @@
 
 - 角色组件弹窗键盘只沿已认证 preview MessagePort 传展示层 Escape/Tab 边界与首尾焦点，不增加 SDK 或状态权限；普通介绍/开局不启用。宿主校验当前角色弹窗、可见性、iframe 焦点及激活代次，隐藏、失焦和过期实例无权关闭或移动宿主焦点；关闭/淘汰释放监听。
 
-- 开局选角由两个创建入口共用候选解析。按开局 user_character_ids 排序，省略时使用世界可扮演角色。锁定的开局与角色组合失效时提示返回重选。
+- 世界详情和创建确认弹窗共用开局候选角色解析。按开局 user_character_ids 排序，省略时使用世界可扮演角色。锁定的开局与角色组合失效时提示返回重选。
 
 - Plugin details display manifest descriptions as metadata. Mount ui.setting in an isolated, size-bounded area. The plugin owns its headings, layout and decoration, and may opt into SR CSS classes and theme variables on native elements. Keep host UI components outside its module registry. Plugin settings consume validated initial and live appearance through their bound frame port.

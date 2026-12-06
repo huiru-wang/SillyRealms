@@ -377,16 +377,17 @@ export class WorldFileStore {
   }
 
   /**
-   * Replace only source/package while retaining the world root and releases.json inode.
+   * Replace source/package. A change of publication identity retires the old index with the backup.
    * Both callbacks are synchronous; commit owns the world repository's CAS transaction.
    */
   async replaceImport<T>(
     stage: ImportFileStage,
     check: (snapshot: ReleaseIndexSnapshot | null) => void,
     commit: (snapshot: ReleaseIndexSnapshot | null) => T,
+    dropReleaseIndex = false,
   ): Promise<T> {
     return withWorldWrite(this.paths(stage.worldId).root, async () => {
-      const movedOld: ('source' | 'package')[] = [];
+      const movedOld: ('source' | 'package' | 'releases.json')[] = [];
       const movedNew: ('source' | 'package')[] = [];
       let root: string | undefined;
       let backup: string | undefined;
@@ -400,12 +401,18 @@ export class WorldFileStore {
           const stat = await lstat(join(stage.root, leaf));
           if (!stat.isDirectory() || stat.isSymbolicLink()) throw new AppError('INVALID_WORLD_DIRECTORY');
         }
-        const snapshot = await this.readReleaseIndex(stage.worldId);
+        const snapshot = dropReleaseIndex ? null : await this.readReleaseIndex(stage.worldId);
         check(snapshot);
         backup = join(stage.root, 'previous');
         await mkdir(backup, { mode: 0o700 });
         // An asynchronous file operation can invalidate the caller's permit/task token.
         check(snapshot);
+        if (dropReleaseIndex) {
+          try {
+            await rename(join(root, 'releases.json'), join(backup, 'releases.json'));
+            movedOld.push('releases.json');
+          } catch (error) { if (!missing(error)) throw error; }
+        }
         for (const leaf of ['source', 'package'] as const) {
           await rename(join(root, leaf), join(backup, leaf));
           movedOld.push(leaf);

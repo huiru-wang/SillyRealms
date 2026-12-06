@@ -111,7 +111,7 @@ type Props = {
   extensions: MountedExtension[];
   load: (id: string) => React.ComponentType;
   store: (id: string) => UIState;
-  composer: React.ReactNode;
+  composer: ((buttons: React.ReactNode[]) => React.ReactNode) | null;
   children: React.ReactNode;
 };
 export function StageFrame({ instances, extensions, load, store, composer, children }: Props) {
@@ -160,7 +160,7 @@ export function StageFrame({ instances, extensions, load, store, composer, child
               {children}
             </StorySlots.Provider>
           </div>
-          {composer}
+          {composer?.(slot('composer.button'))}
         </main>
         {slot('sidebar')}
       </div>

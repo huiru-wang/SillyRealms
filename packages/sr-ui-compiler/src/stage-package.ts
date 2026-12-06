@@ -1,3 +1,4 @@
+export const worldNpmAsset = 'assets/sr-stage-npm.cjs';
 export const stagePackage = 'sillyrealms/stage-components';
 export const stageExports = ['Stage', 'ReadingPane', 'WorldStory'] as const;
 // Retired default imports resolve to empty slots for already installed worlds.

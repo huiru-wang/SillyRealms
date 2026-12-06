@@ -1,4 +1,4 @@
-import {fixtureOfficialId as official, testPluginDistribution} from '../../testing/plugin-distribution.js';
+import {fixtureOfficialId as official, testPluginDistribution, zipPluginFiles} from '../../testing/plugin-distribution.js';
 import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,7 +13,7 @@ import { createServices } from '../../services.js';
 let root: string;
 let db: DatabaseSync;
 const thirdParty = 'acme/weather';
-function start() { return createServices(db, root, undefined, testPluginDistribution(root)).plugins; }
+function start() { return createServices(db, root, undefined, testPluginDistribution()).plugins; }
 function put(id: string, name: string, manifestId = id, locales?: Record<string, string>) {
   db.prepare('INSERT OR IGNORE INTO plugins(id,version) VALUES(?,?)').run(id, '1.0.0');
   const directory = join(root, 'plugins', id);
@@ -53,14 +53,63 @@ it('ignores unregistered directories and restores existing installations and opt
   expect(plugins.list()).toContainEqual(expect.objectContaining({id: thirdParty, error: expect.any(String)}));
 });
 
-it('loads the shipped official package even when the workspace contains the same ID', async () => {
-  put(official, 'Workspace copy');
+it('restores the official status of an installed release after restart', async () => {
   const plugins = start();
+  await plugins.initialize();
   await plugins.initialize();
   expect(plugins.list().filter(row => row.id === official)).toEqual([
     expect.objectContaining({id: official, official: true, name: 'Bundled panel', enabled: true}),
   ]);
   expect(() => plugins.enable(official, false)).toThrow();
+});
+
+it('leaves a same-version workspace installation in place without granting it official status', async () => {
+  put(official, 'Workspace copy');
+  const plugins = start();
+  await plugins.initialize();
+  expect(plugins.requirePlugin(official)).toMatchObject({official:false, enabled:false, manifest:{name:'Workspace copy'}});
+});
+
+it('seeds a plugin once, upgrades newer ZIPs atomically, and skips equal and older releases', async () => {
+  const catalog = testPluginDistribution();
+  function release(version: string, zipVersion = version, zipId = thirdParty) {
+    const readBytes = vi.fn(() => zipPluginFiles({
+      'manifest.json':JSON.stringify({id:zipId, version:zipVersion, name:'Weather', specVersion:1, main:'main.js'}),
+      'main.js':"export default {'plugin:installed':{async handle(api){await api.kv.set('units','metric')}}}",
+    }));
+    const plugins = createServices(db, root, undefined, {...catalog, plugins:[
+      {id:thirdParty, version, file:'weather.zip', official:false, readBytes},
+    ]}).plugins;
+    return {plugins, readBytes};
+  }
+  const first = release('1.9.0');
+  await first.plugins.initialize();
+  expect(first.plugins.requirePlugin(thirdParty).enabled).toBe(true);
+  expect(first.plugins.getValue(thirdParty, 'units')).toBe('metric');
+  first.plugins.setValue(thirdParty, 'units', 'imperial');
+  first.plugins.enable(thirdParty, false);
+
+  const next = release('1.10.0-rc.10');
+  await next.plugins.initialize();
+  expect(next.plugins.requirePlugin(thirdParty)).toMatchObject({enabled:false, manifest:{version:'1.10.0-rc.10'}});
+  expect(next.plugins.getValue(thirdParty, 'units')).toBe('imperial');
+  for (const version of ['1.10.0-rc.10', '1.10.0-rc.10+other', '1.10.0-rc.2', '1.9.0']) {
+    const skipped = release(version);
+    await skipped.plugins.initialize();
+    expect(skipped.readBytes).not.toHaveBeenCalled();
+    expect(skipped.plugins.requirePlugin(thirdParty).manifest.version).toBe('1.10.0-rc.10');
+  }
+  const stable = release('1.10.0');
+  await stable.plugins.initialize();
+  expect(stable.plugins.requirePlugin(thirdParty).manifest.version).toBe('1.10.0');
+  for (const bad of [release('2.0.0', '1.0.0'), release('2.0.0', '2.0.0', 'another/weather')]) {
+    await expect(bad.plugins.initialize()).rejects.toThrow('INITIAL_DATA_ERROR');
+  }
+  db.exec("CREATE TRIGGER reject_upgrade BEFORE UPDATE OF version ON plugins WHEN NEW.version='2.0.0' BEGIN SELECT RAISE(ABORT,'test rollback'); END");
+  await expect(release('2.0.0').plugins.initialize()).rejects.toThrow('test rollback');
+  await stable.plugins.initialize();
+  expect(stable.plugins.requirePlugin(thirdParty)).toMatchObject({enabled:false, manifest:{version:'1.10.0'}});
+  expect(stable.plugins.getValue(thirdParty, 'units')).toBe('imperial');
 });
 
 it('isolates a mismatched manifest, retries the same directory, and skips linked namespaces', async () => {

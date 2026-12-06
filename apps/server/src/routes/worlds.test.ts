@@ -19,6 +19,7 @@ import { narrativePreset } from '../testing/fixtures.js';
 import { createWorldRoutes } from './worlds.js';
 import { createSessionUsecase } from '../usecases/create-session.js';
 import { createImportWorld } from '../usecases/import-world.js';
+import { createManualWorldImport, type WorldImportConfirmation } from '../usecases/manual-world-import.js';
 import { createExportWorld } from '../usecases/export-world.js';
 import { unzipBytes, worldCardFixture, zipBytes } from '../modules/worlds/test-fixtures.js';
 
@@ -56,7 +57,7 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-function worldRoutes(canAccessSession?: SessionAccessCheck, importWorld = createImportWorld(services)) {
+function worldRoutes(canAccessSession?: SessionAccessCheck, importWorld = createManualWorldImport({ ...services, events: new EventHub(), cancelUpdates: () => {} })) {
   return createWorldRoutes({
     worlds: services.worlds, sessions: services.sessions, canAccessSession,
     deleteWorld: createDeleteWorld({ worlds: services.worlds, sessions: services.sessions, transaction: bindTransaction(db) }),
@@ -147,10 +148,10 @@ describe('world routes', () => {
     for (const id of ['session-one', 'session-two']) services.sessions.create({ runtimeConfig: { narrativePresetId: config.presetId, apiModelConfigId: config.apiModelConfigId }, id, worldId: first.id, userCharacterId: 'traveler' });
     const url = base + '?tag=' + encodeURIComponent('城市') + '&q=' + encodeURIComponent('雾') + '&limit=1';
     const firstPage = await data<Page<WorldListItem>>(await app.request(url));
-    expect(firstPage.items).toEqual([{ id: first.id, name: first.name, publication: worldPublication(), currentVersion: '1.0.0', latestVersion: null, updateStatus: 'no_source', cover: first.cover, coverMosaicEnabled: true, tags: ['城市'], sessionCount: 2, createdAt: 1000, updatedAt: 1000 }]);
+    expect(firstPage.items).toEqual([{ id: first.id, name: first.name, contentKey: expect.any(String), publication: worldPublication(), currentVersion: '1.0.0', latestVersion: null, updateStatus: 'no_source', cover: first.cover, coverMosaicEnabled: true, tags: ['城市'], sessionCount: 2, createdAt: 1000, updatedAt: 1000 }]);
     expect(firstPage.hasMore).toBe(true);
     const lastPage = await data<Page<WorldListItem>>(await app.request(url + '&cursor=' + firstPage.nextCursor));
-    expect(lastPage).toEqual({ items: [{ id: second.id, name: second.name, publication: worldPublication(), currentVersion: '1.0.0', latestVersion: null, updateStatus: 'no_source', cover: null, coverMosaicEnabled: false, tags: ['城市'], sessionCount: 0, createdAt: 1000, updatedAt: 1000 }], hasMore: false, nextCursor: null });
+    expect(lastPage).toEqual({ items: [{ id: second.id, name: second.name, contentKey: expect.any(String), publication: worldPublication(), currentVersion: '1.0.0', latestVersion: null, updateStatus: 'no_source', cover: null, coverMosaicEnabled: false, tags: ['城市'], sessionCount: 0, createdAt: 1000, updatedAt: 1000 }], hasMore: false, nextCursor: null });
     expect(await data(await app.request(base + '?tag=absent'))).toEqual({ items: [], hasMore: false, nextCursor: null });
     await failure(await app.request(base + '?tag=other&cursor=' + firstPage.nextCursor), 'INVALID_REQUEST', 400);
     await failure(await app.request(base + '?cursor=invalid'), 'INVALID_REQUEST', 400);
@@ -278,6 +279,24 @@ describe('world routes', () => {
     expect(services.worlds.require(world.id).tags).toEqual(['bound']);
     expect(await readFile(join(paths.source, 'original.json'), 'utf8')).toBe('original-world-one');
     expect(await readFile(join(paths.package, 'resource.txt'), 'utf8')).toBe('package-world-one');
+  });
+
+  it('previews the count and deletes on a single confirmed request with that count', async () => {
+    const world = services.worlds.create(content());
+    const url = base + '/' + world.id;
+    const count = () => app.request(url + '/session-count');
+    expect(await data(await count())).toEqual({ sessionCount: 0 });
+    const config = configuration();
+    sessionWithEntry(world.id, 'first', config);
+    const preview = await count();
+    expect(preview.headers.get('Cache-Control')).toBe('no-store');
+    expect(await data(preview)).toEqual({ sessionCount: 1 });
+    sessionWithEntry(world.id, 'second', config);
+    await failure(await app.request(url + '?deleteSessions=true&expectedSessionCount=1', { method:'DELETE' }), 'WORLD_HAS_SESSIONS', 409);
+    expect(await data(await count())).toEqual({ sessionCount: 2 });
+    expect(await data(await app.request(url + '?deleteSessions=true&expectedSessionCount=2', { method:'DELETE' }))).toEqual({ id: world.id });
+    expect(services.sessions.listIdsByWorld(world.id)).toEqual([]);
+    await failure(await count(), 'WORLD_NOT_FOUND', 404);
   });
 
   it('deletes every confirmed session and message beyond a list page while preserving another world', async () => {
@@ -413,6 +432,85 @@ describe('world routes', () => {
     expect(exportedData.components).toEqual(components);
   });
 
+  function upload(card: ReturnType<typeof worldCardFixture>, fields: Record<string, string> = {}) {
+    const form = new FormData();
+    form.set('file', new File([JSON.stringify(card)], 'world.json'));
+    for (const [key, value] of Object.entries(fields)) form.set(key, value);
+    return app.request(base + '/import', { method: 'POST', body: form });
+  }
+
+  async function confirmation(response: Response): Promise<WorldImportConfirmation['conflict']> {
+    expect(response.status).toBe(409);
+    const body = await response.json();
+    expect(body.errorCode).toBe('WORLD_IMPORT_CONFIRMATION');
+    return body.data;
+  }
+
+  it('serializes duplicate decisions at commit and binds copy and overwrite to the presented file and candidates', async () => {
+    const card = worldCardFixture();
+    const responses = await Promise.all([upload(card), upload(card)]);
+    expect(responses.map(r => r.status).sort()).toEqual([201, 409]);
+    const { item } = await data<{ item: WorldDetail }>(responses.find(r => r.status === 201)!, 201);
+    const first = await confirmation(responses.find(r => r.status === 409)!);
+    expect(first).toMatchObject({ id: card.data.id, candidates: [{ id: item.id, version: '1.0.0' }] });
+    const copy = await data<{ item: WorldDetail }>(await upload(card, { action: 'copy', token: first.token }), 201);
+    expect(copy.item.id).not.toBe(item.id);
+    const duplicates = await confirmation(await upload(card, { action: 'copy', token: first.token }));
+    expect(duplicates.candidates).toHaveLength(2);
+
+    card.data.openings[0]!.content = '船已离港。';
+    const replace = { action: 'replace', targetId: item.id, token: duplicates.token };
+    const changed = await confirmation(await upload(card, replace));
+    expect(changed.token).not.toBe(duplicates.token);
+    const { session } = sessionWithEntry(item.id, 'keep-story', configuration());
+    const updated = await data<{ item: WorldDetail }>(await upload(card, { ...replace, token: changed.token }));
+    expect(updated.item).toMatchObject({ id: item.id, openings: card.data.openings, revision: item.revision + 1 });
+    expect(services.sessions.require(session.id).worldId).toBe(item.id);
+    expect(services.worlds.require(copy.item.id).openings).toEqual(copy.item.openings);
+    expect(await readdir(join(root, 'staging'))).toEqual([]);
+  });
+
+  it('retains the selected ID on a name match and offers both ID-only and name-only candidates', async () => {
+    const card = worldCardFixture();
+    const { item } = await data<{ item: WorldDetail }>(await upload(card), 201);
+    const previousKey = services.worlds.contentKey(item.id);
+    const oldIndex = join(services.worlds.paths(item.id).root, 'releases.json');
+    await writeFile(oldIndex, '{}');
+    const otherId = '11dafed1-33ae-4a32-a909-dfb6b70bdece';
+    card.data.id = otherId;
+    card.data.publication.release.version = '0.9.0';
+    card.data.name = '  雾港  ';
+    const sameName = await confirmation(await upload(card));
+    expect(sameName).toMatchObject({ id: otherId, version: '0.9.0', candidates: [{ id: item.id, version: '1.0.0' }] });
+    const {session} = sessionWithEntry(item.id, 'keep-on-replace', configuration());
+    const incompatible = structuredClone(card);
+    incompatible.data.characters[0]!.id = 'another';
+    const warning = await confirmation(await upload(incompatible));
+    const refused = await upload(incompatible, { action:'replace', targetId:item.id, token:warning.token });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({errorCode:'WORLD_UPDATE_INCOMPATIBLE'});
+    expect(services.worlds.require(item.id).id).toBe(worldCardFixture().data.id);
+    expect(services.worlds.contentKey(item.id)).toBe(previousKey);
+    expect(await readFile(oldIndex, 'utf8')).toBe('{}');
+    const replacement = await data<{ item: WorldDetail }>(await upload(card, { action:'replace', targetId:item.id, token:sameName.token }));
+    expect(services.worlds.contentKey(item.id)).not.toBe(previousKey);
+    expect(replacement.item.id).toBe(item.id);
+    expect(services.sessions.require(session.id).worldId).toBe(item.id);
+    await expect(readFile(oldIndex)).rejects.toMatchObject({code:'ENOENT'});
+
+    const other = worldCardFixture();
+    const warning2 = await confirmation(await upload(other));
+    const { item: copy } = await data<{ item: WorldDetail }>(await upload(other, { action:'copy', token:warning2.token }), 201);
+    expect(copy.id).not.toBe(other.data.id);
+    const exported = await app.request(base + '/' + copy.id + '/export');
+    const entries = await unzipBytes(new Uint8Array(await exported.arrayBuffer()));
+    expect(JSON.parse(entries['world.json']!.toString()).data.id).toBe(copy.id);
+    await jsonRequest('/' + item.id, 'PATCH', { expectedRevision: replacement.item.revision, name: 'Renamed' });
+    const priority = await confirmation(await upload(other));
+    expect(priority.candidates.map(candidate => candidate.id).sort()).toEqual([item.id, copy.id].sort());
+    expect(copy.id).not.toBe(item.id);
+  });
+
   it('imports multipart JSON and exports the current card as ZIP with a safe Unicode filename', async () => {
     const fixture = worldCardFixture();
     const sprites = [{ type: 'sprite', items: [{ id: 'default', asset: 'https://images.example/traveler.webp', prompt: '平静' }] }];
@@ -474,7 +572,7 @@ describe('world routes', () => {
   });
 
   it('bounds actual multipart bytes before parsing even without or with a false Content-Length', async () => {
-    const importSpy = vi.fn(createImportWorld({ worlds: services.worlds, settings: services.settings }));
+    const importSpy = vi.fn(createManualWorldImport({ ...services, events: new EventHub(), cancelUpdates: () => {} }));
     const bounded = new Hono().onError(errorHandler).route(base, worldRoutes(undefined, importSpy));
     const variants: Record<string, string>[] = [{}, { 'content-length': '1' }, { 'transfer-encoding': 'chunked' }];
     for (const extra of variants) {

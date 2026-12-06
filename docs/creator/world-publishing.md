@@ -6,11 +6,10 @@
 
 ## 首次准备
 
-保持既有源码布局：根 `world.json`、`components/` 和 `assets/`。新卡使用 `0.6`，平台兼容既有 `0.5` 卡；先在 `data.publication` 填写下面的信息，再按[打包与分享](packaging.md)检查资源：
+保持既有源码布局：根 `world.json`、`components/` 和 `assets/`。新卡使用 `0.6`，平台兼容既有 `0.5` 卡；在 `data.id` 填写稳定的世界 ID，并在 `data.publication` 填写下面的信息，再按[打包与分享](packaging.md)检查资源：
 
 ~~~json
 {
-  "package_id": "8da0e392-2ea6-4ac1-a93a-b94abf6828a1",
   "authors": [
     { "name": "世界作者", "url": "https://creator.example.org/" }
   ],
@@ -25,13 +24,13 @@
 }
 ~~~
 
-示例 UUID 只用于展示。首次创建自己的作品时生成一次小写 UUID 并保存到源码，之后发版、改名和回退保持同一个值：
+首次创建作品时可生成小写 UUID 并保存到 data.id，之后发版、改名和回退保持同一个值：
 
 ~~~sh
 node -e "console.log(require('node:crypto').randomUUID())"
 ~~~
 
-`package_id` 标识作品，不是玩家本机的 worldId；同作品可以独立导入多份。独立二次创作使用新 ID，在说明中保留原作出处。作者名字与链接用于署名，不代表平台账号认证。
+首次导入采用 `data.id` 作为本机 worldId，玩家选择独立副本时会分配新 ID。独立二次创作使用新 ID，在说明中保留原作出处。作者名字与链接用于署名，不代表平台账号认证。
 
 `creator_notes` 写整个作品的玩法建议、限制与致谢，`release.notes` 写本次版本变化。两者分别展示，不进入叙事提示词。`homepage` 给人阅读，`update_url` 给程序读取。没有更新源的卡仍可普通分发，但玩家无法由卡内地址发现新版。
 
@@ -79,7 +78,7 @@ dist-world/
 
 标准输出为 JSON 报告，包含作品 ID、版本、ZIP 与目录路径、真实 SHA-256 和字节数。退出码 0 表示成功，非 0 表示失败。
 
-工具从源码读取固定的 `package_id/authors/creator_notes/homepage/update_url`，用同一份发行数据生成包内 `publication.release` 和目录条目。作者源码保持原状，`--version` 和 `--notes` 只进入本次发行产物。包内仍只包含正式 world.json、components 和 assets，目录文件留在包外。
+工具从源码读取固定的 `data.id` 和 publication 中的作者、说明与网址，用同一份发行数据生成包内 `publication.release` 和目录条目。作者源码保持原状，`--version` 和 `--notes` 只进入本次发行产物。包内仍只包含正式 world.json、components 和 assets，目录文件留在包外。
 
 检查复用 `world:check/world:pack` 的正式卡片、状态/引用、资源、组件语法与模块依赖图校验，并重新验证最终 ZIP。目录校验和客户端使用同一份纯协议函数。工具不会执行作者代码、调用模型或代替实际导入试玩；发布前仍按[试玩步骤](packaging.md#发布前实际导入一次)检查。
 

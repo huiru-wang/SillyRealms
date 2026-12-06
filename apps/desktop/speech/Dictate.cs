@@ -29,7 +29,7 @@ class Dictate {
                 engine.SpeechHypothesized += (s,e) => Emit(new { phase="result", text=committed + e.Result.Text });
                 engine.SpeechRecognized += (s,e) => {
                     committed += e.Result.Text;
-                    Emit(new { phase="result", text=committed });
+                    Emit(new { phase="result", text=committed, confirmedText=committed });
                     committed += separator;
                 };
                 engine.AudioLevelUpdated += (s,e) => Emit(new { phase="level", level=e.AudioLevel / 100.0 });

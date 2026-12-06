@@ -10,7 +10,7 @@ import {
   releaseIndexLimits, validateReleaseIndex, type WorldReleaseRecord, type WorldVersionIndex,
 } from '../apps/server/src/usecases/world-updates/index.js';
 import {
-  assertOutsidePackage, checkWorldComponents, resolvedOutputPath, WorldCardToolError as ToolError,
+  assertOutsidePackage, buildWorldNpm, checkWorldComponents, resolvedOutputPath, WorldCardToolError as ToolError,
 } from './world-card-checks.mjs';
 
 // This file is the CLI entry. Resolve input paths from its repository, regardless of caller cwd.
@@ -65,13 +65,13 @@ async function indexText(path: string): Promise<string | null> {
   if (!info.isFile()) throw new ToolError('INVALID_RELEASE_INDEX', '版本目录必须是普通 JSON 文件，不能使用符号链接');
   return readUtf8(path);
 }
-function readIndex(text: string | null, packageId: string): WorldVersionIndex {
-  let value: unknown = { schema_version: 1, package_id: packageId, versions: [] };
+function readIndex(text: string | null, sourceId: string): WorldVersionIndex {
+  let value: unknown = { schema_version: 1, id: sourceId, versions: [] };
   if (text !== null) {
     try { value = JSON.parse(text); }
     catch { throw new ToolError('INVALID_RELEASE_INDEX', '已有版本目录不是有效 JSON'); }
   }
-  return validateReleaseIndex(value, packageId);
+  return validateReleaseIndex(value, sourceId);
 }
 async function digestFile(path: string) {
   const hash = createHash('sha256');
@@ -96,11 +96,11 @@ async function release(options: Options) {
   });
   try {
     const before = await indexText(index);
-    const previous = readIndex(before, publication.package_id);
+    const previous = readIndex(before, source.card.data.id);
     if (previous.versions.some(item => item.version === options.version)) {
       throw new ToolError('RELEASE_VERSION_EXISTS', '版本已存在，发行文件不可覆盖，请使用新版本号：' + options.version);
     }
-    const staged = await prepareWorldSourcePackage(options.source, { publication });
+    const staged = await prepareWorldSourcePackage(options.source, { publication, buildAsset: inspection => buildWorldNpm(options.source, inspection) });
     try {
       checkWorldComponents(staged.inspection);
       const card = staged.inspection.card;
@@ -118,7 +118,7 @@ async function release(options: Options) {
       };
       const next = validateReleaseIndex({
         ...previous, versions: [...previous.versions, record],
-      }, actual.package_id, previous);
+      }, card.data.id, previous);
       const text = JSON.stringify(next, null, 2) + '\n';
       if (Buffer.byteLength(text, 'utf8') > releaseIndexLimits.bytes) {
         throw new ToolError('INVALID_WORLD_RELEASE_INDEX', '格式化后的完整版本目录超过 2 MiB，不能发布');
@@ -143,7 +143,7 @@ async function release(options: Options) {
         if (copied && !committed) await rm(output, { force: true });
       }
       return {
-        ok: true, action: 'release', name: card.data.name, packageId: actual.package_id, version,
+        ok: true, action: 'release', name: card.data.name, id: card.data.id, version,
         publishedAt: actual.release.published_at, output, index, artifact: record.artifact,
         updateUrl: actual.update_url ?? null, versions: next.versions.length,
         checks: ['world-card', 'state-and-references', 'declared-package-resources',

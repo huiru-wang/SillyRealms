@@ -75,6 +75,17 @@ describe('Markdown reading styles', () => {
     for (const source of ['body p{color:red}','p, button{color:blue}','p{background-color:url(test)}','p{color:var(--other)}','@import "local.css";','p{color:red!important}'])
       expect(()=>compileReadingStyle(source)).toThrow('CSS 1:');
   });
+  it('preserves pixel shadows on message roots through both selector compilers', () => {
+    const value = '4px 4px 0 var(--md-edge), inset 1px 1px 0 #fffbf2';
+    const source = '.sr-markdown[data-md-role]{--md-edge:#795c45;box-shadow:'+value+'}';
+    expect(service.import('像素.css',Buffer.from(source)).source).toBe(source);
+    for (const root of [undefined, '[data-sr-reading-id="1"]']) {
+      const css = compileReadingStyle(source,root);
+      expect(css).toContain('[data-md-role]');
+      expect(css).toContain('box-shadow:'+value);
+    }
+    expect(() => compileReadingStyle('p{box-shadow:url(image.png)}')).toThrow('CSS 1:');
+  });
   it('imports role styles and accepts bounded typography selectors',() => {
     const source = '.sr-markdown[data-md-role="assistant"] em { font-style:italic }';
     expect(service.import('角色.css',Buffer.from(source)).source).toBe(source);

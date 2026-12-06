@@ -26,7 +26,7 @@ export type WorldContentRow = {
   default_api_model_config_id: string | null;
 };
 export type WorldRow = WorldContentRow & {
-  id: string; revision: number; state: JsonObject; tags: string[]; created_at: number; updated_at: number;
+  id: string; updateSourceId?: string; revision: number; state: JsonObject; tags: string[]; created_at: number; updated_at: number;
 };
 const contentColumns = [
   'spec_version', 'publication_json', 'name', 'presentation_json', 'cover', 'characters_json', 'openings_json', 'resources_json',
@@ -50,6 +50,17 @@ export class WorldRepository {
   constructor(private readonly db: DatabaseSync) {}
 
 
+  importCandidates(id: string, name: string) {
+    const rows = this.db.prepare(`
+      SELECT id, name, revision, created_at, json_extract(publication_json, '$.release.version') AS version
+      FROM worlds WHERE id = ? OR name = ? ORDER BY created_at DESC, id
+    `).all(id, name.trim());
+    return rows.map(row => ({
+      id: String(row.id), name: String(row.name), version: String(row.version),
+      revision: Number(row.revision), createdAt: Number(row.created_at),
+    }));
+  }
+
   namesByIds(ids: readonly string[]): Map<string, string> {
     const rows = this.db.prepare('SELECT id, name FROM worlds WHERE id IN (SELECT value FROM json_each(?))')
       .all(JSON.stringify(ids));
@@ -62,10 +73,10 @@ export class WorldRepository {
 
   fileIdentity(id: string) {
     const row = this.db.prepare(`
-      SELECT revision, json_extract(publication_json, '$.package_id') AS packageId,
+      SELECT revision,
         json_extract(publication_json, '$.release.version') AS version FROM worlds WHERE id = ?
     `).get(id);
-    return row ? { id, revision: Number(row.revision), packageId: String(row.packageId), version: String(row.version) } : null;
+    return row ? { id, revision: Number(row.revision), version: String(row.version) } : null;
   }
 
   get(id: string): WorldRow | null {
@@ -74,6 +85,7 @@ export class WorldRepository {
     const nullableJson = (key: string): JsonValue | null =>
       row[key] === null ? null : JSON.parse(String(row[key])) as JsonValue;
     return {
+      ...(row.update_source_id ? {updateSourceId: String(row.update_source_id)} : {}),
       id: String(row.id), revision: Number(row.revision),
       spec_version: String(row.spec_version),
       publication_json: JSON.parse(String(row.publication_json)) as WorldPublication,
@@ -102,8 +114,8 @@ export class WorldRepository {
   }
 
   listUpdateSources(): WorldUpdateSource[] {
-    return this.db.prepare("SELECT id, json_extract(publication_json,'$.package_id') AS package_id, json_extract(publication_json,'$.update_url') AS update_url FROM worlds WHERE publication_json IS NOT NULL AND json_type(publication_json,'$.update_url')='text' ORDER BY id")
-      .all().map(row => ({ worldId: String(row.id), packageId: String(row.package_id), updateUrl: String(row.update_url) }));
+    return this.db.prepare("SELECT id, coalesce(update_source_id,id) AS source_id, json_extract(publication_json,'$.update_url') AS update_url FROM worlds WHERE publication_json IS NOT NULL AND json_type(publication_json,'$.update_url')='text' ORDER BY id")
+      .all().map(row => ({ worldId: String(row.id), sourceId: String(row.source_id), updateUrl: String(row.update_url) }));
   }
 
   listUsingDefaultPreset(presetId: string, type: 'narrative' | 'reply_assist') {
@@ -122,14 +134,14 @@ export class WorldRepository {
     if (tag) { conditions.push('EXISTS (SELECT 1 FROM world_tags t WHERE t.world_id=w.id AND t.name=?)'); args.push(tag); }
     if (before) { conditions.push('(w.created_at < ? OR (w.created_at = ? AND w.id < ?))'); args.push(before.createdAt, before.createdAt, before.id); }
     const filter = conditions.length ? ' WHERE ' + conditions.join(' AND ') : '';
-    const rows = this.db.prepare("SELECT w.id,w.name,w.publication_json,w.cover,CASE WHEN json_type(w.extensions_json,'$.cover_mosaic_enabled')='true' THEN 1 ELSE 0 END AS cover_mosaic_enabled,w.created_at,w.updated_at FROM worlds w" + filter + ' ORDER BY w.created_at DESC,w.id DESC LIMIT ? OFFSET ?').all(...args, limit, offset);
+    const rows = this.db.prepare("SELECT w.id,w.name,w.update_source_id,w.publication_json,w.cover,CASE WHEN json_type(w.extensions_json,'$.cover_mosaic_enabled')='true' THEN 1 ELSE 0 END AS cover_mosaic_enabled,w.created_at,w.updated_at FROM worlds w" + filter + ' ORDER BY w.created_at DESC,w.id DESC LIMIT ? OFFSET ?').all(...args, limit, offset);
     const tags = new Map<string, string[]>();
     if (rows.length) {
       for (const row of this.db.prepare('SELECT world_id,name FROM world_tags WHERE world_id IN (' + rows.map(() => '?').join(',') + ') ORDER BY world_id,sort_order,name').all(...rows.map(row => String(row.id)))) {
         const id = String(row.world_id); const values = tags.get(id) ?? []; values.push(String(row.name)); tags.set(id, values);
       }
     }
-    return rows.map(row => ({ id: String(row.id), name: String(row.name), publication: JSON.parse(String(row.publication_json)) as WorldPublication, cover: row.cover === null ? null : String(row.cover), cover_mosaic_enabled: Number(row.cover_mosaic_enabled) === 1, tags: tags.get(String(row.id)) ?? [], created_at: Number(row.created_at), updated_at: Number(row.updated_at) }));
+    return rows.map(row => ({ ...(row.update_source_id ? {updateSourceId: String(row.update_source_id)} : {}), id: String(row.id), name: String(row.name), publication: JSON.parse(String(row.publication_json)) as WorldPublication, cover: row.cover === null ? null : String(row.cover), cover_mosaic_enabled: Number(row.cover_mosaic_enabled) === 1, tags: tags.get(String(row.id)) ?? [], created_at: Number(row.created_at), updated_at: Number(row.updated_at) }));
   }
 
   updateManagement(id: string, patch: { name?: string; extensions_json?: JsonObject; default_preset_id?: string | null; default_reply_assist_preset_id?: string | null; default_api_model_config_id?: string | null }, tags: string[] | undefined, revision: number): WorldRow | null {
@@ -145,14 +157,14 @@ export class WorldRepository {
     });
   }
 
-  create(id: string, content: WorldContentRow, tags: readonly string[], value: JsonObject): WorldRow {
+  create(id: string, content: WorldContentRow, tags: readonly string[], value: JsonObject, updateSourceId?: string): WorldRow {
     const values = contentValues(content);
     const state = encodeJson(value, 'object');
     return transaction(this.db, () => {
       const now = Date.now();
-      const fields = ['id', ...contentColumns, 'state', 'created_at', 'updated_at'];
+      const fields = ['id', 'update_source_id', ...contentColumns, 'state', 'created_at', 'updated_at'];
       this.db.prepare('INSERT INTO worlds (' + fields.join(', ') + ') VALUES (' + fields.map(() => '?').join(', ') + ')')
-        .run(id, ...values, state, now, now);
+        .run(id, updateSourceId ?? null, ...values, state, now, now);
       this.writeTags(id, tags);
       return this.get(id)!;
     });
@@ -168,11 +180,11 @@ export class WorldRepository {
     });
   }
 
-  replaceContent(id: string, content: WorldContentRow, expectedRevision: number): WorldRow | null {
+  replaceContent(id: string, content: WorldContentRow, expectedRevision: number, updateSourceId?: string): WorldRow | null {
     const values = contentValues(content);
     return transaction(this.db, () => {
-      const result = this.db.prepare('UPDATE worlds SET ' + contentColumns.map(field => field + '=?').join(',') + ', revision=revision+1, updated_at=? WHERE id=? AND revision=?')
-        .run(...values, Date.now(), id, expectedRevision);
+      const result = this.db.prepare('UPDATE worlds SET ' + contentColumns.map(field => field + '=?').join(',') + ', update_source_id=?, revision=revision+1, updated_at=? WHERE id=? AND revision=?')
+        .run(...values, updateSourceId ?? null, Date.now(), id, expectedRevision);
       return result.changes ? this.get(id)! : null;
     });
   }

@@ -22,14 +22,14 @@ export type WorldUpdatesContext = Omit<WorldUpdatesDependencies, 'downloads'> & 
   closing: boolean;
 };
 
-export function sourceOf(world: Pick<World, 'id' | 'publication'>): WorldUpdateSource | null {
+export function sourceOf(world: Pick<World, 'id' | 'publication' | 'updateSourceId'>): WorldUpdateSource | null {
   const publication = world.publication;
   return publication.update_url
-    ? { worldId: world.id, packageId: publication.package_id, updateUrl: publication.update_url }
+    ? { worldId: world.id, sourceId: world.updateSourceId ?? world.id, updateUrl: publication.update_url }
     : null;
 }
 export function sourceKey(source: WorldUpdateSource): string {
-  return JSON.stringify([source.worldId, source.packageId, source.updateUrl]);
+  return JSON.stringify([source.worldId, source.sourceId, source.updateUrl]);
 }
 export function sameSource(world: World | null, source: WorldUpdateSource): boolean {
   const current = world && sourceOf(world);

@@ -7,7 +7,7 @@ import {useTranslation} from 'react-i18next';
 import {Button,IconButton} from '../../components/ui/Button';
 import {WorldComponentCache} from './WorldComponentCache';
 import {memo,useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {Link,Navigate,useParams,useSearchParams} from 'react-router-dom';
+import {Link,useParams,useSearchParams} from 'react-router-dom';
 import {ChevronLeft,ChevronRight} from 'lucide-react';
 import {WorldPresentation} from './WorldPresentation';
 import {presentationPreview} from './preview-cache';
@@ -128,7 +128,7 @@ function StartSession({worldId,opening,character}:{worldId:string;opening:WorldD
   const [selection,setSelection]=useState<{characterId:string;openingId:string;openingName:string}>();
   return <><Button data-action="create-session" size="compact" variant="primary" disabled={!character}
     onClick={()=>character&&setSelection({characterId:character.id,openingId:opening.id,openingName:opening.name})}>{t('startSession')}</Button>
-    {selection&&<CreateSessionDialog worldId={worldId} lockedWorld worldContext={selection} onClose={()=>setSelection(undefined)}/>}
+    {selection&&<CreateSessionDialog worldId={worldId} worldContext={selection} onClose={()=>setSelection(undefined)}/>}
   </>;
 }
 
@@ -157,7 +157,6 @@ export function WorldDetailPage(){
     }
     saved({...current,currentVersion:view.currentVersion,latestVersion:view.latestVersion,updateStatus:view.updateStatus});
   };
-  if(worldId&&query.get('tab')==='sessions')return <Navigate replace to={'/sessions?'+new URLSearchParams({worldId})}/>;
   if(!world)return <div className={styles.overview}>
    <PageHeader title={t('worlds')}/>
    {resource.error?<><ErrorNotice message={resource.error} onRetry={resource.reload}/> <Link to={libraryReturn(query.get('library'))}>{t('backToWorlds')}</Link></>:<Loading text={t('loadingWorlds')}/>}
@@ -178,7 +177,7 @@ function WorldDetailView({world,onSaved,onSummary}:{world:WorldDetail;onSaved:(w
   return <div className={styles.page} data-world-viewport>
    <div className={styles.overview} data-world-overview>
     <PageHeader title={world.name} titleHint={world.name} identityClassName={styles.identity}
-     actions={<WorldActions world={world} onSaved={onSaved} onShowVersions={()=>setVersionsOpen(true)}/>}/>
+     actions={<WorldActions key={world.id} world={world} onSaved={onSaved} onShowVersions={()=>setVersionsOpen(true)}/>}/>
     <div className={styles.summary}>
      {cover?<img className={styles.cover} src={cover} alt=""/>:<span className={styles.cover} aria-hidden="true"/>}
      <div className={styles.metadata}>

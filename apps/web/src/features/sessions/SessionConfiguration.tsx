@@ -13,14 +13,13 @@ import {presetLabel} from './preset-label';
 import {SessionSettingsDialog} from './SessionSettingsDialog';
 import {updateSession,type SessionPatch} from './client';
 
-type Props={session:Session;disabled:boolean;onFontSize:(size:number)=>void;onClose:()=>void;onSaved:(session:Session)=>void};
+type Props={session:Session;disabled:boolean;onClose:()=>void;onSaved:(session:Session)=>void};
 export function SessionConfiguration(props:Props){
  const notify=useNotify();
   useTranslation();
   const {session}=props,{modelsRevision,refreshSessions}=useManagement(),presets=usePresetStore();
   const models=usePagedResource<ModelConfig>('v1/api-model-configs?limit=100',modelsRevision,true);
-  const [baseline]=useState(session);
-  const config=baseline.runtimeConfig;
+  const config=session.runtimeConfig;
   const [replyPreset,setReplyPreset]=useState(config.replyAssistPresetId);
   const [goal,setGoal]=useState(config.replyAssistGoal);
   const [title,setTitle]=useState(session.title??''),[preset,setPreset]=useState(config.narrativePresetId),[model,setModel]=useState(config.apiModelConfigId??'');
@@ -32,7 +31,7 @@ export function SessionConfiguration(props:Props){
     const changes:Partial<Session['runtimeConfig']>={};
     if(replyPreset!==config.replyAssistPresetId)changes.replyAssistPresetId=replyPreset;
     if(goal!==config.replyAssistGoal)changes.replyAssistGoal=goal;
-    if((title.trim()||null)!==baseline.title)patch.title=title.trim()||null;
+    if((title.trim()||null)!==session.title)patch.title=title.trim()||null;
     if(preset!==config.narrativePresetId)changes.narrativePresetId=preset;
     if((model||null)!==config.apiModelConfigId)changes.apiModelConfigId=model||null;
     if(font!==config.fontSize)changes.fontSize=font;
@@ -64,7 +63,7 @@ export function SessionConfiguration(props:Props){
     replyPreset={replyPreset} replyPresets={replyOptions} onReplyPresetChange={setReplyPreset}
     fontSize={font} saving={saving} disabled={saving||props.disabled} canSave={!saving&&!props.disabled&&!!preset}
     onTitleChange={setTitle} onPresetChange={setPreset} onModelChange={setModel}
-    onFontSizeChange={value=>{setFont(value);props.onFontSize(value);}}
+    onFontSizeChange={setFont}
     onCancel={()=>{if(pending.current)return;props.onClose();}}
     onSave={()=>void save()}/>
   </>;

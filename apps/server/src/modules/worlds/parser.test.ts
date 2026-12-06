@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardToWorld, parseCard, worldToCard } from './parser.js';
+import { cardToWorld, parseCard, parseCardBytes, worldToCard } from './parser.js';
 import { worldCardFixture } from './test-fixtures.js';
 
 describe('world card protocol', () => {
@@ -98,8 +98,10 @@ describe('world card protocol', () => {
     const parse = (resources: unknown) => parseCard({ spec_version: version, data: { ...raw.data, resources } });
     const item = { id: 'smile', asset: 'sr-asset://assets/smile.webp', prompt: '微笑' };
     const group = { type: 'sprite', items: [item] };
-    const custom = { type: '__proto__', media: 'audio', prompt: '环境音', items: [] };
-    for (const groups of [[], [group, custom], [{ ...group, media: 'image' }],
+    const custom = { type: '__proto__', prompt: '环境音', items: [] };
+    const legacy = { ...raw, spec_version: version, data: { ...raw.data, resources: [{ ...custom, media: 'audio' }] } };
+    expect(parseCardBytes(Buffer.from(JSON.stringify(legacy))).data.resources).toEqual([custom]);
+    for (const groups of [[], [group, custom],
       [{ ...group, items: [item, { ...item, id: 'shared' }] }]]) {
       expect(parse(groups).data.resources).toEqual(groups);
     }
@@ -107,7 +109,7 @@ describe('world card protocol', () => {
     for (const invalid of [null, [old], [group, old], [group, group], [{ ...group, extra: true }],
       [group, { ...group, type: 'background' }], [{ ...group, characterId: 'traveler' }],
       [{ ...group, type: ' ' }], [{ ...group, media: 'audio' }], [{ ...custom, prompt: ' ' }],
-      [{ ...custom, media: undefined }], [{ ...custom, prompt: undefined }], [{ type: 'sprite' }],
+      [{ ...custom, media: 'image' }], [{ ...group, media: 'image' }], [{ ...custom, prompt: undefined }], [{ type: 'sprite' }],
       ...[{ characterId: 'traveler' }, { prompt: ' ' }, { asset: 'sr-asset://assets/bad.ogg' },
         { asset: 'file:///bad.png' }, { asset: 'https://me@host.test/image' }].map(fields => [
         { ...group, items: [{ ...item, ...fields }] },
@@ -135,7 +137,12 @@ describe('world card protocol', () => {
     const data={...worldCardFixture().data,components:[{id:'Book',path:'sr-asset://components/Book.tsx'}]};
     const entry={id:'book',slot:'story.after',component:'Book'};
     const read=(items:unknown[])=>parseCard({spec_version:'0.6',data:{...data,ui:{stage_extensions:items}}});
-    expect(cardToWorld(read([entry])).stageExtensions).toEqual([entry]);
+    const capsule = {id:'dice',slot:'composer.button',component:'Book'};
+    const card = read([entry, capsule]);
+    const world = cardToWorld(card);
+    expect(world.stageExtensions).toEqual([entry, capsule]);
+    expect(worldToCard({ ...world, tags: world.tags ?? [] } as Parameters<typeof worldToCard>[0])).toEqual(card);
+    expect(() => read([{id:'dice',slot:'composer.button',label:'掷骰'}])).toThrow();
     expect(()=>read([{...entry,component:'Missing'}])).toThrow('stage_extensions[0].component');
     for(const slot of ['overlay','composer.actions']) expect(()=>read([{...entry,slot}])).toThrow('slot');
     expect(()=>read([entry,entry])).toThrow('Duplicate ID');

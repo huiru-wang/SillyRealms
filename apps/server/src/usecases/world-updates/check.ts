@@ -23,7 +23,7 @@ export function refreshWorldVersions(ctx: WorldUpdatesContext, worldId: string):
       const previous = await readIndex(ctx, source);
       assertActive(ctx, controller.signal);
       const text = await ctx.downloads.getIndex(source.updateUrl, controller.signal);
-      parseReleaseIndex(text, source.packageId, previous.index);
+      parseReleaseIndex(text, source.sourceId, previous.index);
       if (!isCurrent()) throw new AppError('WORLD_UPDATE_CANCELLED');
       const saved = await ctx.worlds.saveReleaseIndex(worldId, { ...source, text }, isCurrent);
       if (!saved || !isCurrent()) throw new AppError('WORLD_UPDATE_CANCELLED');

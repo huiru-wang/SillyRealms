@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Hono } from 'hono';
 import { mediaType } from '../lib/media-type.js';
-import { AppError } from '../errors.js';
+import { AppError, ERRORS } from '../errors.js';
 import { decodeCursor, encodeCursor } from '../http/pagination.js';
 import { numberQuery, readJson, success } from '../http/response.js';
 import { readMultipart } from '../http/multipart.js';
@@ -9,10 +9,17 @@ import { requireSessionAccess, type SessionAccessCheck } from '../http/session-a
 import type { DeleteWorld } from '../usecases/delete-world.js';
 import type { SessionService } from '../modules/sessions/service.js';
 import { worldImportLimits, type World, type WorldDownload, type WorldContentDownload, type WorldManagementPatch, type WorldService } from '../modules/worlds/service.js';
-import type { ImportWorld } from '../usecases/import-world.js';
+import { WorldImportConfirmation, type ManualWorldImport } from '../usecases/manual-world-import.js';
+import { z } from 'zod';
 import type { ExportWorld } from '../usecases/export-world.js';
 import type { RuntimeCache } from '../infrastructure/cache/index.js';
 import type { ApplyWorldVersionInput, WorldUpdates } from '../usecases/world-updates/index.js';
+
+const token = z.string().regex(/^[a-f0-9]{64}$/);
+const importDecision = z.union([
+  z.object({ action: z.literal('copy'), token }).strict(),
+  z.object({ action: z.literal('replace'), token, targetId: z.string().min(1) }).strict(),
+]);
 
 function downloadDisposition(filename: string): string {
   const fallback = /^[\x20-\x7e]+$/.test(filename) ? filename.replace(/["\\\\]/g, '_') : 'world.zip';
@@ -52,7 +59,7 @@ function worldDetail(world: World) {
 }
 
 export function createWorldRoutes({ worlds, sessions, importWorld, exportWorld, deleteWorld, worldUpdates, cache, canAccessSession, shutdownSignal }: {
-  worlds: WorldService; sessions: SessionService; importWorld: ImportWorld; exportWorld: ExportWorld;
+  worlds: WorldService; sessions: SessionService; importWorld: ManualWorldImport; exportWorld: ExportWorld;
   worldUpdates: WorldUpdates; cache: RuntimeCache;
   deleteWorld: DeleteWorld; canAccessSession?: SessionAccessCheck; shutdownSignal?: AbortSignal;
 }): Hono {
@@ -62,7 +69,7 @@ export function createWorldRoutes({ worlds, sessions, importWorld, exportWorld, 
     const summaries = await worldUpdates.getSummaries([world]);
     cache.assertWorldRead(world.id, epoch);
     if (worlds.require(world.id).revision !== world.revision) throw new AppError('WORLD_REVISION_CONFLICT');
-    return { ...worldDetail(world), ...summaries[world.id] };
+    return { ...worldDetail(world), contentKey: worlds.contentKey(world.id), ...summaries[world.id] };
   }
   async function contentResponse(
     worldId: string, path: string, file: WorldContentDownload,
@@ -77,7 +84,7 @@ export function createWorldRoutes({ worlds, sessions, importWorld, exportWorld, 
       await file.body.cancel().catch(() => {});
       throw error;
     }
-    const identity = JSON.stringify([world.id, world.packageId,
+    const identity = JSON.stringify([world.id,
       world.version, world.revision, path, file.size]);
     const etag = '"' + createHash('sha256').update(identity).digest('hex') + '"';
     if (ifNoneMatch?.split(',').some(value => value.trim().replace(/^W\//, '') === etag || value.trim() === '*')) {
@@ -103,7 +110,11 @@ export function createWorldRoutes({ worlds, sessions, importWorld, exportWorld, 
     const page = worlds.listPage({ q, tag: tag || undefined, before, limit: numberQuery(c, 'limit') ?? 24 });
     const counts = sessions.countByWorldIds(page.items.map(world => world.id));
     const summaries = await worldUpdates.getSummaries(page.items);
-    const items = page.items.map(world => ({ ...world, ...summaries[world.id], sessionCount: counts[world.id] ?? 0 }));
+    const items = page.items.map(world => ({
+      id: world.id, name: world.name, publication: world.publication, cover: world.cover,
+      coverMosaicEnabled: world.coverMosaicEnabled, tags: world.tags, createdAt: world.createdAt, updatedAt: world.updatedAt,
+      contentKey: worlds.contentKey(world.id), ...summaries[world.id], sessionCount: counts[world.id] ?? 0,
+    }));
     const last = items.at(-1);
     return success(c, { items, hasMore: page.hasMore, nextCursor: page.hasMore && last ? encodeCursor(scope, { createdAt: last.createdAt, id: last.id }) : null });
   });
@@ -120,8 +131,18 @@ export function createWorldRoutes({ worlds, sessions, importWorld, exportWorld, 
     const extension = file.name.split('.').at(-1)?.toLowerCase();
     if (extension !== 'json' && extension !== 'zip') throw new AppError('INVALID_WORLD_ORIGINAL_FORMAT');
     if (file.size > worldImportLimits[extension]) throw new AppError('PAYLOAD_TOO_LARGE');
-    const world = await importWorld({ format: extension, bytes: new Uint8Array(await file.arrayBuffer()) });
-    return success(c, { item: await detail(world) }, 201);
+    const fields = Object.fromEntries([...body.entries()].filter(([key]) => key !== 'file'));
+    if (Object.keys(fields).some(key => body.getAll(key).length !== 1)) throw new AppError('INVALID_REQUEST');
+    const decision = Object.keys(fields).length ? importDecision.safeParse(fields) : undefined;
+    if (decision && !decision.success) throw new AppError('INVALID_REQUEST');
+    try {
+      const choice = decision?.data;
+      const world = await importWorld({ format: extension, bytes: new Uint8Array(await file.arrayBuffer()) }, choice);
+      return success(c, { item: await detail(world) }, choice?.action === 'replace' ? 200 : 201);
+    } catch (error) {
+      if (!(error instanceof WorldImportConfirmation)) throw error;
+      return c.json({ success: false, errorCode: error.code, errorMessage: ERRORS[error.code].message, data: error.conflict }, 409);
+    }
   });
   routes.get('/:id/export', async c => {
     const response = await fileResponse(await exportWorld(c.req.param('id'), c.req.raw.signal), c.req.method === 'HEAD', true);
@@ -145,6 +166,12 @@ export function createWorldRoutes({ worlds, sessions, importWorld, exportWorld, 
   routes.get('/:id/versions', async c => {
     c.header('Cache-Control', 'no-store');
     return success(c, { item: await worldUpdates.getVersions(c.req.param('id')) });
+  });
+  routes.get('/:id/session-count', c => {
+    const id = c.req.param('id');
+    if (!worlds.exists(id)) throw new AppError('WORLD_NOT_FOUND');
+    c.header('Cache-Control', 'no-store');
+    return success(c, { sessionCount: sessions.countByWorldIds([id])[id] });
   });
   routes.post('/:id/versions/refresh', async c => {
     return success(c, { item: await worldUpdates.refresh(c.req.param('id')) });
@@ -171,7 +198,9 @@ export function createWorldRoutes({ worlds, sessions, importWorld, exportWorld, 
     const authorizeSession = canAccessSession
       ? (sessionId: string) => requireSessionAccess(sessions, sessionId, c.req.raw, canAccessSession, shutdownSignal)
       : undefined;
-    if (!await deleteWorld(id, { deleteSessions: raw === 'true', authorizeSession })) throw new AppError('WORLD_NOT_FOUND');
+    const expectedSessionCount = numberQuery(c, 'expectedSessionCount');
+    if (expectedSessionCount !== undefined && expectedSessionCount < 0) throw new AppError('INVALID_REQUEST');
+    if (!await deleteWorld(id, { deleteSessions: raw === 'true', authorizeSession, expectedSessionCount })) throw new AppError('WORLD_NOT_FOUND');
     return success(c, { id });
   });
   return routes;

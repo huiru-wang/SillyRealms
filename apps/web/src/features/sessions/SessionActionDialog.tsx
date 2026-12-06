@@ -42,7 +42,7 @@ export function SessionActionDialog({action, onClose}: {action: SessionAction; o
       else await updateSession(session.id, {title: name});
       refreshSessions();
       onClose();
-      if (deleting && activeSession.current === session.id) navigate('/sessions', {replace: true});
+      if (deleting && activeSession.current === session.id) navigate('/worlds', {replace: true});
       notify({key: deleting ? 'sessions:sessionDeleted' : 'sessions:sessionRenamed'});
     } catch (error) {
       notify({error});

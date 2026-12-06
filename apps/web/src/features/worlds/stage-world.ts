@@ -1,5 +1,4 @@
-import { builtinResourceMedia } from '@sillyrealms/sdk/world-resources';
-import {defaultStage} from '@sillyrealms/ui-compiler/stage-package';
+import {defaultStage, worldNpmAsset} from '@sillyrealms/ui-compiler/stage-package';
 import { i18n } from '../../i18n/instance.ts';
 import type { CompiledComponents } from '../../../../../packages/sr-ui-compiler/src/index.js';
 import type { MessageRule } from '../../../../../packages/sr-sdk/src/story-types.js';
@@ -31,7 +30,7 @@ async function loadComponents(world: WorldDetail, signal?: AbortSignal) {
     import('../../../../../packages/sr-ui-compiler/src/index'),
   ]);
   signal?.throwIfAborted();
-  return compileWorldComponents(world, compileComponents, signal, false);
+  return compileWorldComponents(world, sources => compileComponents(sources, true), signal, false);
 }
 
 /** Fetch the current V2 domain object and keep each component's compilation failure local. */
@@ -63,6 +62,17 @@ export async function loadStageWorld(
   }
   const modules = await (dependencies.loadComponents ?? loadComponents)(world, signal);
   signal?.throwIfAborted();
+  const assetBaseUrl = worldAssetBaseUrl(dependencies.origin ?? globalThis.location?.origin, world.id);
+  if (modules.npmUsers?.length) {
+    try {
+      const response = await fetch(new URL(worldNpmAsset, assetBaseUrl!), {signal, cache:'no-store'});
+      if (!response.ok) throw Error('HTTP ' + response.status);
+      modules.npmBundle = await response.text();
+    } catch (error) {
+      signal?.throwIfAborted();
+      for (const id of modules.npmUsers) modules.errors[id] = '加载世界卡 npm 依赖失败：' + String(error);
+    }
+  }
   const rendering =
     world.messageRender && typeof world.messageRender === 'object'
       ? (world.messageRender as { rules?: unknown })
@@ -74,7 +84,7 @@ export async function loadStageWorld(
     main: world.stageComponent ?? null,
     rules,
     state: stateManifest(world.stateDefinition),
-    assetBaseUrl: worldAssetBaseUrl(dependencies.origin ?? globalThis.location?.origin, world.id),
+    assetBaseUrl,
   };
 }
 
@@ -114,7 +124,7 @@ export async function loadStageRender(
   const legacyImports = work.world.specVersion==='0.5' ? work.modules.imports : undefined;
   const modules = {
     code:{...work.modules.code,...plugins?.code}, errors:{...work.modules.errors,...plugins?.errors},
-    pluginOwners:plugins?.pluginOwners, instances:plugins?.instances,
+    npmBundle:work.modules.npmBundle, pluginOwners:plugins?.pluginOwners, instances:plugins?.instances,
     extensions:rescue ? [] : [
       ...(work.world.stageExtensions ?? []).map(entry => ({...entry, owner:'world',module:entry.component})),
       ...(plugins?.extensions ?? []).filter(item=>!legacyImports?.includes(item.module))
@@ -123,15 +133,13 @@ export async function loadStageRender(
   signal.throwIfAborted();
   return {
     sources: work,
-    key: JSON.stringify([work.world.id, work.world.publication.release.version, main, rescue]),
+    key: JSON.stringify([work.world.id, work.world.contentKey, work.world.publication.release.version, main, rescue]),
     render: {
       world: {
         ...worldInfo(work.world),
-        resources: (work.world.resources ?? []).map(group => {
-          const media = group.media ?? builtinResourceMedia(group.type);
-          if (!media) throw Error(i18n.t('worlds:invalidWorldResponse'));
-          return { type: group.type, media, items: group.items.map(({ id, asset }) => ({ id, asset })) };
-        }),
+        resources: (work.world.resources ?? []).map(group => ({
+          type: group.type, items: group.items.map(({ id, asset }) => ({ id, asset })),
+        })),
       },
       main, rescue, legacyImports,
       modules,

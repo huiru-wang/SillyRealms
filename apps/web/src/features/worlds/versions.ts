@@ -11,8 +11,8 @@ export function hasWorldUpdate(world:Pick<WorldVersionSummary,'currentVersion'|'
   return !!world.latestVersion&&releaseDirection(world.currentVersion,world.latestVersion)==='upgrade';
 }
 /** Installed content changes independently of management edits and update checks. */
-export function worldReleaseIdentity(world:Pick<WorldDetail,'id'|'publication'>):string {
-  return JSON.stringify([world.id,world.publication.release.version]);
+export function worldReleaseIdentity(world:Pick<WorldDetail,'id'|'publication'|'contentKey'>):string {
+  return JSON.stringify([world.id,world.contentKey,world.publication.release.version]);
 }
 export {publicationLink} from '@sillyrealms/sdk/publication-link';
 

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cp, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -56,16 +56,11 @@ export async function bundleRuntime({content, entry, target}) {
   const initialOutput = join(content, 'data/initial');
   const manifest = await json(join(initial, 'manifest.json'));
   await copy(join(initial, 'manifest.json'), join(initialOutput, 'manifest.json'));
-  for (const group of ['worlds', 'presets']) {
-    for (const { file } of manifest[group]) {
+  for (const group of ['worlds', 'presets', 'plugins']) {
+    for (const { file } of manifest[group] ?? []) {
       if (!file || /[/\\:\x00]/.test(file) || file === '..') throw Error('Invalid initial resource: ' + file);
       await copy(join(initial, group, file), join(initialOutput, group, file));
     }
-  }
-  for (const entry of manifest.plugins ?? []) {
-    const id = typeof entry === 'string' ? entry : entry.id;
-    if (!/^[a-z0-9][\w-]*\/[a-z0-9][\w-]*$/.test(id)) throw Error('Invalid plugin ID');
-    await cp(join(root, 'data/plugins', id), join(content, 'data/plugins', id), {recursive:true});
   }
   for (const id of manifest.interfaceThemes ?? []) {
     if (!/^[a-z][a-z0-9-]{0,63}$/.test(id)) throw Error('Invalid basic theme ID');

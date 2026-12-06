@@ -4,28 +4,28 @@ import { resourceError, type InitialWorld } from '../infrastructure/initial-data
 import type { PresetService } from '../modules/presets/service.js';
 import type { SettingsService } from '../modules/settings/service.js';
 import type { WorldService } from '../modules/worlds/service.js';
-import type { createImportWorld } from './import-world.js';
+import type { createInstallInitialWorld } from './import-world.js';
 
 type Dependencies = {
   presets: Pick<PresetService, 'ensureBuiltins' | 'defaultReplyAssistId'>;
   settings: Pick<SettingsService, 'ensure'>;
-  worlds: Pick<WorldService, 'exists'>;
+  worlds: Pick<WorldService, 'exists' | 'importCandidates'>;
   initializePlugins?: () => Promise<void>;
   initialWorlds: readonly InitialWorld[];
-  importWorld: ReturnType<typeof createImportWorld>;
+  installWorld: ReturnType<typeof createInstallInitialWorld>;
   transaction: TransactionRunner;
 };
 
-export function createInitialize({ presets, settings, worlds, initializePlugins, initialWorlds, importWorld, transaction }: Dependencies) {
+export function createInitialize({ presets, settings, worlds, initializePlugins, initialWorlds, installWorld, transaction }: Dependencies) {
   return async () => {
     await initializePlugins?.();
     const defaults = transaction(() => settings.ensure({
       locale: DEFAULT_LOCALE, defaultPresetId: presets.ensureBuiltins(), defaultReplyAssistPresetId: presets.defaultReplyAssistId, defaultApiModelConfigId: null,
     }));
-    for (const { id, file, readBytes } of initialWorlds) {
-      if (worlds.exists(id)) continue;
+    for (const { id, name, file, readBytes } of initialWorlds) {
+      if (name ? worlds.importCandidates(id, name).length : worlds.exists(id)) continue;
       try {
-        await importWorld({ format: 'zip', bytes: await readBytes() }, id);
+        await installWorld({ format: 'zip', bytes: await readBytes() }, id, name);
       } catch (error) {
         throw resourceError('worlds/' + file + ' (' + id + ', data path worlds/' + id + ')', error);
       }

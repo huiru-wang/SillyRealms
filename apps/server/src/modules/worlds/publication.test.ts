@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { parseCard } from './parser.js';
+import { parseCard, parseCardBytes } from './parser.js';
 import { validateWorldPublication } from './service.js';
 import { worldCardFixture } from './test-fixtures.js';
 
 const publication = () => ({
-  package_id: '8da0e392-2ea6-4ac1-a93a-b94abf6828a1',
   authors: [{ name: '雾灯', url: 'https://creator.example.org/' }],
   release: { version: '1.10.0', published_at: '2026-11-10T12:00:00+08:00', notes: '港口夜巡' },
   update_url: 'https://cdn.example.org/fog/releases.json',
@@ -24,6 +23,16 @@ describe('world publication protocol', () => {
     expect(offline.data.extensions).toEqual(data.extensions);
   });
 
+  it('requires a path-safe data.id and upgrades only unambiguous legacy files on read', () => {
+    const card = worldCardFixture(), {id, ...data} = card.data;
+    expect(() => parseCard({...card, data})).toThrow('id');
+    expect(() => parseCard({...card, data:{...data,id:'../another'}})).toThrow('id');
+    const legacy = {...data, publication:{...data.publication,package_id:id}};
+    const read = (value: unknown) => parseCardBytes(Buffer.from(JSON.stringify({...card,data:value})));
+    expect(read(legacy)).toEqual(card);
+    expect(() => read({...legacy,id:'another'})).toThrow('publication');
+  });
+
   it.each(['1.2', 'v1.2.0', '01.2.0', '1.2.0-beta', '1.2.0+build', '9007199254740992.0.0'])('rejects unstable or unsafe release version %s', version => {
     const value = publication();
     value.release.version = version;
@@ -33,7 +42,7 @@ describe('world publication protocol', () => {
   it('rejects invalid identities, unsafe links, unknown keys and dates without timezone', () => {
     const value = publication();
     for (const invalid of [
-      { ...value, package_id: value.package_id.toUpperCase() },
+      { ...value, package_id: 'removed-field' },
       { ...value, authors: [] },
       { ...value, authors: [{ name: '   ' }] },
       { ...value, authors: [{ name: 'A', url: 'javascript:alert(1)' }] },

@@ -1,12 +1,12 @@
 import {randomId} from '../random-id.ts';
 
-export type VoiceEvent = {phase:'result';text:string} | {phase:'level';level:number} |
-  {phase:'end'} | {phase:'error';code:'voicePermission'|'voiceUnavailable'|'voiceFailed'};
+export type VoiceEvent = {phase:'result';text:string;confirmedText?:string} | {phase:'level';level:number} |
+  {phase:'end'|'cancelled'} | {phase:'error';code:'voicePermission'|'voiceUnavailable'|'voiceFailed'};
 export type Dictation = {stop():void; cancel():void};
 type Emit = (event:VoiceEvent) => void;
 type SystemRecognition = {
   lang:string; interimResults:boolean; continuous:boolean;
-  onresult: ((e:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void) | null;
+  onresult: ((e:{results:ArrayLike<ArrayLike<{transcript:string}> & {isFinal:boolean}>})=>void) | null;
   onerror: ((e:{error:string})=>void) | null;
   onend: (()=>void) | null; onsoundstart:(()=>void)|null; onsoundend:(()=>void)|null;
   start():void; stop():void; abort():void;
@@ -46,12 +46,17 @@ export function startDictation(language:string, emit:Emit): Dictation {
   rec.lang = lang;
   rec.continuous = true;
   rec.interimResults = true;
-  rec.onresult = e => emit({phase:'result',text:Array.from(e.results, item=>item[0]?.transcript ?? '').join('')});
+  rec.onresult = e => {
+    const results = Array.from(e.results);
+    const transcript = (item: typeof results[number]) => item[0]?.transcript ?? '';
+    emit({phase:'result', text:results.map(transcript).join(''),
+      confirmedText:results.filter(item => item.isFinal).map(transcript).join('')});
+  };
   rec.onsoundstart = () => emit({phase:'level',level:0.75});
   rec.onsoundend = () => emit({phase:'level',level:0});
   rec.onend = () => emit({phase:'end'});
   rec.onerror = ({error}) => {
-    if (error === 'aborted' || error === 'no-speech') emit({phase:'end'});
+    if (error === 'aborted' || error === 'no-speech') emit({phase:'cancelled'});
     else emit({phase:'error',code:error === 'not-allowed' || error === 'service-not-allowed' ? 'voicePermission' :
       error === 'language-not-supported' ? 'voiceUnavailable' : 'voiceFailed'});
   };

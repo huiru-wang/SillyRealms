@@ -7,7 +7,7 @@ const record = (version = '1.0.0') => ({
   version, published_at: '2026-11-26T10:00:00+08:00', notes: '修复', spec_version: '0.5',
   artifact: { format: 'zip', url: 'https://cdn.example/card.zip', sha256: 'a'.repeat(64), size_bytes: 123 },
 });
-const index = () => ({ schema_version: 1, package_id: id, versions: [record()] });
+const index = () => ({ schema_version: 1, id: id, versions: [record()] });
 
 describe('world release protocol', () => {
   it('compares stable numeric tuples consistently, without coercing unsupported versions', () => {
@@ -28,7 +28,7 @@ describe('world release protocol', () => {
 
   it('rejects malformed fields, duplicate releases, incompatible schemas and noncanonical identities', () => {
     const invalid: unknown[] = [
-      {}, { ...index(), schema_version: 2 }, { ...index(), package_id: id.toUpperCase() },
+      {}, { ...index(), schema_version: 2 }, { ...index(), id: id.toUpperCase() },
       { ...index(), versions: [record(), record()] },
       ...['1.0', '1.0.0-rc.1'].map(version => ({ ...index(), versions: [record(version)] })),
       { ...index(), versions: [{ ...record(), published_at: '2026-11-26' }] },

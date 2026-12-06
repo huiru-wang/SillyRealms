@@ -10,7 +10,7 @@ import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { AppError } from '../../errors.js';
 
-export const DATABASE_VERSION = 31;
+export const DATABASE_VERSION = 32;
 export const DATABASE_APPLICATION_ID = 0x53525632; // SRV2; distinct from the old Server database.
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 export type JsonObject = { [key: string]: JsonValue };
@@ -27,7 +27,9 @@ const schemaV29 = schemaV26 + PLUGIN_TABLES;
 const workspaceSchema = schemaV26.replace("CHECK(spec_version = '0.5')", "CHECK(spec_version IN ('0.5','0.6'))")
   .replace('stage_component             TEXT,', "stage_component             TEXT,\n    stage_extensions_json TEXT CHECK(stage_extensions_json IS NULL OR (json_valid(stage_extensions_json) AND json_type(stage_extensions_json) = 'array')),");
 export const schemaV30 = workspaceSchema + PLUGIN_TABLES;
-const currentSchema = workspaceSchema + PLUGIN_CONFIG_TABLES + PLUGIN_RUNTIME_TABLES;
+export const schemaV31 = workspaceSchema + PLUGIN_CONFIG_TABLES + PLUGIN_RUNTIME_TABLES;
+const addUpdateSource = 'ALTER TABLE worlds ADD COLUMN update_source_id TEXT;';
+const currentSchema = schemaV31 + addUpdateSource;
 const expectedSchema = expectedObjects(currentSchema);
 const normalizeSql = (sql: string) => sql.replace(/"worlds"/g, 'worlds').replace(/\s+/g, ' ').trim().toLowerCase();
 
@@ -64,7 +66,7 @@ export function openDatabase(path: string): DatabaseSync {
   try {
     db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON');
     const initial = inspectDatabase(db);
-    if (isEmpty(initial) || [25, 26, 27, 28, 29, 30].includes(initial.version)) {
+    if (isEmpty(initial) || [25, 26, 27, 28, 29, 30, 31].includes(initial.version)) {
       db.exec('PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE');
       try {
         const current = inspectDatabase(db);
@@ -85,16 +87,25 @@ export function openDatabase(path: string): DatabaseSync {
           assertCompatible(current, 29, expectedObjects(schemaV29));
         } else if (current.version === 30) {
           assertCompatible(current, 30, expectedObjects(schemaV30));
+        } else if (current.version === 31) {
+          assertCompatible(current, 31, expectedObjects(schemaV31));
         } else {
           assertCompatible(current);
         }
         if ([25, 26, 27].includes(current.version)) migrateV27(db);
         if (!isEmpty(current) && current.version < 30) {
-          migrateV29(db, expectedSchema.get('worlds')!);
+          migrateV29(db, expectedObjects(schemaV31).get('worlds')!);
         }
         if (!isEmpty(current) && current.version < 31) {
           db.exec('DROP TABLE plugin_hook_audit; DROP TABLE plugin_run_data;');
           db.exec(PLUGIN_RUNTIME_TABLES);
+        }
+        if (!isEmpty(current) && current.version < 32) {
+          db.exec(addUpdateSource);
+          db.exec(`UPDATE worlds SET update_source_id = CASE WHEN json_extract(publication_json,'$.update_url') IS NOT NULL
+            THEN nullif(json_extract(publication_json,'$.package_id'), id) END,
+            publication_json = json_remove(publication_json,'$.package_id')
+            WHERE json_type(publication_json,'$.package_id') IS NOT NULL`);
         }
         db.exec('PRAGMA user_version=' + DATABASE_VERSION);
         assertCompatible(inspectDatabase(db));

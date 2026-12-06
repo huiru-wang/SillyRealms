@@ -8,13 +8,24 @@ import type { PreparedStatePatch, StateUpdate } from './types.js';
 
 const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-export function parseStatePath(path: string, scope: StateScope): string[] {
+export function parseStatePath(path: string, scope: StateScope) {
   if (typeof path !== 'string') throw new StateValidationError('INVALID_STATE_PATH', scope);
   const parts = statePathParts(path);
   if (!parts) {
     throw new StateValidationError('INVALID_STATE_PATH', scope, path);
   }
   return parts;
+}
+
+export function readSnapshotPath(value: JsonValue, parts: readonly (string | number)[],
+  invalidContainer: () => never): JsonValue | undefined {
+  for (const part of parts) {
+    if (value === null || typeof value !== 'object') return undefined;
+    if (Array.isArray(value) !== (typeof part === 'number')) invalidContainer();
+    if (!Object.hasOwn(value, part)) return undefined;
+    value = (value as JsonObject)[part]!;
+  }
+  return value;
 }
 
 /** Read only the selected definition; unrelated roots never gate a field write. */
@@ -34,7 +45,7 @@ export function prepareStatePatch(
   snapshot: JsonObject, state: JsonValue | null, scope: StateScope, update: StateUpdate,
   options: { requireExisting?: boolean } = {},
 ): PreparedStatePatch<JsonObject> {
-  const [root, ...nested] = parseStatePath(update.path, scope) as [string, ...string[]];
+  const [root, ...nested] = parseStatePath(update.path, scope);
   const unchanged = { snapshot, changed: false };
   const missing = (): PreparedStatePatch<JsonObject> => {
     if (options.requireExisting) throw new StateValidationError('STATE_NOT_FOUND', scope, update.path);
@@ -42,13 +53,10 @@ export function prepareStatePatch(
   };
   if (!Object.hasOwn(snapshot, root)) return missing();
 
-  let current: unknown = snapshot[root];
-  for (const part of nested) {
-    // Runtime paths address object properties; arrays are replaced as complete values.
-    if (Array.isArray(current)) throw new StateValidationError('INVALID_STATE_PATH', scope, update.path);
-    if (!isObject(current) || !Object.hasOwn(current, part)) return missing();
-    current = current[part];
-  }
+  const current = readSnapshotPath(snapshot[root]!, nested, () => {
+    throw new StateValidationError('INVALID_STATE_PATH', scope, update.path);
+  });
+  if (current === undefined) return missing();
 
   const definition = definitionFor(state, scope, root);
   if (definition === undefined) return missing();

@@ -6,9 +6,9 @@ export class PluginRepository {
   constructor(private db: DatabaseSync) {}
   installation(id: string) {
     const row = this.db.prepare(
-      "SELECT enabled, version, json_extract(settings_json,'$.installRevision') AS revision, json_extract(settings_json,'$.installedHookPending') AS pending FROM plugins WHERE id=?",
+      "SELECT enabled, version, json_extract(settings_json,'$.installRevision') AS revision, json_extract(settings_json,'$.installedHookPending') AS pending, json_extract(settings_json,'$.initialOfficial') AS official FROM plugins WHERE id=?",
     ).get(id);
-    return row && {version: String(row.version), revision: String(row.revision ?? ''), enabled: row.enabled === 1, pending: row.pending === 1};
+    return row && {version: String(row.version), revision: String(row.revision ?? ''), enabled: row.enabled === 1, pending: row.pending === 1, official: row.official === 1};
   }
   installedIds() {
     return this.db.prepare('SELECT id FROM plugins ORDER BY id').all().map(row => String(row.id));
@@ -17,18 +17,20 @@ export class PluginRepository {
     const official = source === 'official';
     return transaction(this.db, () => {
       this.db.prepare(
-        'INSERT INTO plugins(id,version,enabled,settings_json) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,enabled=max(plugins.enabled,?)',
-      ).run(id, version, Number(official || source === 'import'), '{"installedHookPending":true}', Number(official));
+        'INSERT INTO plugins(id,version,enabled,settings_json) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,enabled=max(plugins.enabled,?) WHERE plugins.version<>excluded.version OR plugins.enabled<?',
+      ).run(id, version, Number(official || source === 'import'), '{"installedHookPending":true}', Number(official), Number(official));
       return this.installation(id)!;
     });
   }
-  replaceInstallation(id: string, version: string, revision: string, writes: ReadonlyMap<string, unknown>) {
+  publishReplacement(id: string, version: string, revision: string, writes: ReadonlyMap<string, unknown>, registered: boolean, official: boolean) {
     transaction(this.db, () => {
-      this.db.prepare(`
-        UPDATE plugins SET version=?,
-          settings_json=json_set(json_remove(settings_json,'$.installedHookPending'),'$.installRevision',?)
+      if (registered) this.db.prepare(`
+        UPDATE plugins SET version=?,enabled=max(enabled,?),
+          settings_json=json_set(json_remove(settings_json,'$.installedHookPending'),'$.installRevision',?,'$.initialOfficial',?)
         WHERE id=?
-      `).run(version, revision, id);
+      `).run(version, Number(official), revision, Number(official), id);
+      else this.db.prepare("INSERT INTO plugins(id,version,enabled,settings_json) VALUES(?,?,1,json_object('installRevision',?,'initialOfficial',?))")
+        .run(id, version, revision, Number(official));
       for (const [key, value] of writes) this.set(id, key, value);
     });
   }

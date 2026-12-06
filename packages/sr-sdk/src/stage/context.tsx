@@ -102,6 +102,8 @@ export function useSRState(path: string, target: Target = { scope: 'run' }) {
         (!e.data.path ||
           e.data.path === path ||
           path.startsWith(e.data.path + '.') ||
+          path.startsWith(e.data.path + '[') ||
+          e.data.path.startsWith(path + '[') ||
           e.data.path.startsWith(path + '.'))
       )
         void refresh();

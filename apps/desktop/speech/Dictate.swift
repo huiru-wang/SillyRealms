@@ -68,7 +68,8 @@ final class Dictation {
         task = recognizer.recognitionTask(with: request) { result, error in
             DispatchQueue.main.async {
                 if let result = result {
-                    self.emit(["phase":"result", "text":result.bestTranscription.formattedString])
+                    let text = result.bestTranscription.formattedString
+                    self.emit(["phase":"result", "text":text, "confirmedText":result.isFinal ? text : ""])
                     if result.isFinal { exit(0) }
                 }
                 if error != nil { if self.stopping { exit(0) }; self.fail("voiceFailed") }

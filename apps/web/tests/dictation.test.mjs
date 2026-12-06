@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {voiceDraft} from '../src/frame/voice-draft.ts';
+import {VoicePress, holdToSendMs} from '../src/stage-host/push-to-talk.ts';
 import {startDictation} from '../src/stage-host/dictation.ts';
 
 test('speech revisions replace only the captured selection, and never overwrite a newer draft', () => {
@@ -18,11 +19,12 @@ test('speech revisions replace only the captured selection, and never overwrite 
 });
 
 test('Web Speech replaces interim results and flushes final words after stop', t => {
+  const result = (transcript,isFinal) => Object.assign([{transcript}],{isFinal});
   let receiver;
   class BrowserSpeech {
     constructor(){receiver=this;}
     start(){}
-    stop(){this.onresult({results:[[{transcript:'hello'}],[{transcript:' world'}]]});this.onend();}
+    stop(){this.onresult({results:[result('hello',true),result(' world',true)]});this.onend();}
     abort(){}
   }
   globalThis.window = {webkitSpeechRecognition:BrowserSpeech,isSecureContext:true};
@@ -31,9 +33,15 @@ test('Web Speech replaces interim results and flushes final words after stop', t
   const recording = startDictation('en',event=>events.push(event));
   assert.equal(receiver.lang,'en-US');
   assert.equal(receiver.interimResults,true);
-  receiver.onresult({results:[[{transcript:'he'}]]});
+  receiver.onresult({results:[result('he',false)]});
+  receiver.onresult({results:[result('hello',true),result(' wo',false)]});
   recording.stop();
-  assert.deepEqual(events,[{phase:'result',text:'he'},{phase:'result',text:'hello world'},{phase:'end'}]);
+  assert.deepEqual(events,[
+    {phase:'result',text:'he',confirmedText:''},
+    {phase:'result',text:'hello wo',confirmedText:'hello'},
+    {phase:'result',text:'hello world',confirmedText:'hello world'},
+    {phase:'end'},
+  ]);
   recording.cancel();
   assert.equal(receiver.onresult,null);
 });
@@ -61,4 +69,42 @@ test('insecure origins and browsers without a recognizer report a usable error',
   assert.throws(()=>startDictation('en',()=>{}),/voiceSecure/);
   window.isSecureContext=true;
   assert.throws(()=>startDictation('en',()=>{}),/voiceUnavailable/);
+});
+
+test('a short first press remains manual however late recognition finishes', () => {
+  const press = new VoicePress(3,100);
+  assert.equal(press.release(3,100 + holdToSendMs - 1),'wait');
+  press.confirmedText = '保留草稿';
+  assert.equal(press.end(),'finish');
+  assert.equal(press.textToSend,undefined);
+});
+
+test('a long press waits for its own release and the final recognition event, in either order', () => {
+  const early = new VoicePress('space',0);
+  early.confirmedText = '一';
+  assert.equal(early.end(),'wait');
+  assert.equal(early.release(2,2500),'wait');
+  assert.equal(early.textToSend,undefined);
+  assert.equal(early.release('space',2000),'finish');
+  assert.equal(early.textToSend,'一');
+
+  const late = new VoicePress(1,10);
+  assert.equal(late.release(1,2011),'stop');
+  assert.equal(late.release(1,2012),'wait');
+  assert.equal(late.textToSend,undefined);
+  late.confirmedText = '一二';
+  assert.equal(late.end(),'finish');
+  assert.equal(late.textToSend,'一二');
+});
+
+test('unconfirmed speech and click-only activation cannot send an existing draft', () => {
+  const held = new VoicePress(8,0);
+  held.release(8,5000);
+  held.confirmedText = '   ';
+  held.end();
+  assert.equal(held.textToSend,undefined);
+  const click = new VoicePress(null,0);
+  click.confirmedText = '有结果';
+  assert.equal(click.end(),'finish');
+  assert.equal(click.textToSend,undefined);
 });

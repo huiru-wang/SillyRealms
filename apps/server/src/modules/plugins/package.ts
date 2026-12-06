@@ -9,14 +9,14 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { parse } from 'acorn';
 import { z } from 'zod';
+import { pluginId, pluginVersion } from '../../lib/plugin-identity.js';
 
-export const pluginId = z.string().regex(/^[a-z0-9][a-z0-9_-]*\/[a-z0-9][a-z0-9_-]*$/);
 const pathSchema = z.string().regex(/^(?:[\w-]+\/)*[\w.-]+$/);
 const legacyManifest = z
   .object({
     specVersion: z.literal(1),
     id: pluginId,
-    version: z.string().regex(/^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/),
+    version: pluginVersion,
     name: z.string().min(1),
     author: z.string().optional(),
     homepage: z.url().optional(),
