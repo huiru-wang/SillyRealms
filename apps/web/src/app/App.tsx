@@ -5,6 +5,7 @@ import {Navigate,Route,Routes} from 'react-router-dom';
 import {WorldLibraryPage} from '../features/worlds/WorldLibraryPage';
 import {WorldDetailPage} from '../features/worlds/WorldDetailPage';
 import {AppShell} from './AppShell';
+import {PluginsPage} from '../features/plugins/PluginsPage';
 import {ModelsPage} from '../features/models/ModelsPage';
 import {SettingsPage} from '../features/settings/SettingsPage';
 
@@ -30,6 +31,7 @@ export default function App(){
       <Route path="/presets/:presetId?" element={<PresetLibraryPage/>}/>
       <Route path="/models/:modelId?" element={<ModelsPage/>}/>
       <Route path="/providers" element={<Navigate to="/models" replace/>}/>
+      <Route path="/plugins/:publisher?/:name?" element={<PluginsPage/>}/>
       <Route path="/settings" element={<SettingsPage/>}/>
       <Route path="*" element={<Navigate to="/presets" replace/>}/>
     </Route>

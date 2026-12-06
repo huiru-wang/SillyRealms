@@ -73,7 +73,8 @@ test(
     try {
       await usecases.initialize();
       const worldId = 'sr-world-xiaofanguan';
-      assert.equal(services.worlds.require(worldId).stageComponent, 'InnStage');
+      assert.equal(services.worlds.require(worldId).stageComponent, null);
+      assert.deepEqual(services.worlds.require(worldId).stageExtensions?.map(item=>item.slot), ['header','sidebar']);
       services.presets.create({ ...narrativePreset(), id: 'test-preset' });
       const ref = services.credentials.referenceFor('test-model');
       await services.credentials.set(ref, 'test-only');
@@ -94,9 +95,11 @@ test(
         assert.equal(result.success, true, JSON.stringify(result));
         return result.data;
       }
-      const stage = await request('v1/components/sillyrealms/stage-components');
-      assert.deepEqual(stage.items.map(item => item.id).sort(),
-        ['ReadingPane', 'Stage', 'WorldStory']);
+      const detail = await request('v1/worlds/'+worldId);
+      assert.deepEqual(detail.item.stageExtensions.map(entry=>[entry.slot,entry.component]),
+        [['header','InnHeader'],['sidebar','InnLedger']]);
+      const catalog = await request('v1/plugins/stage-components');
+      assert.ok(Array.isArray(catalog.plugins));
       const { item, opening } = await request('v1/sessions', {
         method: 'POST',
         body: JSON.stringify({

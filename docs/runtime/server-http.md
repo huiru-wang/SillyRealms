@@ -8,7 +8,7 @@ HTTP适配器位于 `apps/server/src/routes/`，可调用业务模块Service或�
 
 Service 公共输入输出采用显式驼峰领域类型，存储行到领域对象的转换位于 Service，存储行及列名留在模块内部。HTTP 使用 V2 管理接口契约；跨模块展示字段由 route 调属主 Service 组合，不放回 Repository JOIN 或相互依赖的 Service 展示逻辑。作者 JSON、状态键及文档协议里的键不做递归改名。
 
-业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=26`。结构匹配的 v25 自动升级。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 和 sr-default-reply-assist-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
+业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=28`。结构匹配的 v25、v26 或 v27 自动升级。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 和 sr-default-reply-assist-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
 
 ## 普通 JSON 响应
 
@@ -94,7 +94,7 @@ Service 公共输入输出采用显式驼峰领域类型，存储行到领域对
 
 预设详情返回 `{id,revision,type,name,description,apiModelConfigId,config,createdAt,updatedAt}`；列表返回含 apiModelConfigName 的摘要，不读取每个预设的配置正文。类型支持 `narrative` 与 `reply_assist`，创建后固定。列表和默认模板的 type 查询参数默认 narrative。两类预设的本机模型绑定均可空。config 为 `{schemaVersion:5,nodes,contextStrategy,modelParameters}`。CRUD 不再接受 config_json/context_strategy/model_parameters 顶层字段。
 
-modelParameters 包含可选有限数值 temperature（0–2）、topP（0–1）、frequencyPenalty 与 presencePenalty（各 −2–2），以及 thinkingEnabled 开关及可选 thinkingLevel（minimal、low、medium、high、xhigh、max）。思考深度不指定时保留默认行为；关闭思考或模型不支持思考时不传思考参数。模型支持思考但不支持所选深度时，仅忽略该深度选择并沿用既有默认深度，保持思考开关语义。便携文件及 SQLite JSON 使用相同的 modelParameters 字段。
+modelParameters 包含可选有限数值 temperature（0–2）、topP（0–1）、frequencyPenalty 与 presencePenalty（各 −2–2），以及 thinkingEnabled 开关及可选 thinkingLevel（minimal、low、medium、high、xhigh、max）。预设保存原始选择。开启思考且未指定深度时沿用默认行为。显式指定的深度在请求时按所用模型的支持档位解析：支持时原样使用，否则优先向上选取第一个可用档位，没有更高档时向下选择。关闭思考或模型不支持思考时，SR 省略传给 Pi 的 reasoning 选项。便携文件及 SQLite JSON 使用相同的 modelParameters 字段。
 
 采样区间包含端点。省略键表示使用模型默认，显式 0 是有效值。保存完整 config 时移除对应键即可恢复默认。
 
@@ -463,7 +463,7 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 
 ## 已安装的舞台组件
 
-`GET /api/v1/components/sillyrealms/stage-components` 返回 `{items: [{id, component}]}`。每项包含发布的组件名与 TSX 源码。Web 按组件包名解析导入，复用世界组件编译器及 iframe 执行环境。
+`GET /api/v1/plugins/stage-components` 返回启用插件的组件源码、来源实例及有序舞台扩展，供会话 Host 编译并装配。官方阅读器随 SDK 分发。
 
 ## 会话上下文激活
 
@@ -485,3 +485,11 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 `POST /api/v1/themes/import` 接收 multipart 字段 `file`，支持单个 ZIP 或旧配色 JSON。ZIP 上限 400 KiB，清单上限 8 KiB，界面 CSS 上限 128 KiB，可选的同目录 `reading.css` 上限 256 KiB。旧 JSON 上限 64 KiB。主题通过界面契约校验后安装到主题目录，配套 CSS 使用独立阅读样式的校验规则，保存为 `styles/markdown/theme-<id>.css`。同名同内容的阅读样式可复用，内容冲突返回 409，导入失败保留原有条目。成功返回 `data.id` 和最新主题列表 `data.items`，包内含阅读样式时同时返回 `data.readingStyle`（id、name、version、source）供客户端立即应用。保留 ID 或重复 ID 返回 409。单包同时声明亮色与暗色或文件无效时返回 400。包结构与示例见[界面主题契约](../design/UI-SPEC.md#主题包)。
 
 管理端通过 `DELETE /api/v1/themes/:id` 按主题 ID 删除导入的 ZIP 主题目录或旧配色 JSON，返回 `data.id`。内置主题返回 400，找不到主题返回 404，重复 ID 或主题目录内还有其他文件时返回 409。
+
+## 插件管理
+
+`POST /api/v1/plugins/install` 接收 multipart 文件字段 `file`（插件 ZIP）。首次安装和初始化完成后返回 201 和 `data.item`。同 ID 普通插件返回 409 `PLUGIN_OVERWRITE_CONFIRMATION`，其 `data` 包含 `id`、`name`、`currentVersion`、`incomingVersion`、`pending` 和 `token`。用户核对两个版本并确认后，以同一文件和 multipart 文本字段 `confirmation=token` 重传。覆盖成功返回 200 和 `data.item`。文件、安装代次改变或服务重启后须重新确认。插件仍参与活动 Run 时返回 409 `PLUGIN_IN_USE`。发行保留 ID 或安装并发冲突返回 409 `PLUGIN_INSTALL_CONFLICT`。无效包或初始化失败返回 422，待完成安装可显式重试或重新导入。
+
+`POST /api/v1/plugins/:publisher/:name/run-data/query` 接受 `{sessionId, runId}`。服务端验证会话访问权、插件启用状态、插件清单的舞台组件导出以及 Run 归属。所有世界均可引用已启用插件的公开组件。成功信封的 data 为 `{runId, dataVersion, data}` 或 null。无权访问的会话和跨会话 Run 返回 404；插件已停用或未导出舞台组件时返回 409 `PLUGIN_RUN_DATA_UNAVAILABLE`。
+
+`GET /api/v1/plugins` 列出当前登记的插件。每个成功加载的条目保留默认 name、description，有 locales 声明时同时返回按语言索引的 translations。首次目录读取按需加载并缓存翻译，客户端切换语言时逐字段回退。插件级路径前缀为 `/api/v1/plugins/:publisher/:name`。PATCH /enabled 和 PATCH /audit 接受 `{"enabled":true|false}`，DELETE /audit 清除该插件的执行日志，POST /retry 显式重试安装未完成或加载失败的已登记插件。GET /setting 读取设置组件源码，GET /kv?key= 和 PUT /kv 供绑定插件身份的设置页宿主使用。实时业务事件通过既有会话 SSE 投递。见[服务端插件契约](server-plugins.md)。

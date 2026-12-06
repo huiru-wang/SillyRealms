@@ -43,6 +43,15 @@ const base = '/api/v1/presets';
 const webPreset = narrativePreset;
 
 describe('preset HTTP operations', () => {
+  it('rejects retired plugin nodes on preset creation and portable import', async () => {
+    const preset = webPreset();
+    const node = {kind:'plugin',id:'plugin:demo/tools/actions',name:'Actions',role:'system',enabled:true,prompt:'text'};
+    const config = {...preset.config, nodes:[...preset.config.nodes, node]};
+    await expectFailure(await app.request(base, write('POST', {...preset,config})), 400, 'INVALID_REQUEST');
+    const {type, name, description} = preset;
+    await expectFailure(await app.request(base+'/import',write('POST',{type,name,description,config})), 400, 'INVALID_REQUEST');
+  });
+
   it('reports the actual settings, world and session references that block deletion', async () => {
     const preset = services.presets.create(webPreset());
     services.settings.update({ defaultPresetId: preset.id });

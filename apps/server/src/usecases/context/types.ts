@@ -31,6 +31,7 @@ export type SummaryModelResult = SummaryOutcome;
 export type ContextDependencies = Omit<ContextSources, 'sessions'> & {
   sessions: Pick<SessionService, 'require' | 'getContextAttempt' | 'getContextHistory' | 'publishContext'>;
   modelClient: Pick<ModelClient, 'resolve' | 'assertMessageOrder'>;
+  afterRender?: (nodes: import('./stages/render/index.js').RenderedContext['nodes'],input: {messageId:string;text:string} | null) => Promise<void>;
   summarize: (request: SummaryModelRequest) => Promise<SummaryModelResult>;
 };
 export type ContextModelRequest = Omit<CompiledNarrativeContext, 'diagnostics' | 'activation'> & {
@@ -45,6 +46,6 @@ export type ContextFailure = {
 export type SummaryReceipt = { entryId: string; metrics: RequestMetrics | null };
 type ContextReceipt = { parentEntryId: string | null; summary?: SummaryReceipt };
 export type PreparedContext = ContextReceipt & (
-  | { ok: true; request: ContextModelRequest; diagnostics: ContextDiagnostics; activation: ContextActivation }
+  | { ok: true; writableRunRoots: readonly string[]; request: ContextModelRequest; diagnostics: ContextDiagnostics; activation: ContextActivation }
   | { ok: false; failure: ContextFailure }
 );

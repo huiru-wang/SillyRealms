@@ -115,6 +115,7 @@ test('independent light and dark themes restore by ID and scope and clear their 
    const css=base.css+`
      [data-model-list] .sr-workspace-item{border-color:var(--stroke)}
      [data-preset-list] .sr-workspace-item[aria-current="page"]{border-color:var(--accent)}
+     [data-plugin-list] .sr-workspace-item[aria-current="page"]{border-color:var(--accent)}
      .sr-composer{border-color:var(--stroke)}`;
    return {file,theme:{manifest:{...base.manifest,id:file},css}};
  });
@@ -155,6 +156,7 @@ test('independent light and dark themes restore by ID and scope and clear their 
    assert.equal(host.colors.get('--canvas'),definition.colors.canvas);
    assert.match(host.sheet(),/\[data-model-list\] \.sr-workspace-item\{/);
    assert.match(host.sheet(),/\[data-preset-list\] \.sr-workspace-item\[aria-current="page"\]/);
+   assert.ok(host.sheet().includes('[data-plugin-list] .sr-workspace-item[aria-current="page"]'));
    const appearance=readAppearance();
    globalThis.document=frame.doc;
    assert.equal(applyAppearance(appearance),true);

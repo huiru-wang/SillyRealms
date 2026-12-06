@@ -36,12 +36,15 @@
 
 - 打开会话时，叙事和帮答的失败终态、用户会话命令的拒绝由 Web 宿主通过 useNotify 提示。订阅复用当前 SessionChannel，按执行身份去重，主动取消静默。
 - 会话顶栏的「上下文激活」位于用量左侧。首次读取、重连、世界更新及 session.context_activation.updated 均校准专用 GET。此事件仅供平台，Stage 转发时过滤。面板锚定入口，支持鼠标悬停、触屏点击及键盘激活。两组默认展开，可独立折叠和滚动。
+- 三种隔离页面通过 frame/isolated-frame-channel 在子文档就绪时主动提供专用端口。宿主先监听再设置 src，只接受符合窗口、来源、用途和 nonce 的首次连接。首个 load 只记录文档加载；导航和重试撤销旧连接。
 - 会话舞台和世界组件预览共用 Loading 与首屏就绪检查。首批 SDK 读取、消息替换及首屏资源结算后才通过当前端口报告 mounted。后续刷新沿已展示的 frame 更新。
 - 会话 Host 负责端口生命周期、绑定命令代理、原生 SSE 转发及外观。frame 管理草稿、悬浮的平台 Composer 和作者按钮，通过 CSS 长度 `--sr-composer-inset` 提供实时底部遮挡高度。作品将 WorldStory 挂在同一阅读滚动区。阅读区在全部内容之后留出尾距，状态栏独立滚动并保留自己的余量。阅读器和作者组件使用公开 SDK，按执行身份归并临时与持久内容。
-- 默认根从组件目录的 sillyrealms/stage-components/Stage 加载。包限定导入与卡内相对导入保持命名空间隔离，运行权限相同。预览仅开放显式 global 读取。详见 [运行契约](../../docs/runtime/web-runtime.md) 与 [作者 SDK](../../docs/sdk/README.md)。
+- 默认根使用 SDK 的 SR.WorldStory。StageFrame 挂载舞台扩展与平台输入框，WorldStory 管理正文滚动及前后扩展。包限定导入与卡内相对导入保持命名空间隔离，运行权限相同。预览仅开放显式 global 读取。详见 [运行契约](../../docs/runtime/web-runtime.md) 与 [作者 SDK](../../docs/sdk/README.md)。
 
 - 世界、角色和开局的作者展示统一为 presentation（markdown.text / component.component）；角色正文仅为 prompt，介绍缺省不回退角色正文。开局缺省展示可使用公开 content，组件不替代首条会话消息。角色组件弹窗复用同一 FIFO 预览池与源码请求；Modal open=false 保留 portal/iframe DOM，但释放焦点、Escape/Tab 监听及 root inert，隐藏弹窗移除 dialog/aria-modal 并 inert；只有前台预览保持活跃。消息替换 markdown/html 载荷使用 text。
 
 - 角色组件弹窗键盘只沿已认证 preview MessagePort 传展示层 Escape/Tab 边界与首尾焦点，不增加 SDK 或状态权限；普通介绍/开局不启用。宿主校验当前角色弹窗、可见性、iframe 焦点及激活代次，隐藏、失焦和过期实例无权关闭或移动宿主焦点；关闭/淘汰释放监听。
 
 - 开局选角由两个创建入口共用候选解析。按开局 user_character_ids 排序，省略时使用世界可扮演角色。锁定的开局与角色组合失效时提示返回重选。
+
+- Plugin details display manifest descriptions as metadata. Mount ui.setting in an isolated, size-bounded area. The plugin owns its headings, layout and decoration, and may opt into SR CSS classes and theme variables on native elements. Keep host UI components outside its module registry. Plugin settings consume validated initial and live appearance through their bound frame port.

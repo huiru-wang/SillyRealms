@@ -5,6 +5,7 @@
 | 成员 | 返回 | 用途 |
 | --- | --- | --- |
 | `status` | `'unknown' \| 'idle' \| 'generating'` | 当前叙事会话的只读状态 |
+| `latestRunId` | `string \| null` | 当前会话最新逻辑轮次的 ID，随 SDK 确认的轮次变化更新 |
 | `runs.query(params?, options?)` | `Promise<RunPage>` | 以轮为单位向前分页 |
 | `runs.get(runId, options?)` | `Promise<Run>` | 读取本会话的一轮 |
 | `events.subscribe(types, listener)` | 取消订阅函数 | [接收原生会话事件](03-events.md) |
@@ -12,6 +13,8 @@
 | `setDraft(text)` | `Promise<SetDraftResult>` | 替换平台输入框当前草稿 |
 
 连接建立和重连时由 SDK 查询最近一轮校准状态，连接断开或等待校准时为 `unknown`。受理执行后为 `generating`，匹配的终态结算后回到 `idle`。作者只需读取 `status`。
+
+`latestRunId` 与 `status` 都是响应式字段。连接失效时 SDK 将 ID 清为 `null`；校准后取服务端按 `page_key` 排序的最新一轮，有开场轮也计入，没有轮次时仍为 `null`。运行期间由发送受理响应或 `run.created` 更新，重生成沿用同一 ID，完成或停止后仍可用该 ID 读取结果。读取历史页不会改变它。需要在同一轮重生成完成时刷新内容的组件应同时观察 `status` 和 `latestRunId`。
 
 ## 读取轮次
 
@@ -37,6 +40,14 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 }
 ```
 
+## 会话插件读取 Run 存档
+
+在会话舞台加载的插件组件中，`useSRPlugin().runData.getRecord(runId, options?)` 返回 `Promise<PluginRunRecord | null>`。其中 `PluginRunRecord` 为 `{ runId: string; dataVersion: number; data: Value }`。插件身份随模块来源绑定，同包私有组件使用相同绑定。Host 从当前舞台取得会话。可在 options.signal 传 AbortSignal，组件卸载后取消加载。
+
+例如在 React 组件顶层获取 `const { runData } = useSRPlugin()` 和 `const { status, latestRunId } = useSRSession()`，在 effect 中仅当 status 为 idle 且 latestRunId 非空时读取 `await runData.getRecord(latestRunId, { signal })`。指定 Run 内没有记录时返回 null；记录保存 JSON null 时返回带 data: null 的对象。历史组件可传入选中的 Run ID。调用方按 dataVersion 校验本包格式。
+
+有舞台组件的插件应将提供给舞台的 Run 结果视为当前舞台文档可见。世界模块和各插件组件在同一 iframe 内执行。组件读取限定在本插件和当前可访问会话的 Run，插件须已启用并在清单中导出舞台组件；作者预览及设置页没有会话读取绑定。
+
 ## Run 与 Message
 
 `Run.id` 标识逻辑轮次。平台点击重新生成会直接请求服务端重跑受理时的最新轮次。重跑沿用该轮 ID，分配新的 `assistantEntryId` 标识本次执行。通过 `createdAt` 和 `finishedAt` 读取毫秒时间戳。可按 `status` 收窄类型。
@@ -61,27 +72,10 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 | 模型输出 | `output_limit_reached`、`output_incomplete`、`model_output_invalid`、`tool_execution_unsupported` |
 | 结算 | `message_persist_failed`、`tip_conflict`、`session_deleted`、`internal_error` |
 
-## 发送、草稿与输入区按钮
+## 发送、草稿
 
 `send(text)` 要求会话为 `idle`，文本去除两端空白后非空，原字符串长度最多 100,000 个 UTF-16 码元。Promise 成功表示提交已受理；最终结果通过事件或 Run 查询读取。状态、输入或服务端校验失败时捕获异常。直接发送不会修改现有草稿。
 
 `setDraft(text)` 只替换本 frame 的草稿，允许空串。调用者可等待结果：成功为 `{ ok: true }`，失败为 `{ ok: false, reason }`。`assist_active` 表示当前输入框正由 AI 帮答写入，`draft_too_long` 表示长度超过 100,000 或运行时传入非字符串，`session_closed` 表示 frame 会话运行时已关闭。
-
-`useSRComposerButtons(buttons: readonly ComposerButton[]): void` 在挂载时登记、卸载时移除本组件的按钮。`ComposerButton` 提供 `label: string` 和 `onClick(): void | Promise<void>`，并可用 `pressed?: boolean` 声明开关状态。点击时平台执行当前 `onClick`，由创作者组件更新状态，并将新值传回 `pressed`。平台同步图标与 `aria-pressed`。显隐开关可指定 `toggleIcon: 'visibility'`，开启时显示睁眼，关闭时显示闭眼。胶囊从输入框左边缘起，按标签自然宽度单行排列，溢出时可横向滚动。停止、重新生成和发起 AI 帮答由平台输入框提供。
-
-```tsx
-import React from 'react';
-import { useSRComposerButtons, useSRSession } from '@sillyrealms/sdk';
-
-export default function AskForMenu() {
-  const { setDraft } = useSRSession();
-  const [failure, setFailure] = React.useState('');
-  useSRComposerButtons([{ label: '问菜单', onClick: async () => {
-    const result = await setDraft('我想看看今天的菜单。');
-    setFailure(result.ok ? '' : result.reason);
-  } }]);
-  return failure ? <small role="status">{failure}</small> : null;
-}
-```
 
 [会话类型](../../packages/sr-sdk/src/stage-contract.ts) · [运行时实现](../../packages/sr-sdk/src/stage/runtime.ts) · 下一章：[03 事件与流式输出](03-events.md)

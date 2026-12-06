@@ -1,0 +1,275 @@
+import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ZipFile } from 'yazl';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { openDatabase } from '../infrastructure/database/connection.js';
+import { fixtureOfficialId, testPluginDistribution } from '../testing/plugin-distribution.js';
+import { errorHandler } from '../http/response.js';
+import { createServices } from '../services.js';
+import { createPluginUsecases } from '../usecases/plugins/index.js';
+import { bindTransaction } from '../infrastructure/database/transaction.js';
+import { narrativePreset, worldPublication } from '../testing/fixtures.js';
+import { createPluginRoutes } from './plugins.js';
+
+let root: string, db: ReturnType<typeof openDatabase>;
+const id = 'acme/weather';
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'sr-install-'));
+  db = openDatabase(join(root, 'database.sqlite'));
+});
+afterEach(() => { db.close(); rmSync(root, {recursive:true, force:true}); });
+
+async function zipBytes(files: Record<string, string>) {
+  const zip = new ZipFile();
+  for (const [name, value] of Object.entries(files)) zip.addBuffer(Buffer.from(value), name, {mtime:new Date('2024-01-01T00:00:00Z')});
+  zip.end();
+  const chunks: Buffer[] = [];
+  for await (const chunk of zip.outputStream as import('node:stream').Readable) chunks.push(chunk);
+  return new Uint8Array(Buffer.concat(chunks));
+}
+
+async function start(canAccessSession?: (id: string) => boolean) {
+  const services = createServices(db, root, undefined, testPluginDistribution(root));
+  const service = services.plugins;
+  await service.initialize();
+  const routes = createPluginRoutes(service, createPluginUsecases(services, bindTransaction(db)), { sessions: services.sessions, canAccessSession });
+  routes.onError(errorHandler);
+  async function upload(files: Record<string, string>, confirmation?: string) {
+    const body = new FormData();
+    if (confirmation) body.set('confirmation', confirmation);
+    body.set('file', new Blob([await zipBytes(files)]), 'weather.zip');
+    return routes.request('/install', {method:'POST', body});
+  }
+  return {routes, services, service, upload};
+}
+const files = {
+  'manifest.json': JSON.stringify({id, specVersion:1, name:'Weather', version:'1.0.0', main:'main.js', ui:{setting:'Setting.tsx'}}),
+  'config/defaults.json': '{"units":"metric"}',
+  'main.js': `import defaults from './config/defaults.json';
+    export default {'plugin:installed': {async handle(api) { await api.kv.set('units', defaults.units); }}};`,
+  'ui/setting/Setting.tsx': 'export default function Setting(){return null}',
+};
+it('rejects the retired presetNodes declaration before publishing a plugin', async () => {
+  const {upload} = await start();
+  const manifest = {...JSON.parse(files['manifest.json']), presetNodes: []};
+  const result = await upload({...files, 'manifest.json': JSON.stringify(manifest)});
+  expect(result.status).toBe(422);
+  expect((await result.json()).errorMessage).toContain('presetNodes');
+  expect(db.prepare('SELECT id FROM plugins WHERE id=?').get(id)).toBeUndefined();
+});
+
+it('loads v2 UI by declared ID, keeps settings separate and rejects unknown slots',async()=>{
+  const {upload,routes}=await start();
+  const manifest={id,specVersion:2,name:'Handbook',version:'1.0.0',components:[
+    {id:'Handbook',path:'sr-asset://components/Book.tsx'}
+  ],ui:{setting:'Setting.tsx',stage_extensions:[{id:'book',slot:'story.after',component:'Handbook'}]}};
+  const source={'components/Book.tsx':'export default function Book(){return null}', 'ui/setting/Setting.tsx':files['ui/setting/Setting.tsx']};
+  for(const slot of ['composer.actions','overlay']) {
+    const bad={...manifest,ui:{...manifest.ui,stage_extensions:[{...manifest.ui.stage_extensions[0],slot}]}};
+    expect((await upload({...source,'manifest.json':JSON.stringify(bad)})).status).toBe(422);
+  }
+  expect((await upload({...source,'manifest.json':JSON.stringify(manifest)})).status).toBe(201);
+  const catalog=(await (await routes.request('/stage-components')).json()).data.plugins;
+  expect(catalog.find((entry:{packageId:string})=>entry.packageId===id)).toMatchObject({
+    items:[{id:'Handbook'}],extensions:manifest.ui.stage_extensions
+  });
+  expect((await routes.request('/'+id+'/setting')).status).toBe(200);
+});
+it('imports the archived action plugin independently and caps matched output at four suggestions', async () => {
+  const services = createServices(db, root);
+  const plugins = services.plugins;
+  await plugins.initialize();
+  const routes = createPluginRoutes(plugins, createPluginUsecases(services, bindTransaction(db)), services);
+  const body = new FormData();
+  const archive = readFileSync(new URL('../../../../plugins/releases/action-suggestions-1.7.0.zip', import.meta.url));
+  body.set('file', new Blob([new Uint8Array(archive)]), 'action-suggestions-1.7.0.zip');
+  const response = await routes.request('/install', {method:'POST', body});
+  expect(response.status).toBe(201);
+  const {data: {item}} = await response.json();
+  expect(item).toMatchObject({id:'sillyrealms/action-suggestions',version:'1.7.0',official:false,enabled:true});
+  expect(item).not.toHaveProperty('presetNodes');
+  const again = await routes.request('/install', {method:'POST', body});
+  expect(again.status).toBe(409);
+  const {data: prompt} = await again.json();
+  expect(prompt).toMatchObject({id:item.id,currentVersion:'1.7.0',incomingVersion:'1.7.0'});
+  body.set('confirmation', prompt.token);
+  expect((await routes.request('/install', {method:'POST', body})).status).toBe(200);
+  expect(plugins.getValue(item.id,'maxItems')).toBe(3);
+  plugins.setValue(item.id, 'maxItems', 5);
+  const execution = plugins.freeze({sessionId:'s',runId:'r',assistantMessageId:'a',mode:'model',input:null},
+    new AbortController().signal, () => {});
+  const payload = JSON.stringify(['一','二','三','四','五']);
+  const drafts = await execution.afterGenerate('', [{tag:'sr_ext_actions',text:payload,payload,start:0,end:payload.length}]);
+  expect(drafts).toHaveLength(1);
+  expect(JSON.parse(drafts[0]!.json)).toEqual({items:['一','二','三','四']});
+});
+
+it('installs from multipart, makes settings ready and treats a duplicate as a conflict', async () => {
+  const {upload, routes} = await start();
+  const response = await upload(files);
+  expect(response.status).toBe(201);
+  expect((await response.json()).data.item).toMatchObject({id, enabled:true, hooks:['plugin:installed']});
+  expect((await (await routes.request('/'+id+'/kv?key=units')).json()).data.value).toBe('metric');
+  expect((await routes.request('/'+id+'/setting')).status).toBe(200);
+  expect((await upload(files)).status).toBe(409);
+  const reopened = await start();
+  expect(reopened.service.requirePlugin(id).enabled).toBe(true);
+  const disabled = await reopened.routes.request('/'+id+'/enabled', {
+    method:'PATCH', headers:{'content-type':'application/json'}, body:JSON.stringify({enabled:false}),
+  });
+  expect(disabled.status).toBe(200);
+  expect((await start()).service.requirePlugin(id).enabled).toBe(false);
+  expect(db.prepare('SELECT revision FROM plugin_kv WHERE plugin_id=? AND key=?').get(id,'units')?.revision).toBe(1);
+});
+it.each(['handle() {}','async handle() { return 1; }',"async handle(api) { await api.kv.set('bad',1); throw Error('failed'); }"])(
+  'keeps a failed installation unpublished until explicit reimport: %s', async handle => {
+    const {upload} = await start();
+    expect((await upload({...files,'main.js':"export default {'plugin:installed': {"+handle+"}}"})).status).toBe(422);
+    const reopened = await start();
+    expect((await reopened.routes.request('/'+id+'/setting')).status).toBe(404);
+    expect(reopened.service.getValue(id,'bad')).toBeUndefined();
+    const prompt = await reopened.upload(files);
+    expect(prompt.status).toBe(409);
+    const {data} = await prompt.json();
+    expect(data.pending).toBe(true);
+    expect((await reopened.upload(files,data.token)).status).toBe(200);
+    expect(reopened.service.getValue(id,'units')).toBe('metric');
+  },
+);
+it('requires confirmation for upgrades, same-version replacements and downgrades, and preserves local state', async () => {
+  const {upload, service} = await start();
+  await upload(files);
+  service.enable(id, false);
+  service.configureAudit(id, true);
+  service.setValue(id, 'units', 'custom');
+  const candidate = (version:string, name:string) => ({...files,
+    'manifest.json':JSON.stringify({...JSON.parse(files['manifest.json']),version,name}),
+    'main.js': "export default {'plugin:installed':{async handle(){throw Error('must not rerun')}}}",
+  });
+  let previous = '1.0.0';
+  for (const [version,name] of [['2.0.0','upgrade'],['2.0.0','same version'],['1.0.0','downgrade']] as const) {
+    const next = candidate(version,name);
+    const before = await upload(next);
+    expect(before.status).toBe(409);
+    const {data, errorCode} = await before.json();
+    expect(errorCode).toBe('PLUGIN_OVERWRITE_CONFIRMATION');
+    expect(data).toMatchObject({id, currentVersion:previous, incomingVersion:version});
+    expect(service.requirePlugin(id).manifest.version).toBe(previous);
+    expect((await upload(candidate(version,'different bytes'),data.token)).status).toBe(409);
+    const applied = await upload(next,data.token);
+    expect(applied.status).toBe(200);
+    expect((await applied.json()).data.item).toMatchObject({id,version,name,enabled:false,hookAuditEnabled:true});
+    expect(service.getValue(id,'units')).toBe('custom');
+    expect(service.list().filter(item=>item.id===id)).toHaveLength(1);
+    expect((await upload(next,data.token)).status).toBe(409);
+    previous = version;
+  }
+  const reopened = await start();
+  expect(reopened.service.requirePlugin(id).manifest.name).toBe('downgrade');
+  expect(reopened.service.requirePlugin(id).enabled).toBe(false);
+});
+
+it('waits for a frozen Run and restores the old package if replacement cannot commit', async () => {
+  const {upload, service} = await start();
+  await upload(files);
+  const next = {...files,'manifest.json':JSON.stringify({...JSON.parse(files['manifest.json']),version:'1.1.0'})};
+  const {data:{token}} = await (await upload(next)).json();
+  const run = service.freeze({sessionId:'s',runId:'r',assistantMessageId:'a',mode:'model',input:null},new AbortController().signal,()=>{});
+  expect((await (await upload(next,token)).json()).errorCode).toBe('PLUGIN_IN_USE');
+  run.release();
+  db.exec("CREATE TRIGGER reject_replacement BEFORE UPDATE OF version ON plugins BEGIN SELECT RAISE(ABORT,'forced failure'); END");
+  expect((await upload(next,token)).status).toBe(422);
+  expect(service.requirePlugin(id).manifest.version).toBe('1.0.0');
+  expect(JSON.parse(readFileSync(join(root,'plugins',id,'manifest.json'),'utf8')).version).toBe('1.0.0');
+  db.exec('DROP TRIGGER reject_replacement');
+  expect((await upload(next,token)).status).toBe(200);
+});
+
+it.each([false, true])('recovers an interrupted directory replacement using the committed installation revision (%s)', async committed => {
+  const {upload, service} = await start();
+  await upload(files);
+  const next = {...files,'manifest.json':JSON.stringify({...JSON.parse(files['manifest.json']),version:'2.0.0'})};
+  const stage = await service.stageInstall(await zipBytes(next));
+  stage.replace('', true, () => {
+    if (committed) db.prepare("UPDATE plugins SET version='2.0.0',settings_json=json_set(settings_json,'$.installRevision','next') WHERE id=?").run(id);
+  });
+  // Simulate exit after the directory swap, before normal staging cleanup.
+  const reopened = await start();
+  expect(reopened.service.requirePlugin(id).manifest.version).toBe(committed ? '2.0.0' : '1.0.0');
+  expect(reopened.service.getValue(id,'units')).toBe('metric');
+});
+
+it('repairs a registered package with no writable copy by confirming the installed version', async () => {
+  const {upload, service} = await start();
+  await upload(files);
+  service.setValue(id,'units','saved');
+  rmSync(join(root,'plugins',id),{recursive:true});
+  const reopened = await start();
+  const prompt = await reopened.upload(files);
+  expect(prompt.status).toBe(409);
+  const {data} = await prompt.json();
+  expect(data.currentVersion).toBe('1.0.0');
+  expect((await reopened.upload(files,data.token)).status).toBe(200);
+  expect(reopened.service.getValue(id,'units')).toBe('saved');
+  expect(reopened.service.requirePlugin(id).official).toBe(false);
+});
+
+it('rejects invalid package contents before registration and protects the shipped ID', async () => {
+  const {upload} = await start();
+  expect((await upload({...files,'config/defaults.json':'broken'})).status).toBe(422);
+  expect((await upload({...files,'CONFIG/other.json':'{}'})).status).toBe(422);
+  expect(db.prepare('SELECT id FROM plugins WHERE id=?').get(id)).toBeUndefined();
+  expect(existsSync(join(root,'plugins',id))).toBe(false);
+  const manifest = JSON.parse(files['manifest.json']);
+  expect((await upload({...files,'manifest.json':JSON.stringify({...manifest,id:fixtureOfficialId})})).status).toBe(409);
+});
+
+it('admits one concurrent upload and installs packages without server hooks', async () => {
+  const {upload, service} = await start();
+  const statuses = (await Promise.all([upload(files), upload(files)])).map(result => result.status);
+  expect(statuses.sort()).toEqual([201,409]);
+  expect(db.prepare("SELECT revision FROM plugin_kv WHERE plugin_id=? AND key='units'").get(id)?.revision).toBe(1);
+  const ui = {
+    'manifest.json': JSON.stringify({id:'acme/panel', specVersion:1, version:'1.0.0', name:'Panel', ui:{setting:'Panel.tsx'}}),
+    'ui/setting/Panel.tsx':'export default function Panel(){return null}',
+  };
+  expect((await upload(ui)).status).toBe(201);
+  expect(service.requirePlugin('acme/panel').hooks).toEqual([]);
+});
+
+it('reads an enabled component plugin’s Run data across worlds and enforces session and Run scope', async () => {
+  const { routes, services, service, upload } = await start(session => session !== 'denied');
+  const official = fixtureOfficialId;
+  const manifest = {id, specVersion:1, name:'Weather', version:'1.0.0', ui:{components:['Weather.tsx']}};
+  expect((await upload({'manifest.json':JSON.stringify(manifest),
+    'ui/components/Weather.tsx':'export default function Weather(){return null}'})).status).toBe(201);
+  services.models.create({ id:'model', name:'Model', providerId:'test', modelId:'test', credentialRef:'api-model-config:model' });
+  services.presets.create({...narrativePreset(), id:'preset'});
+  for (const worldId of ['uses-plugin', 'standalone']) {
+    services.worlds.create({id:worldId, name:worldId, specVersion:'0.5', publication:worldPublication(),
+      characters:[{id:'player',name:'Player',user_selectable:true}],
+      openings:[{id:'start', name:'Start', content:'Opening'}]});
+  }
+  for (const sessionId of ['allowed', 'denied', 'other']) {
+    services.sessions.create({id:sessionId,worldId:sessionId === 'other' ? 'standalone' : 'uses-plugin',
+      userCharacterId:'player',runtimeConfig:{narrativePresetId:'preset',apiModelConfigId:'model'}});
+    services.sessions.createOpening(sessionId, sessionId+'-run', {id:sessionId+'-entry',parentId:null,timestamp:1,
+      payload:{message:{role:'assistant',content:'Opening',timestamp:1}}});
+  }
+  const query = (pluginId: string, sessionId: string, runId = sessionId+'-run') => routes.request('/'+pluginId+'/run-data/query',
+    {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sessionId,runId})});
+  service.enable(id,false);
+  expect((await query(id,'allowed')).status).toBe(409);
+  service.enable(id,true);
+  expect((await (await query(id,'allowed')).json()).data).toBeNull();
+  expect((await query(id,'other')).status).toBe(200);
+  expect((await query(id,'denied')).status).toBe(404);
+  expect((await query(id,'allowed','denied-run')).status).toBe(404);
+  service.save('allowed-run', [ {pluginId:id,json:'null',version:2,generation:new AbortController().signal},
+    {pluginId:official,json:'{"items":["继续"]}',version:1,generation:new AbortController().signal} ]);
+  expect((await (await query(id,'allowed')).json()).data).toEqual({runId:'allowed-run',dataVersion:2,data:null});
+  expect((await (await query(official,'allowed')).json()).data).toEqual({
+    runId:'allowed-run',dataVersion:1,data:{items:['继续']},
+  });
+});

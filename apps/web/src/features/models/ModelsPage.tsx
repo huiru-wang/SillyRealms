@@ -1,8 +1,8 @@
 import {useNotify} from '../../components/ui/Notifications';
 import {useTranslation} from 'react-i18next';
 import {useRef,useState} from 'react';
-import {Link,useNavigate,useParams} from 'react-router-dom';
-import {ArrowLeft,Check,KeyRound,LoaderCircle,Plus,Settings2,ShieldCheck,Star,Trash2} from 'lucide-react';
+import {useNavigate,useParams} from 'react-router-dom';
+import {Check,KeyRound,LoaderCircle,Plus,Settings2,ShieldCheck,Star,Trash2} from 'lucide-react';
 import {WorkspaceItem} from '../../components/ui/WorkspaceItem';
 import {PageHeader} from '../../components/ui/PageHeader';
 import {Badge,Input,Field} from '../../components/ui/Field';
@@ -88,7 +88,6 @@ export function ModelsPage(){
     </div>}
    </section>
    <section className={styles.detail} aria-label={t('modelConfigurationDetails')}>
-    <Link className={styles.back} to="/models"><ArrowLeft size={16}/>{t('backToModels')}</Link>
     {detail.loading&&<Loading text={t('loadingConnection')}/>}
     {detail.error&&<ErrorNotice message={detail.error} onRetry={detail.reload}/>}
     {selected?<>

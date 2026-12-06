@@ -1,3 +1,4 @@
+import {listenForFrame} from '../frame/isolated-frame-channel';
 import {connectReadingStyle} from '../styles/reading-style';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { currentLocale, i18n } from '../i18n/instance';
@@ -17,6 +18,8 @@ export type StageRender = {
   world: WorldInfo;
   modules: StageWorld['modules'];
   main: string;
+  rescue?: boolean;
+  legacyImports?:string[];
   rules: StageWorld['rules'];
   assetBaseUrl: string | null;
   stageBaseUrl: string | null;
@@ -39,7 +42,8 @@ export function StageHost(props: Props) {
   const frame = useRef<HTMLIFrameElement>(null),
     current = useRef<MessagePort | null>(null);
   const [source, setSource] = useState<URL | null>(null);
-  const probe = useRef(() => {});
+  const [revision, restart] = useState(0);
+  const loaded = useRef<((frame: HTMLIFrameElement) => void) | undefined>(undefined);
   function appearance() {
     current.current?.postMessage({
       type: 'appearance',
@@ -58,49 +62,52 @@ export function StageHost(props: Props) {
       latest.current.onFailure(error instanceof Error ? error.message : String(error));
       return;
     }
-    let ready = false,
-      timer: ReturnType<typeof setTimeout>;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
     const pending = new Map<number, AbortController>();
     let disconnectStyle: (() => void) | undefined;
     const close = () => {
       disconnectStyle?.();
-      ready = false;
-      current.current?.close();
+      controller.abort();
+      refresh?.abort();
       current.current = null;
       clearTimeout(timer);
       for (const ac of pending.values()) ac.abort();
       pending.clear();
     };
-    function timeout() {
-      clearTimeout(timer);
-      timer = setTimeout(() => latest.current.onFailure('STAGE_TIMEOUT'), 15000);
+    function fail(message: string) {
+      close();
+      latest.current.onFailure(message);
     }
-    const listen = (e: MessageEvent) => {
-      if (
-        current.current ||
-        e.source !== frame.current?.contentWindow ||
-        e.origin !== url.origin ||
-        e.data?.type !== 'sr-ready' ||
-        e.data.nonce !== nonce
-      )
-        return;
-      const { port1, port2 } = new MessageChannel();
+    const pluginIds = new Set(Object.values(props.render.modules.pluginOwners ?? {}));
+    let refresh:AbortController | undefined;
+    let instances = JSON.stringify(props.render.modules.instances ?? {});
+    async function refreshPlugins() {
+      const port = current.current;
+      if (!port || props.render.rescue) return;
+      refresh?.abort();
+      const request = new AbortController();
+      refresh = request;
+      try {
+        const {loadStagePackage} = await import('../features/worlds/stage-package');
+        const modules = await loadStagePackage(request.signal);
+        if (request.signal.aborted || current.current !== port) return;
+        const next = JSON.stringify(modules.instances ?? {});
+        if (instances === next) return;
+        instances = next;
+        pluginIds.clear();
+        for (const owner of Object.values(modules.pluginOwners ?? {})) pluginIds.add(owner);
+        port.postMessage({type:'plugins',modules});
+      } catch (reason) {
+        if (!request.signal.aborted && current.current===port) notify({error:String(reason)});
+      }
+    }
+    function connect(port1: MessagePort) {
       current.current = port1;
-      const ops = sessionOperations(props.sessionId, props.render.world.id);
+
+      const ops = sessionOperations(props.sessionId, props.render.world.id, undefined, pluginIds);
       port1.onmessage = async ({ data }) => {
         if (current.current !== port1 || !data || typeof data !== 'object') return;
-        if (data.type === 'ready-ack' && !ready) {
-          ready = true;
-          disconnectStyle = connectReadingStyle(port1);
-          appearance();
-          port1.postMessage({
-            type: 'init',
-            render: props.render,
-            connected: props.channel.connected,
-          });
-          return;
-        }
-        if (!ready) return;
         if (data.type === 'notice-error' || data.type === 'message-error') {
           if (typeof data.error === 'string' && data.error) notify({error: data.error.slice(0, 2048)});
           return;
@@ -111,8 +118,7 @@ export function StageHost(props: Props) {
           return;
         }
         if (data.type === 'root-error') {
-          clearTimeout(timer);
-          latest.current.onFailure(String(data.error));
+          fail(String(data.error));
           return;
         }
         if (data.type === 'cancel') {
@@ -137,19 +143,27 @@ export function StageHost(props: Props) {
           if (pending.get(data.id) === ac) pending.delete(data.id);
         }
       };
-      frame.current?.contentWindow?.postMessage({ type: 'sr-connect', nonce }, url.origin, [port2]);
-    };
-    probe.current = () => {
-      latest.current.onReadyChange(false);
-      close();
-      timeout();
-      frame.current?.contentWindow?.postMessage({ type: 'sr-probe', nonce }, url.origin);
-    };
+      disconnectStyle = connectReadingStyle(port1);
+      appearance();
+      port1.postMessage({type: 'init', render: props.render, connected: props.channel.connected});
+      void refreshPlugins();
+    }
+    loaded.current = listenForFrame({
+      surface: 'session-stage', url, source: () => frame.current?.contentWindow,
+      signal: controller.signal, onConnect: connect,
+      onNavigate: () => {
+        close();
+        latest.current.onReadyChange(false);
+        restart(value => value + 1);
+      },
+    });
     const off = props.channel.subscribeStage((event) => {
-      if (ready) current.current?.postMessage({ type: 'event', event });
+      if(event.event === 'plugins.catalog.updated') void refreshPlugins();
+      current.current?.postMessage({ type: 'event', event });
     });
     const watch = props.channel.watch(() => {
-      if (ready) current.current?.postMessage({ type: 'connection', connected: props.channel.connected });
+      current.current?.postMessage({ type: 'connection', connected: props.channel.connected });
+      if (props.channel.connected) void refreshPlugins();
     });
     const observer = new MutationObserver(appearance);
     observer.observe(document.documentElement, {
@@ -157,8 +171,7 @@ export function StageHost(props: Props) {
       attributeFilter: ['style', 'class', 'data-theme', 'data-theme-id'],
     });
     i18n.on('languageChanged', appearance);
-    window.addEventListener('message', listen);
-    timeout();
+    timer = setTimeout(() => fail('STAGE_TIMEOUT'), 15000);
     setSource(url);
     return () => {
       close();
@@ -166,9 +179,9 @@ export function StageHost(props: Props) {
       watch();
       observer.disconnect();
       i18n.off('languageChanged', appearance);
-      window.removeEventListener('message', listen);
+      loaded.current = undefined;
     };
-  }, [props.render, props.config, props.sessionId, props.channel, notify]);
+  }, [props.render, props.config, props.sessionId, props.channel, notify, revision]);
   useEffect(appearance, [props.fontSize]);
 
   return source ? (
@@ -181,7 +194,7 @@ export function StageHost(props: Props) {
       className={styles.preview}
       sandbox="allow-scripts allow-same-origin"
       src={source.href}
-      onLoad={() => probe.current()}
+      onLoad={event => loaded.current?.(event.currentTarget)}
     />
   ) : null;
 }

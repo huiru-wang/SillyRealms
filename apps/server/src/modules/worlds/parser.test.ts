@@ -122,6 +122,16 @@ describe('world card protocol', () => {
     }
   });
 
+  it('validates v0.6 UI references independently of v0.5',()=>{
+    const data={...worldCardFixture().data,components:[{id:'Book',path:'sr-asset://components/Book.tsx'}]};
+    const entry={id:'book',slot:'story.after',component:'Book'};
+    const read=(items:unknown[])=>parseCard({spec_version:'0.6',data:{...data,ui:{stage_extensions:items}}});
+    expect(cardToWorld(read([entry])).stageExtensions).toEqual([entry]);
+    expect(()=>read([{...entry,component:'Missing'}])).toThrow('stage_extensions[0].component');
+    for(const slot of ['overlay','composer.actions']) expect(()=>read([{...entry,slot}])).toThrow('slot');
+    expect(()=>read([entry,entry])).toThrow('Duplicate ID');
+    expect(()=>parseCard({spec_version:'0.5',data:{...data,ui:{}}})).toThrow();
+  });
   it('accepts the current spec_version and rejects the retired spec marker', () => {
     const raw = worldCardFixture();
     const card = parseCard(raw);

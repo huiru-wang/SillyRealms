@@ -50,7 +50,7 @@ export function getPresetValidationError(preset: WebPreset): string | null {
     if (kind === 'system') {
       const role = node.id === 'userInput' ? 'user' : 'system';
       if (node.kind !== kind || node.role !== role || (!systemNodeCanDisable(preset.type, node.id) && !node.enabled)) return i18n.t('presets:systemNodeRolesAndEnablementRulesCannot');
-    } else if (kind !== 'custom' || node.kind !== 'custom' || !['system', 'user', 'assistant'].includes(node.role)) {
+    } else if (kind !== 'custom' || node.kind !== kind || !['system', 'user', 'assistant'].includes(node.role)) {
       return i18n.t('presets:checkTheMessageRoleOfTheCustom');
     }
   }

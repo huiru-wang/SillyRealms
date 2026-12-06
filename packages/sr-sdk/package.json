@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/stage/index.tsx",
+    "./stage-ui": "./src/stage-ui.ts",
     "./preset-nodes": "./src/preset-nodes.ts",
     "./assets": "./src/asset-url.ts",
     "./id-selector": "./src/id-selector.ts",

@@ -6,11 +6,6 @@
 # Local runtime, databases, and credentials
 /data/*
 !/data/initial/
-!/data/components/
-/data/components/*
-!/data/components/sillyrealms/
-/data/components/sillyrealms/*
-!/data/components/sillyrealms/stage-components/
 /runtime/
 /db/
 /backups/

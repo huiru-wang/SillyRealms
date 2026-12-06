@@ -1,7 +1,14 @@
 import {mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {expect, it} from 'vitest';
+import {expect, it, vi} from 'vitest';
+import {linkSync} from 'node:fs';
+import {readThemeZip} from '../modules/themes/archive.js';
+
+vi.mock(import('node:fs'), async original => {
+  const fs = await original();
+  return {...fs, linkSync: vi.fn(fs.linkSync)};
+});
 import {loadInitialData} from '../infrastructure/initial-data/catalog.js';
 import {errorHandler} from '../http/response.js';
 import {createThemeFiles} from '../modules/themes/service.js';
@@ -13,7 +20,7 @@ import {zipBytes} from '../modules/worlds/test-fixtures.js';
 it('imports the distributed ZIP, retains both source files across restarts and protects existing IDs', async () => {
   const root = mkdtempSync(join(tmpdir(), 'sr-theme-import-'));
   const sources = new URL('../../../../docs/design/examples/themes/', import.meta.url);
-  const id = 'cream-wild-pixel-light';
+  const id = 'cream-wild-pixel-classic';
   const defaults = loadInitialData().basicThemeColors;
   const routes = () => {
     const themes = createThemeFiles(root, defaults);
@@ -27,16 +34,17 @@ it('imports the distributed ZIP, retains both source files across restarts and p
   }
   try {
     const archive = readFileSync(new URL(id + '.zip', sources));
+    // Exercise the Android-compatible publication path with the distributed bundle.
+    vi.mocked(linkSync).mockImplementationOnce(() => {throw Object.assign(new Error('link denied'), {code:'EPERM'});});
     const installed = await upload(id + '.zip', archive);
-    expect(await installed.json()).toMatchObject({success: true, data: {id}});
+    expect(await installed.json()).toMatchObject({success: true, data: {id, readingStyle: {id:'theme-'+id}}});
     expect((await upload(id + '.zip', archive)).status).toBe(409);
     expect((await upload('broken.zip', archive.subarray(0, 512))).status).toBe(400);
     const old = JSON.parse(readFileSync(new URL('../../../../scripts/fixtures/legacy-interface-theme.json', import.meta.url), 'utf8'));
     expect((await upload('old.json', JSON.stringify({...old, id: 'warm-white'}))).status).toBe(409);
     expect((await upload('old.json', JSON.stringify({...old, id}))).status).toBe(409);
     expect((await upload('old.json', JSON.stringify({...old, id: 'legacy-palette'}))).status).toBe(200);
-    const manifest = readFileSync(new URL(id + '/manifest.json', sources), 'utf8');
-    const css = readFileSync(new URL(id + '/theme.css', sources), 'utf8');
+    const {manifest, css} = await readThemeZip(archive);
     const directory = join(root, 'styles', 'themes');
     expect(readdirSync(directory).sort()).toEqual([id, 'legacy-palette.json']);
     expect(readFileSync(join(directory, id, 'manifest.json'), 'utf8')).toBe(manifest);
@@ -46,7 +54,10 @@ it('imports the distributed ZIP, retains both source files across restarts and p
       data: {items: [{file: id, theme: {manifest: JSON.parse(manifest), css}}, {file: 'legacy-palette.json'}]},
     });
     const darkId = 'cream-wild-pixel-dark';
-    const darkZip = readFileSync(new URL(darkId + '.zip', sources));
+    const darkZip = await zipBytes([
+      {name:'manifest.json',data:JSON.stringify({...JSON.parse(manifest),id:darkId})},
+      {name:'theme.css',data:'.theme-dark {--radius-item:0}'},
+    ]);
     expect((await upload(darkId + '.zip', darkZip)).status).toBe(200);
     const mixed = await zipBytes([
       {name: 'manifest.json', data: JSON.stringify({...JSON.parse(manifest), id: 'mixed'})},
@@ -71,13 +82,10 @@ it('imports the distributed ZIP, retains both source files across restarts and p
     expect((await (await routes().request('/')).json()).data.items.map((item: {file:string}) => item.file)).toEqual([darkId]);
     expect((await remove(darkId)).status).toBe(200);
     expect((await (await routes().request('/')).json()).data.items).toEqual([]);
-    for (const name of [id, darkId]) {
-      const filename = name + '-1.0.0.zip';
-      expect((await upload(filename, readFileSync(new URL(filename, sources)))).status).toBe(200);
+    for (const [name, zip] of [[id, archive], [darkId, darkZip]] as const) {
+      expect((await upload(name + '-release.zip', zip)).status).toBe(200);
     }
-    expect((await (await routes().request('/')).json()).data.items).toMatchObject([
-      {file: darkId, theme: {manifest: {version: '1.0.0'}}}, {file: id, theme: {manifest: {version: '1.0.0'}}}
-    ]);
+    expect((await (await routes().request('/')).json()).data.items.map((item:{file:string})=>item.file)).toEqual([id,darkId]);
   } finally {
     rmSync(root, {recursive: true, force: true});
   }

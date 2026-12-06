@@ -7,7 +7,6 @@ on:
       - 'packages/**'
       - 'scripts/**'
       - 'data/initial/**'
-      - 'data/components/**'
       - 'package.json'
       - 'pnpm-*'
       - 'tsconfig.base.json'

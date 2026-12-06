@@ -29,6 +29,7 @@ export type WorldContent = {
   stateDefinition: JsonValue | null;
   messageRender: JsonValue | null;
   components: JsonValue[] | null;
+  stageExtensions?: import('@sillyrealms/sdk/stage-ui').StageExtension[] | null;
   stageComponent: string | null;
   extensions: JsonValue | null;
   defaultPresetId: string | null;
@@ -59,5 +60,5 @@ export type WorldPage = { items: WorldSummary[]; hasMore: boolean };
 export const worldContentFields = [
   'specVersion', 'publication', 'name', 'presentation', 'cover', 'characters', 'openings',
   'lorebook', 'resources', 'stateDefinition', 'messageRender', 'components',
-  'stageComponent', 'extensions', 'defaultPresetId', 'defaultReplyAssistPresetId', 'defaultApiModelConfigId',
+  'stageComponent', 'stageExtensions', 'extensions', 'defaultPresetId', 'defaultReplyAssistPresetId', 'defaultApiModelConfigId',
 ] as const;

@@ -30,6 +30,7 @@ export type AcceptedNarrative = {
 };
 
 export type NarrativeDependencies = {
+  plugins?: import("../../modules/plugins/service.js").PluginService;
   settings: Pick<SettingsReader, 'getOptional'>;
   cache: RuntimeCache;
   sessions: SessionService;
@@ -47,6 +48,7 @@ export type NarrativeDependencies = {
 };
 
 export type NarrativeExecution = {
+  plugins?: import("../../modules/plugins/service.js").PluginAttempt;
   writePermit: RunWritePermit;
   sessionId: string;
   runId: string;

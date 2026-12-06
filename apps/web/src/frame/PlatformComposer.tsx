@@ -1,20 +1,13 @@
 import { ErrorReporterContext } from '../../../../packages/sr-sdk/src/error-notification';
-import { ArrowDown, ChevronDown, ChevronUp, Eye, EyeClosed, Send, Square, ToggleLeft, ToggleRight } from 'lucide-react';
+import { ChevronDown, ChevronUp, Send, Square } from 'lucide-react';
 import { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RoleplayComposer } from '../features/sessions/composer/RoleplayComposer';
 import { ComposerMoreMenu } from '../features/sessions/ComposerMoreMenu';
 import { trimTrailingEmptyRoleplayLines } from '@sillyrealms/roleplay';
 import { randomId } from '../random-id';
-import type { ComposerButton, SessionRuntime } from '../../../../packages/sr-sdk/src/stage/runtime';
+import type { SessionRuntime } from '../../../../packages/sr-sdk/src/stage/runtime';
 import styles from '../features/sessions/Sessions.module.css';
-
-function CapsuleIcon({ pressed, toggleIcon }: Pick<ComposerButton, 'pressed' | 'toggleIcon'>) {
-  if (pressed === undefined) return null;
-  const icons = toggleIcon === 'visibility' ? { on: Eye, off: EyeClosed } : { on: ToggleRight, off: ToggleLeft };
-  const Icon = pressed ? icons.on : icons.off;
-  return <Icon size={18} aria-hidden="true" />;
-}
 
 export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
   const { t } = useTranslation();
@@ -80,40 +73,8 @@ export function PlatformComposer({ runtime: r }: { runtime: SessionRuntime }) {
     if (r.assistId) return r.command('assist.stop', { requestId: r.assistId });
     return r.active ? r.command('composer.stop', r.active) : Promise.resolve();
   }
-  const buttons = expanded ? [...r.buttons.values()].flat() : [];
-  const jumpToLatest = [...r.jumpToLatestActions].at(-1);
   return (
     <div ref={overlay} className="frame-composer">
-      {(buttons.length > 0 || jumpToLatest) && (
-        <div className="frame-composer-toolbar">
-          {buttons.length > 0 && (
-            <div className="frame-capsules">
-              <div>
-                {buttons.map((b, i) => (
-                  <button
-                    key={i}
-                    title={b.label}
-                    aria-pressed={b.pressed}
-                    onClick={() => {
-                      void Promise.resolve()
-                        .then(() => b.onClick())
-                        .catch((e) => report(e instanceof Error ? e.message : String(e)));
-                    }}
-                  >
-                    <CapsuleIcon pressed={b.pressed} toggleIcon={b.toggleIcon} />
-                    <span>{b.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          {jumpToLatest && (
-            <button type="button" className="frame-jump" title={t('stage:story.latest')} aria-label={t('stage:story.latest')} onClick={jumpToLatest}>
-              <ArrowDown size={18} aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      )}
       <div className={expanded ? styles.composer+' sr-composer' : styles.collapsedActions}>
         <button
           type="button"

@@ -1,6 +1,7 @@
 import {afterEach, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {pluginDisplayText} from '../src/features/plugins/catalog.ts';
 import {ApiError} from '../src/api.ts';
 import {SUPPORTED_LOCALES, isAppLocale, languageNames} from '@sillyrealms/sdk/locale';
 import {formatDate, formatNumber} from '../src/i18n/format.ts';
@@ -111,4 +112,18 @@ test('Japanese keeps native labels, formatting, and literal author diagnostics t
   assert.equal(errorMessage(new Error(author)), author);
   await applyLocale('en');
   assert.equal(i18n.t('sessions:sendMessage'), 'Send message');
+});
+
+test('plugin catalog text follows language changes with independent per-field fallbacks', async () => {
+  const plugin = {id:'acme/weather', name:'天气', description:'显示天气预报', translations:{
+    en:{name:'Weather', description:'Shows the forecast'}, ja:{description:'天気予報を表示'},
+  }};
+  for (const [locale, name, description] of [
+    ['en','Weather','Shows the forecast'], ['ja','天气','天気予報を表示'], ['zh-CN','天气','显示天气预报'],
+  ]) {
+    await applyLocale(locale);
+    assert.deepEqual(pluginDisplayText(plugin, currentLocale()), {name, description});
+  }
+  assert.deepEqual(pluginDisplayText({id:'acme/legacy', name:'Legacy'}, 'ja'), {name:'Legacy', description:undefined});
+  assert.equal(pluginDisplayText({id:'acme/unavailable'}, 'en').name, 'acme/unavailable');
 });

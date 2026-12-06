@@ -53,6 +53,9 @@ importers:
       '@hono/node-server':
         specifier: 2.1.6
         version: 2.1.6(hono@4.13.16)
+      '@sillyrealms/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/sr-plugin-sdk
       '@sillyrealms/roleplay':
         specifier: workspace:*
         version: link:../../packages/sr-roleplay
@@ -172,6 +175,8 @@ importers:
       vite:
         specifier: 6.3.5
         version: 6.3.5(@types/node@26.6.6)(jiti@2.6.1)(lightningcss@1.33.0)(tsx@4.23.15)
+
+  packages/sr-plugin-sdk: {}
 
   packages/sr-roleplay: {}
 

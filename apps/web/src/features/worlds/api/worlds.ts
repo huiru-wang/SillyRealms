@@ -33,7 +33,7 @@ export type WorldDetail=WorldVersionSummary & {id:string;revision:number;specVer
  presentation:Presentation|null;characters:Character[];openings:Opening[];
  resources:({id:string;asset:string;prompt:string} & ({type:'background'|'music'|'sound'}|{type:'sprite';characterId:string}))[]|null;
  lorebook:{entries:LoreEntry[]}|null;stateDefinition:StateSchema|null;
- components:Array<{id:string;path?:string;component?:string}>|null;stageComponent:string|null;messageRender:unknown;extensions:unknown;
+ components:Array<{id:string;path?:string;component?:string}>|null;stageComponent:string|null;stageExtensions?:import('@sillyrealms/sdk/stage-ui').StageExtension[]|null;messageRender:unknown;extensions:unknown;
  defaultPresetId:string|null;defaultReplyAssistPresetId:string|null;defaultApiModelConfigId:string|null;createdAt:number;updatedAt:number};
 export type WorldPatch=Partial<Pick<WorldDetail,'name'|'tags'|'defaultPresetId'|'defaultReplyAssistPresetId'|'defaultApiModelConfigId'|'coverMosaicEnabled'>>;
 export type Session={id:string;worldId:string;title:string|null;updatedAt:number;cover:string|null};

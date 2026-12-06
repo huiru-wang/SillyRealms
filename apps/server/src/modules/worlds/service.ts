@@ -76,7 +76,8 @@ function normalizeContent(input: WorldContent): WorldContent {
     content[field] = field === 'defaultPresetId' || field === 'defaultReplyAssistPresetId' || field === 'defaultApiModelConfigId' ? nonblank(value, field) : value;
   }
   content.publication = validateWorldPublication(content.publication);
-  if (content.specVersion !== '0.5') throw new AppError('INVALID_WORLD_CARD', 'Unsupported world card format');
+  if (!['0.5','0.6'].includes(content.specVersion)) throw new AppError('INVALID_WORLD_CARD', 'Unsupported world card format');
+  if (content.specVersion === '0.5' && content.stageExtensions != null) throw new AppError('INVALID_WORLD_CARD', 'stage_extensions requires 0.6');
   if (content.extensions !== null) validateWorldExtensions(content.extensions);
   return content;
 }
@@ -95,7 +96,7 @@ function initialContent(input: CreateWorld): WorldContent {
     stateDefinition: input.stateDefinition ?? null,
     messageRender: input.messageRender ?? null,
     components: input.components ?? null,
-    stageComponent: input.stageComponent ?? null,
+    stageExtensions: input.stageExtensions ?? null, stageComponent: input.stageComponent ?? null,
     extensions: input.extensions ?? null,
     defaultPresetId: input.defaultPresetId ?? null,
     defaultReplyAssistPresetId: input.defaultReplyAssistPresetId ?? null,
@@ -119,7 +120,7 @@ function toWorld(row: WorldRow): World {
     resources: row.resources_json,
     characters: row.characters_json, openings: row.openings_json, lorebook: row.lorebook_json,
     stateDefinition: row.state_definition_json, messageRender: row.message_render_json,
-    components: row.components, stageComponent: row.stage_component, extensions: row.extensions_json,
+    components: row.components, stageExtensions: row.stage_extensions_json, stageComponent: row.stage_component, extensions: row.extensions_json,
     defaultPresetId: row.default_preset_id, defaultReplyAssistPresetId: row.default_reply_assist_preset_id, defaultApiModelConfigId: row.default_api_model_config_id,
     state: row.state, tags: row.tags, createdAt: row.created_at, updatedAt: row.updated_at,
   };
@@ -131,7 +132,7 @@ function toContentRow(content: WorldContent): WorldContentRow {
     resources_json: content.resources,
     characters_json: content.characters, openings_json: content.openings, lorebook_json: content.lorebook,
     state_definition_json: content.stateDefinition, message_render_json: content.messageRender,
-    components: content.components, stage_component: content.stageComponent, extensions_json: content.extensions,
+    components: content.components, stage_extensions_json: content.stageExtensions ?? null, stage_component: content.stageComponent, extensions_json: content.extensions,
     default_preset_id: content.defaultPresetId, default_reply_assist_preset_id: content.defaultReplyAssistPresetId, default_api_model_config_id: content.defaultApiModelConfigId,
   };
 }
@@ -148,6 +149,7 @@ export class WorldService {
     this.#files = new WorldFileStore(dataRoot);
     this.#dependencies = dependencies;
   }
+
 
   get(id: string): World | null {
     const row = this.#repository.get(id);

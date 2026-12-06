@@ -9,11 +9,11 @@ import {matchingOptionIndices} from './select-options';
 import styles from './Select.module.css';
 
 type OptionAction = {label:string; icon:ReactNode; run:()=>void};
-type Props=Omit<SelectHTMLAttributes<HTMLSelectElement>,'multiple'|'size'|'defaultValue'> & {value:string|number;'aria-label':string;searchable?:boolean;clearLabel?:string;optionAction?:(value:string,label:string)=>OptionAction|undefined};
+type Props=Omit<SelectHTMLAttributes<HTMLSelectElement>,'multiple'|'size'|'defaultValue'> & {value:string|number;'aria-label':string;valueIcon?:ReactNode;searchable?:boolean;clearLabel?:string;optionAction?:(value:string,label:string)=>OptionAction|undefined};
 const text=(node:ReactNode):string=>Children.toArray(node).map(child=>isValidElement<{children?:ReactNode}>(child)?text(child.props.children):String(child)).join('');
 
 /** Themed picker with optional catalog search. The native control retains form/change semantics only. */
-export function Select({children,value,disabled,searchable=false,clearLabel,optionAction,id:providedId,className,'aria-label':label,'aria-labelledby':labelledBy,'aria-describedby':description,...props}:Props){
+export function Select({children,value,valueIcon,disabled,searchable=false,clearLabel,optionAction,id:providedId,className,'aria-label':label,'aria-labelledby':labelledBy,'aria-describedby':description,...props}:Props){
   useTranslation();
  const generated=useId(),id=providedId??generated;
  const wrapper=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null),native=useRef<HTMLSelectElement>(null),menu=useRef<HTMLDivElement>(null);
@@ -133,7 +133,7 @@ export function Select({children,value,disabled,searchable=false,clearLabel,opti
  return <div ref={wrapper} className={[styles.root,className].filter(Boolean).join(' ')} data-select-root onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setOpen(false);}}>
   <button ref={trigger} id={id} type="button" role={searchable?undefined:"combobox"} aria-label={label} aria-labelledby={labelledBy} aria-describedby={description} aria-required={props.required} aria-invalid={props['aria-invalid']} aria-expanded={expanded} aria-controls={expanded?id+'-list':undefined} aria-haspopup={popupRole} aria-activedescendant={searchable?undefined:activeId} disabled={disabled}
    className={styles.trigger+' sr-select-trigger'} data-clearable={canClear||undefined} onClick={event=>expanded?setOpen(false):show(selected,'',event.detail===0)} onKeyDown={key}>
-   <span className={styles.value} title={options[selected]?.label} data-placeholder={selected<0||options[selected]?.value===''}>{options[selected]?.label??i18n.t("common:select")}</span><ChevronDown size={16} className={styles.arrow} aria-hidden="true"/>
+   {valueIcon}<span className={styles.value} title={options[selected]?.label} data-placeholder={selected<0||options[selected]?.value===''}>{options[selected]?.label??i18n.t("common:select")}</span><ChevronDown size={16} className={styles.arrow} aria-hidden="true"/>
   </button>
   {canClear&&<IconButton className={styles.clear} size="compact" inset disabled={disabled} aria-label={clearLabel!}
    onClick={event=>{event.preventDefault();choose(emptyOption);}}><X size={16} aria-hidden="true"/></IconButton>}

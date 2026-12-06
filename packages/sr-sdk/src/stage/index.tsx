@@ -1,3 +1,4 @@
+import { WorldStory } from './world-story';
 import { ErrorNotification } from '../error-notification.js';
 import { MessageContent } from '../message-content.js';
 import { WorldDocumentRenderer } from './document.js';
@@ -6,15 +7,15 @@ export {
   useSRSession,
   useSRState,
   useSRStateAPI,
-  useSRComposerButtons,
-  useSRJumpToLatest,
 } from './context.js';
 export type { MessageComponentProps } from '../story-types.js';
-export type { ComposerButton } from './runtime.js';
+export { useSRUIState } from './ui-state';
 export type {
   AssetSource,
   Field,
   Message,
+  PluginRunRecord,
+  PluginView,
   ReadOptions,
   ReadStatus,
   Run,
@@ -35,4 +36,14 @@ export type {
   Write,
   WriteResult,
 } from '../stage-contract.js';
-export const SR = Object.freeze({ ErrorNotification, MessageBody: MessageContent, Document: WorldDocumentRenderer });
+export const SR = Object.freeze({ WorldStory, ErrorNotification, MessageBody: MessageContent, Document: WorldDocumentRenderer });
+
+/** The session stage binds this export to the importing plugin package. */
+export function useSRPlugin(): import('../stage-contract.js').PluginView {
+  throw Error('PLUGIN_UNAVAILABLE');
+}
+
+/** The isolated plugin setting entry supplies this binding. Stage and preview have no settings port. */
+export function usePluginKV<T>(_key:string,_defaultValue:T):[T,(value:T)=>void] {
+  throw Error('usePluginKV 需要插件详情页环境');
+}

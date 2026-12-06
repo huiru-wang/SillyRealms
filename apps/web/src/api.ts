@@ -3,10 +3,11 @@ export class ApiError extends Error {
   readonly errorCode: string;
   readonly errorMessage: string;
   readonly status?: number;
-  constructor(errorCode: string, errorMessage: string, status?: number) {
+  readonly data?: unknown;
+  constructor(errorCode: string, errorMessage: string, status?: number, data?: unknown) {
     super(errorMessage);
     this.name = 'ApiError';
-    this.errorCode = errorCode; this.errorMessage = errorMessage; this.status = status;
+    this.errorCode = errorCode; this.errorMessage = errorMessage; this.status = status; this.data = data;
   }
 }
 
@@ -46,7 +47,7 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
     if (response.status >= 500) throw new ApiError('SERVER_UNAVAILABLE', '服务器暂时不可用，可能正在重启，请稍后重试');
     throw new ApiError('INVALID_RESPONSE', '服务器响应格式无效');
   }
-  if (!result.success) throw new ApiError(result.errorCode, result.errorMessage, response.status);
+  if (!result.success) throw new ApiError(result.errorCode, result.errorMessage, response.status, result.data);
   if (!response.ok) throw new ApiError('INVALID_RESPONSE', '服务器响应状态异常');
   return result.data as T;
 }

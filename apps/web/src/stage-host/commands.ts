@@ -37,7 +37,8 @@ function id(input: unknown) {
 export function sessionOperations(
   sessionId: string,
   worldId: string,
-  request = api
+  request = api,
+  pluginIds: ReadonlySet<string> = new Set(),
 ) {
   const base = 'v1/sessions/' + encodeURIComponent(id(sessionId));
   const runs = base + '/narrative/runs';
@@ -48,6 +49,13 @@ export function sessionOperations(
       const post = (path: string, body: object) =>
         request(path, { method: 'POST', body: encodeBody(body), signal });
       switch (method) {
+        case 'plugin.runData.getRecord': {
+          fields(data, ['pluginId', 'runId']);
+          const pluginId = id(data.pluginId);
+          if (!pluginIds.has(pluginId)) throw Error('API_NOT_ALLOWED');
+          const path = pluginId.split('/').map(encodeURIComponent).join('/');
+          return post('v1/plugins/' + path + '/run-data/query', { sessionId, runId: id(data.runId) });
+        }
         case 'runs.query': {
           fields(data, ['limit', 'cursor']);
           const query = new URLSearchParams();

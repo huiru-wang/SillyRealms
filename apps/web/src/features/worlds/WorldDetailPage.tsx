@@ -1,6 +1,7 @@
 import {ErrorNotice} from '../../app/ui';
 import {Loading} from '../../components/ui/Loading';
 import {PageHeader} from '../../components/ui/PageHeader';
+import {Select} from '../../components/ui/Select';
 import {Badge} from '../../components/ui/Field';
 import {useTranslation} from 'react-i18next';
 import {Button,IconButton} from '../../components/ui/Button';
@@ -41,14 +42,20 @@ function Portrait({character}:{character:Character}){
   ?<img src={image} alt="" onError={()=>setFailed(image)}/>
   :Array.from(character.name.trim())[0]}</span>;
 }
-function OpeningRole({options,selected,onChoose}:{options:Character[];selected?:string;onChoose:(id:string)=>void}){
+function OpeningRole({options,selected,onChoose}:{options:Character[];selected?:Character;onChoose:(id:string)=>void}){
  const {t}=useTranslation('worlds');
- if(!options.length)return <span className={styles.roleLabel} role="status">{t('thisWorldHasNoPlayableCharacters')}</span>;
+ if(!selected)return <span className={styles.roleLabel} role="status">{t('thisWorldHasNoPlayableCharacters')}</span>;
  return <div className={styles.openingRole}>
   <span className={styles.roleLabel}>{t('selectableRoles')}</span>
+  <div className={styles.mobileRole}>
+   {options.length===1?<><Portrait character={selected}/><span className={styles.roleName} title={selected.name}>{selected.name}</span></>:
+    <Select aria-label={t('selectableRoles')} value={selected.id} valueIcon={<Portrait character={selected}/>} onChange={event=>onChoose(event.target.value)}>
+     {options.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
+    </Select>}
+  </div>
   <div className={styles.roleChoices} data-opening-roles role="group" aria-label={t('selectableRoles')}>
    {options.map(item=><Button key={item.id} variant="ghost" size="compact" title={item.name}
-    aria-pressed={item.id===selected} className={styles.choice} onClick={()=>onChoose(item.id)}>
+    aria-pressed={item.id===selected.id} className={styles.choice} onClick={()=>onChoose(item.id)}>
     <Portrait character={item}/><span className={styles.roleName}>{item.name}</span>
    </Button>)}
   </div>
@@ -96,7 +103,7 @@ function SectionContent({section,world,roles,character,onChoose,onInspect,inspec
   if(section==='state')return <WorldState state={data.stateDefinition??undefined}/>;
   if(section==='openings')return opening?<>
     <div className={styles.openingToolbar}>
-     <OpeningRole options={roles} selected={character?.id} onChoose={onChoose}/>
+     <OpeningRole options={roles} selected={character} onChoose={onChoose}/>
      <div className={styles.openingActions}>
       <Button data-action="view-initial-state" size="compact" onClick={()=>setStateOpen(true)}>{t('viewInitialState')}</Button>
       <StartSession worldId={world.id} opening={opening} character={character}/>

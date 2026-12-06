@@ -76,7 +76,7 @@ test('reconnect checks the current release without recompiling unchanged author 
   assert.equal(next.world.publication.release.version,'1.3.0');
 });
 
-test('default root and rescue resolve the installed package alongside world-owned modules', async () => {
+test('default SDK reader accepts independent plugins and rescue bypasses package compilation', async () => {
   const work = {...world(), id:'work', stageComponent:null, resources:[
     {id:'calm',type:'sprite',characterId:'keeper',asset:'sr-asset://assets/calm.webp',prompt:'Author note'},
     {id:'hall',type:'background',asset:'sr-asset://assets/hall.webp',prompt:'Author note'},
@@ -86,7 +86,7 @@ test('default root and rescue resolve the installed package alongside world-owne
     origin: 'https://web.test',
     request: async path => { assert.equal(path, 'v1/worlds/work'); return {item:work}; },
     loadComponents: async () => { compiled.push('work'); return {code:{Stage:'local'},errors:{}}; },
-    loadPackage: async () => { compiled.push('package'); return {code:{[root]:'installed'},errors:{}}; },
+    loadPackage: async () => { compiled.push('package'); return {code:{'acme/book/Book':'compiled'},errors:{},extensions:[{id:'book',slot:'story.after',owner:'acme/book',module:'acme/book/Book',component:'Book'}]}; },
   };
   const signal = new AbortController().signal;
   const result = await loadStageRender(work.id,false,false,signal,undefined,deps);
@@ -94,11 +94,12 @@ test('default root and rescue resolve the installed package alongside world-owne
   assert.deepEqual(result.render.world.resources,work.resources.map(({prompt,...media})=>media));
   assert.equal(result.render.main, root);
   assert.equal(result.render.modules.code.Stage, 'local');
-  assert.equal(result.render.modules.code[root], 'installed');
+  assert.equal(result.render.modules.code[root], undefined);
+  assert.equal(result.render.modules.extensions[0].module,'acme/book/Book');
   assert.equal(result.render.stageBaseUrl, null);
   assert.deepEqual(result.render.rules, work.messageRender.rules);
   await loadStageRender(work.id,false,false,signal,result.sources,deps);
-  assert.deepEqual(compiled, ['work','package']);
+  assert.deepEqual(compiled, ['work','package','package']);
   work.stageComponent='Stage';
   const explicit = await loadStageRender(work.id,false,false,signal,undefined,deps);
   assert.equal(explicit.render.main, 'Stage');
@@ -106,4 +107,6 @@ test('default root and rescue resolve the installed package alongside world-owne
   const recovery = await loadStageRender(work.id,true,false,signal,explicit.sources,deps);
   assert.equal(recovery.render.main, root);
   assert.deepEqual(recovery.render.rules, []);
+  assert.deepEqual(recovery.render.modules.code,{});
+  assert.deepEqual(recovery.render.modules.extensions,[]);
 });

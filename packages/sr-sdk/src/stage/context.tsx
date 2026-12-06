@@ -3,7 +3,6 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -12,7 +11,7 @@ import {
 import { statePathParts } from '../state-validation.ts';
 import { resolveSRAssetUrl } from '../asset-url.ts';
 import type { ReadStatus, SessionView, Target, Value, WorldView } from '../stage-contract.ts';
-import type { ComposerButton, SessionRuntime } from './runtime.ts';
+import type { SessionRuntime } from './runtime.ts';
 
 export const RuntimeContext = createContext<SessionRuntime | null>(null);
 export const WorldContext = createContext<WorldView | null>(null);
@@ -50,9 +49,10 @@ function useRuntime() {
 export function useSRSession(): SessionView {
   const r = useRuntime();
   const status = useSyncExternalStore(r.watch, () => r.status);
+  const latestRunId = useSyncExternalStore(r.watch, () => r.latestRunId);
   return useMemo(
-    () => ({ status, runs: r.runs, events: r.events, send: r.send, setDraft: r.setDraft }),
-    [r, status]
+    () => ({ status, latestRunId, runs: r.runs, events: r.events, send: r.send, setDraft: r.setDraft }),
+    [r, status, latestRunId]
   );
 }
 export function useSRStateAPI() {
@@ -117,45 +117,4 @@ export function useSRState(path: string, target: Target = { scope: 'run' }) {
     refresh,
     ...(runtime ? { set: async (value: Value) => (await runtime.state.update(owner, [{ path, value }]))[0] } : {}),
   };
-}
-export function useSRComposerButtons(buttons: readonly ComposerButton[]) {
-  const r = useRuntime(),
-    group = useRef(Symbol()),
-    current = useRef(buttons);
-  useLayoutEffect(() => {
-    current.current = buttons;
-  });
-  const presentation = JSON.stringify(buttons.map(({ label, pressed, toggleIcon }) => ({ label, pressed, toggleIcon })));
-  useLayoutEffect(() => {
-    r.buttons.set(
-      group.current,
-      current.current.map(({ label, pressed, toggleIcon }, i) => ({
-        label, pressed, toggleIcon, onClick: () => current.current[i]?.onClick(),
-      }))
-    );
-    r.changed();
-  }, [r, presentation]);
-  useLayoutEffect(
-    () => () => {
-      r.buttons.delete(group.current);
-      r.changed();
-    },
-    [r]
-  );
-}
-/** A pane registers while away from its tail. Inline callback changes keep its registration order. */
-export function useSRJumpToLatest(action: (() => void) | null) {
-  const runtime = useRuntime(), current = useRef(action);
-  const available = action !== null;
-  useLayoutEffect(() => { current.current = action; });
-  useLayoutEffect(() => {
-    if (!available) return;
-    const jump = () => current.current?.();
-    runtime.jumpToLatestActions.add(jump);
-    runtime.changed();
-    return () => {
-      runtime.jumpToLatestActions.delete(jump);
-      runtime.changed();
-    };
-  }, [runtime, available]);
 }

@@ -7,10 +7,13 @@ import { z } from 'zod';
 
 const bundledRoot = fileURLToPath(new URL('../../../../../data/initial/', import.meta.url));
 const id = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/);
+const pluginId = z.string().regex(/^[a-z0-9][\w-]*\/[a-z0-9][\w-]*$/);
+const pluginEntry = z.union([pluginId.transform(id=>({id,official:true})),z.object({id:pluginId,official:z.boolean()}).strict()]);
 const filename = z.string().min(1).regex(/^[^/\\:\x00]+$/);
 const manifestSchema = z.object({
   defaultPresetId: id,
   defaultReplyAssistPresetId: id.optional(),
+  plugins: z.array(pluginEntry).refine(entries=>new Set(entries.map(e=>e.id)).size===entries.length).optional(),
   interfaceThemes: z.array(id).optional(),
   presets: z.array(z.object({ id, file: filename.endsWith('.json') }).strict()).min(1),
   worlds: z.array(z.object({ id, file: filename.endsWith('.zip') }).strict()),
@@ -22,6 +25,7 @@ export type InitialData = {
   defaultPresetId: string;
   defaultReplyAssistPresetId?: string;
   basicThemeColors?: BasicColors;
+  plugins?: {root:string; entries:{id:string;official:boolean}[]};
   presets: (Entry & { document: unknown })[];
   worlds: InitialWorld[];
 };
@@ -75,6 +79,7 @@ export function loadInitialData(root = bundledRoot): InitialData {
     }
     return {
       basicThemeColors,
+      plugins: {root:join(root,'..','plugins'),entries:manifest.plugins ?? []},
       defaultReplyAssistPresetId: manifest.defaultReplyAssistPresetId,
       defaultPresetId: manifest.defaultPresetId,
       presets: loadEntries('presets', (entry, path) => ({

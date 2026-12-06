@@ -1,3 +1,4 @@
+import { MODEL_STATE_PROMPT } from '../../modules/state/service.js';
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../../errors.js';
 import { restoreContextHistory } from './stages/history/index.js';
@@ -37,6 +38,17 @@ export async function prepareContext(dependencies: ContextDependencies, input: P
     const model = snapshot.modelLimits ? { ...resolved, ...snapshot.modelLimits } : resolved;
     const materials = selectContextMaterials({ ...snapshot, userCharacterId: snapshot.session.userCharacterId }, dependencies.state);
     const rendered = await renderContext(snapshot, materials, input.signal);
+    if (dependencies.afterRender) {
+      await dependencies.afterRender(rendered.nodes,snapshot.inputEntryId ? {messageId:snapshot.inputEntryId,text:snapshot.inputText} : null);
+      // Keep edit targets stable across listeners. Elide empty messages once, before budgeting.
+      for (const node of rendered.nodes.values()) node.messages=node.messages.filter(row=>row.message.content.length>0);
+    }
+    assertRunning(input.signal);
+    const inputMessage = rendered.nodes.get('userInput')?.messages.find(row =>
+      row.source === 'input' && row.entryId === snapshot.inputEntryId);
+    const writableRunRoots = snapshot.inputEntryId && inputMessage?.message.content.trim()
+      ? snapshot.state.records.run.filter(row => Object.hasOwn(row, 'value')).map(row => row.id) : [];
+    if (inputMessage && writableRunRoots.length) inputMessage.message.content += '\n\n' + MODEL_STATE_PROMPT;
     const result = await compactHistory(snapshot, rendered, model, async request => {
       dependencies.modelClient.assertMessageOrder(model, request.messages);
       return dependencies.summarize({
@@ -78,7 +90,7 @@ export async function prepareContext(dependencies: ContextDependencies, input: P
     assertRunning(input.signal);
     if (!compiled || rejected) return { ...receipt, ok: false, failure: rejected ?? { code: 'INTERNAL_ERROR' } };
     const { diagnostics, activation, ...request } = compiled;
-    return { ...receipt, ok: true, activation, diagnostics: {
+    return { ...receipt, ok: true, writableRunRoots, activation, diagnostics: {
       ...diagnostics, compaction: {
         strategy: snapshot.preset.config.contextStrategy.strategy, initialInputTokens: result.initialInputTokens,
         fixedInputTokens: result.fixedInputTokens, removedRuns: result.removedRuns, firstRunId: result.firstRunId,

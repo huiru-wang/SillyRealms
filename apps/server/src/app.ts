@@ -1,3 +1,4 @@
+import { createPluginRoutes } from './routes/plugins.js';
 import {createThemeRoutes} from './routes/themes.js';
 import { createMarkdownStyleRoutes } from './routes/markdown-styles.js';
 import { Hono } from 'hono';
@@ -64,8 +65,7 @@ export function createApp({ events, services, usecases, canAccessSession, webOri
     await requireSessionAccess(services.sessions, id, c.req.raw, canAccessSession, shutdown.signal);
     return success(c, deployment);
   });
-  app.get('/api/v1/components/sillyrealms/stage-components', async c =>
-    success(c, { items: await services.components.readStagePackage() }));
+  app.route('/api/v1/plugins',createPluginRoutes(services.plugins, usecases.plugins, { catalogChanged:()=>events.broadcast({event:'plugins.catalog.updated',data:{}}), sessions: services.sessions, canAccessSession, shutdownSignal: shutdown.signal }));
   app.route('/api/v1/presets', createPresetRoutes(services.presets, usecases.deletePreset, presetId => {
     for (const { id } of services.sessions.listUsingPreset(presetId)) {
       events.publish(id, { event: 'session.configuration.updated', data: { sessionId: id } });

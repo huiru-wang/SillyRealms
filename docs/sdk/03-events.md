@@ -66,6 +66,6 @@ export default function LiveOutput() {
 }
 ```
 
-完整阅读器应先订阅，再读取最近一页，将持久化消息和实时输出按 ID 合并。事件可能早于发送回执到达。断线期间的增量不会重放，中途进入时先展示已持久化消息，继续消费后续增量，有完整快照时覆盖临时文本，终态后按 runId 重读即可取得结算结果。会话状态的自动校准与阅读器自己展示了多少正文是两件独立的事。[官方阅读器实现](../../data/components/sillyrealms/stage-components/WorldStory.tsx) · [服务端事件协议](../runtime/server-events.md)
+完整阅读器应先订阅，再读取最近一页，将持久化消息和实时输出按 ID 合并。事件可能早于发送回执到达。断线期间的增量不会重放，中途进入时先展示已持久化消息，继续消费后续增量，有完整快照时覆盖临时文本，终态后按 runId 重读即可取得结算结果。会话状态的自动校准与阅读器自己展示了多少正文是两件独立的事。[官方阅读器实现](../../packages/sr-sdk/src/stage/world-story.tsx) · [服务端事件协议](../runtime/server-events.md)
 
 下一章：[04 状态读写](04-state.md)

@@ -1,3 +1,4 @@
+import {listenForFrame} from '../../frame/isolated-frame-channel';
 import {useNotify} from '../../components/ui/Notifications';
 import {ErrorNotice} from '../../app/ui';
 import {connectReadingStyle} from '../../styles/reading-style';
@@ -64,7 +65,7 @@ function MountedWorldComponent({
     [loaded, setLoaded] = useState(false),
     [height, setHeight] = useState(1);
   const [source, setSource] = useState<string>(),
-    onFrameLoad = useRef<(() => void) | undefined>(undefined);
+    onFrameLoad = useRef<((frame: HTMLIFrameElement) => void) | undefined>(undefined);
   const notify = useNotify();
   const visible = useRef(active),
     dialogEnabled = useRef(dialog),
@@ -90,10 +91,8 @@ function MountedWorldComponent({
     setError('');
     let gone = false,
       port: MessagePort | undefined,
-      connected = false,
-      ready = false,
       compiled: PreviewModules | undefined;
-    let expectedOrigin: string | undefined;
+    const controller = new AbortController();
     const pending = new Map<number, AbortController>();
     function cancelReads() {
       for (const request of pending.values()) request.abort();
@@ -104,7 +103,7 @@ function MountedWorldComponent({
       enabled: () => dialogEnabled.current,
       active: () => visible.current,
       send: (message) => {
-        if (!gone && ready) port?.postMessage(message);
+        if (!gone) port?.postMessage(message);
       },
     });
     requestDialogFocus.current = dialogKeyboard.focus;
@@ -117,35 +116,26 @@ function MountedWorldComponent({
       cancelReads();
       dialogKeyboard.dispose();
       disconnectStyle?.();
-      port?.close();
+      controller.abort();
     };
     const timer = setTimeout(fail, 20000);
-    onFrameLoad.current = () => {
-      if (gone || !expectedOrigin) return;
-      // A document navigation revokes the bridge; only an explicit retry reconnects.
-      if (connected) {
-        fail();
-        return;
-      }
-      frame.current?.contentWindow?.postMessage({ type: 'sr-world-probe', nonce }, expectedOrigin);
-    };
     function appearance() {
       if (gone) return;
       port?.postMessage({ type: 'appearance', locale: latest.current.locale, ...readAppearance() });
     }
     notifyAppearance.current = appearance;
     notifyVisibility.current = () => {
-      if (!gone && ready) {
-        port?.postMessage({ type: 'visibility', active: visible.current });
+      if (!gone && port) {
+        port.postMessage({ type: 'visibility', active: visible.current });
         dialogKeyboard.sync();
       }
     };
     function render() {
-      if (ready && compiled) {
+      if (port && compiled) {
         appearance();
         notifyVisibility.current?.();
-        port?.postMessage({
-          type: 'render',
+        port.postMessage({
+          type: 'init',
           worldInfo,
           entry,
           modules: compiled,
@@ -153,33 +143,16 @@ function MountedWorldComponent({
         });
       }
     }
-    const listener = (event: MessageEvent) => {
-      if (
-        gone ||
-        connected ||
-        !expectedOrigin ||
-        event.source !== frame.current?.contentWindow ||
-        event.origin !== expectedOrigin ||
-        event.data?.type !== 'sr-world-ready' ||
-        event.data.nonce !== nonce
-      )
-        return;
-      connected = true;
-      const channel = new MessageChannel();
-      port = channel.port1;
+    function connect(channel: MessagePort) {
+      port = channel;
       port.onmessage = async ({ data }) => {
         if (gone || !data || typeof data !== 'object') return;
         if (dialogKeyboard.receive(data)) return;
-        if (data.type === 'ready' && !ready) {
-          disconnectStyle = connectReadingStyle(channel.port1);
-          ready = true;
-          notifyVisibility.current?.();
-          render();
-        } else if (data.type === 'mounted') {
+        if (data.type === 'mounted') {
           clearTimeout(timer);
           setLoaded(true);
         } else if (data.type === 'notice-error') {
-          if (ready && visible.current && typeof data.error === 'string' && data.error) notify({error:data.error.slice(0, 2048)});
+          if (visible.current && typeof data.error === 'string' && data.error) notify({error:data.error.slice(0, 2048)});
         } else if (data.type === 'ui-error') fail(data.message);
         else if (
           data.type === 'resize' &&
@@ -192,7 +165,6 @@ function MountedWorldComponent({
         else if (data.type === 'cancel') {
           pending.get(data.id)?.abort();
         } else if (
-          ready &&
           data.type === 'request' &&
           Number.isSafeInteger(data.id) &&
           data.id > 0 &&
@@ -222,12 +194,9 @@ function MountedWorldComponent({
           }
         }
       };
-      port.start();
-      frame.current?.contentWindow?.postMessage({ type: 'sr-world-connect', nonce }, expectedOrigin, [
-        channel.port2,
-      ]);
-    };
-    window.addEventListener('message', listener);
+      disconnectStyle = connectReadingStyle(channel);
+      render();
+    }
     const theme = new MutationObserver(appearance);
     theme.observe(document.documentElement, {
       attributes: true,
@@ -247,7 +216,10 @@ function MountedWorldComponent({
         location.origin,
         nonce
       );
-      expectedOrigin = url.origin;
+      onFrameLoad.current = listenForFrame({
+        surface: 'world-preview', url, source: () => frame.current?.contentWindow,
+        signal: controller.signal, onConnect: connect, onNavigate: () => fail(),
+      });
       setSource(url.href);
     } catch (error) {
       fail(error);
@@ -259,12 +231,11 @@ function MountedWorldComponent({
       theme.disconnect();
       dialogKeyboard.dispose();
       disconnectStyle?.();
-      port?.close();
+      controller.abort();
       requestDialogFocus.current = undefined;
       onFrameLoad.current = undefined;
       notifyVisibility.current = undefined;
       notifyAppearance.current = undefined;
-      window.removeEventListener('message', listener);
     };
   }, [worldId, entry, load, refresh, notify]);
   if (error)
@@ -283,7 +254,7 @@ function MountedWorldComponent({
           data-world-component={entry}
           src={source}
           sandbox="allow-scripts allow-same-origin"
-          onLoad={() => onFrameLoad.current?.()}
+          onLoad={event => onFrameLoad.current?.(event.currentTarget)}
           style={{ display: 'block', width: '100%', height, border: 0, visibility: loaded ? 'visible' : 'hidden' }}
         />
       )}

@@ -130,7 +130,7 @@ function SessionScreen({ id }: { id: string }) {
           sources.current
         );
         if (!ac.signal.aborted) {
-          sources.current = next.sources;
+          if (!rescue) sources.current = next.sources;
           setContent((old) => (old?.key === next.key ? old : next));
           setError('');
         }

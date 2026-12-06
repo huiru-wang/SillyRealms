@@ -19,7 +19,7 @@ import {Badge,Input,Textarea} from '../../components/ui/Field';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, FileText, GripVertical, Layers3, LockKeyhole, Plus, SlidersHorizontal, Star, Trash2, Undo2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, FileText, GripVertical, Layers3, Plus, SlidersHorizontal, Star, Trash2, Undo2 } from 'lucide-react';
 import { Button,IconButton,RowButton,UploadButton } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import type { ContextStrategy, PresetNode, PromptNode, PresetThinkingLevel, WebPreset } from './types';
@@ -35,10 +35,6 @@ import styles from './Presets.module.css';
 type Dialog = { kind: 'createPreset' } | { kind: 'reloadPreset' } | { kind: 'summary' } | { kind: 'node'; node: PromptNode; isNew: boolean; insertAt?: number } | { kind: 'deletePreset' } | { kind: 'deleteNode'; node: PromptNode };
 type DropTarget = { id: string; after: boolean };
 type Drag = { id: string; pointerId: number; startY: number; x: number; y: number; active: boolean; target: DropTarget | null; frame: number; handle: HTMLButtonElement; dispose: () => void };
-
-function roleLabel(role: string) {
-  return role.charAt(0).toUpperCase() + role.slice(1);
-}
 
 export function PresetLibraryPage() {
   const {t} = useTranslation('presets');
@@ -228,40 +224,50 @@ export function PresetLibraryPage() {
     } });
   }
   function nodeRow(node: PresetNode, index: number) {
+    const source = node.kind === 'context' || node.kind === 'system' ? 'builtin' : node.kind;
+    const name = node.kind === 'context' ? t('context') : node.name;
+    const infoId = formId + '-node-' + index;
+    const heading = <span className={styles.nodeName} title={name}>{name}</span>;
+    const badge = <Badge className={styles.nodeSource} id={infoId+'-source'} data-variant={'node-'+source}>
+      {t(source === 'custom' ? 'custom' : 'sourceBuiltin')}
+    </Badge>;
     if (node.kind === 'context') return <div className={styles.nodeRow} key={node.id} data-preset-node={node.id}
       data-drop={drop?.id === node.id ? (drop.after ? 'after' : 'before') : undefined}>
       <span className={styles.nodeLead} aria-hidden="true"><FileText size={16} /></span>
-      <div className={styles.nodeMain}><span>{t('context')}</span></div>
+      <div className={styles.nodeMain}>{heading}<small title={t('contextInsertion')}>{t('contextInsertion')}</small></div>
+      {badge}
     </div>;
     const switchableSystem = node.kind === 'system' && systemNodeCanDisable(reply ? 'reply_assist' : 'narrative', node.id);
-    const custom = node.kind === 'custom';
+    const movable = node.kind === 'custom';
+    const role = t(({system:'systemMessage',user:'userMessage',assistant:'assistantMessage'} as const)[node.role]);
     return <div className={styles.nodeRow} key={node.id} data-preset-node={node.id}
-      data-custom-node={custom ? node.id : undefined} data-disabled={!node.enabled}
+      data-custom-node={movable ? node.id : undefined} data-disabled={!node.enabled}
       data-dragging={dragId === node.id} data-drop={drop?.id === node.id ? (drop.after ? 'after' : 'before') : undefined}>
-      {custom ? <IconButton className={styles.dragHandle} data-node-drag-handle aria-label={t('presets:dragNode',{name:node.name})} title={t('dragToReorderOrUseTheArrow')}
+      {movable ? <IconButton className={styles.dragHandle} data-node-drag-handle aria-label={t('presets:dragNode',{name:node.name})} title={t('dragToReorderOrUseTheArrow')}
         onPointerDown={event => beginDrag(event, node.id)}
         onKeyDown={event => {
           if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {event.preventDefault(); cancelCurrentDrag(); moveNode(node.id, event.key === 'ArrowUp' ? -1 : 1);}
           if (event.key === 'Escape' && drag.current) {event.preventDefault(); cancelCurrentDrag();}
         }}><GripVertical size={16} /></IconButton>
         : <span className={styles.nodeLead} aria-hidden="true">{node.id === 'main' ? <SlidersHorizontal size={16} /> : <FileText size={16} />}</span>}
-      <RowButton className={styles.nodeMain} data-node-edit aria-label={node.id === 'main' ? t('presets:editNarrativeStyle') : t('presets:editNode',{name:node.name})}
+      <RowButton className={styles.nodeMain} data-node-edit aria-describedby={infoId+'-source '+infoId+'-description'} aria-label={node.id === 'main' ? t('presets:editNarrativeStyle') : t('presets:editNode',{name:node.name})}
         onClick={() => setDialog({kind: 'node', node, isNew: false})}>
-        <span title={node.name}>{node.name}</span>
-        <small>{roleLabel(node.role)} · {custom ? t('custom') : switchableSystem ? t('sessions:optional') : t('alwaysEnabled')}{!node.enabled && t('disabled')}</small>
+        {heading}
+        <small id={infoId+'-description'} title={role}>{role}</small>
       </RowButton>
-      {custom || switchableSystem
+      <div className={styles.nodeState}>{movable || switchableSystem
         ? <Switch checked={node.enabled} label={t('presets:enableNode',{name:node.name})}
           onChange={() => changeNode(node.id, current => ({...current, enabled: !current.enabled}))} />
-        : <span className={styles.nodeFixed} title={t('alwaysEnabled')} aria-hidden="true"><LockKeyhole size={14} /></span>}
+        : <span className={styles.nodeFixed}>{t('alwaysEnabled')}</span>}</div>
+      {badge}
       <Menu context="node" label={t('presets:moreNodeActions',{name:node.name})} items={[
-        ...(custom?[
+        ...(movable?[
           {label:t('moveUp'),icon:<ArrowUp size={14}/>,disabled:index===0,onSelect:()=>moveNode(node.id,-1)},
           {label:t('moveDown'),icon:<ArrowDown size={14}/>,disabled:index===preset!.nodes.length-1,onSelect:()=>moveNode(node.id,1)}
         ]:[]),
-        {label:t('insertAbove'),icon:<Plus size={14}/>,separatorBefore:custom,onSelect:()=>openCustom(index)},
+        {label:t('insertAbove'),icon:<Plus size={14}/>,separatorBefore:movable,onSelect:()=>openCustom(index)},
         {label:t('insertBelow'),icon:<Plus size={14}/>,onSelect:()=>openCustom(index+1)},
-        ...(custom?[{label:t('deleteNode'),icon:<Trash2 size={14}/>,danger:true,separatorBefore:true,onSelect:()=>setDialog({kind:'deleteNode',node})}]:[])
+        ...(movable?[{label:t('deleteNode'),icon:<Trash2 size={14}/>,danger:true,separatorBefore:true,onSelect:()=>setDialog({kind:'deleteNode',node})}]:[])
       ]}/>
     </div>;
   }
@@ -270,7 +276,7 @@ export function PresetLibraryPage() {
     if (!preset || !dialog) return;
     if (dialog.kind === 'summary') update({ summaryPrompt: value.prompt });
     if (dialog.kind === 'node') {
-      const next = dialog.node.kind === 'custom' ? {...dialog.node, ...value} : {...dialog.node, prompt: value.prompt};
+      const next = dialog.node.kind !== 'system' ? {...dialog.node, ...value} : {...dialog.node, prompt: value.prompt};
       if (dialog.isNew) {
         const nodes = [...preset.nodes];
         nodes.splice(dialog.insertAt ?? nodes.length, 0, next);
@@ -386,7 +392,7 @@ export function PresetLibraryPage() {
           <section className={styles.formSection} aria-labelledby={formId + '-nodes'} data-preset-section="nodes">
             <div className={styles.sectionHeading}>
               <h3 id={formId + '-nodes'}>{t('promptArrangement')}</h3>
-              <Button size="compact" variant="ghost" icon={<Plus size={15}/>} data-add-node aria-label={t('addCustomNode')} onClick={() => openCustom()}>{t('customNode')}</Button>
+              <Button size="compact" variant="ghost" icon={<Plus size={15}/>} data-add-node onClick={()=>openCustom()}>{t('addNode')}</Button>
             </div>
             <div className={styles.nodeStack} ref={groupRef} data-preset-nodes>
               {preset.nodes.map(nodeRow)}
@@ -408,12 +414,12 @@ export function PresetLibraryPage() {
       replyAssist={reply}
       key={dialog.kind === 'node' ? dialog.node.id : dialog.kind}
       title={dialog.kind === 'summary' ? t('summaryPrompt') : dialog.isNew ? t('addCustomNode') : dialog.node.name}
-      metadata={dialog.kind === 'node' && dialog.node.kind === 'custom'}
+      metadata={dialog.kind === 'node' && dialog.node.kind !== 'system'}
       nodeId={dialog.kind === 'node' ? dialog.node.id : undefined}
       initialValue={dialog.kind === 'node' ? dialog.node : {name: '', role: 'system', prompt: preset.summaryPrompt}}
       description={dialog.kind === 'summary' ? t('summarizeEarlierStoryContentWhilePreservingRelationships')
-        : dialog.node.kind === 'custom' ? t('chooseAMessageRoleWriteThePrompt') : t('editThisNodeSPromptSystemVariables')}
-      onRestore={dialog.kind === 'node' && dialog.node.kind !== 'custom' ? () => getDefaultPrompt(dialog.node.id,type) : undefined}
+        : dialog.node.kind !== 'system' ? t('chooseAMessageRoleWriteThePrompt') : t('editThisNodeSPromptSystemVariables')}
+      onRestore={dialog.kind === 'node' && dialog.node.kind === 'system' ? () => getDefaultPrompt(dialog.node.id,type) : undefined}
       onApply={applyPrompt} onClose={() => setDialog(null)} />}
     {preset&&dialog?.kind==='reloadPreset'&&<Modal title={t('loadServerVersion')} onClose={()=>setDialog(null)} footer={<><Button onClick={()=>setDialog(null)}>{t('cancel')}</Button><Button variant="primary" onClick={()=>{void store.loadDetail(preset.id,true);setDialog(null);}}>{t('discardDraftAndLoad')}</Button></>}><p>{t('unsavedEditsToThisPresetWillBe')}</p></Modal>}
     {preset && dialog?.kind === 'deletePreset'  && <Modal title={t('deletePreset')} onClose={() => setDialog(null)}

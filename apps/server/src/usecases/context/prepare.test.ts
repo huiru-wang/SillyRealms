@@ -1,3 +1,4 @@
+import { MODEL_STATE_PROMPT } from '../../modules/state/service.js';
 import * as activation from './stages/activation/index.js';
 import * as render from './stages/render/index.js';
 import * as assembly from './stages/assemble/index.js';
@@ -436,5 +437,62 @@ describe('public context preparation', () => {
     expect(prepared.summary).toBeUndefined();
     expect(services.sessions.getHistory('session').filter(entry => entry.type === 'compaction')).toEqual([]);
     expect(services.sessions.require('session').tipEntryId).toBe(change === 'tip' ? 'new-tail' : 'current');
+  });
+});
+
+describe('native state protocol placement', () => {
+  beforeEach(() => {
+    services.worlds.update('world', { stateDefinition: {
+      run: ['present', 'missing'].map(id => ({ id, type: 'json', description: id, value: null })),
+      session: [{ id: 'local', type: 'number', value: 2, description: 'local' }],
+    } });
+  });
+
+  it('appends after hook edits to the current input, before budgeting, even with a later custom node', async () => {
+    const preset = services.presets.require('preset', 'narrative');
+    promptNode(preset.config.nodes, 'worldState').prompt = '';
+    preset.config.nodes.push({ id: 'tail', kind: 'custom', name: 'Tail', role: 'system', enabled: true, prompt: 'Tail' });
+    services.presets.update('preset', { config: preset.config });
+    const pending = input();
+    const hooks: Pick<ContextDependencies, 'afterRender'> = { afterRender: async nodes => {
+      const row = nodes.get('userInput')!.messages[0]!;
+      row.message.content += ' + plugin';
+    } };
+    async function prepare() {
+      return prepareContext({ ...dependencies, ...hooks }, pending);
+    }
+    const without = await prepare();
+    if (!without.ok) throw new Error(without.failure.code);
+    expect(without.writableRunRoots).toEqual([]);
+    services.sessions.setRunState('session', 'current-run', [{ id: 'present', value: null }]);
+    const withState = await prepare();
+    if (!withState.ok) throw new Error(withState.failure.code);
+    expect(withState.writableRunRoots).toEqual(['present']);
+    expect(withState.request.messages.slice(-2)).toMatchObject([
+      { role: 'user', content: 'Current input + plugin\n\n' + MODEL_STATE_PROMPT }, { role: 'system', content: 'Tail' },
+    ]);
+    expect(withState.diagnostics.estimatedInputTokens).toBeGreaterThan(without.diagnostics.estimatedInputTokens);
+    preset.config.contextStrategy.strategy = 'sliding_window';
+    preset.config.contextStrategy.maxContextTokens = withState.diagnostics.estimatedInputTokens;
+    services.presets.update('preset', { config: preset.config });
+    expect(await prepare()).toMatchObject({ ok: false, failure: { code: 'CONTEXT_BUDGET_EXCEEDED' } });
+    services.sessions.setRunState('session', 'current-run', []);
+    expect((await prepare()).ok).toBe(true);
+  });
+
+  it('skips empty rendered input and assistant tails even when a run root has a value', async () => {
+    const preset = services.presets.require('preset', 'narrative');
+    promptNode(preset.config.nodes, 'userInput').prompt = '';
+    services.presets.update('preset', { config: preset.config });
+    const pending = input();
+    services.sessions.setRunState('session', 'current-run', [{ id: 'present', value: null }]);
+    expect(await prepareContext(dependencies, pending)).toMatchObject({ ok: true, writableRunRoots: [] });
+    promptNode(preset.config.nodes, 'userInput').prompt = '<%- user.input %>';
+    services.presets.update('preset', { config: preset.config });
+    appendHistory('assistant-tail', 'Story');
+    const next = await prepareContext(dependencies, pending);
+    if (!next.ok) throw new Error(next.failure.code);
+    expect(next.writableRunRoots).toEqual([]);
+    expect(next.request.messages.some(m => m.content.includes(MODEL_STATE_PROMPT))).toBe(false);
   });
 });

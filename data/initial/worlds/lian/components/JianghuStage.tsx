@@ -1,0 +1,11 @@
+import React from 'react';
+import {SR,useSRState} from '@sillyrealms/sdk';
+import CharacterOpening from './CharacterOpening';
+
+export default function JianghuStage() {
+  const ready = useSRState('建角完成', {scope: 'session'});
+  if (ready.error) return <p role="alert">{ready.error.message} <button onClick={ready.refresh}>重新读取</button></p>;
+  if (typeof ready.value !== 'boolean') return <p role="status">正在读取本局人设…</p>;
+  if (!ready.value) return <CharacterOpening/>;
+  return <SR.WorldStory/>;
+}

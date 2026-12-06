@@ -4,11 +4,11 @@
 
 Server 在现有会话上提供按预设整理上下文、可选一次摘要调用、一次正文调用、正文/公开 reasoning/工具请求增量和显式停止。用户受理时先保存；助手完整或部分公开内容在正常结束、失败或停止时独立结算。用户、成功摘要及助手各自保存，不使用跨模型调用的整体事务。SSE 只使用 Server 自有契约，外部仅发布一次 run 总 usage，异常终态仅使用 stop_reason。
 
-现有 Web 运行页的实现见 [运行接入](web-runtime.md)。前端直接消费 Run 查询与原生会话事件。Server 直接转发模型正文。执行状态保存在 runs，独占启动时收尾遗留活动轮。SSE 传递实时输出。
+现有 Web 运行页的实现见 [运行接入](web-runtime.md)。前端直接消费 Run 查询与原生会话事件。Server 对实时、定稿和持久化正文使用同一保留块分流器。执行状态保存在 runs，独占启动时收尾遗留活动轮。SSE 传递实时输出。
 
 会话创建由独立 create-session 用例完成开局选择、{{user.name}} 替换、session/run 初始状态和首条 assistant 消息的一次事务保存，只发 session.created。首条消息是普通 run 分组的一部分，不分类；其正文参与后续历史，新轮受理时复制开场轮的状态。开局不调用模型。
 
-状态通过 POST /state/query 查询、POST /state/update 显式写入。实际写入提交后发布 state.changed，run 作用域的订阅跟踪最新一轮。见[状态接口](server-http.md#状态接口)。
+主叙事通过 `<sr_ext_state>` 更新当前 Run，与助手正文同事务保存。前端通过 POST /state/query 查询、POST /state/update 显式写入同一份状态。详见[主叙事状态更新](state-v2.md#主叙事状态更新)。实际写入提交后发布 state.changed，run 作用域的订阅跟踪最新一轮。见[状态接口](server-http.md#状态接口)。
 
 | 位置 | 职责 |
 | --- | --- |
@@ -35,7 +35,7 @@ Server 在现有会话上提供按预设整理上下文、可选一次摘要调�
 
 业务模块只通过 `service.ts` 提供能力；叙事用例不读取 Repository、存储行或 SQL，不接收数据库连接；装配注入同步 TransactionRunner，事务分别覆盖受理、上下文发布和最终结算，不包含模型/网络等待。用例、路由和编译器依赖自有 ModelClient/ModelInfo/ModelMessage，不接触 SDK Model、StopReason 或具体 PiClient；只在装配入口选择 PiClient 实现。pi 不依赖业务模块、会话、entry、EventHub 或 HTTP。装配方为叙事与 SSE 注入同一个 EventHub。context 生产代码不依赖 narrative、其他 usecase 或事件传输，只通过进度通知交由外层映射 run 事件；外部代码和类型只能从 context/index.ts 导入。
 
-主叙事与滚动摘要请求均携带本轮接受时捕获的 modelParameters，包含可选温度、Top P、频率惩罚、存在惩罚，以及 thinkingEnabled 和可选 thinkingLevel。标准深度为 minimal、low、medium、high、xhigh、max；未指定时保持既有默认行为。pi 适配层依据当前模型的实际支持档位应用显式选择，不支持所选深度时仅忽略该选择并沿用原有默认深度，保持已开启的思考行为；关闭思考或模型不支持思考时不传 reasoning 参数。
+主叙事与滚动摘要请求均携带本轮接受时捕获的 modelParameters，包含可选温度、Top P、频率惩罚、存在惩罚，以及 thinkingEnabled 和可选 thinkingLevel。标准深度为 minimal、low、medium、high、xhigh、max；开启思考且未指定深度时沿用 SR 的默认行为，传 medium 给 Pi，由对应路由处理。叙事、滚动摘要和 AI 帮答共用 Pi 请求适配入口。对于显式档位，适配器直接用 Pi 的 clampThinkingLevel 解析原始选择：优先保留该档，其次向上选择第一个可用档位，没有更高档时向下选择。关闭思考或模型不支持思考时省略 SDK reasoning 选项。对开启思考后的显式档位调整，诊断 reasoning_adjusted 记录请求档位 requested、解析档位 effective 及原因 reason。
 
 ### 采样参数发送规则
 
@@ -70,7 +70,7 @@ run.completed 要求模型正常 done、finishReason=stop、无工具请求、�
 
 ## 消息与计量
 
-SQLite v26 使用 runs 和 entries。每次发送先预留 assistantEntryId。Run 保存执行状态、终止原因、分页键、时间和请求指标。Run 保存完整轮次状态。entry 维护轮次归属、父链和正文。用户与开场消息完整性为 complete，助手可为 complete 或 partial，摘要的 status 为 null。
+SQLite v29 使用 runs 和 entries。每次发送先预留 assistantEntryId。Run 保存执行状态、终止原因、分页键、时间和请求指标。Run 保存完整轮次状态。entry 维护轮次归属、父链和正文。用户与开场消息完整性为 complete，助手可为 complete 或 partial，摘要的 status 为 null。
 
 开场 Run 直接完成。正常发送的写入顺序为用户、可选摘要、可选助手。助手可以只有公开思考或工具片段。中断且没有公开内容时，预留的助手 ID 仍属于本次执行，详情只显示用户。
 
@@ -240,3 +240,5 @@ API Key、鉴权 header、明确凭据字段及模型错误中的已知密钥值
 主叙事的 prepareContext 成功回执携带压缩前一次激活的 activation。lorebook 为通过加载条件并已排序的条目 ID，characters 为通过同次加载判定的角色 ID（含命中的玩家角色）。重复引用同一记录只计一次。采集复用选择结果，保持正文惰性读取。
 
 叙事在同一结算事务中覆盖 sessions.context_activation_json。SQL NULL 表示尚无记录；本轮零命中时两个数组均为空。准备成功后凭据失败、模型失败或取消，只要主结算提交就保存该次结果。准备失败、主事务回滚、失败补偿、开局和帮答保留原记录。重生成按新执行结果覆盖。每次写入后由叙事在释放许可后通知平台。
+
+正文分流、终态 Hook 与轮次插件数据事务见[服务端插件与行动建议](server-plugins.md)。

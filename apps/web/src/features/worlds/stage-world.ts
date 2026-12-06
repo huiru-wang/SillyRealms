@@ -30,7 +30,7 @@ async function loadComponents(world: WorldDetail, signal?: AbortSignal) {
     import('../../../../../packages/sr-ui-compiler/src/index'),
   ]);
   signal?.throwIfAborted();
-  return compileWorldComponents(world, compileComponents, signal);
+  return compileWorldComponents(world, compileComponents, signal, false);
 }
 
 /** Fetch the current V2 domain object and keep each component's compilation failure local. */
@@ -103,20 +103,25 @@ export async function loadStageRender(
 ) {
   const work = await loadStageWorld(worldId, signal, {
     ...dependencies,
-    previous: previous?.world.id === worldId && !Object.keys(previous.modules.errors).length ? previous : undefined,
+    ...(rescue ? {loadComponents:async()=>({code:{},errors:{}})} : {}),
+    previous: !rescue && previous?.world.id === worldId && !Object.keys(previous.modules.errors).length ? previous : undefined,
   });
   const useDefault = rescue || !work.main;
   const main = useDefault ? defaultStage : work.main!;
-  let modules = work.modules;
-  if (useDefault && !Object.hasOwn(modules.code, defaultStage)) {
-    const library = dependencies.loadPackage
-      ? await dependencies.loadPackage(signal)
-      : await (await import('./stage-package')).loadStagePackage(signal);
-    modules = { code: { ...work.modules.code, ...library.code }, errors: { ...work.modules.errors, ...library.errors } };
-  }
+  const plugins = rescue ? undefined : await (dependencies.loadPackage ??
+    (await import('./stage-package')).loadStagePackage)(signal);
+  const legacyImports = work.world.specVersion==='0.5' ? work.modules.imports : undefined;
+  const modules = {
+    code:{...work.modules.code,...plugins?.code}, errors:{...work.modules.errors,...plugins?.errors},
+    pluginOwners:plugins?.pluginOwners, instances:plugins?.instances,
+    extensions:rescue ? [] : [
+      ...(work.world.stageExtensions ?? []).map(entry => ({...entry, owner:'world',module:entry.component})),
+      ...(plugins?.extensions ?? []).filter(item=>!legacyImports?.includes(item.module))
+    ]
+  };
   signal.throwIfAborted();
   return {
-    sources: { ...work, modules },
+    sources: work,
     key: JSON.stringify([work.world.id, work.world.publication.release.version, main, rescue]),
     render: {
       world: {
@@ -125,7 +130,7 @@ export async function loadStageRender(
           ? { id: r.id, type: r.type, asset: r.asset, characterId: r.characterId }
           : { id: r.id, type: r.type, asset: r.asset }),
       },
-      main,
+      main, rescue, legacyImports,
       modules,
       rules: rescue ? [] : work.rules,
       assetBaseUrl: work.assetBaseUrl,

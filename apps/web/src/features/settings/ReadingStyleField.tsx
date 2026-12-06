@@ -34,7 +34,7 @@ export function ReadingStyleField({catalogRevision}: {catalogRevision: number}) 
     } finally { setBusy(false); }
   }
   return <>
-    <SelectField id="settings-reading-style" label={t('readingStyle')} fieldClassName={'settings-row '+styles.readingRow} labelClassName={'settings-select-label '+styles.readingLabel}
+    <SelectField id="settings-reading-style" label={t('readingStyle')} fieldClassName="settings-row" labelClassName={'settings-select-label '+styles.readingLabel}
       value={selected} disabled={busy} onChange={event=>void change(()=>chooseReadingStyle(event.target.value))}
       labelAction={<UploadButton icon={<Upload size={16}/>} aria-label={t('importCss')} title={t('importCss')} accept=".css,text/css" disabled={busy} onChange={event=>{
         const file=event.currentTarget.files?.[0];

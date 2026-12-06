@@ -1,3 +1,4 @@
+import { NarrativeSplitter, splitNarrative } from '../plugins/index.js';
 import { modelOutcome } from '../model-outcome.js';
 export { cancellationReason, failureReason } from '../model-outcome.js';
 import { AppError } from '../../errors.js';
@@ -19,9 +20,15 @@ export function hasPublicOutput(snapshot: ModelSnapshot): boolean {
 /** Narrative owns SSE publication and run failure semantics. */
 export async function callModel(modelClient: Pick<ModelClient, 'stream'>, selected: ModelInfo,
   messages: readonly ModelMessage[], options: ModelOptions,
-  publication: { events: EventHub; fields: RunEventFields; messageId: string }) {
+  publication: { events: EventHub; fields: RunEventFields; messageId: string; outputTags?: ReadonlySet<string> }) {
+  const splitter = new NarrativeSplitter();
   const result = await collectModel(modelClient, selected, messages, options, {
     onDelta(delta) {
+      if (delta.content !== undefined) {
+        delta.content = splitter.push(delta.content);
+        if (!delta.content) delete delta.content;
+        if (!Object.keys(delta).length) return;
+      }
       publication.events.publish(publication.fields.sessionId, { event: 'run.delta', data: {
         ...publication.fields, timestamp: Date.now(), messageId: publication.messageId,
         messages: [{ role: 'assistant', delta }],
@@ -29,5 +36,7 @@ export async function callModel(modelClient: Pick<ModelClient, 'stream'>, select
     },
   });
   const stopReason = modelOutcome(result, options.signal);
-  return { ...result, stopReason, publishedDelta: result.receivedDelta };
+  const raw = result.snapshot.content;
+  const {content,matches} = splitNarrative(raw,stopReason ? new Set() : publication.outputTags ?? new Set());
+  return { ...result, snapshot:{...result.snapshot,content}, raw,matches,stopReason, publishedDelta: result.receivedDelta };
 }

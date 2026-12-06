@@ -7,5 +7,6 @@ export const defaultStage = stagePackage + '/Stage';
 const imports = new Set(stageExports.map(name => stagePackage + '/' + name));
 
 export function isStageImport(name: string) {
-  return imports.has(name);
+  if (name.startsWith(stagePackage + '/')) return imports.has(name);
+  return /^[a-z0-9][\w-]*\/[a-z0-9][\w-]*\/[A-Za-z][\w]*$/.test(name);
 }

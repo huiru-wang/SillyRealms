@@ -3,6 +3,8 @@ import type {
   Command,
   Field,
   ReadOptions,
+  PluginView,
+  PluginRunRecord,
   Run,
   RunPage,
   RunQuery,
@@ -16,12 +18,6 @@ import type {
   WriteResult,
 } from '../stage-contract.ts';
 
-export type ComposerButton = {
-  readonly label: string;
-  readonly pressed?: boolean;
-  readonly toggleIcon?: 'visibility';
-  onClick(): void | Promise<void>;
-};
 export class SessionRuntime {
   private observers = new Set<() => void>();
   private listeners = new Set<(event: WireEvent) => void>();
@@ -58,8 +54,6 @@ export class SessionRuntime {
       throw error;
     }
   }
-  readonly buttons = new Map<symbol, readonly ComposerButton[]>();
-  readonly jumpToLatestActions = new Set<() => void>();
   stateRevision = 0;
   readonly command: Command;
   constructor(command: Command) {
@@ -76,6 +70,14 @@ export class SessionRuntime {
     this.revision++;
     for (const listener of this.observers) listener();
   };
+  pluginView(pluginId: string): PluginView {
+    return {
+      runData: {
+        getRecord: (runId, options) =>
+          this.command<PluginRunRecord | null>('plugin.runData.getRecord', { pluginId, runId }, options?.signal),
+      },
+    };
+  }
   readonly runs = {
     query: async (params: RunQuery = {}, options?: ReadOptions): Promise<RunPage> => {
       const page = await this.command<RunPage>('runs.query', params, options?.signal);
@@ -87,9 +89,10 @@ export class SessionRuntime {
     subscribe: <K extends string>(types: readonly [K, ...K[]], listener: (event: StageEvent<K>) => void) => {
       if (this.closed || !types.length || types.some((type) => typeof type !== 'string' || !type.trim()))
         throw Error('INVALID_SUBSCRIPTION');
+      if (types.some(type => type.startsWith('plugin:') && type !== 'plugin:*' && !/^plugin:[a-z0-9][\w-]*\/[a-z0-9][\w-]*$/.test(type))) throw Error('INVALID_SUBSCRIPTION');
       const names = new Set<string>(types);
       const deliver = (event: WireEvent) => {
-        if (names.has(event.event)) listener(structuredClone(event) as StageEvent<K>);
+        if (names.has(event.event) || (names.has('plugin:*') && event.event.startsWith('plugin:'))) listener(structuredClone(event) as StageEvent<K>);
       };
       this.listeners.add(deliver);
       return () => {
@@ -100,6 +103,7 @@ export class SessionRuntime {
   connection(connected: boolean) {
     this.connected = connected;
     this.status = 'unknown';
+    this.latestRunId = null;
     this.active = null;
     this.executionRevision++;
     this.controller?.abort();
@@ -245,8 +249,6 @@ export class SessionRuntime {
     clearTimeout(this.retry);
     this.listeners.clear();
     this.observers.clear();
-    this.buttons.clear();
-    this.jumpToLatestActions.clear();
     this.assistId = null;
   }
 }

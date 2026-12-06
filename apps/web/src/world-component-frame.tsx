@@ -1,3 +1,4 @@
+import {offerFramePort} from './frame/isolated-frame-channel';
 import { ErrorNotification, ErrorReporterContext } from '../../../packages/sr-sdk/src/error-notification';
 import { NotificationProvider } from './components/ui/Notifications';
 import {receiveReadingStyle} from '@sillyrealms/sdk/reading-style-dom';
@@ -19,17 +20,16 @@ import '@tailwindcss/browser';
 import { createModuleLoader } from '../../../packages/sr-ui-compiler/src/loader';
 import { WorldContext, worldView } from '../../../packages/sr-sdk/src/stage/context';
 import { SRAssetProvider } from '../../../packages/sr-sdk/src/asset-context';
-import { useSRWorld, useSRState, SR } from '@sillyrealms/sdk';
+import { useSRWorld, useSRState, usePluginKV, SR } from '@sillyrealms/sdk';
 import { StageBridge } from './stage-frame-protocol';
 import './world-component-frame.css';
 import { createPreviewActivity } from './features/worlds/preview-activity';
 import { createPreviewDialogFrame } from './features/worlds/preview-dialog';
 let port: MessagePort | undefined,
-  sequence = 0,
   locale: FrameLocale | undefined;
 const bridge = new StageBridge();
 const startup = new FrameStartup();
-const sdk = Object.freeze({ useSRWorld, useSRState, SR: Object.freeze({ Document: SR.Document }) });
+const sdk = Object.freeze({ useSRWorld, useSRState, usePluginKV, SR: Object.freeze({ Document: SR.Document }) });
 class Boundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {
@@ -77,21 +77,7 @@ function reportHeight(force = false) {
 }
 const resize = new ResizeObserver(() => reportHeight());
 resize.observe(rootElement);
-window.addEventListener('message', (event) => {
-  if (
-    !hostOrigin ||
-    window.parent === window ||
-    event.source !== window.parent ||
-    event.origin !== hostOrigin ||
-    event.data?.nonce !== nonce
-  )
-    return;
-  if (event.data.type === 'sr-world-probe' && !port) {
-    window.parent.postMessage({ type: 'sr-world-ready', nonce }, hostOrigin);
-    return;
-  }
-  if (port || event.data.type !== 'sr-world-connect' || !event.ports[0]) return;
-  const channel = event.ports[0];
+offerFramePort('world-preview', hostOrigin, nonce, channel => {
   port = channel;
   bridge.connect(channel);
   const currentLocale = new FrameLocale(async (value) => {
@@ -116,7 +102,7 @@ window.addEventListener('message', (event) => {
     } else if (data.type === 'visibility' && typeof data.active === 'boolean') {
       activity.setActive(data.active);
       if (data.active) requestAnimationFrame(() => reportHeight(true));
-    } else if (data.type === 'render') {
+    } else if (data.type === 'init') {
       currentLocale.render(() => {
         try {
           const load = createModuleLoader(
@@ -157,8 +143,6 @@ window.addEventListener('message', (event) => {
       });
     }
   };
-  port.start();
-  port.postMessage({ type: 'ready' });
 });
 window.addEventListener('pagehide', () => {
   startup.close();

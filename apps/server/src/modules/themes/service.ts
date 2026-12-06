@@ -1,10 +1,10 @@
+import {publishStyleFile} from '../../infrastructure/publish-style-file.js';
 import {
   constants,
   closeSync,
   fstatSync,
   lstatSync,
   writeFileSync,
-  linkSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -114,7 +114,7 @@ export function createThemeFiles(dataRoot: string, defaults: BasicColors = {}) {
       if (css === undefined) {
         const file = join(stage, 'palette.json');
         writeFileSync(file, source);
-        linkSync(file, target);
+        publishStyleFile(file, target);
       } else {
         writeFileSync(join(stage, 'manifest.json'), source);
         writeFileSync(join(stage, 'theme.css'), css);

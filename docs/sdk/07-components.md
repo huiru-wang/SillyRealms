@@ -1,35 +1,28 @@
-# 07 舞台组件
+# 07 舞台组件与插槽
 
-可以在作品中导入官方舞台组件，组合阅读区和正文。
-
-## 官方组件
-
-以下每个名称都有独立的默认导出，完整路径形如 `sillyrealms/stage-components/ReadingPane`。作品中可直接导入，组件实现与作品使用同一套 SDK。[组件源码](../../data/components/sillyrealms/stage-components/) · [编译白名单](../../packages/sr-ui-compiler/src/stage-package.ts)
-
-| 导出 | Props | 行为 |
-| --- | --- | --- |
-| `Stage` | 无 | 缺省根组件，组合阅读区和正文 |
-| `ReadingPane` | `children` | 提供共同滚动区域、跟随最新、回到底部按钮及输入框遮挡余量 |
-| `WorldStory` | 无 | 自行查询轮次、分页、订阅实时输出，渲染消息、思考文本及生成提示 |
-
-## 组合一个舞台
-
-将 WorldStory 放入 ReadingPane，正文即可随新消息滚动。平台输入框由 frame 自动挂载。ReadingPane 在读者离开底部时通过 `useSRJumpToLatest(action)` 提供返回回调，平台将箭头显示在胶囊行右端。回到底部时传入 `null`，组件卸载时自动撤销登记。
+会话舞台从 SDK 包根读取官方阅读器。省略自定义舞台时平台自动挂载同一组件。
 
 ```tsx
 import React from 'react';
-import ReadingPane from 'sillyrealms/stage-components/ReadingPane';
-import WorldStory from 'sillyrealms/stage-components/WorldStory';
+import { SR } from '@sillyrealms/sdk';
 
-export default function InnStage() {
-  return <main style={{ position: 'relative', height: '100%' }}>
-    <ReadingPane>
-      <WorldStory />
-    </ReadingPane>
-  </main>;
+export default function Stage() {
+  return <SR.WorldStory />;
 }
 ```
 
-需要状态栏时，作品可添加自己的状态组件，通过 `useSRState` 绑定所需字段。实际作品中的桌面侧栏与移动端账页可参考[小饭馆根组件](../../data/initial/worlds/xiaofanguan/components/InnStage.tsx)。
+| 位置 | 展示行为 |
+| --- | --- |
+| `header` | 独立于正文滚动的页眉 |
+| `story.before` | 已加载消息列表之前，随正文滚动，翻页时只有一份 |
+| `story.after` | 最新消息之后，适合行动建议 |
+| `sidebar` | 桌面可拖宽的侧栏，窄屏为底部面板 |
+| `floating` | 舞台上层，由组件自行控制遮罩与关闭 |
 
-[返回 SDK 索引](README.md)
+世界卡 0.6 的 `data.ui.stage_extensions` 和插件 v2 的 `ui.stage_extensions` 均接受有序的 `{id, slot, component}` 数组，component 引用同包 components 表的 ID。世界扩展在前，其后按插件 ID 及声明顺序挂载。自定义舞台挂载 WorldStory 即接收两个正文扩展。输入框由平台固定提供。
+
+同一来源在同一会话 frame 中，通过 `const [open, setOpen] = useSRUIState('inn-ledger', false)` 共享临时 UI 状态。sidebar 扩展 ID 对应此面板的布尔开关，其他键由作者解释。切换舞台实例或替换插件会释放相应状态。
+
+WorldStory 负责分页定位、流式跟随、输入框底部避让及居中的「回到最新」。原官方包的 Stage、ReadingPane、WorldStory 导入保留兼容。新代码直接使用 SR.WorldStory。
+
+[阅读器源码](../../packages/sr-sdk/src/stage/world-story.tsx) · [小饭馆清单](../../data/initial/worlds/xiaofanguan/world.json)

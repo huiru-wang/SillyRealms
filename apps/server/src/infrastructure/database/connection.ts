@@ -1,12 +1,15 @@
-import { SCHEMA_SQL } from './schema-v26.js';
+import { migrateV29 } from './migrate-v29.js';
+import { SCHEMA_SQL as schemaV27, PLUGIN_TABLES } from './schema-v27.js';
+import { SCHEMA_SQL as schemaV26 } from './schema-v26.js';
 import { SCHEMA_SQL as schemaV25 } from './schema-v25.js';
 import { migrateV25 } from './migrate-v25.js';
+import { migrateV27 } from './migrate-v27.js';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { AppError } from '../../errors.js';
 
-export const DATABASE_VERSION = 26;
+export const DATABASE_VERSION = 30;
 export const DATABASE_APPLICATION_ID = 0x53525632; // SRV2; distinct from the old Server database.
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 export type JsonObject = { [key: string]: JsonValue };
@@ -19,8 +22,11 @@ function expectedObjects(schema: string) {
       .all().map(row => [String(row.name), String(row.sql)]));
   } finally { reference.close(); }
 }
-const expectedSchema = expectedObjects(SCHEMA_SQL);
-const normalizeSql = (sql: string) => sql.replace(/\s+/g, ' ').trim().toLowerCase();
+const schemaV29 = schemaV26 + PLUGIN_TABLES;
+const currentSchema = schemaV29.replace("CHECK(spec_version = '0.5')", "CHECK(spec_version IN ('0.5','0.6'))")
+  .replace('stage_component             TEXT,', "stage_component             TEXT,\n    stage_extensions_json TEXT CHECK(stage_extensions_json IS NULL OR (json_valid(stage_extensions_json) AND json_type(stage_extensions_json) = 'array')),");
+const expectedSchema = expectedObjects(currentSchema);
+const normalizeSql = (sql: string) => sql.replace(/"worlds"/g, 'worlds').replace(/\s+/g, ' ').trim().toLowerCase();
 
 function inspectDatabase(db: DatabaseSync) {
   return {
@@ -55,22 +61,35 @@ export function openDatabase(path: string): DatabaseSync {
   try {
     db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON');
     const initial = inspectDatabase(db);
-    if (isEmpty(initial) || initial.version === 25) {
-      db.exec('BEGIN IMMEDIATE');
+    if (isEmpty(initial) || [25, 26, 27, 28, 29].includes(initial.version)) {
+      db.exec('PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE');
       try {
         const current = inspectDatabase(db);
         if (isEmpty(current)) {
-          db.exec(SCHEMA_SQL);
+          db.exec(currentSchema);
           db.exec('PRAGMA application_id=' + DATABASE_APPLICATION_ID);
         } else if (current.version === 25) {
           assertCompatible(current, 25, expectedObjects(schemaV25));
           migrateV25(db);
+          db.exec(PLUGIN_TABLES);
+        } else if (current.version === 26) {
+          assertCompatible(current, 26, expectedObjects(schemaV26));
+          db.exec(PLUGIN_TABLES);
+        } else if (current.version === 27 || current.version === 28) {
+          assertCompatible(current, current.version, expectedObjects(schemaV27));
+          db.exec('ALTER TABLE worlds DROP COLUMN required_plugins_json');
+        } else if (current.version === 29) {
+          assertCompatible(current, 29, expectedObjects(schemaV29));
         } else {
           assertCompatible(current);
         }
+        if ([25, 26, 27].includes(current.version)) migrateV27(db);
+        if (!isEmpty(current) && current.version < 30) {
+          migrateV29(db, expectedSchema.get('worlds')!);
+        }
         db.exec('PRAGMA user_version=' + DATABASE_VERSION);
         assertCompatible(inspectDatabase(db));
-        db.exec('COMMIT');
+        db.exec('COMMIT; PRAGMA foreign_keys=ON');
       } catch (error) {
         db.exec('ROLLBACK');
         throw error;

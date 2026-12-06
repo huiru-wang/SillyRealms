@@ -17,6 +17,7 @@ export type WorldContentRow = {
   state_definition_json: JsonValue | null;
   message_render_json: JsonValue | null;
   components: JsonValue[] | null;
+  stage_extensions_json: import('@sillyrealms/sdk/stage-ui').StageExtension[] | null;
   stage_component: string | null;
   extensions_json: JsonValue | null;
   default_preset_id: string | null;
@@ -29,7 +30,7 @@ export type WorldRow = WorldContentRow & {
 const contentColumns = [
   'spec_version', 'publication_json', 'name', 'presentation_json', 'cover', 'characters_json', 'openings_json', 'resources_json',
   'lorebook_json', 'state_definition_json', 'message_render_json', 'components',
-  'stage_component', 'extensions_json', 'default_preset_id', 'default_reply_assist_preset_id', 'default_api_model_config_id',
+  'stage_component', 'stage_extensions_json', 'extensions_json', 'default_preset_id', 'default_reply_assist_preset_id', 'default_api_model_config_id',
 ] as const;
 const nullableJsonFields = new Set(['publication_json', 'presentation_json', 'lorebook_json', 'state_definition_json', 'message_render_json', 'extensions_json']);
 
@@ -37,7 +38,7 @@ function contentValues(input: WorldContentRow): SQLInputValue[] {
   return contentColumns.map(field => {
     const value = input[field];
     if (field === 'characters_json' || field === 'openings_json') return encodeJson(value, 'array');
-    if (field === 'components' || field === 'resources_json') return value === null ? null : encodeJson(value, 'array');
+    if (field === 'components' || field === 'resources_json' || field === 'stage_extensions_json') return value === null ? null : encodeJson(value, 'array');
     if (nullableJsonFields.has(field)) return value === null ? null : encodeJson(value);
     return value as SQLInputValue;
   });
@@ -46,6 +47,7 @@ function contentValues(input: WorldContentRow): SQLInputValue[] {
 /** Module-private persistence; each transaction contains only worlds and world_tags SQL. */
 export class WorldRepository {
   constructor(private readonly db: DatabaseSync) {}
+
 
   namesByIds(ids: readonly string[]): Map<string, string> {
     const rows = this.db.prepare('SELECT id, name FROM worlds WHERE id IN (SELECT value FROM json_each(?))')
@@ -76,6 +78,7 @@ export class WorldRepository {
       state_definition_json: nullableJson('state_definition_json'),
       message_render_json: nullableJson('message_render_json'),
       components: nullableJson('components') as JsonValue[] | null,
+      stage_extensions_json: nullableJson('stage_extensions_json') as WorldContentRow['stage_extensions_json'],
       stage_component: row.stage_component === null ? null : String(row.stage_component),
       extensions_json: nullableJson('extensions_json'),
       default_preset_id: row.default_preset_id === null ? null : String(row.default_preset_id),

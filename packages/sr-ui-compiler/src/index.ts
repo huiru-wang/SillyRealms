@@ -17,7 +17,7 @@ export async function compile(source:string, ids:ReadonlySet<string>=new Set()) 
   return transform(source);
 }
 
-export type CompiledComponents = {code:Record<string,string>; errors:Record<string,string>};
+export type CompiledComponents = {imports?:string[]; instances?:Record<string,string>; extensions?:import('../../sr-sdk/src/stage-ui').MountedExtension[];code:Record<string,string>; errors:Record<string,string>; pluginOwners?: Record<string,string>};
 /** An unused or message-only module must not break the stage. */
 export async function compileComponents(sources:ComponentSource[]) {
   const ids = new Set(sources.map(item => item.id));

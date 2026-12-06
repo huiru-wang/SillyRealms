@@ -97,12 +97,20 @@ export type WorldView = {
   assetUrl(ref: string | null | undefined, source?: AssetSource): string | null;
 };
 
+export type PluginRunRecord = { runId: string; dataVersion: number; data: Value };
+export type PluginView = {
+  readonly runData: {
+    getRecord(runId: string, options?: ReadOptions): Promise<PluginRunRecord | null>;
+  };
+};
+
 export type SessionStatus = 'unknown' | 'idle' | 'generating';
 export type SetDraftResult =
   | { ok: true }
   | { ok: false; reason: 'assist_active' | 'draft_too_long' | 'session_closed' };
 export type SessionView = {
   readonly status: SessionStatus;
+  readonly latestRunId: string | null;
   send(text: string): Promise<void>;
   setDraft(text: string): Promise<SetDraftResult>;
   readonly runs: {
@@ -141,6 +149,7 @@ type Output = {
 type SourceMessage = { sessionId: string; runId: string; messageId: string };
 type Assist = { sessionId: string; requestId: string; timestamp: number };
 export type SessionEventData = {
+  'plugin.runData.committed': {sessionId:string;runId:string;assistantEntryId:string;pluginId:string};
   'session.created': {
     sessionId: string;
     tipEntryId: string;
@@ -168,7 +177,9 @@ export type SessionEventData = {
 };
 export type StageEvent<K extends string = keyof SessionEventData> = K extends keyof SessionEventData
   ? { event: K; data: SessionEventData[K] }
-  : { event: K; data: unknown };
+  : K extends `plugin:${string}`
+    ? {event: K extends 'plugin:*' ? `plugin:${string}` : K; data:{pluginId:string;sessionId:string;runId:string;assistantEntryId:string;timestamp:number;name:string;payload:Value}}
+    : { event: K; data: unknown };
 
 export type WireEvent = { event: string; data: Record<string, unknown> };
 export type Accepted = {

@@ -1,5 +1,6 @@
+import {publishStyleFile} from '../../infrastructure/publish-style-file.js';
 import {createHash, randomUUID} from 'node:crypto';
-import {constants, closeSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, unlinkSync, writeFileSync} from 'node:fs';
+import {constants, closeSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, unlinkSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {compileReadingStyle, maxReadingStyleBytes} from '@sillyrealms/sdk/reading-style';
 import {AppError, ERRORS} from '../../errors.js';
@@ -111,7 +112,7 @@ export class MarkdownStyles {
     writeFileSync(temporary,'',{flag:'wx',mode:0o600});
     try {
       writeFileSync(temporary,bytes);
-      linkSync(temporary,join(this.directory,item.name+'.css'));
+      publishStyleFile(temporary,join(this.directory,item.name+'.css'));
     } finally { unlinkSync(temporary); }
     return {style: {...item,...validated}, created: true};
   }

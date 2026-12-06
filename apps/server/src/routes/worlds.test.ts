@@ -17,6 +17,7 @@ import { errorHandler, type SuccessResponse } from '../http/response.js';
 import { createServices } from '../services.js';
 import { narrativePreset } from '../testing/fixtures.js';
 import { createWorldRoutes } from './worlds.js';
+import { createSessionUsecase } from '../usecases/create-session.js';
 import { createImportWorld } from '../usecases/import-world.js';
 import { createExportWorld } from '../usecases/export-world.js';
 import { unzipBytes, worldCardFixture, zipBytes } from '../modules/worlds/test-fixtures.js';
@@ -375,6 +376,27 @@ describe('world routes', () => {
     expect(await data(await app.request(base + '/' + world.id, { method: 'DELETE' }))).toEqual({ id: world.id });
     await expect(readdir(paths.root)).rejects.toMatchObject({ code: 'ENOENT' });
     await failure(await app.request(base + '/' + world.id, { method: 'DELETE' }), 'WORLD_NOT_FOUND', 404);
+  });
+
+  it.each([false, true])('imports a stage referencing an absent plugin and opens its session (legacy declaration: %s)', async legacy => {
+    const fixture = worldCardFixture();
+    const components = [{id:'MyStage',component:"import Panel from 'acme/weather/Panel'; export default Panel"}];
+    const card = {...fixture, data:{...fixture.data,components,stage_component:'MyStage',...(legacy && {required_plugins:['acme/weather']})}};
+    const form = new FormData();
+    form.set('file', new File([JSON.stringify(card)], 'world.json'));
+    const {item} = await data<{item:WorldDetail}>(await app.request(base+'/import', {method:'POST', body:form}), 201);
+    expect(item).not.toHaveProperty('requiredPlugins');
+    expect(item).not.toHaveProperty('missingPlugins');
+    expect(item.components).toEqual(components);
+    const {presetId, apiModelConfigId} = configuration();
+    const create = createSessionUsecase({...services, transaction:bindTransaction(db), events:new EventHub()});
+    expect(create({worldId:item.id, openingId:'start', userCharacterId:'traveler',
+      runtimeConfig:{narrativePresetId:presetId,apiModelConfigId}}).item.worldId).toBe(item.id);
+    const exported = await app.request(base+'/'+item.id+'/export');
+    const files = await unzipBytes(new Uint8Array(await exported.arrayBuffer()));
+    const exportedData = JSON.parse(files['world.json']!.toString()).data;
+    expect(exportedData).not.toHaveProperty('required_plugins');
+    expect(exportedData.components).toEqual(components);
   });
 
   it('imports multipart JSON and exports the current card as ZIP with a safe Unicode filename', async () => {

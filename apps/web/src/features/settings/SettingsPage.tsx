@@ -75,7 +75,7 @@ export function SettingsPage(){
       {SUPPORTED_LOCALES.map(locale=><option key={locale} value={locale}>{languageNames[locale]}</option>)}
      </SelectField>
     {localeSaving&&<span role="status">{t('savingLanguage')}</span>}
-    <SelectField id="settings-theme" fieldClassName={"settings-row "+styles.readingRow} labelClassName={"settings-select-label "+styles.readingLabel}
+    <SelectField id="settings-theme" fieldClassName="settings-row" labelClassName={"settings-select-label "+styles.readingLabel}
       label={t('theme')} disabled={importingTheme} labelAction={<UploadButton icon={<Upload size={16}/>} aria-label={t('importTheme')} title={t('importTheme')}
         accept=".zip,.json,application/zip,application/json" disabled={importingTheme} onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void importTheme(file);}}/>}
       getDeleteConfirmation={(id,name)=>{

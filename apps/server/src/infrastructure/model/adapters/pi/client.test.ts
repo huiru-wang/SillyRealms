@@ -55,11 +55,19 @@ describe('PiClient SDK boundary', () => {
     { name: 'disabled thinking', definition: model(), enabled: false, level: 'high', expected: undefined },
     { name: 'non-reasoning model', definition: model({ reasoning: false }), enabled: true, level: 'high', expected: undefined },
     { name: 'explicitly unsupported depth', definition: model({ thinkingLevelMap: { high: null } }), enabled: true, level: 'high', expected: 'medium' },
-    { name: 'unavailable extended depth', definition: model(), enabled: true, level: 'max', expected: 'medium' },
+    { name: 'unavailable extended depth', definition: model(), enabled: true, level: 'max', expected: 'high' },
   ] as const)('applies thinking options for $name without disabling enabled thinking', async ({ definition, enabled, level, expected }) => {
     const stream = vi.fn(finite([{ type: 'done', reason: 'stop', message: message('OK') }]));
     const client = new PiClient(sdk(stream, [definition]));
-    await collect(client.stream(selected(client), input, { ...options(), thinkingEnabled: enabled, thinkingLevel: level }));
+    const diagnostics: ModelDiagnostic[] = [];
+    await collect(client.stream(selected(client), input, {
+      ...options(), thinkingEnabled: enabled, thinkingLevel: level,
+      onDiagnostic: event => { diagnostics.push(event); },
+    }));
+    const adjustments = diagnostics.filter(event => event.source === 'reasoning_adjusted').map(event => event.data);
+    expect(adjustments).toEqual(enabled && level && level !== expected
+      ? [{ requested: level, effective: expected ?? 'off', reason: definition.reasoning ? 'unsupported_level' : 'unsupported_model' }]
+      : []);
     expect(stream).toHaveBeenCalledTimes(1);
     expect(stream.mock.calls[0]![2].reasoning).toBe(expected);
     expect(stream.mock.calls[0]![0].thinkingLevelMap).toEqual(definition.thinkingLevelMap);

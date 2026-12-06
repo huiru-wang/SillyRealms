@@ -1,7 +1,7 @@
 /* Identity stays visible while the selected section owns the remaining scroll space. */
 .page{height:100%;min-height:0;display:flex;flex-direction:column;min-width:0;overflow:clip}
 .overview{flex:none;padding:var(--page-header-top) var(--page-inset) var(--space-3)}
-.summary{display:flex;align-items:center;gap:var(--space-3)}
+.summary{display:flex;align-items:flex-start;gap:var(--space-3)}
 .cover{flex:none;width:var(--space-12);aspect-ratio:5 / 6;object-fit:cover;background:var(--surface);border-radius:var(--radius-control)}
 .metadata{flex:1;min-width:0;display:grid;gap:var(--space-1)}
 .identity h1{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -33,10 +33,20 @@
 .choice{flex:none;max-width:10rem}
 .choice :global(.sr-button-label){display:flex;align-items:center;gap:var(--space-1)}
 .choice .portrait{width:var(--space-6);height:var(--space-6)}
+.mobileRole{display:none}
+@container world-content (max-width:760px){
+ .openingRole>.roleChoices{display:none}
+ .mobileRole{display:flex;align-items:center;gap:var(--space-1);min-width:0;max-width:14rem}
+ .mobileRole .portrait{width:var(--space-6);height:var(--space-6)}
+}
 @container world-content (max-width:480px){
- .openingToolbar{align-items:start;gap:var(--space-2)}
- .openingRole{display:grid;gap:0}
+ .openingToolbar{gap:var(--space-2)}
+ .openingRole>.roleLabel{flex:0 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .mobileRole{max-width:100%}
  .openingActions{gap:var(--space-1)}
+}
+@container world-content (max-width:350px){
+ .openingRole>.roleLabel{display:none}
 }
 @media(max-width:760px){
  .overview{padding-bottom:var(--space-2)}

@@ -1,3 +1,4 @@
+import { MODEL_STATE_TAG, type StateService } from '../../modules/state/service.js';
 import { AppError } from '../../errors.js';
 import type { ModelFinishReason, ModelSnapshot } from '../../infrastructure/model/client.js';
 import type { ContextActivation, RequestMetrics } from '../../modules/sessions/service.js';
@@ -10,6 +11,9 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
   const { sessions, modelClient, events } = dependencies;
   const { sessionId, runId, userEntryId, assistantEntryId, userMessage, tipEntryId: acceptedTipEntryId, deletedMessageIds, provider, model, prepared, getApiKey, signal, log, writePermit } = execution;
   let snapshot: ModelSnapshot = { role: 'assistant', content: '', reasoning_content: '', tool_calls: [] };
+  let drafts: Awaited<ReturnType<NonNullable<NarrativeExecution['plugins']>['afterGenerate']>> = [];
+  let writableRunRoots: readonly string[] = [];
+  let stateBlocks: string[] | undefined;
   let activation: ContextActivation | undefined;
   let attempted = false, receivedTerminal = false, publishedDelta = false;
   let metrics: RequestMetrics | null = null;
@@ -38,6 +42,9 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
       const compiled = context.request, selected = compiled.model;
       const apiKey = await getApiKey(compiled.credentialRef);
       assertRunning(signal);
+      writableRunRoots = context.writableRunRoots;
+      const outputTags = new Set(execution.plugins?.outputTags);
+      if (writableRunRoots.length) outputTags.add(MODEL_STATE_TAG);
       const result = await callModel(modelClient, selected, compiled.messages, {
         apiKey, signal, maxTokens: compiled.maxTokens,
         ...compiled.modelParameters,
@@ -45,8 +52,14 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
           log('model.' + event.type, { purpose: 'narrative', provider: selected.providerId,
             model: selected.modelId, source: event.source, raw: event.data });
         },
-      }, { events, fields: fields(), messageId: assistantEntryId });
+      }, { events, fields: fields(), messageId: assistantEntryId, outputTags });
       ({ snapshot, attempted, metrics, finishReason, stopReason, receivedTerminal, publishedDelta } = result);
+      if (!stopReason && writableRunRoots.length && snapshot.content.trim()) {
+        stateBlocks = result.matches.filter(hit => hit.tag === MODEL_STATE_TAG).map(hit => hit.payload);
+      }
+      if (!stopReason && execution.plugins) drafts = await execution.plugins.afterGenerate(result.raw,result.matches);
+      if (!stopReason && !hasPublicOutput(snapshot) && !drafts.length && writableRunRoots.length &&
+          result.matches.some(hit => hit.tag === MODEL_STATE_TAG)) stopReason = 'model_output_invalid';
       if (metrics && metrics.requests.length) {
         metrics = { ...metrics, context: { ...compiled.context, requestId: metrics.requests.at(-1)!.requestId } };
       }
@@ -67,16 +80,27 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
   // A final-snapshot observer can still cancel before persistence begins.
   if (signal.aborted) stopReason = cancellationReason(signal);
 
+  drafts = drafts.filter(d=>!d.generation.aborted);
   let saved;
+  let committedState: ReturnType<StateService['prepareModelUpdates']> | undefined;
   try {
-    saved = dependencies.transaction(() => {
+    const committed = dependencies.transaction(() => {
       if (sessions.require(sessionId).tipEntryId !== parentId) throw new AppError('TIP_CONFLICT');
       const timestamp = Date.now();
-      const reply = hasPublicOutput(snapshot) ? {
+      if (!stopReason && drafts.length) dependencies.plugins?.save(runId,drafts);
+      const reply = hasPublicOutput(snapshot) || (!stopReason && drafts.length) ? {
         id: assistantEntryId, parentId, timestamp, payload: { message: { ...copySnapshot(snapshot), timestamp } },
       } : null;
-      return sessions.settleRun(sessionId, runId, assistantEntryId, stopReason ?? null, reply, metrics, writePermit, activation);
+      const stateUpdate = !stopReason && stateBlocks?.length ? dependencies.state.prepareModelUpdates(
+        dependencies.state.requireRun(sessionId, runId), dependencies.worlds.require(writePermit.worldId).stateDefinition,
+        writableRunRoots, stateBlocks,
+      ) : undefined;
+      const settlement = sessions.settleRun(sessionId, runId, assistantEntryId, stopReason ?? null, reply,
+        metrics, writePermit, activation, stateUpdate?.nextState);
+      return { settlement, stateUpdate };
     });
+    saved = committed.settlement;
+    committedState = committed.stateUpdate;
   } catch (error) {
     if (error instanceof AppError && (error.code === 'RUN_NOT_FOUND' || error.code === 'SESSION_NOT_FOUND' || error.code === 'SESSION_WRITE_LOCKED')) {
       log('run.discarded', { stop_reason: error.code === 'SESSION_NOT_FOUND' ? 'session_deleted' : 'tip_conflict' });
@@ -89,6 +113,13 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
     saved = sessions.settleRun(sessionId, runId, assistantEntryId, stopReason, null, invalidMetrics ? null : metrics, writePermit);
   }
   const notifications: NarrativeSettlement['notifications'] = [];
+  if (committedState) {
+    log('state_update.result', committedState.diagnostics);
+    if (committedState.change) notifications.push(committedState.change);
+  }
+  if (!saved.stopReason && stateBlocks?.length === 0) log('state_update.result', { status: 'no_updates', accepted: 0, issues: [] });
+  if (!saved.stopReason) for (const {pluginId} of drafts)
+    notifications.push({event:'plugin.runData.committed',data:{sessionId,runId,assistantEntryId,pluginId}});
   if (saved.activationSaved) notifications.push({ event: 'session.context_activation.updated', data: { sessionId, runId, assistantEntryId } });
   const usageEvent: NarrativeSettlement['usage'] = { event: 'run.usage', data: { ...fields(), usage: saved.usage } };
   const data = { ...fields(), savedMessageIds: saved.savedMessageIds, tipEntryId: saved.tipEntryId };

@@ -1,3 +1,4 @@
+import {componentEntries,extensionList} from '../stage-ui.js';
 import { mediaType } from '../../lib/media-type.js';
 import { z } from 'zod';
 import { isReleaseVersion } from '@sillyrealms/sdk/release-version';
@@ -149,16 +150,21 @@ const publicationSchema = z.object({
   homepage: publicationUrl(['http:', 'https:']).optional(),
   update_url: publicationUrl(['https:'], true).optional(),
 }).strict();
-const schema=z.object({spec_version:z.literal('0.5'),data:z.object({
+const worldData=z.object({
   publication: publicationSchema,
   name:id,presentation:presentationSchema.optional(),tags:z.array(id).optional(),cover:z.string().optional(),
   characters,
   openings:z.array(openingSchema).min(1).superRefine(unique),state:atomicStateSchema.optional(),
   resources:z.array(worldResource).superRefine(unique).optional(),
   lorebook:z.object({entries:z.array(lore).superRefine(unique)}).strict().optional(),message_render:messageRender.optional(),components:components.optional(),stage_component:componentId.optional(),extensions:extensions.optional()
-}).strict()}).strict();
+}).strict();
+const schema = z.object({ spec_version: z.literal('0.5'), data: worldData }).strict();
+const current = z.object({ spec_version: z.literal('0.6'), data: worldData.omit({stage_component:true}).extend({
+  components: componentEntries.optional(),
+  ui: z.object({stage_component:componentId.optional(),stage_extensions:extensionList.optional()}).strict().optional()
+}) }).strict();
 
-export type WorldCard = z.infer<typeof schema>;
+export type WorldCard = { spec_version: '0.5' | '0.6'; data: z.infer<typeof worldData> & {ui?: z.infer<typeof current>['data']['ui']} };
 
 export class CardError extends AppError {
   constructor(readonly path: string, readonly reason: string) {
@@ -197,12 +203,12 @@ export function validateCard(raw: unknown): WorldCard {
   depth(raw, 0);
   const rawState = (raw as { data?: { state?: unknown } } | null)?.data?.state;
   if (rawState !== undefined) validateWorldStateDefinition(rawState);
-  const parsed = schema.safeParse(raw);
+  const parsed = (raw as {spec_version?:unknown} | null)?.spec_version === '0.6' ? current.safeParse(raw) : schema.safeParse(raw);
   if (!parsed.success) {
     const issue = parsed.error.issues[0]!;
     throw new CardError(location(issue.path), issue.message);
   }
-  const card = parsed.data;
+  const card: WorldCard = parsed.data;
   const characterIds = new Set(card.data.characters.map(c => c.id));
   card.data.resources?.forEach((resource, i) => {
     if (resource.type === 'sprite' && !characterIds.has(resource.characterId)) {
@@ -220,6 +226,8 @@ export function validateCard(raw: unknown): WorldCard {
   card.data.characters.forEach((character, index) => {
     presentationReference(character.presentation, '$.data.characters[' + index + '].presentation');
   });
+  reference(card.data.ui?.stage_component, '$.data.ui.stage_component');
+  card.data.ui?.stage_extensions?.forEach((item,i) => reference(item.component, '$.data.ui.stage_extensions['+i+'].component'));
   reference(card.data.stage_component, '$.data.stage_component');
   const selectableIds = new Set(card.data.characters.filter(character => character.user_selectable).map(character => character.id));
   card.data.openings.forEach((opening, index) => {

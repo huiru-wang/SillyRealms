@@ -12,6 +12,13 @@ export function inspectModule(source:string, ids:ReadonlySet<string>=new Set()):
     if(node.type==='ExportAllDeclaration'||node.type==='ExportNamedDeclaration'&&node.source)throw Error('不支持转发导出');
     if(node.type==='ImportDeclaration'){
       const name=node.source.value;
+      if(name==='@sillyrealms/sdk') {
+        for(const specifier of node.specifiers) {
+          if(specifier.type==='ImportSpecifier' && specifier.imported.type==='Identifier' &&
+            ['useSRJumpToLatest','useSRComposerButtons'].includes(specifier.imported.name))
+            throw Error(specifier.imported.name+' 已移除，请改用舞台扩展或内置 WorldStory');
+        }
+      }
       if(externalModules.has(name))continue;
       if(!isRetiredStageImport(name) && !isStageImport(name) && (!name.startsWith('./')||name.slice(2).includes('/')||!ids.has(name.slice(2))))throw Error('不支持的依赖：'+name);
       if(node.specifiers.length!==1||node.specifiers[0]?.type!=='ImportDefaultSpecifier')throw Error('内部组件只支持默认导入：'+name);
@@ -45,4 +52,60 @@ export function moduleGraph(sources:ComponentSource[]) {
   }
   for(const id of ids)visit(id);
   return graph;
+}
+
+/** Rewrite declared package-local files to flat private IDs understood by the isolated compiler. */
+export function pluginComponents(
+  entries: readonly (string | {id:string;path:string})[], read: (path: string)=>string, surface: 'component' | 'setting' = 'component',
+) {
+  const sources = new Map<string,string>();
+  const ids = new Map<string,string>();
+  for (const entry of entries) {
+    const path = typeof entry === 'string' ? entry : entry.path;
+    const name = typeof entry === 'object' ? entry.id : path.split('/').at(-1)!.replace(/\.tsx$/,'');
+    if (ids.has(path) || !/^[A-Za-z][\w]*$/.test(name) || [...ids.values()].includes(name)) throw Error('无效或重复的组件名：'+name);
+    ids.set(path,name);
+  }
+  const visiting = new Set<string>();
+  function visit(path:string) {
+    if (visiting.has(path)) throw Error('组件循环依赖：'+path);
+    if (sources.has(path)) return;
+    visiting.add(path);
+    let source = read(path);
+    const ast = parse(source,{sourceType:'module',plugins:['typescript','jsx']});
+    for (const node of [...ast.program.body].reverse()) {
+      if (node.type !== 'ImportDeclaration') continue;
+      const dependency = node.source.value;
+      if (!dependency.startsWith('.')) {
+        if (surface === 'setting' && !['react', 'react/jsx-runtime', '@sillyrealms/sdk'].includes(dependency))
+          throw Error('插件设置不支持此依赖：' + dependency);
+        continue;
+      }
+      const parts = path.split('/').slice(0,-1);
+      for (const part of node.source.value.split('/')) {
+        if (part==='.') continue;
+        if (part==='..') { if (!parts.length) throw Error('组件依赖越界：'+path); parts.pop(); }
+        else { if (!/^[\w.-]+$/.test(part)) throw Error('无效组件路径'); parts.push(part); }
+      }
+      const relative = parts.join('/');
+      if (relative.endsWith('.json')) {
+        const [binding] = node.specifiers;
+        if (node.specifiers.length !== 1 || binding?.type !== 'ImportDefaultSpecifier') throw Error('JSON 文件只支持默认导入');
+        const json = JSON.stringify(JSON.parse(read(relative)));
+        const declaration = 'const ' + binding.local.name + ' = JSON.parse(' + JSON.stringify(json) + ');';
+        source = source.slice(0,node.start!) + declaration + source.slice(node.end!);
+        continue;
+      }
+      const target = relative.endsWith('.tsx') || relative.endsWith('.js') ? relative : relative + '.tsx';
+      if (!ids.has(target)) ids.set(target,'$private'+ids.size);
+      visit(target);
+      source = source.slice(0,node.source.start!) + JSON.stringify('./'+ids.get(target)) + source.slice(node.source.end!);
+    }
+    sources.set(path,source);
+    visiting.delete(path);
+  }
+  for (const entry of entries) visit(typeof entry === 'string' ? entry : entry.path);
+  const result=Array.from(sources,([path, component])=>({id:ids.get(path)!,component}));
+  moduleGraph(result);
+  return result;
 }

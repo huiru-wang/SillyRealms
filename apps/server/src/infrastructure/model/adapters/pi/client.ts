@@ -1,4 +1,4 @@
-import { resolveSampling } from './sampling.js';
+import { resolveRequestOptions } from './request-options.js';
 import { builtinModels } from '@earendil-works/pi-ai/providers/all';
 import { isModelType, getSupportedThinkingLevels } from '@earendil-works/pi-ai/models';
 import type {
@@ -199,15 +199,8 @@ export class PiClient implements ModelClient, ModelCatalog {
     if (!options.apiKey?.trim()) throw new AppError('CREDENTIAL_NOT_CONFIGURED');
     const selected = this.sdkModel(model.providerId, model.modelId);
     this.assertMessageOrder(modelInfo(selected), messages);
-    if (!Number.isSafeInteger(options.maxTokens) || options.maxTokens <= 0 || options.maxTokens > selected.maxTokens) {
-      throw new AppError('MODEL_CAPABILITY_UNSUPPORTED');
-    }
+    const { sdkOptions, diagnostics } = resolveRequestOptions(selected, options);
     const context = sdkContext(selected, messages);
-    // Ignore unsupported depth choices without turning off an enabled thinking switch.
-    const reasoning = options.thinkingEnabled && selected.reasoning
-      ? options.thinkingLevel && getSupportedThinkingLevels(selected).includes(options.thinkingLevel)
-        ? options.thinkingLevel : 'medium'
-      : undefined;
     const content = new PiContent();
     let reported = false;
     let providerFailure: ModelStopReason | undefined;
@@ -220,15 +213,10 @@ export class PiClient implements ModelClient, ModelCatalog {
     if (options.signal.aborted) cancel();
     try {
       if (options.signal.aborted) throw new AppError('RUN_STOPPED');
-      const sampling = resolveSampling(selected, options, reasoning, options.apiKey);
-      if (Object.keys(sampling.omitted).length) {
-        emitModelDiagnostic(options, { type: 'sampling', source: 'sampling_omitted', data: sampling.omitted });
-      }
+      for (const diagnostic of diagnostics) emitModelDiagnostic(options, diagnostic);
       attempted = true;
       iterator = this.sdk.streamSimple(selected, context, {
-        apiKey: options.apiKey, signal: options.signal, maxTokens: options.maxTokens,
-        ...sampling.options,
-        reasoning,
+        apiKey: options.apiKey, signal: options.signal, ...sdkOptions,
         maxRetries: 0,
         onPayload: payload => {
           if (observing && !options.signal.aborted) {

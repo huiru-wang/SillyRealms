@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DATABASE_APPLICATION_ID, DATABASE_VERSION, encodeJson, openDatabase } from './connection.js';
+import { PLUGIN_TABLES, SCHEMA_SQL as v27 } from './schema-v27.js';
+import { SCHEMA_SQL as v26 } from './schema-v26.js';
 import { SCHEMA_SQL as v25 } from './schema-v25.js';
 import { transaction } from './transaction.js';
 
@@ -26,9 +28,9 @@ describe('V2 database lifecycle and constraints', () => {
     db.prepare('INSERT INTO presets(id,type,name,description,config_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('p', 'narrative', 'Preset', null, '{}', 1, 1);
   }
 
-  it('initializes the eight tables without inserting business data', () => {
+  it('initializes the workspace tables without inserting business data', () => {
     const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
-    expect(tables.map(row => row.name)).toEqual(['api_model_configs', 'app_settings', 'entries', 'presets', 'runs', 'sessions', 'world_tags', 'worlds']);
+    expect(tables.map(row => row.name)).toEqual(['api_model_configs', 'app_settings', 'entries', 'plugin_hook_audit', 'plugin_kv', 'plugin_run_data', 'plugins', 'presets', 'runs', 'sessions', 'world_tags', 'worlds']);
     expect(db.prepare('PRAGMA foreign_keys').get()?.foreign_keys).toBe(1);
     expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(DATABASE_VERSION);
     expect(db.prepare('PRAGMA application_id').get()?.application_id).toBe(DATABASE_APPLICATION_ID);
@@ -61,6 +63,94 @@ describe('V2 database lifecycle and constraints', () => {
       expect(untouched.prepare('PRAGMA user_version').get()?.user_version).toBe(version);
       expect(untouched.prepare('SELECT updated_at FROM app_settings').get()?.updated_at).toBe(456);
     } finally { untouched.close(); }
+  });
+
+  it('preserves edited legacy plugin prompts as disabled custom nodes once, including ID collisions', () => {
+    const dir = mkdtempSync(join(tmpdir(),'sr-v27-'));
+    directories.push(dir);
+    const path = join(dir,'db.sqlite');
+    const old = new DatabaseSync(path);
+    old.exec(v27);
+    old.exec('PRAGMA application_id='+DATABASE_APPLICATION_ID);
+    const plugin = {id:'plugin:demo/tools/action',name:'Edited',role:'assistant',prompt:'An authored prompt',kind:'plugin',enabled:true};
+    const custom = {...plugin, id:'custom-retired-on-'+plugin.id,kind:'custom'};
+    const insert = old.prepare('INSERT INTO presets(id,type,name,config_json,created_at,updated_at) VALUES(?,?,?,?,1,1)');
+    for (const type of ['narrative','reply_assist']) insert.run(type,type,type,JSON.stringify({nodes:[custom,plugin]}));
+    old.exec('PRAGMA user_version=27');
+    old.close();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const migrated = openDatabase(path);
+      try {
+        for (const row of migrated.prepare('SELECT config_json,revision FROM presets').all()) {
+          expect(JSON.parse(String(row.config_json)).nodes).toEqual([
+            custom, {...plugin, id:custom.id+'-2', kind:'custom', enabled:false},
+          ]);
+          expect(row.revision).toBe(2);
+        }
+      } finally { migrated.close(); }
+    }
+  });
+
+  it('removes v28 world dependency lists and preserves world content', () => {
+    const dir = mkdtempSync(join(tmpdir(),'sr-v28-'));
+    directories.push(dir);
+    const path = join(dir,'db.sqlite');
+    const old = new DatabaseSync(path);
+    old.exec(v27);
+    old.exec('PRAGMA application_id='+DATABASE_APPLICATION_ID+'; PRAGMA user_version=28');
+    old.prepare(`INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,required_plugins_json,created_at,updated_at)
+      VALUES('w','0.5','{}','World','[]','[]','{}','["acme/panel"]',1,1)`).run();
+    old.close();
+    const current = openDatabase(path);
+    try {
+      expect(current.prepare("SELECT name FROM worlds WHERE id='w'").get()?.name).toBe('World');
+      expect(current.prepare('PRAGMA table_info(worlds)').all().map(column=>column.name)).not.toContain('required_plugins_json');
+    } finally { current.close(); }
+  });
+
+  it('migrates a populated v29 world and keeps its session when UI declarations change', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sr-v29-'));
+    directories.push(dir);
+    const path = join(dir, 'workspace.sqlite');
+    const old = new DatabaseSync(path);
+    old.exec(v26 + PLUGIN_TABLES);
+    old.exec('PRAGMA application_id=' + DATABASE_APPLICATION_ID + '; PRAGMA user_version=29');
+    old.exec(`INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,stage_component,created_at,updated_at)
+      VALUES('w','0.5','{}','World','[]','[]','{}','LegacyStage',1,1);
+      INSERT INTO presets(id,type,name,config_json,created_at,updated_at) VALUES('p','narrative','Preset','{}',1,1);
+      INSERT INTO sessions(id,world_id,runtime_config,user_character_id,state,created_at,updated_at)
+      VALUES('s','w','{"narrative_preset_id":"p"}','player','{}',1,1)`);
+    old.close();
+    const migrated = openDatabase(path);
+    const extension = JSON.stringify([{id:'ledger',slot:'sidebar',component:'Ledger'}]);
+    try {
+      expect(migrated.prepare('SELECT spec_version,stage_component,stage_extensions_json FROM worlds').get())
+        .toEqual({spec_version:'0.5',stage_component:'LegacyStage',stage_extensions_json:null});
+      migrated.prepare("UPDATE worlds SET spec_version='0.6',stage_extensions_json=? WHERE id='w'").run(extension);
+    } finally { migrated.close(); }
+    const reopened = openDatabase(path);
+    try {
+      expect(reopened.prepare('SELECT stage_extensions_json FROM worlds JOIN sessions ON worlds.id=sessions.world_id').get())
+        .toEqual({stage_extensions_json:extension});
+      expect(reopened.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    } finally { reopened.close(); }
+  });
+
+  it('upgrades an exact v26 workspace atomically and preserves existing settings', () => {
+    const dir=mkdtempSync(join(tmpdir(),'sr-v26-'));
+    directories.push(dir);
+    const path=join(dir,'workspace.sqlite');
+    const old=new DatabaseSync(path);
+    old.exec(v26);
+    old.exec('PRAGMA application_id='+DATABASE_APPLICATION_ID+'; PRAGMA user_version=26');
+    old.exec('INSERT INTO app_settings(id,created_at,updated_at) VALUES(1,123,123)');
+    old.close();
+    const current=openDatabase(path);
+    try {
+      expect(current.prepare('SELECT updated_at FROM app_settings').get()?.updated_at).toBe(123);
+      expect(current.prepare('SELECT count(*) AS n FROM plugin_run_data').get()?.n).toBe(0);
+      expect(current.prepare('PRAGMA user_version').get()?.user_version).toBe(DATABASE_VERSION);
+    } finally {current.close();}
   });
 
   it('upgrades an exact v25 workspace once and preserves authored content, state and context receipts', () => {

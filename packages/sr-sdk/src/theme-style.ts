@@ -12,6 +12,7 @@ const components = new Set(
 const contexts = new Set([
   '[data-model-list]',
   '[data-preset-list]',
+  '[data-plugin-list]',
   '[data-world-content]',
   '[data-session-detail]',
   '.settings-page',

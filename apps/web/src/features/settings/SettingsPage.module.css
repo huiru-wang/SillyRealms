@@ -2,4 +2,3 @@
 .mosaicValue{text-align:right;font-variant-numeric:tabular-nums;color:var(--text-secondary);font-size:var(--font-13)}
 .mosaicNotice{grid-column:1/-1;min-width:0}
 .readingLabel{display:flex;align-items:center;gap:var(--space-1);flex-wrap:wrap}
-@media(max-width:480px){.readingRow:global(.settings-row){grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}}

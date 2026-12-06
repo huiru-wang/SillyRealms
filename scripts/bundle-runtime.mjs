@@ -1,11 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import yaml from 'js-yaml';
 import { webOrigin, stageOrigin } from './runtime-origins.ts';
-import { stageExports, stagePackage } from '../packages/sr-ui-compiler/src/stage-package.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 function pnpm(args, cwd, env = process.env) {
@@ -49,6 +48,8 @@ export async function bundleRuntime({content, entry, target}) {
   // The template worker runs in its own thread, outside the service bundle.
   await build({ ...settings, entryPoints: [join(root, 'apps/server/src/infrastructure/template-runtime/worker.mjs')],
     format: 'esm', external: Object.keys(dependencies), outfile: join(runtime, 'worker.mjs') });
+  await build({ ...settings, entryPoints: [join(root, 'apps/server/src/infrastructure/plugin-runtime/plugin-worker.mjs')],
+    format:'esm', external:Object.keys(dependencies), outfile:join(runtime,'plugin-worker.mjs') });
   // A CJS bootstrap also keeps the library's standalone CLI guard distinct from this entry.
   await writeFile(join(runtime, 'service.cjs'), "void import('./service.mjs');\n");
   const initial = join(root, 'data/initial');
@@ -61,6 +62,11 @@ export async function bundleRuntime({content, entry, target}) {
       await copy(join(initial, group, file), join(initialOutput, group, file));
     }
   }
+  for (const entry of manifest.plugins ?? []) {
+    const id = typeof entry === 'string' ? entry : entry.id;
+    if (!/^[a-z0-9][\w-]*\/[a-z0-9][\w-]*$/.test(id)) throw Error('Invalid plugin ID');
+    await cp(join(root, 'data/plugins', id), join(content, 'data/plugins', id), {recursive:true});
+  }
   for (const id of manifest.interfaceThemes ?? []) {
     if (!/^[a-z][a-z0-9-]{0,63}$/.test(id)) throw Error('Invalid basic theme ID');
     for (const name of ['manifest.json','theme.css']) {
@@ -68,10 +74,7 @@ export async function bundleRuntime({content, entry, target}) {
       await copy(join(initial, file), join(initialOutput, file));
     }
   }
-  for (const name of stageExports) {
-    const file = join('data/components', stagePackage, name + '.tsx');
-    await copy(join(root, file), join(content, file));
-  }
+
   // Exercise imports in the staged runtime without starting services or calling a provider.
   execFileSync(process.execPath, ['--input-type=module', '-e',
     "import {parse} from 'postcss'; parse('p{line-height:1.8}'); import {builtinModels} from '@earendil-works/pi-ai/providers/all'; import {DatabaseSync} from 'node:sqlite'; if (!builtinModels().getAllModels().length) process.exit(1); new DatabaseSync(':memory:').close()"], { cwd: runtime, stdio: 'inherit' });

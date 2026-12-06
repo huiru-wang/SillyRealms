@@ -1,6 +1,6 @@
 # 世界卡格式参考
 
-本页对应当前仓库的导入器。世界卡只接受 `spec_version: "0.5"`，不兼容旧格式或旧字段，状态定义跟随世界卡版本，公开版本目录使用 `schema_version: 1`。这些版本与作者的 `publication.release.version` 各自独立。
+本页对应当前仓库的导入器。世界卡支持 `spec_version: "0.6"` 及 0.5，两种版本各自校验字段，状态定义跟随世界卡版本，公开版本目录使用 `schema_version: 1`。这些版本与作者的 `publication.release.version` 各自独立。
 
 先做作品请读[第一张世界卡](../creator/first-world.md)；正式发行字段见 [0.5 示例](../world-card.json)，内置作品见[小饭馆](../../data/initial/worlds/xiaofanguan/world.json)。字段校验以[世界卡校验器](../../apps/server/src/modules/worlds/validation.ts)、[状态校验器](../../packages/sr-sdk/src/state-validation.ts)为准；通过 `pnpm world:check` 使用实际契约检查。
 
@@ -60,7 +60,7 @@
 | `lorebook` | 否 | `{entries: [...世界书条目]}` |
 | `state` | 否 | 状态定义与运行时 定义 |
 | `components` | 否 | 组件声明数组，最多 100 项 |
-| `stage_component` | 否 | 已登记的组件 ID |
+| `ui.stage_component` | 否 | 0.6 的舞台根组件 ID，引用本卡登记的组件。0.5 使用 `data.stage_component` |
 | `message_render` | 否 | `{rules: [...显示规则]}` |
 | `extensions` | 否 | 扩展元数据对象；平台识别已约定的保留键，其余作者元数据原样保留 |
 
@@ -286,14 +286,15 @@ state 可包含 global、session、run 三个数组。域内按 id 唯一，省�
 {"id": "HarborStage", "path": "sr-asset://components/HarborStage.tsx"}
 ~~~
 
-或使用 `component` 字符串存放内联 TSX。至少提供 path 或非空 component；同时提供时 path 优先，读取失败不回退。组件 ID 满足 `^[A-Za-z_$][A-Za-z0-9_$-]*$`，数组内唯一。
+0.6 要求每个组件提供 id 和包内 TSX path，ID 匹配 `^[A-Za-z][A-Za-z0-9_]*$`。0.5 也可使用 `component` 字符串存放内联 TSX。至少提供 path 或非空 component；同时提供时 path 优先，读取失败不回退。组件 ID 满足 `^[A-Za-z_$][A-Za-z0-9_$-]*$`，数组内唯一。
 
 | 挂载位置 | 引用 |
 | --- | --- |
 | 世界介绍 | `data.presentation: {type:"component", component:"Introduction"}` |
 | 角色介绍 | `characters[].presentation: {type:"component", component:"CharacterIntroduction"}` |
 | 开局预览 | `openings[].presentation: {type:"component", component:"OpeningPreview"}` |
-| 会话舞台 | `stage_component: "HarborStage"` |
+| 会话舞台 | 0.6 为 `data.ui.stage_component`，0.5 为 `data.stage_component` |
+| 舞台扩展 | 0.6 使用 `data.ui.stage_extensions: [{id, slot, component}]`，可选位置见[舞台组件与插槽](../sdk/07-components.md) |
 | 消息片段 | 显示规则的 replacement.component |
 
 所有显式组件引用都必须存在；stage_component 也不例外。不指定 stage_component 才使用官方舞台。仅登记组件不会自动挂载。
@@ -345,3 +346,5 @@ world:check 使用当前导入和模块检查能力，但不执行组件、调�
 普通导入创建新世界副本；修改源码、重新打包不会自动更新既有世界或会话。带正式更新源的卡可由玩家明确选择并确认[应用指定发行版](world-updates.md#应用指定版本)，在同一 worldId 下替换作者内容并保留会话和运行状态。世界导出重建作者卡与资源，不是运行数据库备份。默认叙事预设、帮答预设和模型绑定由应用管理，不随世界卡导出；不能依赖作者本地 ID 让接收者自动取得同样模型。
 
 参考来源：[解析/导出](../../apps/server/src/modules/worlds/parser.ts) · [资源校验](../../apps/server/src/modules/worlds/assets.ts) · [ZIP 处理](../../apps/server/src/modules/worlds/archive.ts) · [资源路径](../../packages/sr-sdk/src/asset-url.ts)。
+
+世界舞台 TSX 可以按包限定名称导入插件公开的组件，例如 `import ActionList from "sillyrealms/action-suggestions/ActionList"`。世界卡只需像通常一样登记自己的舞台组件。导入世界和创建会话均可在插件安装前完成。舞台实际加载该模块时，从已启用插件的公开组件中解析；缺失时报告具体的组件路径。历史卡中的 `data.required_plugins` 在导入时忽略，重新导出的世界卡省略此字段。

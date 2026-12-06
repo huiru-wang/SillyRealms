@@ -1,6 +1,5 @@
-import { clampThinkingLevel } from '@earendil-works/pi-ai/models';
 import type { Api, Model, SimpleStreamOptions } from '@earendil-works/pi-ai';
-import type { ModelReasoningLevel, SamplingParameters } from '../../client.js';
+import type { SamplingParameters } from '../../client.js';
 
 type Key = keyof SamplingParameters;
 type Range = { min: number; max: number; exclusiveMin?: true };
@@ -17,9 +16,8 @@ const legacyClaude = new Set(['claude-haiku-4-5', 'claude-haiku-4-5-20251001', '
 const gemini25 = new Set(['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro']);
 
 // The intersections of provider support and pi-ai 1.5.0 transport support. See server-narrative.md.
-function rulesFor(model: Model<Api>, reasoning: ModelReasoningLevel | undefined, apiKey: string): Rules | undefined {
+function rulesFor(model: Model<Api>, thinking: boolean, apiKey: string): Rules | undefined {
   const { id, api, provider, baseUrl } = model;
-  const thinking = reasoning !== undefined && clampThinkingLevel(model, reasoning) !== 'off';
   if (provider === 'openrouter' && api === 'openai-completions' && baseUrl === 'https://openrouter.ai/api/v1'
     && id === 'openai/gpt-4o-mini') {
     return { temperature, topP, frequencyPenalty: penalty, presencePenalty: penalty };
@@ -47,14 +45,14 @@ function rulesFor(model: Model<Api>, reasoning: ModelReasoningLevel | undefined,
   if (provider === 'anthropic' && api === 'anthropic-messages' && baseUrl === 'https://api.anthropic.com' && legacyClaude.has(id)) {
     const compat = (model as Model<'anthropic-messages'>).compat;
     // The pinned Anthropic client uses version 2023-06-01. Its native adapter only exposes temperature.
-    return { temperature: reasoning || compat?.supportsTemperature === false || compat?.supportsMidConvoEffort
+    return { temperature: thinking || compat?.supportsTemperature === false || compat?.supportsMidConvoEffort
       ? 'mode_fixed' : { min: 0, max: 1 } };
   }
   return undefined;
 }
 
-export function resolveSampling(model: Model<Api>, preferences: SamplingParameters, reasoning: ModelReasoningLevel | undefined, apiKey: string) {
-  const rules = rulesFor(model, reasoning, apiKey);
+export function resolveSampling(model: Model<Api>, preferences: SamplingParameters, thinking: boolean, apiKey: string) {
+  const rules = rulesFor(model, thinking, apiKey);
   const omitted: Partial<Record<Key, 'unknown_route' | 'unsupported' | 'mode_fixed' | 'out_of_range'>> = {};
   const options: Pick<SimpleStreamOptions, 'temperature' | 'samplingParams'> = {};
   for (const key of Object.keys(wireKeys) as Key[]) {

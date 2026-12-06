@@ -6,7 +6,7 @@
 
 ## 首次准备
 
-保持既有源码布局：根 `world.json`、`components/` 和 `assets/`。卡格式固定为 `0.5`；先在 `data.publication` 填写下面的信息，再按[打包与分享](packaging.md)检查资源：
+保持既有源码布局：根 `world.json`、`components/` 和 `assets/`。新卡使用 `0.6`，平台兼容既有 `0.5` 卡；先在 `data.publication` 填写下面的信息，再按[打包与分享](packaging.md)检查资源：
 
 ~~~json
 {
@@ -35,7 +35,7 @@ node -e "console.log(require('node:crypto').randomUUID())"
 
 `creator_notes` 写整个作品的玩法建议、限制与致谢，`release.notes` 写本次版本变化。两者分别展示，不进入叙事提示词。`homepage` 给人阅读，`update_url` 给程序读取。没有更新源的卡仍可普通分发，但玩家无法由卡内地址发现新版。
 
-`publication` 是固定 schema，不能塞入检查状态、自定义属性或完整发行目录；自定义作者扩展继续放在 `data.extensions`。所有世界卡均使用 0.5 并声明完整 publication；离线作品可以省略 update_url。旧格式或缺少 publication 在世界卡校验阶段返回 INVALID_WORLD_CARD，不从昵称、卡名或扩展版本自动推断身份。
+`publication` 是固定 schema，不能塞入检查状态、自定义属性或完整发行目录；自定义作者扩展继续放在 `data.extensions`。0.5 和 0.6 世界卡均声明完整 publication；离线作品可以省略 update_url。旧格式或缺少 publication 在世界卡校验阶段返回 INVALID_WORLD_CARD，不从昵称、卡名或扩展版本自动推断身份。
 
 ## 发版命令
 
@@ -56,7 +56,7 @@ pnpm world:release \
 
 | 参数 | 含义 |
 | --- | --- |
-| `--dir` | 已有且有效的 0.5 世界源码目录，必须声明固定作品身份和作者 |
+| `--dir` | 已有且有效的 0.5 或 0.6 世界源码目录，必须声明固定作品身份和作者 |
 | `--version` | 本次稳定发行版本，如 1.1.0、1.10.0；不能带 v、前导零或预发行后缀 |
 | `--notes` | 本版更新说明的 UTF-8 文件，可为空文件 |
 | `--artifact-url` | 上传后能直接下载这次 ZIP 的公开 HTTPS 地址 |

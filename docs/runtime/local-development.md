@@ -64,14 +64,14 @@ Server 在监听前读取仓库的 [初始化资源清单](../../data/initial/ma
 
 内置作品的可编辑源码与发行 ZIP 同置于 `data/initial/worlds/`。例如修改 `xiaofanguan/` 后，用 `pnpm world:pack` 打包、校验，再替换清单中的 `小饭馆.zip`。启动仅导入清单登记的发行包。
 
-增加资源时，把导出的预设 JSON 放入 `data/initial/presets/`，或把世界卡 ZIP 放入 `data/initial/worlds/`，在清单对应数组中填写固定的 `id` 和文件名 `file`，并将两者一同提交。ID 使用小写字母、数字、下划线或连字符，以小写字母或数字开头。顶层 `defaultPresetId` 和 `defaultReplyAssistPresetId` 指定默认预设。仓库的 `data/components/sillyrealms/stage-components/` 保存随应用发行的舞台组件；自定义 `SERVER_DATA_ROOT` 时，启动会将该包的发行文件同步到对应组件目录。更换同一 ID 的资源文件只影响后续新装或补建的副本。
+增加资源时，把导出的预设 JSON 放入 `data/initial/presets/`，或把世界卡 ZIP 放入 `data/initial/worlds/`，在清单对应数组中填写固定的 `id` 和文件名 `file`，并将两者一同提交。ID 使用小写字母、数字、下划线或连字符，以小写字母或数字开头。顶层 `defaultPresetId` 和 `defaultReplyAssistPresetId` 指定默认预设。官方正文随 SDK 构建。更换同一 ID 的资源文件只影响后续新装或补建的副本。
 
 启动错误会标出失败条目。修复文件后重启即可继续。数据库中已有清单 ID 的世界会直接跳过。缺少记录时，Server 从清单中的 ZIP 安装该世界，整体替换同 ID 的残留目录。写入世界记录失败时会恢复原目录。
 
 ## 配置与检查
 
-- 默认数据根目录是仓库的 `data/`。SQLite 位于 `data/database.sqlite`，导入的世界卡原件与解包资源位于 `data/worlds/<worldId>/`。备份时应一并保存数据库和世界卡目录。
-- 新工作区初始化 SQLite v26、世界卡 0.5 和预设 v5。精确匹配的 v25 数据库在启动时事务升级至 v26。
+- 默认数据根目录是仓库的 `data/`。SQLite 位于 `data/database.sqlite`，导入的世界卡原件与解包资源位于 `data/worlds/<worldId>/`。从插件页导入第三方 ZIP，安装到同级的 `plugins/<publisher>/<name>/`。备份时应一并保存数据库、世界卡和本地插件目录。
+- 新工作区初始化 SQLite v29、世界卡 0.5 和预设 v5。精确匹配的 v25 至 v28 数据库在启动时事务升级至 v29。
 - 可通过 `SERVER_DATA_ROOT` 指定自定义绝对路径。已有部署若继续使用原目录，可将此变量指向该目录。迁移到新目录前先停止后端并整体移动数据；模型密钥按目录关联到 macOS Keychain，已有模型配置需在新目录下重新保存密钥。
 - `SERVER_PORT` 设置 API 监听端口，Web 的默认代理随之调整。显式设置 `SR_WEB_SERVER_URL` 可覆盖代理目标。
 - 外部部署时主站和舞台各用一个来源。前端来源变量在构建时生效，服务端在启动时读取配置。来源配对与 CSP 配置见 [Web 部署说明](web-management.md#作者内容预览与部署)。

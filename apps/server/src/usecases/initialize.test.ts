@@ -33,7 +33,7 @@ describe('application initialization', () => {
   function dependencies() {
     return {
       presets: services.presets, settings: services.settings, worlds: services.worlds,
-      initializeComponents: services.components.initialize, initialWorlds: [], importWorld: createImportWorld(services), transaction: bindTransaction(database),
+      initialWorlds: [], importWorld: createImportWorld(services), transaction: bindTransaction(database),
     };
   }
 
@@ -201,7 +201,7 @@ describe('application initialization', () => {
     expect(Buffer.from(original!.bytes).equals(await read.mock.results[0]!.value)).toBe(true);
     const components = await services.worlds.getComponents(world.id);
     expect(components.errors).toEqual({});
-    expect(components.items.map(item => item.id)).toEqual(['InnStage', 'InnIntroduction', 'InnLedger']);
+    expect(components.items.map(item => item.id)).toEqual(['InnHeader', 'InnIntroduction', 'InnLedger']);
     const cover = (await services.worlds.resolvePackageFile(world.id, 'assets/cover.png')).path;
     expect(readFileSync(cover).subarray(1, 4).toString()).toBe('PNG');
 
@@ -219,7 +219,7 @@ describe('application initialization', () => {
     expect(readOnRestart).not.toHaveBeenCalled();
     expect(services.worlds.require(world.id)).toEqual(edited);
     expect(services.worlds.require(lian.id)).toEqual(lian);
-    expect((await services.components.readStagePackage()).map(item => item.id)).toContain('Stage');
+    expect(existsSync(join(dataRoot,'components'))).toBe(false);
     expect(readFileSync(cover, 'utf8')).toBe('user asset');
 
     await services.worlds.delete(world.id);

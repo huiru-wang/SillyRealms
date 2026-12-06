@@ -12,6 +12,8 @@ export function startNarrative(dependencies: NarrativeDependencies, sessionId: s
   ready: ReadyNarrative, writePermit: RunWritePermit, release: () => void, resolveModel: NarrativeDependencies['modelClient']['resolve']): void {
   const { runId, assistantEntryId, log } = run;
   const { userMessage } = ready, userEntryId = userMessage.id;
+  const plugins = dependencies.plugins?.freeze({sessionId,runId,assistantMessageId:assistantEntryId,mode:'model',
+    input:{messageId:userEntryId,text:userMessage.content}}, run.controller.signal, event=>dependencies.events.publish(sessionId,event));
   let provider: string | null = null, model: string | null = null;
   try {
     const configured = dependencies.models.get(modelConfigId);
@@ -55,10 +57,11 @@ export function startNarrative(dependencies: NarrativeDependencies, sessionId: s
     return executeNarrative(dependencies, {
       sessionId, runId, userEntryId, assistantEntryId, userMessage, tipEntryId: ready.tipEntryId,
       deletedMessageIds: ready.deletedMessageIds, provider, model, prepared, getApiKey,
-      signal: run.controller.signal, log, writePermit,
+      signal: run.controller.signal, log, writePermit, plugins,
     });
   }).then(settlement => {
     // Settlement is complete: observers may stop or submit a new turn without finding a stale active run.
+    plugins?.release();
     release();
     if (!settlement) return;
     for (const event of [...settlement.notifications, settlement.usage, settlement.terminal]) {
@@ -70,10 +73,11 @@ export function startNarrative(dependencies: NarrativeDependencies, sessionId: s
     log('run.storage_unavailable', { sessionId, runId, assistantEntryId, error: String(error) });
     dependencies.onStorageFailure?.(error);
   }).finally(() => {
+    plugins?.release();
     release();
   });
   const prepared: Promise<PreparedContext> = prepareContext({
-    settings: dependencies.settings, sessions: dependencies.sessions, worlds: dependencies.worlds, presets: dependencies.presets,
+    afterRender: plugins?.hasContextListener ? plugins.afterRender : undefined, settings: dependencies.settings, sessions: dependencies.sessions, worlds: dependencies.worlds, presets: dependencies.presets,
     models: dependencies.models, state: dependencies.state, modelClient: { resolve: resolveModel, assertMessageOrder: (model, messages) => dependencies.modelClient.assertMessageOrder(model, messages) }, summarize,
   }, {
     sessionId, writePermit, signal: run.controller.signal,

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { builtinModels, getBuiltinModel } from '@earendil-works/pi-ai/providers/all';
 import type { Api, Model } from '@earendil-works/pi-ai';
-import type { ModelDiagnostic, SamplingParameters } from '../../client.js';
+import type { ModelDiagnostic, ModelParameters } from '../../client.js';
 import { PiClient, type PiSdk } from './client.js';
 import { resolveSampling } from './sampling.js';
 
@@ -13,7 +13,7 @@ const preferences = { temperature: 0.735, topP: 0.97, frequencyPenalty: -0.4, pr
 const wire = { temperature: 0.735, top_p: 0.97, frequency_penalty: -0.4, presence_penalty: 0 };
 
 // Capture the real SDK-built request in its last pre-transport hook. Never send it.
-async function payloadFor(model: Model<Api>, thinkingEnabled: boolean, overrides: SamplingParameters = preferences) {
+async function payloadFor(model: Model<Api>, thinkingEnabled: boolean, overrides: Partial<ModelParameters> = preferences) {
   const diagnostics: ModelDiagnostic[] = [];
   const transport = vi.fn(async () => { throw new Error('Unexpected network attempt'); });
   const sdk: PiSdk = {
@@ -37,10 +37,24 @@ async function payloadFor(model: Model<Api>, thinkingEnabled: boolean, overrides
   expect(transport).not.toHaveBeenCalled();
   const payload = diagnostics.find(event => event.source === 'provider_payload')?.data;
   expect(payload).toBeDefined();
-  return { body: payload as Record<string, unknown>, omitted: diagnostics.find(event => event.source === 'sampling_omitted')?.data };
+  return {
+    body: payload as Record<string, unknown>,
+    omitted: diagnostics.find(event => event.source === 'sampling_omitted')?.data,
+    adjusted: diagnostics.find(event => event.source === 'reasoning_adjusted')?.data,
+  };
 }
 
 describe('sampling overrides in final SDK requests', () => {
+  it.each([
+    ['minimal', 'low'], ['low', 'low'], ['medium', 'high'], [undefined, 'high'],
+  ] as const)('resolves Flash reasoning %s in the final payload', async (requested, effective) => {
+    const { body, adjusted } = await payloadFor(flash, true, { ...preferences, thinkingLevel: requested });
+    expect(body).toMatchObject({ thinking: { type: 'enabled' }, reasoning_effort: effective, top_p: 0.97 });
+    expect(body).not.toHaveProperty('temperature');
+    expect(adjusted).toEqual(requested && requested !== effective
+      ? { requested, effective, reason: 'unsupported_level' } : undefined);
+  });
+
   it('sets all four on the verified route and wins over model and level defaults', async () => {
     const model = { ...router, samplingParams: { top_p: 0.1 }, samplingParamsByThinkingLevel: { off: { temperature: 0.2 } } };
     expect((await payloadFor(model, false)).body).toMatchObject(wire);
@@ -94,9 +108,9 @@ describe('sampling overrides in final SDK requests', () => {
   it('keeps unknown routes, changed endpoints and non-API-key OpenAI sessions on their own defaults', () => {
     for (const model of [{ ...router, baseUrl: 'https://example.invalid' }, { ...router, provider: 'proxy' },
       { ...router, api: 'openai-responses' as const }, { ...router, id: 'unlisted' }]) {
-      expect(resolveSampling(model, preferences, undefined, 'sk-test').options).toEqual({});
+      expect(resolveSampling(model, preferences, false, 'sk-test').options).toEqual({});
     }
-    expect(resolveSampling(getBuiltinModel('openai', 'gpt-4.1'), preferences, undefined, 'test-token').options).toEqual({});
-    expect(resolveSampling({ ...pro, thinkingLevelMap: { off: null } }, preferences, undefined, 'sk-test').options).toEqual({});
+    expect(resolveSampling(getBuiltinModel('openai', 'gpt-4.1'), preferences, false, 'test-token').options).toEqual({});
+    expect(resolveSampling({ ...pro, thinkingLevelMap: { off: null } }, preferences, false, 'sk-test').options).toEqual({});
   });
 });

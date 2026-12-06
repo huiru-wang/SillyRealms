@@ -13,6 +13,10 @@ export function parseCardBytes(bytes: Uint8Array): WorldCard {
   let raw: unknown;
   try { raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
   catch { throw new CardError('$', 'Invalid UTF-8 JSON'); }
+  // Older portable cards may include the retired dependency list. Discard only that field.
+  if (raw && typeof raw === 'object' && 'data' in raw && raw.data && typeof raw.data === 'object' && 'required_plugins' in raw.data) {
+    delete raw.data.required_plugins;
+  }
   return parseCard(raw);
 }
 
@@ -29,7 +33,7 @@ export function cardToWorld(card: WorldCard): CreateWorld {
     resources: data.resources ?? null,
     lorebook: (data.lorebook as JsonValue) ?? null, stateDefinition: (data.state as JsonValue) ?? null,
     messageRender: (data.message_render as JsonValue) ?? null, components: (data.components as JsonValue[]) ?? null,
-    stageComponent: data.stage_component ?? null, extensions: (data.extensions as JsonValue) ?? null,
+    stageExtensions: data.ui?.stage_extensions ?? null, stageComponent: data.ui?.stage_component ?? data.stage_component ?? null, extensions: (data.extensions as JsonValue) ?? null,
     tags: data.tags ?? [], state: initialCardState(card, 'global'),
   };
 }
@@ -47,7 +51,11 @@ export function worldToCard(world: WorldContent & { tags: readonly string[] }): 
       ...(world.stateDefinition !== null ? { state: world.stateDefinition } : {}),
       ...(world.messageRender !== null ? { message_render: world.messageRender } : {}),
       ...(world.components !== null ? { components: world.components } : {}),
-      ...(world.stageComponent !== null ? { stage_component: world.stageComponent } : {}),
+      ...(world.specVersion === '0.6' ? {ui:{
+        ...(world.stageComponent ? {stage_component:world.stageComponent} : {}),
+        ...(world.stageExtensions ? {stage_extensions:world.stageExtensions} : {})
+      }} : {}),
+      ...(world.specVersion === '0.5' && world.stageComponent !== null ? { stage_component: world.stageComponent } : {}),
       ...(world.extensions !== null ? { extensions: world.extensions } : {}),
     },
   });

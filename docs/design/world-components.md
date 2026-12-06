@@ -7,19 +7,19 @@
 - 图片、音频、字体及组件文件来自 `/api/v1/worlds/:id/resources/*`，SDK 从该资源根目录解析包内地址。
 - 世界介绍、角色介绍与开局组件使用独立预览来源的 `world-component.html`，开发默认 127.0.0.1:5177；Web 默认 127.0.0.1:5176。预览来源不得与管理来源相同。构建及部署配置见 [Web 管理](../runtime/web-management.md)。
 - 预览保留 sandbox、CSP、窗口/来源/nonce 校验。宿主只允许读取当前世界 global 路径，通过 `POST /state/query` 返回对应路径的行，不提供完整状态、写操作或会话能力。主题按 appearance 契约传递。组件错误局部展示并允许重试；详情内切换保留有界预览实例，淘汰、重试和离开详情时销毁对应文档与连接。
-- 组件 path 优先，读取失败不回退 inline。世界管理不启动 Stage，不执行消息展示规则或状态规则。
+- 0.6 使用组件 ID 和包内 path。0.5 按既有规则读取 path 或内联源码。世界管理不启动 Stage，不执行消息展示规则或状态规则。
 
 世界卡保持 `spec_version / data` 包装。组件相关字段位于 `data` 根层：
 
 ```json
 {
-  "stage_component": "WorldStage",
+  "ui": {"stage_component": "WorldStage"},
   "components": [
-    { "id": "WorldIntroduction", "component": "export default function Introduction(){ return null; }" },
-    { "id": "CharacterIntroduction", "component": "export default function Character(){ return null; }" },
-    { "id": "OpeningPreview", "component": "export default function Preview(){ return null; }" },
-    { "id": "CGImage", "component": "export default function CGImage(props){ return null; }" },
-    { "id": "WorldStage", "component": "import React from 'react'; export default function Stage(){ return <main>旅程</main>; }" }
+    { "id": "WorldIntroduction", "path": "sr-asset://components/WorldIntroduction.tsx" },
+    { "id": "CharacterIntroduction", "path": "sr-asset://components/CharacterIntroduction.tsx" },
+    { "id": "OpeningPreview", "path": "sr-asset://components/OpeningPreview.tsx" },
+    { "id": "CGImage", "path": "sr-asset://components/CGImage.tsx" },
+    { "id": "WorldStage", "path": "sr-asset://components/WorldStage.tsx" }
   ],
   "presentation": { "type": "component", "component": "WorldIntroduction" },
   "characters": [{
@@ -47,11 +47,11 @@
 
 ## 会话和预览
 
-平台在会话 frame 内常驻输入区，顶栏留在外层。作者控制内容区。输入区的胶囊由作者声明，平台从输入框左边缘起，按注册顺序单行排列。预览只读绑定世界显式 global 路径。默认根和正文的组合参见 [组件边界](../sdk/07-components.md)。
+平台在会话 frame 内常驻输入区，顶栏留在外层。作者控制内容区。世界和插件通过 ui.stage_extensions 声明扩展，平台将 header、sidebar、floating 挂载到舞台，将 story.before、story.after 挂载到官方正文的滚动区。预览只读绑定世界显式 global 路径。默认根和正文的组合参见 [组件边界](../sdk/07-components.md)。
 
 ## 存储契约
 
-世界表的 `presentation_json` 列保存世界展示对象或 null，`components` 列保存组件数组，`stage_component` 保存舞台组件 ID。角色和开局的 presentation 随各自 JSON 数组存储。当前格式严格拒绝旧字段，不转换或双写。卡片导入和 HTTP 详情字段见 [Server HTTP 契约](../runtime/server-http.md)。
+世界表的 `presentation_json` 列保存世界展示对象或 null，`components` 列保存组件数组，`stage_component` 保存舞台组件 ID，stage_extensions_json 保存有序扩展声明。角色和开局的 presentation 随各自 JSON 数组存储。当前格式严格拒绝旧字段，不转换或双写。卡片导入和 HTTP 详情字段见 [Server HTTP 契约](../runtime/server-http.md)。
 
 ## 会话图片与页面隔离
 

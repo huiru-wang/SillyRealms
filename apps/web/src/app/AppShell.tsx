@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
 import {NavLink,Outlet,useLocation,useMatch} from 'react-router-dom';
 import {useTranslation} from 'react-i18next';
-import {BookOpen,Box,Layers3,PanelLeftClose,PanelLeftOpen,Settings} from 'lucide-react';
+import {BookOpen,Box,Puzzle,Layers3,PanelLeftClose,PanelLeftOpen,Settings} from 'lucide-react';
 import {restoreDialogFocus} from '../components/ui/focus';
 import {tabStops} from '../components/ui/focus-navigation';
 import {IconButton} from '../components/ui/Button';
@@ -14,7 +14,7 @@ const minWidth=208;
 // Both macOS architectures and Windows use the same staged Web bundle.
 const desktopPlatform=import.meta.env.VITE_SR_DESKTOP==='true'
  ? (navigator.userAgent.includes('Macintosh')?'mac':'windows') : undefined;
-const navItems=[{path:'/worlds',label:'worlds',Icon:BookOpen},{path:'/presets',label:'presets',Icon:Layers3},{path:'/models',label:'models',Icon:Box}];
+const navItems=[{path:'/worlds',label:'worlds',Icon:BookOpen},{path:'/presets',label:'presets',Icon:Layers3},{path:'/models',label:'models',Icon:Box},{path:'/plugins',label:'plugins',Icon:Puzzle}];
 function read(key:string){try{return localStorage.getItem(key);}catch{return null;}}
 function save(key:string,value:string){try{localStorage.setItem(key,value);}catch{/* In-memory preferences still work. */}}
 function initialCollapse(){

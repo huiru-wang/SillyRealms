@@ -1,3 +1,8 @@
+import { StageFrame } from './frame/StageFrame';
+import { ReadingViewport } from '../../../packages/sr-sdk/src/stage/reading-viewport';
+import { UIContext, UIState, useBoundState } from '../../../packages/sr-sdk/src/stage/ui-state';
+import { stagePackage, defaultStage } from '@sillyrealms/ui-compiler/stage-package';
+import {offerFramePort} from './frame/isolated-frame-channel';
 import { ErrorNotification, ErrorReporterContext } from '../../../packages/sr-sdk/src/error-notification';
 import { NotificationProvider } from './components/ui/Notifications';
 import {receiveReadingStyle} from '@sillyrealms/sdk/reading-style-dom';
@@ -64,7 +69,12 @@ class Boundary extends React.Component<{ children: React.ReactNode }, { error: b
     return this.state.error ? null : this.props.children;
   }
 }
+let updatePlugins:((modules:StageRender['modules'])=>void) | undefined;
+let releaseUI:(()=>void) | undefined;
 function disconnect() {
+  releaseUI?.();
+  releaseUI = undefined;
+  updatePlugins = undefined;
   startup?.close();
   startup = undefined;
   runtime?.close();
@@ -88,23 +98,86 @@ function appearance(payload: Record<string, any>) {
   }
 }
 function render(payload: StageRender, r: SessionRuntime, initial: FrameStartup, channel: MessagePort) {
+  const stores = new Map<string, UIState>();
+  function store(owner:string) {
+    let state = stores.get(owner);
+    if (!state) { state = new UIState(); stores.set(owner,state); }
+    return state;
+  }
+  const aliases = {Stage:SDK.SR.WorldStory,WorldStory:SDK.SR.WorldStory,ReadingPane:ReadingViewport};
   const loader = (modules: StageRender['modules']) =>
     createModuleLoader(
       modules.code,
       modules.errors,
       {
+        ...Object.fromEntries(Object.entries(aliases).map(([name,value])=>[stagePackage+'/'+name,{default:value,__esModule:true}])),
         react: React,
         'react-dom/client': ReactDOMClient,
         'react/jsx-runtime': JSXRuntime,
         '@sillyrealms/sdk': SDK,
       },
       (source, module, require) =>
-        new Function('module', 'exports', 'require', 'React', source)(module, module.exports, require, React)
+        new Function('module', 'exports', 'require', 'React', source)(module, module.exports, require, React),
+      {
+        owners: modules.pluginOwners ?? {},
+        importedComponent: importedPlugin,
+        sdkForPlugin(pluginId) {
+          const state = store(pluginId);
+          const view = r.pluginView(pluginId);
+          return { ...SDK, useSRUIState:<T,>(key:string,initial:T)=>useBoundState(state,key,initial), useSRPlugin: () => view };
+        },
+      },
     );
+  // Static imports retain component identity while the package behind them is replaced.
+  const imports = new Map<string, React.ComponentType<Record<string,unknown>>>();
+  function importedPlugin(id:string) {
+    let component = imports.get(id);
+    if (!component) {
+      const owner = id.slice(0,id.lastIndexOf('/'));
+      component = function ImportedPlugin(props) {
+        const instance=React.useSyncExternalStore(subscribe,()=>instances[owner]);
+        if (!instance) return <ErrorNotification message={'组件不存在：'+id}/>;
+        const Imported=pluginLoaders.get(owner)!(id);
+        return <Imported key={instance} {...props}/>;
+      };
+      imports.set(id,component);
+    }
+    return component;
+  }
   const load = loader(payload.modules);
+  const worldExtensions = (payload.modules.extensions ?? []).filter(item=>item.owner==='world');
+  let extensions = payload.modules.extensions ?? [];
+  let instances = payload.modules.instances ?? {};
+  const listeners = new Set<()=>void>();
+  const subscribe = (listener:()=>void) => { listeners.add(listener); return ()=>{listeners.delete(listener);}; };
+  const pluginLoaders = new Map(Object.keys(instances).map(id=>[id,load]));
+  updatePlugins = modules => {
+    const next = modules.instances ?? {};
+    const fresh = loader(modules);
+    for (const owner of new Set([...Object.keys(next),...Object.keys(instances)])) {
+      if (next[owner]===instances[owner]) continue;
+      stores.get(owner)?.close();
+      stores.delete(owner);
+      pluginLoaders.delete(owner);
+      if (next[owner]) pluginLoaders.set(owner,fresh);
+    }
+    extensions = [...worldExtensions,...(modules.extensions ?? []).filter(item=>!payload.legacyImports?.includes(item.module))];
+    instances = next;
+    listeners.forEach(listener=>listener());
+  };
+  releaseUI = () => { for(const state of stores.values()) state.close(); };
+  const loadContribution = (id:string) => {
+    const owner = id.slice(0,id.lastIndexOf('/'));
+    return (pluginLoaders.get(owner) ?? load)(id);
+  };
+  function LiveStage({children}:{children:React.ReactNode}) {
+    const entries = React.useSyncExternalStore(subscribe,()=>extensions);
+    return <StageFrame load={loadContribution} store={store} instances={instances} extensions={entries}
+      composer={<PlatformComposer runtime={r}/>}>{children}</StageFrame>;
+  }
   let Component: React.ComponentType;
   try {
-    Component = load(payload.main) as React.ComponentType;
+    Component = payload.main === defaultStage ? SDK.SR.WorldStory : load(payload.main) as React.ComponentType;
   } catch (error) {
     const reason = error;
     Component = () => {
@@ -150,10 +223,8 @@ function render(payload: StageRender, r: SessionRuntime, initial: FrameStartup, 
       <SRAssetProvider baseUrl={payload.assetBaseUrl}>
         <RuntimeContext.Provider value={r}>
           <WorldContext.Provider value={world}>
-            <div className="frame-shell">
-              <main className="frame-content">
-                <Boundary>
-                  <StoryContext.Provider
+            <UIContext.Provider value={store('world')}>
+              <StoryContext.Provider
                     value={{
                       debug: payload.debug,
                       beginMatch: initial.hold,
@@ -166,12 +237,13 @@ function render(payload: StageRender, r: SessionRuntime, initial: FrameStartup, 
                         }>,
                     }}
                   >
+                <LiveStage>
+                  <Boundary>
                     <FrameReady startup={initial} onReady={() => channel.postMessage({ type: 'mounted' })}><Component /></FrameReady>
-                  </StoryContext.Provider>
-                </Boundary>
-              </main>
-              <PlatformComposer runtime={r} />
-            </div>
+                  </Boundary>
+                </LiveStage>
+              </StoryContext.Provider>
+            </UIContext.Provider>
           </WorldContext.Provider>
         </RuntimeContext.Provider>
       </SRAssetProvider>
@@ -187,24 +259,7 @@ if (!hostOrigin || !nonce || window.parent === window) {
     </I18nextProvider>
   );
 }
-window.addEventListener('message', (event) => {
-  if (
-    !hostOrigin ||
-    !nonce ||
-    window.parent === window ||
-    event.source !== window.parent ||
-    event.origin !== hostOrigin ||
-    event.data?.nonce !== nonce
-  )
-    return;
-  if (event.data.type === 'sr-probe') {
-    disconnect();
-    root.render(null);
-    window.parent.postMessage({ type: 'sr-ready', nonce }, hostOrigin);
-    return;
-  }
-  if (event.data.type !== 'sr-connect' || port || !event.ports[0]) return;
-  const channel = event.ports[0];
+offerFramePort('session-stage', hostOrigin, nonce, channel => {
   port = channel;
   bridge.connect(channel);
   matcher = new MessageMatcher();
@@ -215,6 +270,7 @@ window.addEventListener('message', (event) => {
       appearance(data);
       return;
     }
+    if (data.type === 'plugins' && runtime) { updatePlugins?.(data.modules); return; }
     if (data.type === 'init' && !runtime) {
       const initial = new FrameStartup();
       startup = initial;
@@ -240,8 +296,6 @@ window.addEventListener('message', (event) => {
     } else if (data.type === 'event') runtime?.accept(data.event);
     else if (data.type === 'connection') runtime?.connection(data.connected === true);
   };
-  channel.start();
-  channel.postMessage({ type: 'ready-ack' });
 });
 window.addEventListener('pagehide', disconnect);
 listenForWindowErrors((event) => report('root-error', event.message || 'stage:frame.runtimeError'));

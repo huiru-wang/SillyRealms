@@ -36,8 +36,7 @@ export async function startServer({
   const database = openDatabase(databasePath ?? join(root, 'database.sqlite'));
   try {
     const services = createServices(database, root, credentialStore,
-      loadInitialData(bundledDataRoot && join(bundledDataRoot, 'initial')),
-      bundledDataRoot && join(bundledDataRoot, 'components'));
+      loadInitialData(bundledDataRoot && join(bundledDataRoot, 'initial')));
     const usecases = createUsecases({ services, transaction: bindTransaction(database), events });
     services.sessions.recoverInterruptedRuns();
     await usecases.initialize();

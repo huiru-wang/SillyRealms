@@ -1,0 +1,60 @@
+.page {
+  container: library-workspace / inline-size;
+  display: flex;
+  flex-direction: column;
+  height: var(--page-viewport-height, 100dvh);
+  min-width: 0;
+  padding: var(--page-header-top) var(--page-inset) var(--space-4);
+  overflow: hidden;
+}
+.workspace, .detail {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.workspace[data-wide='true'] {
+  display: grid;
+  grid-template-columns: var(--workspace-list-width) minmax(0, 1fr);
+  gap: var(--workspace-gap);
+}
+.list, .detailBody {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.list { padding: 3px; }
+.workspace[data-wide='true'] .list {
+  border-inline-end: 1px solid var(--stroke);
+  padding-inline-end: var(--space-4);
+}
+.itemHeading, .detailHeader, .identifier, .audit, .hooks {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.itemHeading { justify-content: space-between; }
+.itemHeading strong, .itemId { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.itemHeading strong { font-size: var(--font-14); font-weight: var(--weight-strong); }
+.itemId, .audit > span, .facts dt, .list p, .empty { color: var(--text-muted); }
+.itemId, .audit > span { font-size: var(--font-12); }
+.detailHeader { flex-wrap: wrap; padding-bottom: var(--space-3); }
+.detailHeader h2 { margin: 0; font-size: var(--font-20); overflow-wrap: anywhere; }
+.detailBody { padding: var(--space-4) var(--space-1) var(--space-6) 0; }
+.tabs { display: flex; flex: none; gap: var(--space-3); overflow-x: auto; }
+.detailBody iframe { display: block; width: 100%; border: 0; }
+.facts { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: var(--space-3); margin: 0; }
+.facts { font-size: var(--font-13); line-height: var(--line-body); }
+.facts dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.identifier { flex-wrap: wrap; }
+.identifier code { min-width: 0; user-select: all; }
+.hooks { flex-wrap: wrap; }
+.clearLogs { margin-block-start: var(--space-4); }
+.empty { margin: auto; text-align: center; }
+.feedback { grid-column: 1 / -1; align-self: start; }
+
+@container library-workspace (max-width: 744px) {
+  .facts { grid-template-columns: 72px minmax(0, 1fr); }
+}

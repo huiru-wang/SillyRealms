@@ -10,15 +10,15 @@ type Dependencies = {
   presets: Pick<PresetService, 'ensureBuiltins' | 'defaultReplyAssistId'>;
   settings: Pick<SettingsService, 'ensure'>;
   worlds: Pick<WorldService, 'get'>;
-  initializeComponents: () => Promise<void>;
+  initializePlugins?: () => Promise<void>;
   initialWorlds: readonly InitialWorld[];
   importWorld: ReturnType<typeof createImportWorld>;
   transaction: TransactionRunner;
 };
 
-export function createInitialize({ presets, settings, worlds, initializeComponents, initialWorlds, importWorld, transaction }: Dependencies) {
+export function createInitialize({ presets, settings, worlds, initializePlugins, initialWorlds, importWorld, transaction }: Dependencies) {
   return async () => {
-    await initializeComponents();
+    await initializePlugins?.();
     const defaults = transaction(() => settings.ensure({
       locale: DEFAULT_LOCALE, defaultPresetId: presets.ensureBuiltins(), defaultReplyAssistPresetId: presets.defaultReplyAssistId, defaultApiModelConfigId: null,
     }));

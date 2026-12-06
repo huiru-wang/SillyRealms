@@ -11,7 +11,7 @@
 | 世界详情介绍 | `data.presentation` 的组件分支 | 展示作品介绍、包内素材，按需只读 global |
 | 角色介绍 | `characters[].presentation` 的组件分支 | 展示玩家可读的角色资料，按需只读 global |
 | 开局预览 | `openings[].presentation` 的组件分支 | 展示这一开局的气氛和玩法说明，按需只读 global |
-| 会话舞台 Stage | `data.stage_component` | 读取会话/历史/状态，组合官方正文，自定义交互 |
+| 会话舞台 Stage | `data.ui.stage_component` | 读取会话/历史/状态，组合官方正文，自定义交互 |
 | 消息中的局部组件 | `message_render.rules` 匹配文本 | 把标记显示为图片、卡片或行内提示 |
 
 仅登记到 `components` 不会让组件自动出现；必须有上述挂载引用。详情预览没有会话身份，不能在那里读取玩家银币、写状态、发送消息或创建会话。
@@ -34,34 +34,32 @@
 
 ~~~tsx
 import React from 'react';
-import ReadingPane from 'sillyrealms/stage-components/ReadingPane';
-import WorldStory from 'sillyrealms/stage-components/WorldStory';
-import { useSRState } from '@sillyrealms/sdk';
+import { SR, useSRState } from '@sillyrealms/sdk';
 
 export default function MyStage() {
   const {value} = useSRState('coins');
   const coins = typeof value === 'number' ? value : 0;
   return <main style={{height: '100%', display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr)'}}>
     <aside aria-label="旅人状态">银币：{coins}</aside>
-    <ReadingPane><WorldStory /></ReadingPane>
+    <SR.WorldStory />
   </main>;
 }
 ~~~
 
-官方组件由应用安装，作品只登记自己的组件。这要求已有 message.coins 定义，见[状态教程](state-and-rules.md)。在 `data.components` 数组中添加注册项，并把 `data.stage_component` 指向该 ID：
+官方组件由应用安装，作品只登记自己的组件。这要求已有 message.coins 定义，见[状态教程](state-and-rules.md)。在 `data.components` 数组中添加注册项，并把 `data.ui.stage_component` 指向该 ID：
 
 ~~~json
 {
   "components": [
     {"id": "MyStage", "path": "sr-asset://components/MyStage.tsx"}
   ],
-  "stage_component": "MyStage"
+  "ui": {"stage_component": "MyStage"}
 }
 ~~~
 
 片段合并到 `data`，保留原有组件。打包、导入并进入新会话，应该同时看到银币和官方正文。平台仍负责输入框、会话设置和事件同步，无需作者另建一套发送栏。
 
-缺省舞台由官方组件包提供。自定义舞台可从同一包导入阅读器和正文组件。见 [作者部件](../sdk/07-components.md)。
+缺省舞台和自定义舞台均可使用 SDK 正文。见 [作者部件](../sdk/07-components.md)。
 
 指定的舞台组件必须已登记；新卡引用不存在的组件会在导入时拒绝。已登记组件编译或运行失败会显示错误，不能依赖静默回退。
 
@@ -99,27 +97,9 @@ export default function Introduction() {
 
 JSON 中的反斜线需要转义；可先复制示例规则再改场景键。完整参数和 Markdown/HTML 替换方式见[消息组件参考](../sdk/06-rendering.md#消息替换组件)。
 
-## 4. 按钮填入行动草稿
+## 4. 在正文下方提供行动
 
-会话舞台可以向平台输入区声明快捷按钮：
-
-~~~tsx
-import React from 'react';
-import { SR, useSRComposerButtons, useSRSession } from '@sillyrealms/sdk';
-
-export default function MyStage() {
-  const session = useSRSession();
-  useSRComposerButtons([
-    {label: '询问信件',
-      onClick: async () => { await session.setDraft('我拿出信封，请林舟辨认印记。'); }},
-  ]);
-  return null;
-}
-~~~
-
-点击后草稿被替换，玩家可以修改再发送。所有按钮等宽单行，溢出时横滑；组件只在会话中声明。按钮直接发送消息会发起一次真实模型调用，只有作品明确需要这种交互时才使用 send。
-
-作者按钮可调用 `session.setDraft(text)` 填入草稿，也可用 `session.send(text)` 发送。直接发送会保留当前草稿。自定义阅读器可以通过 runs.query 读取轮次。
+将按钮组件登记到 `story.after`，在点击处理器里调用 `useSRSession().setDraft(text)`。行动建议插件自带此声明，世界卡只需使用官方正文。小饭馆在 header 与 sidebar 间通过 useSRUIState 共享账页开关。[完整示例](../../data/initial/worlds/xiaofanguan/world.json)
 
 ## 组件编写约束
 

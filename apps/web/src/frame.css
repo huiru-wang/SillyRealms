@@ -6,22 +6,15 @@ button,textarea,input{font:inherit}
 .frame-content{flex:1;min-height:0;position:relative;isolation:isolate;contain:paint;overflow:auto}
 .frame-composer{position:absolute;z-index:1;bottom:0;left:50%;transform:translateX(-50%);width:min(600px,calc(100% - 24px));pointer-events:none;padding:0 0 max(8px,env(safe-area-inset-bottom));--composer-glass-bg:var(--glass-bg);--composer-glass-edge:var(--glass-border);--composer-glass-shadow:var(--glass-shadow);--session-toolbar-height:0px;--composer-width:600px;--composer-padding:7px}
 @media(max-width:760px){.frame-composer{--composer-padding:5px}}
-.frame-composer-toolbar{--toolbar-button-size:var(--control-compact-height,32px);display:flex;align-items:center;gap:var(--space-2);margin-bottom:6px}
-.frame-capsules{min-width:0;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;pointer-events:auto}
-.frame-capsules::-webkit-scrollbar{display:none}
-.frame-capsules>div{display:flex;width:max-content;gap:var(--space-1)}
-.frame-capsules button,.frame-jump{height:var(--toolbar-button-size);flex:none;white-space:nowrap;border:1px solid var(--composer-glass-edge);border-radius:999px;color:var(--text);cursor:pointer}
-.frame-capsules button{padding:0 var(--space-3);background:var(--composer-glass-bg)}
-.frame-capsules button:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
-/* Align centerlines across the composer's 1px border, padding and wider send button. */
-.frame-jump{margin-inline-start:auto;margin-inline-end:calc(1px + var(--composer-padding) + (var(--control-prominent-height) - var(--toolbar-button-size)) / 2);display:grid;place-items:center;width:var(--toolbar-button-size);padding:0;pointer-events:auto;background:var(--glass-fallback);box-shadow:var(--composer-glass-shadow)}
-@supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
-  .frame-jump{background:color-mix(in srgb,var(--glass-bg) 68%,transparent);-webkit-backdrop-filter:blur(14px) saturate(150%);backdrop-filter:blur(14px) saturate(150%)}
-}
-@media(prefers-reduced-transparency:reduce){
-  .frame-jump{background:var(--glass-fallback);-webkit-backdrop-filter:none;backdrop-filter:none}
-}
-
-.frame-capsules button[aria-pressed]{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1)}
-.frame-capsules button svg{flex:none}
-.frame-capsules button[aria-pressed="true"] svg{color:var(--accent)}
+.stage-body,.stage-main{position:relative;display:flex;flex:1;min-height:0;min-width:0}
+.stage-main{flex-direction:column}
+.stage-sidebar{position:relative;width:28%;min-width:min(220px,40%);max-width:65%;background:var(--surface);color:var(--text)}
+.stage-sidebar-content{height:100%;overflow:auto}
+.stage-divider{position:absolute;z-index:1;inset:0 auto 0 -4px;width:9px;cursor:col-resize;touch-action:none}
+.stage-divider:focus-visible{outline:2px solid var(--focus)}
+.stage-sheet{position:fixed;inset:auto 0 0;margin:0;width:100%;max-width:none;max-height:85%;padding:0;color:var(--text);background:var(--surface);border:0;border-radius:14px 14px 0 0}
+.stage-sheet>section{padding:16px}
+.stage-sheet-close{float:right}
+.stage-sheet::backdrop{background:#0007}
+.stage-floating{position:absolute;inset:0;z-index:3;pointer-events:none}
+.stage-floating>*{pointer-events:auto}

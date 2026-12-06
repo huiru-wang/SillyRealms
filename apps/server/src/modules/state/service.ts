@@ -6,10 +6,12 @@ import type { WorldReader } from '../worlds/service.js';
 import { statePathParts, validateStateJson } from '@sillyrealms/sdk/state-validation';
 import { evaluateWhen, type StateViews } from './when.js';
 import { parseStatePath, prepareStatePatch } from './patch.js';
+import { foldModelUpdates } from './model-updates.js';
 import { runValues, replaceRunValue } from './snapshot.js';
 import { prepareInitialSnapshots } from './initial.js';
 import type { PreparedStatePatch, StateQueryRow, StateUpdate, StateEvent } from './types.js';
 
+export { MODEL_STATE_TAG, MODEL_STATE_PROMPT } from './model-updates.js';
 export type { StateViews } from './when.js';
 export type {
   PreparedStatePatch, StateQueryRow, StateUpdate, StateWriteResult, StateEvent,
@@ -104,11 +106,21 @@ export class StateService {
     return prepareStatePatch(snapshot, definition, scope, update);
   }
 
-  prepareRunPatch(inherited: JsonValue[] | null, definition: JsonValue | null, update: StateUpdate): PreparedStatePatch<JsonValue[] | null> {
+  prepareRunPatch(inherited: JsonValue[] | null, definition: JsonValue | null, update: StateUpdate,
+    options: { requireExisting?: boolean } = {}): PreparedStatePatch<JsonValue[] | null> {
     const root = parseStatePath(update.path, 'run')[0]!;
-    const prepared = prepareStatePatch(runValues(inherited, root), definition, 'run', update);
+    const prepared = prepareStatePatch(runValues(inherited, root), definition, 'run', update, options);
     if (!prepared.changed) return { snapshot: inherited, changed: false };
     return { snapshot: replaceRunValue(inherited!, root, prepared.snapshot[root]!), changed: true };
+  }
+
+  prepareModelUpdates(inherited: JsonValue[], definition: JsonValue | null, roots: readonly string[], blocks: readonly string[]) {
+    let candidate: JsonValue[] | null = inherited;
+    const diagnostics = foldModelUpdates(blocks, roots, update => {
+      candidate = this.prepareRunPatch(candidate, definition, update, { requireExisting: true }).snapshot;
+    });
+    const change = candidate === inherited ? null : this.describeChange('run', runValues(inherited), runValues(candidate));
+    return { diagnostics, change, nextState: change ? candidate : undefined };
   }
 
   /** Capture all three scopes for the selected run or the latest run. */

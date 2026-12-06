@@ -73,7 +73,7 @@ const replyConfigSchema = configShape.extend({
     if (node.kind === 'context') continue;
     if (replyNodeIds.includes(node.id)) {
       if (node.kind !== 'system' || node.role !== 'system') invalid('帮答系统节点角色无效');
-    } else if (node.kind !== 'custom' || expectedPromptKind('reply_assist', node.id, node.kind) !== 'custom') invalid('帮答自定义节点无效');
+    } else if (expectedPromptKind('reply_assist', node.id, node.kind) !== node.kind) invalid('帮答自定义节点无效');
     if (node.id === 'main' && !node.enabled) invalid('帮答主提示词必须启用');
     try { compileTemplate(node.prompt); } catch (error) { invalid(error instanceof Error ? error.message : '提示词模板无效', ['nodes', index, 'prompt']); }
   }

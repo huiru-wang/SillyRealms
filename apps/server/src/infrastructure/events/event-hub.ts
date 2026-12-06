@@ -26,6 +26,10 @@ export class EventHub {
     };
   }
 
+  broadcast(event:SessionEvent): void {
+    for (const sessionId of this.listeners.keys()) this.publish(sessionId,event);
+  }
+
   publish(sessionId: string, event: SessionEvent): void {
     const listeners = this.listeners.get(sessionId);
     if (!listeners) return;

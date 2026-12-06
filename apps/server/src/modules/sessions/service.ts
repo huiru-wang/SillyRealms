@@ -180,10 +180,10 @@ export class SessionService {
 
   settleRun(sessionId: string, runId: string, assistantId: string, reason: NarrativeStopReason | null,
     reply: MessageInput | null, metrics: RequestMetrics | null, permit: RunWritePermit,
-    activation?: ContextActivation) {
+    activation?: ContextActivation, nextState?: JsonValue[]) {
     this.#assertRunWrite(sessionId, runId, permit);
     return this.#repository.finishRun(sessionId, runId, assistantId, narrativeStopReasonSchema.nullable().parse(reason),
-      reply, metrics, activation);
+      reply, metrics, activation, nextState);
   }
 
   latestGenerationRunId(sessionId: string) {
@@ -210,6 +210,8 @@ export class SessionService {
   listRuns(sessionId: string, options: RunOptions = {}) {
     return this.#readRuns(identifier.parse(sessionId), runOptionsSchema.parse(options));
   }
+
+  executionId(sessionId:string,runId:string) { return this.#repository.executionId(sessionId,runId); }
 
   getRun(sessionId: string, id: string) {
     return this.#readRuns(sessionId, {}, identifier.parse(id)).items[0]!;

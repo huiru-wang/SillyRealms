@@ -4,8 +4,10 @@ import { isStageImport, isRetiredStageImport } from './stage-package.ts';
 export function createModuleLoader(
   code:Record<string,string>, errors:Record<string,string>, externals:Record<string,unknown>,
   evaluate:(source:string,module:{exports:any},require:(name:string)=>unknown)=>void,
+  pluginBindings?: { owners: Readonly<Record<string, string>>; sdkForPlugin: (pluginId: string) => unknown; importedComponent?:(id:string)=>unknown },
 ) {
   const modules=new Map<string,unknown>(),active=new Set<string>(),failures=new Map<string,Error>();
+  const pluginSdks = new Map<string, unknown>();
   function load(id:string):any {
     if(modules.has(id))return modules.get(id);
     if(failures.has(id))throw failures.get(id);
@@ -17,10 +19,15 @@ export function createModuleLoader(
       const module={exports:{} as any};
       evaluate(code[id]!,module,name=>{
         if(isRetiredStageImport(name))return {default:Symbol.for('react.fragment'),__esModule:true};
+        if (name === '@sillyrealms/sdk' && pluginBindings && Object.hasOwn(pluginBindings.owners, id)) {
+          const owner = pluginBindings.owners[id]!;
+          if (!pluginSdks.has(owner)) pluginSdks.set(owner, pluginBindings.sdkForPlugin(owner));
+          return pluginSdks.get(owner);
+        }
         if(Object.hasOwn(externals,name))return externals[name];
         const prefix = id.slice(0, id.lastIndexOf('/') + 1);
         if(name.startsWith('./') && !name.slice(2).includes('/'))return {default:load(prefix + name.slice(2)),__esModule:true};
-        if(isStageImport(name))return {default:load(name),__esModule:true};
+        if(isStageImport(name))return {default:pluginBindings?.importedComponent?.(name) ?? load(name),__esModule:true};
         throw Error('禁止的依赖：'+name);
       });
       const value=module.exports.default;
