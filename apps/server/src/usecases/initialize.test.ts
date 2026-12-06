@@ -1,4 +1,3 @@
-import { load as loadYaml } from 'js-yaml';
 import { prepareContext, prepareReplyAssistContext, type ContextDependencies } from './context/index.js';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -267,11 +266,13 @@ describe('application initialization', () => {
       const node = prepared.diagnostics.nodes.find(node => node.id === 'worldResources')!;
       return node.messageIndexes.map(index => prepared.request.messages[index]!.content);
     }
-    const [spriteDirectory] = resourceMessages(narrative);
-    expect(world.resources!.map(group => [group.type, group.items.length])).toEqual([['sprite', 18], ['background', 5]]);
-    expect(loadYaml(spriteDirectory!)).toEqual(world.resources!.map(({ type, prompt, items }) => ({
-      type, prompt, items: items.map(({ id, prompt }) => ({ id, prompt })),
-    })));
+    const [directory] = resourceMessages(narrative);
+    expect(world.resources!.map(group => [group.type, group.items.length])).toEqual([['人物立绘', 18], ['场景背景', 5]]);
+    expect(directory!.split('\n\n').map(section => section.split('\n').slice(0, 3))).toEqual([
+      ['【人物立绘】', '按当前动作或神态选择立绘。', '- keeper-default：站定迎客，目光温和，手自然垂落。'],
+      ['【场景背景】', '按剧情发生的地点和时段选择场景背景。', '- hall-morning：清晨开门迎客，适合前堂早市和客人进店的场景。'],
+    ]);
+    expect(directory!.split('\n').filter(line => line.startsWith('- '))).toHaveLength(23);
     expect(reply.messages.some(m => m.content.includes('keeper-default'))).toBe(false);
     services.worlds.update(world.id, { resources: [{ type: 'background', items: [] }] });
     const empty = await prepareContext(deps, request);
@@ -291,10 +292,7 @@ describe('application initialization', () => {
     const withResources = await prepareContext(deps, request);
     if (!withResources.ok) throw new Error(withResources.failure.code);
     const [catalogue] = resourceMessages(withResources);
-    expect(loadYaml(catalogue!)).toEqual([
-      { type: 'background', items: [{ id: 'hall', prompt: '正午的饭馆' }, { id: 'night', prompt: '入夜的饭馆' }] },
-      { type: 'ambience', prompt: '环境音', items: [{ id: 'bell', prompt: '门铃' }] },
-    ]);
+    expect(catalogue).toBe('【background】\n- hall：正午的饭馆\n- night：入夜的饭馆\n\n【ambience】\n环境音\n- bell：门铃');
     promptNode(standard.config.nodes,'worldResources').enabled = false;
     services.presets.update(standard.id, {config:standard.config});
     const disabled = await prepareContext(deps, request);

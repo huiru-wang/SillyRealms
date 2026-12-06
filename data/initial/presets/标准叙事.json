@@ -35,7 +35,7 @@
         "kind": "system",
         "role": "system",
         "enabled": true,
-        "prompt": "<%- resources.some(g => g.items.length) ? yaml(resources.filter(g => g.items.length)) : '' %>"
+        "prompt": "<%- resources.filter(group => group.items.length).map(group => [\n  '【' + group.type + '】',\n  group.prompt,\n  ...group.items.map(item => '- ' + item.id + '：' + item.prompt)\n].filter(Boolean).join('\\n')).join('\\n\\n') %>"
       },
       {
         "id": "worldState",

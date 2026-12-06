@@ -10,9 +10,9 @@
       ],
       "creator_notes": "SR 内置整理版本；此记录不表示 SR 拥有原作版权，也未配置公开更新源。",
       "release": {
-        "version": "1.0.14",
-        "published_at": "2026-12-06T10:02:08+08:00",
-        "notes": "按组声明 18 张立绘和 5 张场景背景，移除两首背景音乐。"
+        "version": "1.0.15",
+        "published_at": "2026-12-06T12:44:31+08:00",
+        "notes": "资源分类改为「人物立绘」与「场景背景」，保留原素材 ID 和说明。"
       }
     },
     "name": "小饭馆",
@@ -249,7 +249,8 @@
     },
     "resources": [
       {
-        "type": "sprite",
+        "type": "人物立绘",
+        "media": "image",
         "prompt": "按当前动作或神态选择立绘。",
         "items": [
           {
@@ -345,7 +346,8 @@
         ]
       },
       {
-        "type": "background",
+        "type": "场景背景",
+        "media": "image",
         "prompt": "按剧情发生的地点和时段选择场景背景。",
         "items": [
           {

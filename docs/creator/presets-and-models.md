@@ -82,7 +82,11 @@
 已有工作区保留已保存的预设。将正在使用的叙事预设的「世界资源」节点更新为以下 EJS，或导入并选用新版标准叙事预设。使用旧扁平字段的自定义节点同样需要改为按组读取。
 
 ```ejs
-<%- resources.some(g => g.items.length) ? yaml(resources.filter(g => g.items.length)) : '' %>
+<%- resources.filter(group => group.items.length).map(group => [
+  '【' + group.type + '】',
+  group.prompt,
+  ...group.items.map(item => '- ' + item.id + '：' + item.prompt)
+].filter(Boolean).join('\n')).join('\n\n') %>
 ```
 
 ## 上下文与长篇游玩
