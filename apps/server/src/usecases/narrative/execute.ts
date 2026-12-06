@@ -11,7 +11,7 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
   const { sessions, modelClient, events } = dependencies;
   const { sessionId, runId, userEntryId, assistantEntryId, userMessage, tipEntryId: acceptedTipEntryId, deletedMessageIds, provider, model, prepared, getApiKey, signal, log, writePermit } = execution;
   let snapshot: ModelSnapshot = { role: 'assistant', content: '', reasoning_content: '', tool_calls: [] };
-  let drafts: Awaited<ReturnType<NonNullable<NarrativeExecution['plugins']>['afterGenerate']>> = [];
+  let rawOutput: string | undefined;
   let writableRunRoots: readonly string[] = [];
   let stateBlocks: string[] | undefined;
   let activation: ContextActivation | undefined;
@@ -43,7 +43,7 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
       const apiKey = await getApiKey(compiled.credentialRef);
       assertRunning(signal);
       writableRunRoots = context.writableRunRoots;
-      const outputTags = new Set(execution.plugins?.outputTags);
+      const outputTags = new Set<string>();
       if (writableRunRoots.length) outputTags.add(MODEL_STATE_TAG);
       const result = await callModel(modelClient, selected, compiled.messages, {
         apiKey, signal, maxTokens: compiled.maxTokens,
@@ -57,9 +57,8 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
       if (!stopReason && writableRunRoots.length && snapshot.content.trim()) {
         stateBlocks = result.matches.filter(hit => hit.tag === MODEL_STATE_TAG).map(hit => hit.payload);
       }
-      if (!stopReason && execution.plugins) drafts = await execution.plugins.afterGenerate(result.raw,result.matches);
-      if (!stopReason && !hasPublicOutput(snapshot) && !drafts.length && writableRunRoots.length &&
-          result.matches.some(hit => hit.tag === MODEL_STATE_TAG)) stopReason = 'model_output_invalid';
+      if (!stopReason) rawOutput = result.raw;
+      if (!stopReason && !hasPublicOutput(snapshot)) stopReason = 'model_output_invalid';
       if (metrics && metrics.requests.length) {
         metrics = { ...metrics, context: { ...compiled.context, requestId: metrics.requests.at(-1)!.requestId } };
       }
@@ -80,15 +79,13 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
   // A final-snapshot observer can still cancel before persistence begins.
   if (signal.aborted) stopReason = cancellationReason(signal);
 
-  drafts = drafts.filter(d=>!d.generation.aborted);
   let saved;
   let committedState: ReturnType<StateService['prepareModelUpdates']> | undefined;
   try {
     const committed = dependencies.transaction(() => {
       if (sessions.require(sessionId).tipEntryId !== parentId) throw new AppError('TIP_CONFLICT');
       const timestamp = Date.now();
-      if (!stopReason && drafts.length) dependencies.plugins?.save(runId,drafts);
-      const reply = hasPublicOutput(snapshot) || (!stopReason && drafts.length) ? {
+      const reply = hasPublicOutput(snapshot) ? {
         id: assistantEntryId, parentId, timestamp, payload: { message: { ...copySnapshot(snapshot), timestamp } },
       } : null;
       const stateUpdate = !stopReason && stateBlocks?.length ? dependencies.state.prepareModelUpdates(
@@ -118,12 +115,11 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
     if (committedState.change) notifications.push(committedState.change);
   }
   if (!saved.stopReason && stateBlocks?.length === 0) log('state_update.result', { status: 'no_updates', accepted: 0, issues: [] });
-  if (!saved.stopReason) for (const {pluginId} of drafts)
-    notifications.push({event:'plugin.runData.committed',data:{sessionId,runId,assistantEntryId,pluginId}});
   if (saved.activationSaved) notifications.push({ event: 'session.context_activation.updated', data: { sessionId, runId, assistantEntryId } });
   const usageEvent: NarrativeSettlement['usage'] = { event: 'run.usage', data: { ...fields(), usage: saved.usage } };
   const data = { ...fields(), savedMessageIds: saved.savedMessageIds, tipEntryId: saved.tipEntryId };
   return {
+    rawOutput: saved.stopReason === null ? rawOutput : undefined,
     notifications,
     usage: usageEvent,
     terminal: saved.stopReason === null

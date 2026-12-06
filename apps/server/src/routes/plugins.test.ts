@@ -82,28 +82,97 @@ it('imports the archived action plugin independently and caps matched output at 
   await plugins.initialize();
   const routes = createPluginRoutes(plugins, createPluginUsecases(services, bindTransaction(db)), services);
   const body = new FormData();
-  const archive = readFileSync(new URL('../../../../plugins/releases/action-suggestions-1.7.0.zip', import.meta.url));
-  body.set('file', new Blob([new Uint8Array(archive)]), 'action-suggestions-1.7.0.zip');
+  const archive = readFileSync(new URL('../../../../plugins/releases/action-suggestions-2.0.0.zip', import.meta.url));
+  body.set('file', new Blob([new Uint8Array(archive)]), 'action-suggestions-2.0.0.zip');
   const response = await routes.request('/install', {method:'POST', body});
   expect(response.status).toBe(201);
   const {data: {item}} = await response.json();
-  expect(item).toMatchObject({id:'sillyrealms/action-suggestions',version:'1.7.0',official:false,enabled:true});
+  expect(item).toMatchObject({id:'sillyrealms/action-suggestions',version:'2.0.0',official:false,enabled:true});
   expect(item).not.toHaveProperty('presetNodes');
   const again = await routes.request('/install', {method:'POST', body});
   expect(again.status).toBe(409);
   const {data: prompt} = await again.json();
-  expect(prompt).toMatchObject({id:item.id,currentVersion:'1.7.0',incomingVersion:'1.7.0'});
+  expect(prompt).toMatchObject({id:item.id,currentVersion:'2.0.0',incomingVersion:'2.0.0'});
   body.set('confirmation', prompt.token);
   expect((await routes.request('/install', {method:'POST', body})).status).toBe(200);
   expect(plugins.getValue(item.id,'maxItems')).toBe(3);
   plugins.setValue(item.id, 'maxItems', 5);
-  const execution = plugins.freeze({sessionId:'s',runId:'r',assistantMessageId:'a',mode:'model',input:null},
+  db.prepare("INSERT INTO runs(id,session_id,assistant_entry_id,status,created_at,finished_at) VALUES('r','s','a','completed',1,2)").run();
+  const execution = plugins.freeze({kind:'narrative',sessionId:'s',latestRunId:'r',executionId:'a',mode:'model',input:null},
     new AbortController().signal, () => {});
   const payload = JSON.stringify(['一','二','三','四','五']);
-  const drafts = await execution.afterGenerate('', [{tag:'sr_ext_actions',text:payload,payload,start:0,end:payload.length}]);
-  expect(drafts).toHaveLength(1);
-  expect(JSON.parse(drafts[0]!.json)).toEqual({items:['一','二','三','四']});
+  execution.notifyOutput('<sr_ext_actions>' + payload + '</sr_ext_actions>');
+  execution.release();
+  await plugins.drainOutput();
+  expect(plugins.runRecord(item.id,'s','r')?.data).toEqual({items:['一','二','三','四']});
+
 });
+
+it('binds deferred writes to the originating execution even after the session advances or regenerates', async () => {
+  const {upload,service} = await start();
+  await upload({...files,'main.js':`export default {'output.afterGenerate':{async handle(output,e,api){
+    await api.runData.save({text:output.text,attempt:e.executionId,run:e.latestRunId});
+  }}}`});
+  const insert = db.prepare("INSERT INTO runs(id,session_id,assistant_entry_id,status,created_at,finished_at) VALUES(?,'s',?,'completed',1,2)");
+  insert.run('r','a');
+  const notify = (executionId:string,text:string) => {
+    const attempt = service.freeze({kind:'narrative',sessionId:'s',latestRunId:'r',executionId,mode:'model',input:null},
+      new AbortController().signal,()=>{});
+    attempt.release();
+    attempt.notifyOutput(text);
+  };
+  notify('a','first');
+  insert.run('next','b');
+  await service.drainOutput();
+  expect(service.runRecord(id,'s','r')?.data).toEqual({text:'first',attempt:'a',run:'r'});
+  notify('a','late');
+  db.prepare("UPDATE runs SET assistant_entry_id='new' WHERE id='r'").run();
+  service.reset('s','r');
+  await service.drainOutput();
+  expect(service.runRecord(id,'s','r')).toBeNull();
+  notify('new','replacement');
+  await service.drainOutput();
+  expect(service.runRecord(id,'s','r')?.data).toEqual({text:'replacement',attempt:'new',run:'r'});
+});
+
+it('isolates failing output listeners and audits long raw text without storing it', async () => {
+  const {upload,service} = await start();
+  for (const [name, body] of [
+    ['acme/fails', "throw Error('failed')"],
+    ['acme/reads', 'await api.runData.save(output.text.length)'],
+  ] as const) {
+    const manifest = {...JSON.parse(files['manifest.json']),id:name};
+    expect((await upload({...files,'manifest.json':JSON.stringify(manifest),
+      'main.js':"export default {'output.afterGenerate':{async handle(output,e,api){"+body+"}}}"})).status).toBe(201);
+    service.configureAudit(name,true);
+  }
+  db.prepare("INSERT INTO runs(id,session_id,assistant_entry_id,status,created_at,finished_at) VALUES('r','s','a','completed',1,2)").run();
+  const run = service.freeze({kind:'narrative',sessionId:'s',latestRunId:'r',executionId:'a',mode:'model',input:null},
+    new AbortController().signal,()=>{});
+  const raw = 'private-output'.repeat(80000);
+  run.release();
+  run.notifyOutput(raw);
+  await service.drainOutput();
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  expect(service.runRecord('acme/reads','s','r')?.data).toBe(raw.length);
+  const rows = db.prepare('SELECT hook_result,summary_json FROM plugin_hook_audit ORDER BY plugin_id').all();
+  expect(rows.map(row=>row.hook_result)).toEqual(['failed','accepted']);
+  expect(JSON.stringify(rows)).not.toContain('private-output');
+});
+
+it.each([["['plugin']",false],["['narrative','plugin']",true]])(
+  'filters output delivery by sources %s', async (sources, delivered) => {
+    const {upload,service} = await start();
+    await upload({...files,'main.js':"export default {'output.afterGenerate':{sources:"+sources+
+      ",async handle(o,e,api){await api.runData.save(null)}}}"});
+    db.prepare("INSERT INTO runs(id,session_id,assistant_entry_id,status,created_at,finished_at) VALUES('r','s','a','completed',1,2)").run();
+    const run = service.freeze({kind:'narrative',sessionId:'s',latestRunId:'r',executionId:'a',mode:'model',input:null},
+      new AbortController().signal,()=>{});
+    run.notifyOutput('正文');
+    run.release();
+    await service.drainOutput();
+    expect(service.runRecord(id,'s','r')).toEqual(delivered ? {runId:'r',dataVersion:1,data:null} : null);
+  });
 
 it('installs from multipart, makes settings ready and treats a duplicate as a conflict', async () => {
   const {upload, routes} = await start();
@@ -175,7 +244,7 @@ it('waits for a frozen Run and restores the old package if replacement cannot co
   await upload(files);
   const next = {...files,'manifest.json':JSON.stringify({...JSON.parse(files['manifest.json']),version:'1.1.0'})};
   const {data:{token}} = await (await upload(next)).json();
-  const run = service.freeze({sessionId:'s',runId:'r',assistantMessageId:'a',mode:'model',input:null},new AbortController().signal,()=>{});
+  const run = service.freeze({kind:'narrative',sessionId:'s',latestRunId:'r',executionId:'a',mode:'model',input:null},new AbortController().signal,()=>{});
   expect((await (await upload(next,token)).json()).errorCode).toBe('PLUGIN_IN_USE');
   run.release();
   db.exec("CREATE TRIGGER reject_replacement BEFORE UPDATE OF version ON plugins BEGIN SELECT RAISE(ABORT,'forced failure'); END");
@@ -266,8 +335,9 @@ it('reads an enabled component plugin’s Run data across worlds and enforces se
   expect((await query(id,'other')).status).toBe(200);
   expect((await query(id,'denied')).status).toBe(404);
   expect((await query(id,'allowed','denied-run')).status).toBe(404);
-  service.save('allowed-run', [ {pluginId:id,json:'null',version:2,generation:new AbortController().signal},
-    {pluginId:official,json:'{"items":["继续"]}',version:1,generation:new AbortController().signal} ]);
+  const insert = db.prepare("INSERT INTO plugin_run_data(session_id,run_id,plugin_id,data_version,data_json,created_at) VALUES('allowed','allowed-run',?,?,?,1)");
+  insert.run(id, 2, 'null');
+  insert.run(official, 1, '{"items":["继续"]}');
   expect((await (await query(id,'allowed')).json()).data).toEqual({runId:'allowed-run',dataVersion:2,data:null});
   expect((await (await query(official,'allowed')).json()).data).toEqual({
     runId:'allowed-run',dataVersion:1,data:{items:['继续']},

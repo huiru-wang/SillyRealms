@@ -2,7 +2,7 @@ import { parentPort, workerData, receiveMessageOnPort } from 'node:worker_thread
 import { posix } from 'node:path';
 import { getQuickJS } from 'quickjs-emscripten';
 
-const { main, sources, hook, input, run, wake, deadline } = workerData;
+const { main, sources, hook, input, execution, wake, deadline } = workerData;
 const vm = (await getQuickJS()).newContext();
 function evaluate(code, type = 'global') {
   const result = vm.evalCode(code, 'entry', { type });
@@ -45,16 +45,13 @@ try {
       const hooks = globalThis.__hooks;
       if (!hooks || typeof hooks !== 'object' || Array.isArray(hooks)) throw Error('无效的 Hook 入口');
       return Object.entries(hooks).map(([name, entry]) => {
-        if (!['plugin:installed','context:afterRender','run:afterGenerate'].includes(name) || typeof entry?.handle !== 'function') throw Error('无效的 Hook ' + name);
-        if (Object.keys(entry).some(k => k !== 'handle' && !(k === 'match' && name === 'run:afterGenerate'))) throw Error('无效的 Hook 字段');
-        if (entry.match === undefined) return {name};
-        if (!Array.isArray(entry.match)) throw Error('无效的 match');
-        const tags = entry.match.map(m => {
-          if (Object.keys(m).length !== 1 || typeof m.tag !== 'string' || !/^sr_ext_[a-z][a-z0-9_]*$/.test(m.tag)) throw Error('无效的标签订阅');
-          return m.tag;
-        });
-        if (new Set(tags).size !== tags.length) throw Error('重复标签');
-        return {name, tags};
+        if (!['plugin:installed','context:afterRender','output.afterGenerate'].includes(name) || typeof entry?.handle !== 'function') throw Error('无效的 Hook ' + name);
+        if (Object.keys(entry).some(k => k !== 'handle' && !(k === 'sources' && name === 'output.afterGenerate'))) throw Error('无效的 Hook 字段 ' + name);
+        if (entry.sources === undefined) return {name};
+        const sources = entry.sources;
+        if (!Array.isArray(sources) || !sources.length || new Set(sources).size !== sources.length ||
+            sources.some(kind => !['narrative','plugin'].includes(kind))) throw Error('无效的 Hook sources');
+        return {name, sources};
       });
     })()`;
   } else {
@@ -87,8 +84,8 @@ try {
       const kv = {get:rpc('kv.get'), set:rpc('kv.set')};
       ${hook === 'plugin:installed'
         ? "return __hooks['plugin:installed'].handle(freeze({kv}));"
-        : `return __hooks[${JSON.stringify(hook)}].handle(freeze(${literal(input)}), freeze(${literal(run)}), freeze({
-          kv, runData:{get:rpc('runData.get'), getRecord:rpc('runData.getRecord')}, events:{emit:rpc('events.emit')}
+        : `return __hooks[${JSON.stringify(hook)}].handle(freeze(${literal(input)}), freeze(${literal(execution)}), freeze({
+          kv, runData:{get:rpc('runData.get'), getRecord:rpc('runData.getRecord')${hook === 'output.afterGenerate' ? ",save:rpc('runData.save')" : ''}}, events:{emit:rpc('events.emit')}
         }));`}
     })()`;
   }
@@ -97,6 +94,7 @@ try {
     const accept = value => {
       close();
       ${hook === 'plugin:installed' ? "if (value !== undefined) throw Error('plugin:installed 的 Promise 必须返回 void');" : ''}
+      ${hook === 'output.afterGenerate' ? 'value = undefined;' : ''}
       globalThis.__reply = value === undefined ? '{}' : JSON.stringify({value}, (_, item) => {
         if (item === undefined || typeof item === 'function' || typeof item === 'symbol' || (typeof item === 'number' && !Number.isFinite(item))) throw Error('插件结果包含无效 JSON');
         return item;

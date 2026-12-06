@@ -12,7 +12,7 @@ export function startNarrative(dependencies: NarrativeDependencies, sessionId: s
   ready: ReadyNarrative, writePermit: RunWritePermit, release: () => void, resolveModel: NarrativeDependencies['modelClient']['resolve']): void {
   const { runId, assistantEntryId, log } = run;
   const { userMessage } = ready, userEntryId = userMessage.id;
-  const plugins = dependencies.plugins?.freeze({sessionId,runId,assistantMessageId:assistantEntryId,mode:'model',
+  const plugins = dependencies.plugins?.freeze({kind:'narrative',sessionId,latestRunId:runId,executionId:assistantEntryId,mode:'model',
     input:{messageId:userEntryId,text:userMessage.content}}, run.controller.signal, event=>dependencies.events.publish(sessionId,event));
   let provider: string | null = null, model: string | null = null;
   try {
@@ -57,7 +57,7 @@ export function startNarrative(dependencies: NarrativeDependencies, sessionId: s
     return executeNarrative(dependencies, {
       sessionId, runId, userEntryId, assistantEntryId, userMessage, tipEntryId: ready.tipEntryId,
       deletedMessageIds: ready.deletedMessageIds, provider, model, prepared, getApiKey,
-      signal: run.controller.signal, log, writePermit, plugins,
+      signal: run.controller.signal, log, writePermit,
     });
   }).then(settlement => {
     // Settlement is complete: observers may stop or submit a new turn without finding a stale active run.
@@ -69,6 +69,7 @@ export function startNarrative(dependencies: NarrativeDependencies, sessionId: s
       try { dependencies.events.publish(sessionId, event); }
       catch { /* Notification delivery cannot change a committed outcome or skip later events. */ }
     }
+    if (settlement.rawOutput !== undefined) plugins?.notifyOutput(settlement.rawOutput);
   }).catch((error: unknown) => {
     log('run.storage_unavailable', { sessionId, runId, assistantEntryId, error: String(error) });
     dependencies.onStorageFailure?.(error);

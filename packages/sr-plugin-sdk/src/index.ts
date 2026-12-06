@@ -1,11 +1,13 @@
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
-export type PluginRun = Readonly<{
+export type NarrativeExecution = Readonly<{
+  kind: 'narrative';
   sessionId: string;
-  runId: string;
-  assistantMessageId: string;
+  latestRunId: string;
+  executionId: string;
   mode: 'model';
-  input: { messageId: string; text: string } | null;
+  input: Readonly<{ messageId: string; text: string }> | null;
 }>;
+export type ExecutionContext = NarrativeExecution;
 export type PluginContext = {
   readonly nodes: ReadonlyArray<
     Readonly<{
@@ -24,8 +26,7 @@ export type PluginContext = {
   >;
 };
 export type ContextEdits = { edits: { nodeId: string; messageIndex: number; content: string }[] };
-export type Hit = { tag: string; text: string; payload: string; start: number; end: number };
-export type Output = { kind: 'text'; text: string } | { kind: 'matches'; matches: Hit[] };
+export type Output = Readonly<{ text: string }>;
 export interface SRPluginApi {
   readonly kv: { get(key: string): Promise<Json | undefined>; set(key: string, value: Json): Promise<void> };
   readonly runData: {
@@ -35,15 +36,22 @@ export interface SRPluginApi {
   readonly events: { emit(name: string, payload: Json): Promise<void> };
 }
 type Awaitable<T> = T | Promise<T>;
+export type HookPayload = {
+  'context:afterRender': PluginContext;
+  'output.afterGenerate': Output;
+};
+type HookResult = { 'context:afterRender': void | ContextEdits; 'output.afterGenerate': void };
+type HookExecution = { 'context:afterRender': NarrativeExecution; 'output.afterGenerate': ExecutionContext };
+/** Only a committed output notification can write its bound Run record. */
+type OutputApi = SRPluginApi & { runData: { save(data: Json): Promise<void> } };
+type Listener<K extends keyof HookPayload> = {
+  handle(payload: HookPayload[K], execution: HookExecution[K],
+    api: K extends 'output.afterGenerate' ? OutputApi : SRPluginApi): Awaitable<HookResult[K]>;
+};
 export interface SRPluginHooks {
   'plugin:installed'?: { handle(api: Pick<SRPluginApi, 'kv'>): Promise<void> };
-  'context:afterRender'?: {
-    handle(ctx: PluginContext, run: PluginRun, api: SRPluginApi): Awaitable<void | ContextEdits>;
-  };
-  'run:afterGenerate'?: {
-    match?: readonly { tag: string }[];
-    handle(output: Output, run: PluginRun, api: SRPluginApi): Awaitable<void | { data?: Json }>;
-  };
+  'context:afterRender'?: Listener<'context:afterRender'>;
+  'output.afterGenerate'?: Listener<'output.afterGenerate'> & { sources?: readonly ('narrative' | 'plugin')[] };
 }
 
 export type PluginEvent = {

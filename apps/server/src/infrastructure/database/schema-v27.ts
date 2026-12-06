@@ -1,6 +1,6 @@
 import { SCHEMA_SQL as previous } from './schema-v26.js';
 
-export const PLUGIN_TABLES = `
+export const PLUGIN_CONFIG_TABLES = `
 CREATE TABLE plugins (
   id TEXT PRIMARY KEY NOT NULL,
   version TEXT NOT NULL,
@@ -18,6 +18,8 @@ CREATE TABLE plugin_kv (
   PRIMARY KEY (plugin_id, key)
 );
 
+`;
+export const PLUGIN_TABLES = PLUGIN_CONFIG_TABLES + `
 CREATE TABLE plugin_run_data (
   run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
   plugin_id TEXT NOT NULL,

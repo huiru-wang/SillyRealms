@@ -890,7 +890,7 @@ it.each([
 
 async function installActions() {
   await services.plugins.initialize();
-  const zip = readFileSync(new URL('../../../../../plugins/releases/action-suggestions-1.6.1.zip', import.meta.url));
+  const zip = readFileSync(new URL('../../../../../plugins/releases/action-suggestions-2.0.0.zip', import.meta.url));
   await createPluginUsecases(services, bindTransaction(db)).install(zip);
 }
 
@@ -906,6 +906,7 @@ describe('imported action suggestions', () => {
     });
     const first = submit();
     await first.finished;
+    await services.plugins.drainOutput();
     const plugins = createPluginUsecases(services, bindTransaction(db));
     const saved = () => plugins.queryRunData('sillyrealms/action-suggestions', 'session', first.accepted.runId);
     expect(saved()).toEqual({runId:first.accepted.runId,dataVersion:1,data:{items:['尝一口']}});
@@ -994,6 +995,7 @@ it('uses committed suggestions in the next context and preserves public text on 
   });
   const first=submit();
   await first.finished;
+  await services.plugins.drainOutput();
   const partial=deferred<void>();
   const release=deferred<void>();
   let messages:readonly {content:string}[]=[];
@@ -1021,18 +1023,15 @@ it('uses committed suggestions in the next context and preserves public text on 
       {nodeId:'context',before:'面好了。',after:'面好了。\n\n<sr_ext_actions>["尝一口"]</sr_ext_actions>'}]});
 });
 
-it('commits an action-only reply even when audit storage is unavailable',async()=>{
+it('rejects a hidden-only reply without creating an assistant entry or running output hooks',async()=>{
   await installActions();
-  services.plugins.configureAudit('sillyrealms/action-suggestions',true);
-  db.exec('DROP TABLE plugin_hook_audit');
   script([done('<sr_ext_actions>["坐下"]</sr_ext_actions>')]);
   const run=submit();
   const end=await run.finished;
-  await new Promise<void>(resolve=>setImmediate(resolve));
-  expect(end.event).toBe('run.completed');
-  expect(end.data.savedMessageIds).toContain(run.accepted.assistantEntryId);
-  expect(texts().at(-1)).toBe('');
-  expect(db.prepare('SELECT data_json FROM plugin_run_data WHERE run_id=?').get(run.accepted.runId)?.data_json).toBe('{"items":["坐下"]}');
+  expect(end).toMatchObject({event:'run.stopped',data:{stop_reason:'model_output_invalid'}});
+  await services.plugins.drainOutput();
+  expect(end.data.savedMessageIds).not.toContain(run.accepted.assistantEntryId);
+  expect(db.prepare('SELECT data_json FROM plugin_run_data WHERE run_id=?').get(run.accepted.runId)).toBeUndefined();
 });
 
 describe('built-in narrative run state', () => {
@@ -1075,6 +1074,7 @@ describe('built-in narrative run state', () => {
     expect(observed).toEqual([{ data: { scope: 'run', path: '', value: { 收支账: 18 } }, rows: [{ path: '收支账', value: 18 }] }]);
     expect(readLogs(accepted.runId).find(entry => entry.event === 'state_update.result')?.data)
       .toMatchObject({ status: 'partial_success', accepted: 2, issues: [{ block: 1, line: 3 }] });
+    await services.plugins.drainOutput();
     expect(db.prepare('SELECT plugin_id FROM plugin_run_data').all()).toEqual(installed ? [{ plugin_id: 'sillyrealms/action-suggestions' }] : []);
     expect(api.query({ ...target, runId: 'opening-run' })).toEqual([{ path: '收支账', value: 12 }]);
 
@@ -1101,16 +1101,16 @@ describe('built-in narrative run state', () => {
     const matched: string[] = [];
     vi.spyOn(services.plugins, 'freeze').mockImplementation((...args) => {
       const attempt = freeze(...args);
-      attempt.outputTags.add('sr_ext_state');
-      return { ...attempt, async afterGenerate(raw, hits) {
-        matched.push(...hits.map(hit => hit.tag));
-        return attempt.afterGenerate(raw, hits);
+      return { ...attempt, notifyOutput(raw) {
+        matched.push(raw);
+        attempt.notifyOutput(raw);
       } };
+
     });
     script([done('掌柜合上钱匣。' + block(20))]);
     const { accepted, finished } = submit();
     expect((await finished).event).toBe('run.completed');
-    expect(matched).toEqual(['sr_ext_state']);
+    expect(matched).toEqual(['掌柜合上钱匣。' + block(20)]);
     expect(stream.mock.calls[0]![1].some(message => message.content.includes(MODEL_STATE_PROMPT))).toBe(false);
     expect(texts().at(-1)).toBe('掌柜合上钱匣。');
     expect(services.state.requireRun('session', accepted.runId)).toEqual([{ id: '收支账', value: 12 }]);

@@ -1,8 +1,8 @@
 import { Worker } from 'node:worker_threads';
-import type { PluginRun } from '@sillyrealms/plugin-sdk';
+import type { ExecutionContext } from '@sillyrealms/plugin-sdk';
 
 type Source = { main: string; sources: Record<string, string> };
-type Job = Source & { hook?: string; input?: unknown; run?: PluginRun };
+type Job = Source & { hook?: string; input?: unknown; execution?: ExecutionContext };
 const waiting = new Set<() => void>();
 let active = 0;
 export async function executePlugin(

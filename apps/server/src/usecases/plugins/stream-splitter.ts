@@ -1,4 +1,4 @@
-import type { Hit } from '@sillyrealms/plugin-sdk';
+type Hit = { tag: string; text: string; payload: string; start: number; end: number };
 
 const prefix = '<sr_ext_';
 type Header = 'first' | 'name' | 'gap' | 'attribute' | 'equals' | 'value' | 'quoted' | 'afterQuote';

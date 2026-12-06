@@ -44,9 +44,9 @@ export type NarrativeEvent =
 
 export type NarrativeTerminalEvent = Extract<NarrativeEvent, { event: 'run.completed' | 'run.stopped' }>;
 export type NarrativeSettlement = {
+  rawOutput?: string;
   notifications: Array<StateEvent |
-    {event:'session.context_activation.updated'; data:{sessionId:string;runId:string;assistantEntryId:string}} |
-    {event:'plugin.runData.committed'; data:{sessionId:string;runId:string;assistantEntryId:string;pluginId:string}}
+    {event:'session.context_activation.updated'; data:{sessionId:string;runId:string;assistantEntryId:string}}
   >;
   usage: Extract<NarrativeEvent, { event: 'run.usage' }>;
   terminal: NarrativeTerminalEvent;

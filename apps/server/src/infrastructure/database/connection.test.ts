@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DATABASE_APPLICATION_ID, DATABASE_VERSION, encodeJson, openDatabase } from './connection.js';
+import { DATABASE_APPLICATION_ID, DATABASE_VERSION, encodeJson, openDatabase, schemaV30 } from './connection.js';
 import { PLUGIN_TABLES, SCHEMA_SQL as v27 } from './schema-v27.js';
 import { SCHEMA_SQL as v26 } from './schema-v26.js';
 import { SCHEMA_SQL as v25 } from './schema-v25.js';
@@ -63,6 +63,45 @@ describe('V2 database lifecycle and constraints', () => {
       expect(untouched.prepare('PRAGMA user_version').get()?.user_version).toBe(version);
       expect(untouched.prepare('SELECT updated_at FROM app_settings').get()?.updated_at).toBe(456);
     } finally { untouched.close(); }
+  });
+
+  it('rebuilds only the two plugin runtime tables once when opening v30', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sr-v30-'));
+    directories.push(dir);
+    const path = join(dir, 'workspace.sqlite');
+    const old = new DatabaseSync(path);
+    old.exec(schemaV30);
+    old.exec(`PRAGMA application_id=${DATABASE_APPLICATION_ID}; PRAGMA user_version=30;
+      INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at)
+        VALUES('w','0.5','{}','World','[]','[]','{}',1,1);
+      INSERT INTO presets(id,type,name,config_json,created_at,updated_at) VALUES('p','narrative','P','{}',1,1);
+      INSERT INTO sessions(id,world_id,runtime_config,user_character_id,state,created_at,updated_at)
+        VALUES('s','w','{"narrative_preset_id":"p"}','u','{}',1,1);
+      INSERT INTO runs(id,session_id,assistant_entry_id,status,created_at,finished_at) VALUES('r','s','a','completed',1,2);
+      INSERT INTO plugins(id,version,enabled) VALUES('acme/test','1',0);
+      INSERT INTO plugin_kv VALUES('acme/test','units','"cm"',1,1);
+      INSERT INTO plugin_run_data VALUES('r','acme/test',1,'null',1);
+      INSERT INTO plugin_hook_audit VALUES('i','a','s','r','acme/test','run:afterGenerate','accepted',NULL,NULL,1);`);
+    old.close();
+    const next = openDatabase(path);
+    try {
+      expect(next.prepare('SELECT * FROM plugin_run_data').all()).toEqual([]);
+      expect(next.prepare('SELECT * FROM plugin_hook_audit').all()).toEqual([]);
+      expect(next.prepare("SELECT enabled FROM plugins WHERE id='acme/test'").get()?.enabled).toBe(0);
+      expect(next.prepare("SELECT value_json FROM plugin_kv WHERE key='units'").get()?.value_json).toBe('"cm"');
+      const insert = next.prepare("INSERT INTO plugin_run_data(session_id,run_id,plugin_id,data_version,data_json,created_at) VALUES(?,'r','acme/test',1,'null',2)");
+      expect(() => insert.run('other')).toThrow(/FOREIGN KEY/);
+      insert.run('s');
+      next.exec("INSERT INTO plugin_hook_audit VALUES('new','a','s','r','acme/test','output.afterGenerate','accepted',NULL,NULL,2)");
+    } finally { next.close(); }
+    const reopened = openDatabase(path);
+    try {
+      expect(reopened.prepare('SELECT session_id FROM plugin_run_data').get()?.session_id).toBe('s');
+      expect(reopened.prepare('SELECT hook FROM plugin_hook_audit').get()?.hook).toBe('output.afterGenerate');
+      expect(reopened.prepare("EXPLAIN QUERY PLAN SELECT data_json FROM plugin_run_data WHERE session_id='s' AND plugin_id='acme/test'").get()?.detail).toContain('idx_plugin_run_data_session_plugin');
+      reopened.exec("DELETE FROM runs WHERE id='r'");
+      expect(reopened.prepare('SELECT * FROM plugin_run_data').all()).toEqual([]);
+    } finally { reopened.close(); }
   });
 
   it('preserves edited legacy plugin prompts as disabled custom nodes once, including ID collisions', () => {

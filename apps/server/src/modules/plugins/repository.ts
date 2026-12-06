@@ -43,16 +43,20 @@ export class PluginRepository {
   enable(id: string, enabled: boolean) {
     this.db.prepare('UPDATE plugins SET enabled=? WHERE id=?').run(Number(enabled), id);
   }
-  reset(runId: string) {
-    this.db.prepare('DELETE FROM plugin_run_data WHERE run_id=?').run(runId);
+  reset(sessionId: string, runId: string) {
+    this.db.prepare('DELETE FROM plugin_run_data WHERE session_id=? AND run_id=?').run(sessionId, runId);
   }
   clearOldLogs(runId: string, execution: string) {
     this.db.prepare('DELETE FROM plugin_hook_audit WHERE run_id=? AND execution_id<>?').run(runId, execution);
   }
-  save(runId: string, d: { pluginId: string; version: number; json: string }) {
-    this.db
-      .prepare('INSERT INTO plugin_run_data VALUES(?,?,?,?,?)')
-      .run(runId, d.pluginId, d.version, d.json, Date.now());
+  save(sessionId: string, runId: string, pluginId: string, version: number, data: unknown, assertCurrent: () => void) {
+    transaction(this.db, () => {
+      assertCurrent();
+      this.db.prepare(`INSERT INTO plugin_run_data(session_id,run_id,plugin_id,data_version,data_json,created_at)
+        VALUES(?,?,?,?,?,?) ON CONFLICT(run_id,plugin_id) DO UPDATE SET
+        data_version=excluded.data_version,data_json=excluded.data_json,created_at=excluded.created_at`)
+        .run(sessionId, runId, pluginId, version, encodeJson(data), Date.now());
+    });
   }
   auditEnabled(id: string) {
     return (
@@ -111,10 +115,10 @@ export class PluginRepository {
       )
       .run(id, key, encodeJson(value), Date.now());
   }
-  record(id: string, runId: string) {
+  record(id: string, sessionId: string, runId: string) {
     const row = this.db
-      .prepare('SELECT data_version,data_json FROM plugin_run_data WHERE run_id=? AND plugin_id=?')
-      .get(runId, id);
+      .prepare('SELECT data_version,data_json FROM plugin_run_data WHERE session_id=? AND run_id=? AND plugin_id=?')
+      .get(sessionId, runId, id);
     return row
       ? { runId, dataVersion: Number(row.data_version), data: JSON.parse(String(row.data_json)) }
       : null;

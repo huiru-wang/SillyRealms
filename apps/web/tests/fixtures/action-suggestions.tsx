@@ -96,6 +96,9 @@ async function run() {
   await act(() => finish('last'));
   await read('last',null);
   check(!buttons().length,'Latest empty Run must not show earlier suggestions');
+  await act(() => runtime.accept({event:'plugin.runData.committed',data:{pluginId,runId:'last',assistantEntryId:'a'}}));
+  await read('last',record('last',['迟到的建议']));
+  check(buttons()[0]?.textContent === '迟到的建议','Post-settlement data refreshes the active Run');
   await act(() => root.unmount());
   runtime.close();
 }

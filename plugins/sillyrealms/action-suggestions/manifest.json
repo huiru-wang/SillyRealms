@@ -1,0 +1,29 @@
+{
+  "specVersion": 2,
+  "id": "sillyrealms/action-suggestions",
+  "version": "2.0.0",
+  "name": "行动建议",
+  "description": "在故事下方展示当前轮的可选行动。",
+  "locales": {
+    "en": "locales/en.json",
+    "ja": "locales/ja.json"
+  },
+  "runDataVersion": 1,
+  "main": "main.js",
+  "ui": {
+    "setting": "Setting.tsx",
+    "stage_extensions": [
+      {
+        "id": "actions",
+        "slot": "story.after",
+        "component": "ActionList"
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "ActionList",
+      "path": "sr-asset://components/ActionList.tsx"
+    }
+  ]
+}

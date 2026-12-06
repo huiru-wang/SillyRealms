@@ -15,6 +15,6 @@ export function createQueryPluginRunData({ plugins, sessions }: PluginDependenci
       throw new AppError('PLUGIN_RUN_DATA_UNAVAILABLE', pluginId);
     }
     if (!sessions.executionId(sessionId, runId)) throw new AppError('RUN_NOT_FOUND');
-    return plugins.runRecord(pluginId, runId);
+    return plugins.runRecord(pluginId, sessionId, runId);
   });
 }

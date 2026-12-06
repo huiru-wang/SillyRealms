@@ -7,7 +7,7 @@ export function prepareRegeneration(deps: NarrativeDependencies,
   const result = deps.transaction(() => {
     const { sessionId, runId } = permit;
     const before = deps.state.getCurrentRun(sessionId);
-    deps.plugins?.reset(runId);
+    deps.plugins?.reset(sessionId, runId);
     const ready = deps.sessions.restartRun(assistantEntryId, permit);
     const notifications: ReadyNarrative['notifications'] = ready.deletedMessageIds.map(messageId => ({
       event: 'message.deleted', data: { sessionId, runId, assistantEntryId, messageId, tipEntryId: ready.tipEntryId },

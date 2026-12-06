@@ -6,7 +6,7 @@
 
 日常启动只加载数据库已登记的第三方插件。待完成安装在管理页提供显式重试；文件缺失或需更换失败的包时，可以重新导入修正版。其他已安装包的启停及 KV 保留。源码版默认数据根为 `data/`，设置 `SERVER_DATA_ROOT` 后安装包与数据库一起使用新的数据根。
 
-行动建议作为普通插件独立分发。源码位于 `plugins/sillyrealms/action-suggestions/`，安装包为 `plugins/releases/action-suggestions-1.7.0.zip`。新工作区从插件页导入该 ZIP。宿主从 `data/initial/manifest.json` 的 `plugins` 识别发行包；字符串条目表示始终启用的官方包。桌面、Android 和自定义工作区分别从发行资源的 `data/plugins/` 加载官方包，从可写工作区的 `plugins/` 加载已安装的第三方包。同 ID 的工作区目录不能替换发行版官方代码。
+行动建议作为普通插件独立分发。源码位于 `plugins/sillyrealms/action-suggestions/`，安装包为 `plugins/releases/action-suggestions-2.0.0.zip`。新工作区从插件页导入该 ZIP。宿主从 `data/initial/manifest.json` 的 `plugins` 识别发行包；字符串条目表示始终启用的官方包。桌面、Android 和自定义工作区分别从发行资源的 `data/plugins/` 加载官方包，从可写工作区的 `plugins/` 加载已安装的第三方包。同 ID 的工作区目录不能替换发行版官方代码。
 
 插件目录为 `plugins/<publisher>/<name>/`。包清单的 `main` 指向 ES 模块，入口可以静态相对导入包内 JS 模块，也可以默认导入包内 JSON 文件。入口默认导出的对象登记 Hook。每次 Run 尝试冻结监听器，按完整插件 ID 的 UTF-8 字节升序调用。注册检查和每次 Hook 各使用独立 Node Worker 和 QuickJS 环境。宿主最多同时执行四个插件任务，每个调用包括排队在内的期限为五秒，QuickJS 堆上限为 32 MiB。取消或停用会撤销对应调用。
 
@@ -14,9 +14,11 @@
 | --- | --- | --- |
 | `plugin:installed` | 首次注册后调用 handle(SRApi)，仅提供本插件的 kv.get/set | 返回 Promise<void>。Promise 成功后宿主一次提交初始化 KV 并发布插件 |
 | `context:afterRender` | 做预算前已渲染的节点及消息，包含当前执行身份与原始玩家输入 | 可返回 `{edits:[{nodeId,messageIndex,content}]}`。宿主整批检查目标。接下来的插件看到已接受的修改，历史原文保留 |
-| `run:afterGenerate` | 成功终态的助手文本。声明 `match:[{tag:"sr_ext_actions"}]` 时收到按原文排序的命中块，零命中时收到空数组 | 可返回 `{data}`。宿主把结果与助手正文、Run 结算放入同一事务 |
+| `output.afterGenerate` | 成功结算并解锁后投递 `{text}`。text 是助手原始 content，含全部保留块 | 通知型 Hook。可返回 Promise<void>，宿主独立等待插件完成；叙事继续运行 |
 
-安装 Hook 必须返回 Promise<void>，例如使用 async handle(SRApi)。两种叙事 Hook 均可直接返回或返回 Promise。宿主只对完整标签名做精确匹配。每个命中的 `payload` 是开闭标签间的原始字符串，`text` 包含整个块，`start` 和 `end` 按 UTF-16 码元计数。流式正文 SSE、最终 SSE 和存档共用正文分流器。未知保留块也会隐藏，同一分片闭标签后继续发送正文。停止时仅保留已确认的部分正文。
+运行期签名为 `handle(payload, execution, api)`。payload 和 execution 在 Worker 中深度冻结。execution 包含 kind（narrative）、sessionId、executionId、latestRunId、mode（model）和原始 input（消息 ID 与文本，或 null）。latestRunId 在受理时固定。重生成沿用逻辑轮次并更换 executionId。输出 Hook 可声明非空且无重复的 sources，省略时仅订阅 narrative。plugin 为预留来源，当前没有此类投递。
+
+输出 Hook 自行解析全文。滚动摘要、帮答、取消、截断、失败及结算回滚均不会投递。成功尝试在进程内最多投递一次，进程退出可能丢失未完成通知。插件超时或失败可记录审计。流式正文 SSE、最终快照和存档继续隐藏所有保留块。单独的插件输出块无法创建空助手条目。旧 run:afterGenerate 和 match 声明在安装及加载时报告错误。
 
 ## 名称和简介的翻译
 
@@ -40,13 +42,14 @@ SDK 声明位于 `@sillyrealms/plugin-sdk`。叙事 Hook 从 handle 的第三个
 | `SRApi.kv.set(key,value)` | 保存插件配置，成功后完成 Promise |
 | `SRApi.runData.get(runId)` | 当前会话该轮的本插件数据。缺失记录返回 null |
 | `SRApi.runData.getRecord(runId)` | 返回含 runId、dataVersion、data 的记录。可区分缺失记录与显式 JSON null |
+| `SRApi.runData.save(data)` | 仅输出 Hook 可以写入本插件、本次来源 Run 的 JSON，包括 null。写事务校验来源执行与插件实例。成功后发出 plugin.runData.committed |
 | `SRApi.events.emit(name,payload)` | 向绑定的会话实时投递。外层 event 为 `plugin:<publisher>/<name>`，业务名位于 data.name。信封含 pluginId、sessionId、runId、assistantEntryId、timestamp 和 payload |
 
 预设独立保存系统提示词、自定义提示词与上下文标记。插件清单使用严格字段校验，含旧字段 `presetNodes` 的包须移除该声明并重新打包。v28 会将已有预设中的旧插件节点转换为停用的自定义节点，保留位置、角色和原文。导入含旧节点类型的预设文件前，需将节点转换为普通自定义节点。
 
 ## 首期行动建议
 
-普通插件 `sillyrealms/action-suggestions` 对每个 `sr_ext_actions` 块分别解析字符串 JSON 数组。过滤后存在建议时发送 `actions.ready`，并保存本轮建议供下一轮上下文读取。重新生成沿用 runId，宿主在重置事务中清除该 Run 的全部旧插件结果。新尝试使用新的助手条目 ID。删除 Run 时结果随外键级联清理。
+普通插件 `sillyrealms/action-suggestions` 对每个 `sr_ext_actions` 块分别解析字符串 JSON 数组。过滤后存在建议时先保存结果，再发送 `actions.ready`。下轮上下文可读取已经提交的结果。重新生成沿用 runId，宿主在重置事务中清除该 Run 的全部旧插件结果。新尝试使用新的助手条目 ID。删除 Run 时结果随外键级联清理。
 
 行动建议在安装期间通过 `plugin:installed` 读取包内 `defaults.json` 并初始化 `maxItems`（3）和四组格式示例。首次安装过程中宿主先登记插件，随后执行其初始化回调；KV 和就绪标记在同一事务内提交。初始化失败时插件出现在加载错误列表，修复后可从管理页显式重试。以后启动、启用或升级已就绪插件都不会重跑安装回调。设置页和叙事生成均读取当前 KV。每档显示与上限相同数量的独立输入框，按顺序保存非空项，至少一条。恢复本组默认会把该档完整的出厂数组写回 KV。
 
@@ -56,7 +59,7 @@ SDK 声明位于 `@sillyrealms/plugin-sdk`。叙事 Hook 从 handle 的第三个
 
 最近一条历史助手消息（含作者开局）缺少行动建议块时，插件优先补回该轮已提交的建议；该轮没有建议时，使用当前上限对应的有效 KV 示例，按保存顺序补入同一标签。已有完整标签时保留原文。补入的内容仅用于本次模型请求，按钮和 Run 数据仍来自实际生成的建议。
 
-行动建议 1.7.0 在清单中将 ActionList 登记到 story.after。使用 WorldStory 的世界自动显示该扩展。会话空闲且存在最新 Run 时，组件通过 useSRPlugin().runData.getRecord(latestRunId) 读取已提交的 v1 建议。返回空记录或空列表时隐藏按钮。重进会话、刷新及重连后可以恢复原顺序的建议。生成、重做或断线期间隐藏，点击建议填写输入草稿。Hook 仍向实时订阅者发送 actions.ready。已导入的世界卡继续使用其已有版本和舞台。
+行动建议 2.0.0 在清单中将 ActionList 登记到 story.after。使用 WorldStory 的世界自动显示该扩展。会话空闲且存在最新 Run 时，组件通过 useSRPlugin().runData.getRecord(latestRunId) 读取已提交的 v1 建议。收到本插件当前轮的 plugin.runData.committed 时重新读取。返回空记录或空列表时隐藏按钮。重进会话、刷新及重连后可以恢复原顺序的建议。生成、重做或断线期间隐藏，点击建议填写输入草稿。Hook 仍向实时订阅者发送 actions.ready。已导入的世界卡继续使用其已有版本和舞台。
 
 管理页「插件」列出已安装插件、Hook、启用状态和加载错误。包的 `ui.setting` 从 `ui/setting/` 加载，组件通过 `usePluginKV(key,defaultValue)` 读写自己的 KV。v2 使用根级 `components: [{id,path}]` 声明公开 TSX，`ui.stage_extensions: [{id,slot,component}]` 独立贡献舞台 UI。设置文件名继续相对于 `ui/setting/`。v1 的 `ui.components` 从 `ui/components/` 导出供世界卡使用的组件。将 ActionList.tsx 列入清单后可从 `sillyrealms/action-suggestions/ActionList` 导入。未导出的私有依赖只供本包组件相对导入。任何世界的舞台 TSX 都可直接导入已启用插件公开的组件。世界导入和会话准入独立于插件安装状态。插件缺失或停用时，舞台在实际加载引用该导出的模块时报告缺失组件路径。
 
@@ -64,4 +67,6 @@ SDK 声明位于 `@sillyrealms/plugin-sdk`。叙事 Hook 从 handle 的第三个
 
 ## 存储与审计
 
-SQLite v29 在事务中升级精确匹配的 v25 至 v28 工作区。`plugins` 保存版本、启停及宿主配置，`plugin_kv` 保存跨轮配置，`plugin_run_data` 按 (run_id,plugin_id) 保存轮次结果。`plugin_hook_audit` 按需记录 Hook 执行结果。宿主读取逐插件的 `settings_json.hookAuditEnabled`，默认关闭，开启后会记录上下文消息编辑前后的原文。日志在 Hook 结果确定后异步追加。日志队列满、写入出错或进程退出时允许丢失审计记录。耗时等指标位于 metrics_json。
+SQLite v31 在首次升级时清空并重建 plugin_run_data 和 plugin_hook_audit。插件安装记录、设置、KV、会话、消息与 Run 保留。再次启动时保留新记录。plugin_run_data 每个 (run_id,plugin_id) 一条记录，(session_id,run_id) 复合外键保证会话和 Run 配对，通过 (session_id,plugin_id) 索引查询。重生成事务清除旧结果，旧 executionId 的迟到写入会被拒绝。
+
+插件审计由 settings_json.hookAuditEnabled 控制，默认关闭。上下文审计可记录编辑前后的消息。输出通知仅记录身份、耗时和处理状态。日志异步追加，允许在队列满、写入失败或进程退出时丢失。

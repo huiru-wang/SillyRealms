@@ -4,7 +4,7 @@ import { AppError } from '../../errors.js';
 import { createHmac, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
-import type { Hit, PluginRun } from '@sillyrealms/plugin-sdk';
+import type { NarrativeExecution } from '@sillyrealms/plugin-sdk';
 import { PluginRepository } from './repository.js';
 import { executePlugin } from '../../infrastructure/plugin-runtime/index.js';
 import { readPlugin, type PluginPackage } from './package.js';
@@ -19,8 +19,8 @@ function auditDetail<T>(collect: () => T): T | undefined {
 
 const hookSchema = z.array(
   z.object({
-    name: z.enum(['plugin:installed', 'context:afterRender', 'run:afterGenerate']),
-    tags: z.array(z.string()).optional(),
+    name: z.enum(['plugin:installed', 'context:afterRender', 'output.afterGenerate']),
+    sources: z.array(z.enum(['narrative', 'plugin'])).optional(),
   }),
 );
 type Hooks = z.infer<typeof hookSchema>;
@@ -41,8 +41,6 @@ const editsSchema = z
     ),
   })
   .strict();
-const draftSchema = z.object({ data: z.json().optional() }).strict();
-type Draft = { generation: AbortSignal; pluginId: string; version: number; json: string };
 type NodeView = {
   id: string;
   kind: string;
@@ -64,7 +62,8 @@ export class PluginService {
   private readonly errors = new Map<string, string>();
   private auditEpoch = new Map<string, number>();
   private queued = 0;
-  private repository: PluginRepository;
+  private readonly repository: PluginRepository;
+  private readonly pendingOutput = new Set<Promise<void>>();
   constructor(
     db: DatabaseSync,
     private executionId: (sessionId: string, runId: string) => string | undefined,
@@ -247,8 +246,8 @@ export class PluginService {
   setting(id: string) {
     return this.registered.find((p) => p.manifest.id === id)?.setting ?? [];
   }
-  runRecord(id: string, runId: string) {
-    return this.repository.record(id, runId);
+  runRecord(id: string, sessionId: string, runId: string) {
+    return this.repository.record(id, sessionId, runId);
   }
   getValue(id: string, key: string) {
     return this.repository.get(id, key);
@@ -256,16 +255,16 @@ export class PluginService {
   setValue(id: string, key: string, value: unknown) {
     this.repository.set(id, key, value);
   }
-  reset(runId: string) {
-    this.repository.reset(runId);
+  reset(sessionId: string, runId: string) {
+    this.repository.reset(sessionId, runId);
   }
   clearOldLogs(sessionId: string, runId: string, execution: string) {
     this.enqueue(() => {
       if (this.executionId(sessionId, runId) === execution) this.repository.clearOldLogs(runId, execution);
     });
   }
-  save(runId: string, drafts: Draft[]) {
-    for (const d of drafts) this.repository.save(runId, d);
+  async drainOutput() {
+    await Promise.all(this.pendingOutput);
   }
   configureAudit(id: string, enabled: boolean) {
     if (!this.registered.some((p) => p.manifest.id === id)) throw Error('未知插件');
@@ -288,10 +287,11 @@ export class PluginService {
       }
     });
   }
-  freeze(run: PluginRun, signal: AbortSignal, publish: Publish) {
+  freeze(execution: NarrativeExecution, signal: AbortSignal, publish: Publish) {
     const plugins = this.registered.filter((p) => p.enabled).map((p) => ({ ...p }));
     const activeIds = plugins.map(p => p.manifest.id);
     for (const id of activeIds) this.activeAttempts.set(id, (this.activeAttempts.get(id) ?? 0) + 1);
+    const { sessionId, latestRunId: runId, executionId: assistantEntryId } = execution;
     const invoked = new Set<string>();
     const invoke = async (
       plugin: Plugin,
@@ -301,6 +301,10 @@ export class PluginService {
       accept: (value: unknown, audit: boolean) => unknown,
     ) => {
       const invocationSignal = AbortSignal.any([signal, plugin.generation.signal]);
+      const assertCurrentOutput = () => {
+        invocationSignal.throwIfAborted();
+        if (this.executionId(sessionId, runId) !== assistantEntryId) throw Error('插件执行来源已失效');
+      };
       const key = plugin.manifest.id + ':' + hook.name;
       if (invocationSignal.aborted || invoked.has(key)) return;
       invoked.add(key);
@@ -318,9 +322,18 @@ export class PluginService {
         summary: unknown;
       try {
         const result = await executePlugin(
-          { main: plugin.manifest.main!, sources: plugin.sources, hook: hook.name, input, run },
+          { main: plugin.manifest.main!, sources: plugin.sources, hook: hook.name, input, execution },
           (op, args) => {
             invocationSignal.throwIfAborted();
+            if (op === 'runData.save') {
+              if (hook.name !== 'output.afterGenerate' || args.length !== 1) throw Error('无效的轮次写入');
+              this.repository.save(sessionId, runId, id, plugin.manifest.runDataVersion, args[0], assertCurrentOutput);
+              try {
+                publish({event:'plugin.runData.committed', data:{sessionId,runId,assistantEntryId,pluginId:id}});
+              } catch { /* Observer failure cannot roll back a committed record. */ }
+              return;
+            }
+            if (hook.name === 'output.afterGenerate') assertCurrentOutput();
             const [key, value] = args;
             if (typeof key !== 'string' || !key.length || key.length > 256) throw Error('无效的键名');
             switch (op) {
@@ -330,8 +343,8 @@ export class PluginService {
                 return this.repository.set(id, key, value);
               case 'runData.get':
               case 'runData.getRecord': {
-                if (!this.executionId(run.sessionId, key)) throw Error('无法访问该轮次');
-                const record = this.runRecord(id, key);
+                if (!this.executionId(sessionId, key)) throw Error('无法访问该轮次');
+                const record = this.runRecord(id, sessionId, key);
                 return op === 'runData.get' ? (record?.data ?? null) : record;
               }
               case 'events.emit':
@@ -346,9 +359,7 @@ export class PluginService {
                   event: 'plugin:' + id,
                   data: {
                     pluginId: id,
-                    sessionId: run.sessionId,
-                    runId: run.runId,
-                    assistantEntryId: run.assistantMessageId,
+                    sessionId, runId, assistantEntryId,
                     timestamp: Date.now(),
                     name: key,
                     payload: value,
@@ -386,14 +397,14 @@ export class PluginService {
         this.enqueue(() => {
           if (
             this.auditEpoch.get(id) !== epoch ||
-            this.executionId(run.sessionId, run.runId) !== run.assistantMessageId
+            this.executionId(sessionId, runId) !== assistantEntryId
           )
             return;
           this.repository.audit(
             randomUUID(),
-            run.assistantMessageId,
-            run.sessionId,
-            run.runId,
+            assistantEntryId,
+            sessionId,
+            runId,
             id,
             hook.name,
             outcome,
@@ -413,18 +424,14 @@ export class PluginService {
         }
       },
       hasContextListener: plugins.some((p) => p.hooks.some((h) => h.name === 'context:afterRender')),
-      outputTags: new Set(
-        plugins.flatMap((plugin) => plugin.hooks.find((h) => h.name === 'run:afterGenerate')?.tags ?? []),
-      ),
-      async afterRender(nodes: Map<string, NodeView>, input: PluginRun['input']) {
-        run = { ...run, input };
+      async afterRender(nodes: Map<string, NodeView>, input: NarrativeExecution['input']) {
         for (const p of plugins) {
           const hook = p.hooks.find((h) => h.name === 'context:afterRender');
           if (!hook || signal.aborted) continue;
           const delivered = [...nodes.values()].filter(
-            (n) => n.enabled && (n.id !== 'userInput' || run.input !== null),
+            (n) => n.enabled && (n.id !== 'userInput' || input !== null),
           );
-          const input = {
+          const payload = {
             nodes: delivered.map((n) => ({
               id: n.id,
               kind: n.kind,
@@ -432,7 +439,7 @@ export class PluginService {
             })),
           };
           const scope = () => ({ deliveredNodeIds: delivered.map((n) => n.id), changes: [] });
-          await invoke(p, hook, input, scope, (value, audit) => {
+          await invoke(p, hook, payload, scope, (value, audit) => {
             const seen = new Set<object>();
             const edits = value === undefined ? [] : editsSchema.parse(value).edits;
             const targets = edits.map((edit) => {
@@ -460,41 +467,18 @@ export class PluginService {
           });
         }
       },
-      async afterGenerate(text: string, matches: Hit[]) {
-        const drafts: Draft[] = [];
-        for (const p of plugins) {
-          const hook = p.hooks.find((h) => h.name === 'run:afterGenerate');
-          if (!hook || signal.aborted) continue;
-          const hits = hook.tags && matches.filter((m) => hook.tags!.includes(m.tag));
-          const scope = () => ({
-            matchesByTag:
-              hook.tags &&
-              Object.fromEntries(
-                hook.tags.map((tag) => [tag, hits?.filter((hit) => hit.tag === tag).length ?? 0]),
-              ),
-            hasData: false,
-          });
-          await invoke(
-            p,
-            hook,
-            hits ? { kind: 'matches', matches: hits } : { kind: 'text', text },
-            scope,
-            (value, audit) => {
-              const data = value === undefined ? undefined : draftSchema.parse(value).data;
-              if (data !== undefined)
-                drafts.push({
-                  generation: p.generation.signal,
-                  pluginId: p.manifest.id,
-                  version: p.manifest.runDataVersion,
-                  json: JSON.stringify(data),
-                });
-              return audit && auditDetail(() => ({ ...scope(), hasData: data !== undefined }));
-            },
-          );
-        }
-        return drafts;
+      notifyOutput: (text: string) => {
+        const dispatch = async () => {
+          for (const plugin of plugins) {
+            const hook = plugin.hooks.find(h => h.name === 'output.afterGenerate');
+            if (!hook || (hook.sources && !hook.sources.includes(execution.kind))) continue;
+            await invoke(plugin, hook, {text}, () => ({}), () => undefined);
+          }
+        };
+        const pending = dispatch().catch(() => { /* Best-effort notification after settlement. */ });
+        this.pendingOutput.add(pending);
+        void pending.finally(() => this.pendingOutput.delete(pending));
       },
     };
   }
 }
-export type PluginAttempt = ReturnType<PluginService['freeze']>;
