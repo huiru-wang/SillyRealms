@@ -14,6 +14,8 @@ import { useNotify } from '../components/ui/Notifications';
 import { notifySessionCommandError } from '../features/sessions/session-error-notices';
 import styles from '../features/sessions/Sessions.module.css';
 
+import {VoiceControl} from './VoiceControl';
+
 export type StageRender = {
   world: WorldInfo;
   modules: StageWorld['modules'];
@@ -41,6 +43,7 @@ export function StageHost(props: Props) {
   latest.current = props;
   const frame = useRef<HTMLIFrameElement>(null),
     current = useRef<MessagePort | null>(null);
+  const [voicePort, setVoicePort] = useState<MessagePort|null>(null);
   const [source, setSource] = useState<URL | null>(null);
   const [revision, restart] = useState(0);
   const loaded = useRef<((frame: HTMLIFrameElement) => void) | undefined>(undefined);
@@ -71,6 +74,7 @@ export function StageHost(props: Props) {
       controller.abort();
       refresh?.abort();
       current.current = null;
+      setVoicePort(null);
       clearTimeout(timer);
       for (const ac of pending.values()) ac.abort();
       pending.clear();
@@ -104,6 +108,7 @@ export function StageHost(props: Props) {
     }
     function connect(port1: MessagePort) {
       current.current = port1;
+      setVoicePort(port1);
 
       const ops = sessionOperations(props.sessionId, props.render.world.id, undefined, pluginIds);
       port1.onmessage = async ({ data }) => {
@@ -185,7 +190,7 @@ export function StageHost(props: Props) {
   useEffect(appearance, [props.fontSize]);
 
   return source ? (
-    <iframe
+    <><iframe
       ref={frame}
       key={source.hash}
       inert={!props.ready}
@@ -195,6 +200,6 @@ export function StageHost(props: Props) {
       sandbox="allow-scripts allow-same-origin"
       src={source.href}
       onLoad={event => loaded.current?.(event.currentTarget)}
-    />
+    />{voicePort && <VoiceControl key={source.hash} port={voicePort} ready={props.ready}/>}</>
   ) : null;
 }

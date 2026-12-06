@@ -27,6 +27,7 @@ class MainActivity : Activity() {
     private var token: String? = null
     private var webSession: String? = null
     private var route = WEB
+    private val speech = StageSpeech(this)
     private var visible = false
     private var pageFailed = false
     private var pageVisible = false
@@ -67,6 +68,7 @@ class MainActivity : Activity() {
     override fun onStop() {
         rememberRoute(web?.url)
         visible = false
+        speech.leave()
         runtime.background()
         super.onStop()
     }
@@ -111,6 +113,7 @@ class MainActivity : Activity() {
 
     private fun waitForRuntime() {
         rememberRoute(web?.url)
+        speech.leave()
         token = null
         pageFailed = false
         showRecovery()
@@ -128,6 +131,7 @@ class MainActivity : Activity() {
     }
 
     private fun destroyWeb() {
+        speech.cancel()
         chooser?.onReceiveValue(null)
         chooser = null
         export?.file?.delete()
@@ -188,6 +192,10 @@ class MainActivity : Activity() {
                     else !(uri.scheme == "http" && uri.encodedAuthority == "127.0.0.1:45761" &&
                         uri.encodedPath in setOf("/frame.html", "/world-component.html"))
             }
+            override fun onPageStarted(v: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                if (web === v) speech.cancel()
+            }
+
             override fun doUpdateVisitedHistory(v: WebView, url: String?, isReload: Boolean) {
                 if (web === v) rememberRoute(url)
             }
@@ -230,6 +238,13 @@ class MainActivity : Activity() {
                     "saveWorld" -> prepareExport(data, reply, session)
                 }
             }
+        }
+        WebViewCompat.addWebMessageListener(view, "SRSpeech", setOf(WEB)) { v, msg, origin, mainFrame, reply ->
+            if (v !== web || session != token || !visible || !mainFrame ||
+                origin.scheme != "http" || origin.encodedAuthority != "127.0.0.1:45760" ||
+                !management(Uri.parse(v.url ?: ""))) return@addWebMessageListener
+            val data = try { JSONObject(msg.data ?: "") } catch (_: Exception) { return@addWebMessageListener }
+            speech.handle(data, reply)
         }
         view.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(v: WebView, result: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
@@ -309,6 +324,11 @@ class MainActivity : Activity() {
         export = null
         if (error != null) replyError(item.reply, item.id, error)
         else item.reply.postMessage(JSONObject().put("id", item.id).toString())
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == StageSpeech.PERMISSION) speech.permission(grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
     }
 
     @Deprecated("Android activity result compatibility")

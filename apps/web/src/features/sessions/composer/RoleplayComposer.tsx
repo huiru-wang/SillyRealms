@@ -11,6 +11,7 @@ import {LexicalErrorBoundary} from '@lexical/react/LexicalErrorBoundary';
 import {useLexicalComposerContext} from '@lexical/react/LexicalComposerContext';
 import {
   $createParagraphNode,
+  $createRangeSelection,
   $createTextNode,
   $getRoot,
   $getSelection,
@@ -22,6 +23,7 @@ import {
   KEY_ENTER_COMMAND,
   PASTE_COMMAND,
   type EditorState,
+  type PointType,
 } from 'lexical';
 import {mergeRegister} from '@lexical/utils';
 import {
@@ -86,7 +88,28 @@ function $replaceDraft(value: string, editing: boolean) {
   else $setSelection(null);
 }
 
-function Controls({value, disabled, onChange, onSubmit}: {
+type VoiceInsertion = (text: string) => string;
+type CaptureVoice = React.RefObject<(() => VoiceInsertion) | null>;
+
+function $voicePoint(point: PointType) {
+  const block = point.getNode().getTopLevelElement();
+  if (!block) return null;
+  const prefix = $createRangeSelection();
+  prefix.anchor.set(block.getKey(), 0, 'element');
+  prefix.focus.set(point.key, point.offset, point.type);
+  return {id:block.getKey(), offset:prefix.getTextContent().length};
+}
+
+function $voiceRange() {
+  const selection = $getSelection();
+  if (!$isRangeSelection(selection)) return null;
+  const first = $voicePoint(selection.isBackward() ? selection.focus : selection.anchor);
+  const last = $voicePoint(selection.isBackward() ? selection.anchor : selection.focus);
+  return first && last ? {first,last} : null;
+}
+
+function Controls({value, disabled, onChange, onSubmit, captureVoice}: {
+  captureVoice: CaptureVoice;
   value: string;
   disabled: boolean;
   onChange: (value: string) => void;
@@ -97,6 +120,31 @@ function Controls({value, disabled, onChange, onSubmit}: {
   const current = useRef(value), changeRef = useRef(onChange), submitRef = useRef(onSubmit);
   changeRef.current = onChange;
   submitRef.current = onSubmit;
+
+  const lastRange = useRef<ReturnType<typeof $voiceRange>>(null);
+  useEffect(() => {
+    // Opening the More menu can blur the editor before the host receives the microphone click.
+    const unwatch = editor.registerUpdateListener(({editorState}) => editorState.read(() => {
+      const range = $voiceRange();
+      if (range) lastRange.current = range;
+    }));
+    captureVoice.current = () => editor.getEditorState().read(() => {
+      const blocks = $blocks();
+      const range = $voiceRange() ?? lastRange.current;
+      const start = blocks.findIndex(block => block.id === range?.first.id);
+      const end = blocks.findIndex(block => block.id === range?.last.id);
+      const selected = range && start >= 0 && end >= start;
+      const index = selected ? start : blocks.length - 1;
+      const tail = selected ? end : index;
+      const block = blocks[index] ?? {id:'',kind:'action' as const,text:''};
+      const before = selected ? block.text.slice(0,range.first.offset) : block.text;
+      const after = selected ? blocks[tail]!.text.slice(range.last.offset) : '';
+      return text => serializeRoleplay(normalizeComposerBlocks([
+        ...blocks.slice(0,Math.max(0,index)), {...block,text:before + text + after}, ...blocks.slice(tail + 1),
+      ]));
+    });
+    return () => { captureVoice.current = null; unwatch(); };
+  }, [captureVoice,editor]);
 
   const locale = i18n.resolvedLanguage;
   useEffect(() => {
@@ -176,7 +224,8 @@ function Controls({value, disabled, onChange, onSubmit}: {
 }
 
 /** Platform Composer block editor; the serialized SR-RP v1 text is its only outward representation. */
-export function RoleplayComposer({value, disabled, onChange, onSubmit}: {
+export function RoleplayComposer({value, disabled, onChange, onSubmit, captureVoice}: {
+  captureVoice: CaptureVoice;
   value: string;
   disabled: boolean;
   onChange: (value: string) => void;
@@ -192,7 +241,7 @@ export function RoleplayComposer({value, disabled, onChange, onSubmit}: {
     editorState: () => $replaceDraft(initial.current, false),
   }}>
     <div className="sr-roleplay-composer">
-      <Controls value={value} disabled={disabled} onChange={onChange} onSubmit={onSubmit}/>
+      <Controls captureVoice={captureVoice} value={value} disabled={disabled} onChange={onChange} onSubmit={onSubmit}/>
       <div className="sr-composer-editor-wrap">
         <RichTextPlugin contentEditable={<ContentEditable className="sr-composer-editor" role="textbox" aria-label={i18n.t("sessions:enterMessage")} aria-multiline="true" aria-placeholder={i18n.t("sessions:replyPlaceholder")} placeholder={<span className="sr-composer-placeholder">{i18n.t("sessions:replyPlaceholder")}</span>} />} ErrorBoundary={LexicalErrorBoundary}/>
       </div>

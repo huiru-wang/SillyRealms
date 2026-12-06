@@ -1,7 +1,8 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import {buildSpeech} from './build-speech.mjs';
 import { bundleRuntime } from '../../../scripts/bundle-runtime.mjs';
 
 const desktop = fileURLToPath(new URL('../', import.meta.url));
@@ -14,3 +15,6 @@ await build({ bundle: true, platform: 'node', target: 'node24', entryPoints: [jo
 const metadata = JSON.parse(await readFile(join(desktop, 'package.json'), 'utf8'));
 await writeFile(join(app, 'package.json'), JSON.stringify({ name: 'sillyrealms-desktop',
   productName: 'SillyRealms', version: metadata.version, description: metadata.description, author: 'SillyRealms', main: 'main.cjs' }));
+
+await copyFile(join(desktop,'src/speech-preload.cjs'),join(app,'speech-preload.cjs'));
+await buildSpeech(desktop,join(desktop,'build/content/speech'));

@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { authHeader, desktopDataRoot, managementPage, sidebarMaterial, stagePage, webOrigin } from './config.ts';
 import { windowsVault, type CredentialCall } from './credentials.ts';
 
+import {bindSpeech} from './speech.ts';
+
 let window: BrowserWindow | null = null;
 let child: Electron.UtilityProcess | null = null;
 let ready = false;
@@ -54,9 +56,10 @@ function showWindow() {
     ...(process.platform === 'darwin'
       ? { vibrancy: 'sidebar', trafficLightPosition: { x: 16, y: 13 } }
       : { backgroundMaterial: material === 'acrylic' ? material : 'none', titleBarOverlay: { height: 40 }, autoHideMenuBar: true }),
-    webPreferences: { partition, sandbox: true, nodeIntegration: false, contextIsolation: true, webSecurity: true },
+    webPreferences: { preload: join(__dirname,'speech-preload.cjs'), partition, sandbox: true, nodeIntegration: false, contextIsolation: true, webSecurity: true },
   });
   window = current;
+  bindSpeech(current, join(app.isPackaged ? join(process.resourcesPath,'sr') : join(app.getAppPath(),'..','content'),'speech'));
   current.on('page-title-updated', event => event.preventDefault());
   current.on('closed', () => { window = null; });
   const contents = current.webContents;

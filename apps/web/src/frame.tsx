@@ -173,7 +173,7 @@ function render(payload: StageRender, r: SessionRuntime, initial: FrameStartup, 
   function LiveStage({children}:{children:React.ReactNode}) {
     const entries = React.useSyncExternalStore(subscribe,()=>extensions);
     return <StageFrame load={loadContribution} store={store} instances={instances} extensions={entries}
-      composer={<PlatformComposer runtime={r}/>}>{children}</StageFrame>;
+      composer={<PlatformComposer runtime={r} channel={channel}/>}>{children}</StageFrame>;
   }
   let Component: React.ComponentType;
   try {
