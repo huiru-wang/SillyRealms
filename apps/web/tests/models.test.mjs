@@ -170,3 +170,14 @@ test('image-only catalog entries display their input and API without chat token 
  const facts=modelFacts({providerId:'test',modelId:'image',name:'Image',input:['text','image'],api:'openrouter-images'});
  assert.deepEqual(facts.map(fact=>fact.field),['input','api']);
 });
+
+test('speech details expose model-specific parameters, native delivery and probe defaults including zero',()=>{
+ const spec={inputKinds:['text'],maxCharacters:9999,outputs:{sync:[{format:'mp3',sampleRateHz:32000,bitrateBps:128000}]},
+  parameters:{properties:{voiceId:{type:'string'},pitch:{minimum:-12,maximum:12}},required:['voiceId']},probe:{voiceId:'voice',pitch:0}};
+ const facts=Object.fromEntries(modelFacts({providerId:'speech',modelId:'one',input:['text'],api:'tts',tts:spec}).map(f=>[f.field,f]));
+ assert.equal(facts.contextWindow,undefined);
+ assert.equal(facts.voiceId.value,'必填');
+ assert.match(facts.pitch.value,/≥ -12.*≤ 12/);
+ assert.match(facts['tts.outputs'].detail,/整段完成/);
+ assert.match(facts['tts.probe'].value,/0.*mp3.*32000 Hz.*128 kbps/);
+});

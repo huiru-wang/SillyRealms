@@ -41,8 +41,8 @@
 :global(:where(.sr-composer-button:focus-visible)){outline:2px solid var(--focus);outline-offset:-2px}
 .composer{width:100%;max-width:var(--composer-width);min-width:0;margin:0 auto;display:grid;grid-template-columns:repeat(2,var(--touch-target)) minmax(0,1fr) var(--control-prominent-height);align-items:end;gap:var(--space-1);padding:var(--composer-padding);border-radius:24px;transition:border-color var(--motion-fast),box-shadow var(--motion-fast)}
 .moreActions{position:relative;align-self:stretch;display:flex;align-items:flex-end}
-.moreMenu{position:absolute;bottom:calc(100% + var(--space-3));left:0;z-index:var(--z-popover);min-width:140px;padding:var(--space-1);border:1px solid var(--stroke-strong);border-radius:var(--radius-control);background:var(--surface-raised);box-shadow:var(--shadow-popover)}
-.moreMenu button{width:100%;justify-content:flex-start}
+.moreMenu{display:grid;position:absolute;bottom:calc(100% + var(--space-3));left:0;z-index:var(--z-popover);width:max-content;min-width:140px;padding:var(--space-1);border:1px solid var(--stroke-strong);border-radius:var(--radius-control);background:var(--surface-raised);box-shadow:var(--shadow-popover)}
+.moreMenu button{width:100%;justify-content:flex-start;white-space:nowrap}
 .moreMenu button[aria-disabled="true"]{opacity:.5;cursor:default}
 .composer:focus-within{border-color:var(--focus);box-shadow:var(--composer-glass-shadow),0 0 0 1px color-mix(in srgb,var(--focus) 35%,transparent)}
 .editor{min-width:0;align-self:stretch}
@@ -131,4 +131,4 @@
 .moreActions>.collapse svg{transform:translateX(-3px)}
 .voicePlaceholder{display:grid;place-items:center}
 .voiceTrigger{touch-action:none;user-select:none;-webkit-touch-callout:none;position:absolute;z-index:1;display:grid;place-items:center;border:0;border-radius:17px;color:var(--text);background:var(--surface-raised);cursor:pointer}
-.voiceTrigger[data-menu]{display:flex;align-items:center;gap:var(--space-2);padding:0 var(--control-padding);border-radius:var(--radius-control);font-size:var(--control-font)}
+.voiceTrigger[data-menu]{white-space:nowrap;display:flex;align-items:center;gap:var(--space-2);padding:0 var(--control-padding);border-radius:var(--radius-control);font-size:var(--control-font)}

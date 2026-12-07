@@ -9,9 +9,10 @@ function participates(node: PresetNode, task: Task): node is Exclude<PresetNode,
     case 'context': return false; // The host inserts native messages at this marker.
     case 'system':
       if (node.id === 'userInput' && 'hasUserInput' in task && !task.hasUserInput) return false;
-      if (node.id === 'sessionGoal' && 'goal' in task && !task.goal.trim()) return false;
       return node.enabled;
-    case 'custom': return node.enabled;
+    case 'custom':
+      // Imported goal templates retain their original empty-goal behavior.
+      return node.enabled && !(node.id === 'sessionGoal' && 'goal' in task && !task.goal.trim());
   }
 }
 

@@ -57,7 +57,7 @@ export class SettingsService {
     const value = defaultsSchema.parse(defaults);
     if (value.defaultPresetId !== null) this.#services.presets.require(value.defaultPresetId, 'narrative');
     if (value.defaultReplyAssistPresetId) this.#services.presets.require(value.defaultReplyAssistPresetId, 'reply_assist');
-    if (value.defaultApiModelConfigId !== null) this.#services.models.require(value.defaultApiModelConfigId);
+    if (value.defaultApiModelConfigId !== null) this.#services.models.require(value.defaultApiModelConfigId, 'text-generation');
     return toAppSettings(this.#repository.ensure(value));
   }
 
@@ -75,7 +75,7 @@ export class SettingsService {
     if (presetId !== null) this.#services.presets.require(presetId, 'narrative');
     const replyId = patch.defaultReplyAssistPresetId === undefined ? current.defaultReplyAssistPresetId : patch.defaultReplyAssistPresetId;
     if (replyId) this.#services.presets.require(replyId, 'reply_assist');
-    if (modelId !== null) this.#services.models.require(modelId);
+    if (modelId !== null) this.#services.models.require(modelId, 'text-generation');
     return toAppSettings(this.#repository.update({ locale, coverMosaicDensity, defaultReplyAssistPresetId: replyId, defaultPresetId: presetId, defaultApiModelConfigId: modelId }));
   }
 }

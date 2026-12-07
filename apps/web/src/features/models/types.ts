@@ -9,11 +9,21 @@ export type ModelConfig = {
   updatedAt: number;
 };
 
+export function supportsTextBinding(model: ModelConfig) {
+  return !model.taskTags?.includes('text-to-speech') || model.taskTags.includes('text-generation') || model.taskTags.includes('image-text-to-text');
+}
+export type ParameterSchema = {properties?: Record<string, ParameterSchema>; required?: string[]; description?: string;
+  minimum?: number; exclusiveMinimum?: number; maximum?: number; enum?: string[]; items?: ParameterSchema};
+type AudioProfile = {format: string; sampleRateHz?: number; bitrateBps?: number};
+export type SpeechSpec = {inputKinds: string[]; maxCharacters: number; outputs: {sync?: AudioProfile[]; stream?: AudioProfile[]};
+  parameters: ParameterSchema; probe: Record<string, unknown>; probeInput?: 'voiceId' | 'referenceAudio'};
+
 export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type CatalogModel = {
   providerId: string;
   modelId: string;
   name: string;
+  tts?: SpeechSpec;
   contextWindow?: number;
   maxTokens?: number;
   reasoning?: boolean;

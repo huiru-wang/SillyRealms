@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
-import { builtinPresets } from './default.js';
+import { builtinPresets, upgradeStandardNarrativeMain } from './default.js';
 import { loadInitialData, resourceError } from '../../infrastructure/initial-data/catalog.js';
 import { PresetRepository, type StoredPreset } from './repository.js';
 import { presetDocumentSchema, type PresetDocument, presetValueSchema } from './schema.js';
@@ -71,7 +71,10 @@ export class PresetService {
     if (legacy) throw new Error('预设 ' + legacy + ' 的配置版本不受支持，当前需要 schemaVersion 5。');
     for (const [id, { file, value }] of this.#templates) {
       try {
-        this.installDocument(value, id);
+        const installed = this.installDocument(value, id);
+        if (upgradeStandardNarrativeMain(installed, value)) {
+          this.update(id, { config: installed.config }, installed.revision);
+        }
       } catch (error) {
         throw resourceError('presets/' + file + ' (' + id + ')', error);
       }
@@ -136,7 +139,7 @@ export class PresetService {
     const { id: provided, ...fields } = input;
     const id = provided === undefined ? randomUUID() : z.string().trim().min(1).parse(provided);
     const value = presetValueSchema.parse(fields);
-    if (value.apiModelConfigId) this.models.require(value.apiModelConfigId);
+    if (value.apiModelConfigId) this.models.require(value.apiModelConfigId, 'text-generation');
     this.#repository.create(id, value);
     return this.require(id);
   }
@@ -153,7 +156,7 @@ export class PresetService {
       description: patch.description === undefined ? current.description : patch.description,
       config: patch.config === undefined ? current.config : patch.config,
     });
-    if (value.apiModelConfigId) this.models.require(value.apiModelConfigId);
+    if (value.apiModelConfigId) this.models.require(value.apiModelConfigId, 'text-generation');
     if (expectedRevision !== undefined && (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)) throw new AppError('INVALID_REQUEST');
     if (!this.#repository.update(id, value, expectedRevision ?? current.revision)) throw new AppError('PRESET_REVISION_CONFLICT');
     return this.require(id);

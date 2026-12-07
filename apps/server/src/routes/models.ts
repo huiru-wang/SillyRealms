@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { bodyLimit } from 'hono/body-limit';
 import { Hono } from 'hono';
 import { AppError } from '../errors.js';
 import { offsetPage, readOffsetPagination } from '../http/pagination.js';
@@ -27,8 +29,10 @@ export function createModelRoutes(
     }
     return success(c, offsetPage(result, hasMore, pagination, 'models'));
   });
-  routes.post('/:id/test', async c => success(c, await testModel(
+  const probe = z.strictObject({voiceId: z.string().min(1).max(256).optional(), referenceAudio: z.string().max(14000000).optional()});
+  routes.post('/:id/test', bodyLimit({maxSize: 15 * 1024 * 1024, onError: () => {throw new AppError('PAYLOAD_TOO_LARGE');}}), async c => success(c, await testModel(
     c.req.param('id'), AbortSignal.any([c.req.raw.signal, shutdownSignal]),
+    c.req.raw.body ? probe.parse(await readJson(c)) : undefined,
   )));
   routes.get('/:id', async c => success(c, { item: await view(models.require(c.req.param('id'))) }));
   routes.post('/', async c => success(c, {

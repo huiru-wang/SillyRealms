@@ -100,10 +100,11 @@ describe('AI reply assist',()=>{
     await vi.waitFor(()=>expect(f.seen.at(-1)?.event).toBe('reply_assist.completed'));
     await vi.waitFor(()=>expect(f.stream).toHaveBeenCalledTimes(2));
     const messages=f.stream.mock.calls[0]![1];
-    expect(messages.map(m=>m.content)).toContain('find <%- user.name %>');
+    expect(messages[0]?.content.split('find <%- user.name %>')).toHaveLength(2);
+    expect(messages.slice(1).some(m=>m.content.includes('find <%- user.name %>'))).toBe(false);
     expect(messages.at(-2)).toMatchObject({role:'user',content:'saved input'});
     expect(messages.at(-1)?.content).toContain('draft <%- user.name %>');
-    expect(f.stream.mock.calls[1]![1].map(m=>m.content)).toContain('different goal');
+    expect(f.stream.mock.calls[1]![1][0]?.content).toContain('different goal');
     expect(f.seen.map(e=>e.event)).toEqual(['reply_assist.delta','reply_assist.completed']);
     expect(f.seen[1]!.data.snapshot).toEqual({content:'new draft'});
     expect(JSON.stringify(f.seen)).not.toContain('private');

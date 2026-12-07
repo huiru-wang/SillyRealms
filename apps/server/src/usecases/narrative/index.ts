@@ -48,7 +48,7 @@ export function createNarrativeUsecases(dependencies: NarrativeDependencies) {
       const modelId = requireNarrativeModelId(config.apiModelConfigId ?? preset.apiModelConfigId);
       let resolved: ModelInfo | undefined, resolutionError: unknown;
       try {
-        const binding = dependencies.models.require(modelId);
+        const binding = dependencies.models.require(modelId, 'text-generation');
         resolved = dependencies.modelClient.resolve(binding.providerId, binding.modelId);
       } catch (error) {
         // Admission remains user-first even when model preparation cannot succeed.

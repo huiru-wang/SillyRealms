@@ -11,7 +11,7 @@ import {ErrorNotice} from '../../app/ui';
 import {usePagedResource} from '../../data';
 import {useManagement} from '../../app/ManagementData';
 import {usePresetStore} from '../presets/PresetStore';
-import type {ModelConfig} from '../models/types';
+import {supportsTextBinding, type ModelConfig} from '../models/types';
 import type {WorldDetail,WorldPatch} from './api/worlds';
 import {parseTags} from './management';
 import styles from './WorldDetailPage.module.css';
@@ -73,7 +73,7 @@ function DefaultsFields({draft,change,busy}:{draft:ReturnType<typeof draftOf>;ch
  const models=usePagedResource<ModelConfig>('v1/api-model-configs?limit=100',modelsRevision,true);
  return <><div className="editor-form">
   <SelectField label={t('sessions:narrativePreset')} value={draft.defaultPresetId} disabled={busy} onChange={e=>change({defaultPresetId:e.target.value})}><option value="">{t('notSet')}</option>{draft.defaultPresetId&&!presets.presets.some(p=>p.id===draft.defaultPresetId)&&<option value={draft.defaultPresetId}>{t('currentPresetListNotLoaded')}</option>}{presets.presets.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</SelectField>
-  <SelectField label={t('model')} value={draft.defaultApiModelConfigId} disabled={busy} onChange={e=>change({defaultApiModelConfigId:e.target.value})}><option value="">{t('notSet')}</option>{draft.defaultApiModelConfigId&&!models.page?.items.some(m=>m.id===draft.defaultApiModelConfigId)&&<option value={draft.defaultApiModelConfigId}>{t('currentModelListNotLoaded')}</option>}{models.page?.items.map(m=><option key={m.id} value={m.id}>{m.name}{m.credentialStatus==='configured'?'':m.credentialStatus==='missing'?t('noSavedCredentials'):t('credentialStorageUnavailable')}</option>)}</SelectField>
+  <SelectField label={t('model')} value={draft.defaultApiModelConfigId} disabled={busy} onChange={e=>change({defaultApiModelConfigId:e.target.value})}><option value="">{t('notSet')}</option>{draft.defaultApiModelConfigId&&!models.page?.items.some(m=>m.id===draft.defaultApiModelConfigId)&&<option value={draft.defaultApiModelConfigId}>{t('currentModelListNotLoaded')}</option>}{models.page?.items.filter(supportsTextBinding).map(m=><option key={m.id} value={m.id}>{m.name}{m.credentialStatus==='configured'?'':m.credentialStatus==='missing'?t('noSavedCredentials'):t('credentialStorageUnavailable')}</option>)}</SelectField>
   <SelectField label={t('sessions:assistPreset')} value={draft.defaultReplyAssistPresetId} disabled={busy} onChange={e=>change({defaultReplyAssistPresetId:e.target.value})}><option value="">{t('sessions:followAppDefault')}</option>{draft.defaultReplyAssistPresetId&&!presets.replyPresets.some(p=>p.id===draft.defaultReplyAssistPresetId)&&<option value={draft.defaultReplyAssistPresetId}>{t('currentPresetListNotLoaded')}</option>}{presets.replyPresets.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</SelectField>
  </div>{presets.error&&<ErrorNotice message={presets.error} onRetry={presets.reload}/>}{presets.replyCatalog.error&&<ErrorNotice message={presets.replyCatalog.error} onRetry={presets.replyCatalog.reload}/>}{models.error&&<ErrorNotice message={models.error} onRetry={models.reload}/>}</>;
 }

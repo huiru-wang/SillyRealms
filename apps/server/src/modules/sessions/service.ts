@@ -87,7 +87,7 @@ export class SessionService {
     }
     const config = value.runtimeConfig;
     const preset = this.#dependencies.presets.require(config.narrativePresetId, 'narrative');
-    this.#dependencies.models.require(requireNarrativeModelId(config.apiModelConfigId ?? preset.apiModelConfigId));
+    this.#dependencies.models.require(requireNarrativeModelId(config.apiModelConfigId ?? preset.apiModelConfigId), 'text-generation');
     if (config.replyAssistPresetId) this.#dependencies.presets.require(config.replyAssistPresetId, 'reply_assist');
     return toSession(this.#repository.create({ ...value, id: value.id ?? randomUUID() }));
   }
@@ -144,7 +144,7 @@ export class SessionService {
 
   #validateConfigReferences(config: Partial<Session['runtimeConfig']>) {
     if (config.narrativePresetId) this.#dependencies.presets.require(config.narrativePresetId, 'narrative');
-    if (config.apiModelConfigId) this.#dependencies.models.require(config.apiModelConfigId);
+    if (config.apiModelConfigId) this.#dependencies.models.require(config.apiModelConfigId, 'text-generation');
     if (config.replyAssistPresetId) this.#dependencies.presets.require(config.replyAssistPresetId, 'reply_assist');
   }
 

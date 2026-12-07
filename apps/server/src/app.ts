@@ -7,6 +7,7 @@ import { runtimeConfig } from './http/runtime-config.js';
 import type { EventHub } from './infrastructure/events/event-hub.js';
 import { requireSessionAccess, type SessionAccessCheck } from './http/session-access.js';
 import { errorHandler, failure, success } from './http/response.js';
+import { createCapabilityRoutes } from './routes/capabilities.js';
 import { createModelRoutes } from './routes/models.js';
 import { createReplyAssistRoutes } from './routes/reply-assist.js';
 import { createNarrativeRoutes } from './routes/narrative.js';
@@ -71,6 +72,7 @@ export function createApp({ events, services, usecases, canAccessSession, webOri
       events.publish(id, { event: 'session.configuration.updated', data: { sessionId: id } });
     }
   }));
+  app.route('/api/v1/capabilities', createCapabilityRoutes(usecases.capabilities.tts, shutdown.signal));
   app.route('/api/v1/api-model-configs', createModelRoutes(
     services.models, services.credentials, usecases.modelConfigs, usecases.testModel, shutdown.signal,
   ));

@@ -81,6 +81,7 @@ Service 公共输入输出采用显式驼峰领域类型，存储行到领域对
 | GET / POST | /api-model-configs | 模型配置列表 / 创建 |
 | GET / PATCH / DELETE | /api-model-configs/:id | 模型配置读取 / 修改 / 删除 |
 | POST | /api-model-configs/:id/test | 使用已保存配置执行一次短文本连通性检测 |
+| POST | /capabilities/tts/synthesize | 按已保存模型配置合成语音，返回音频字节或音频流 |
 | GET | /providers/models | 按 provider 分组的应用模型目录、能力参数与消息顺序兼容性 |
 | GET / PATCH | /app-settings | 读取 / 更新应用默认预设、模型、语言和封面马赛克密度 |
 
@@ -126,7 +127,22 @@ promptCache 是 SDK 提供的最佳估计保留时长，缺失表示未提供，
 
 `supportsMidConversationSystemMessages` 为 false 的模型，在实际编译结果没有中途 system 消息时仍可调用。未知模型不会自动替换。
 
-`POST /api-model-configs/:id/test` 只读取已保存模型配置及其凭据，发起一次短文本调用，传给 pi 的 maxTokens 为 min(64, model.maxTokens)，整体等待上限 30 秒，不自动重试。成功返回 `data:{connected:true,providerId,modelId,durationMs,usage}`；usage 为标准 token 字段或 null。失败使用普通错误包络，不返回 `connected:false`、供应商原文、模型回复或凭据引用。此接口不创建会话、entry 或 run，也不修改 credentialStatus；检测成功不保证任意叙事消息顺序都兼容。
+### 通用语音合成
+
+`POST /api/v1/capabilities/tts/synthesize` 接受已保存连接和输入。该路由遵循平台管理 API 的访问策略，可以独立于世界、会话和 Run 使用。
+
+```json
+{"modelConfigId":"<已保存的 MiniMax 连接 ID>","input":"你好。","option":{"mode":"stream","voiceId":"male-qn-qingse","output":{"format":"mp3"}}}
+```
+
+- `input` 接受字符串或 `{kind,value}`。型号的 `tts.inputKinds` 声明支持的输入形式。豆包 1.0 可传 `{kind:"ssml",value:"<speak>你好</speak>"}`，实际发音能力取决于音色。仅 `modelConfigId`、`input` 为平台必填。
+- 可选 `option` 支持 `mode`、`voiceId`、`language`、`speed`、`output` 和 `extensions`。目录的 `tts.parameters` 是该型号的选声与控制参数 JSON Schema；`tts.outputs` 按原生模式列出编码、采样率、声道与可指定的比特率组合。显式参数不匹配时在上游请求之前返回 400。MiniMax 可在 `extensions["minimax.speech.v1"]` 指定 volume、pitch 或 timbreWeights。
+- 默认 `sync` 等待完整音频。请求 `stream` 时，通过同一次 POST 响应体增量读取音频。缺少对应原生模式时，收集一次原生流或一次性交付同步结果。显式编码始终参与模式匹配。MiMo 预置音色的默认同步输出为 WAV，原生流式输出为 24 kHz 单声道有符号 16 位小端 PCM。
+- 成功响应的 `Content-Type` 标明 MIME 类型，`X-SR-Audio-Format` 标明具体编码，`X-SR-Source-Mode` 标明实际使用的上游模式。已知采样率和声道通过 `X-SR-Sample-Rate`、`X-SR-Channels` 返回。客户端可以用 `fetch` 读取 `response.body` 并用 AbortSignal 取消。此次音频只回给调用方。
+- 首段音频之前的失败使用标准 JSON 错误包络。流中途失败使响应体读取失败。服务端设置 120 秒执行截止时间、32 MiB 单次音频上限，处理取消、提前退出和应用关闭；不会因上游错误重发。模型检测沿用独立的 30 秒截止时间。
+- 通过 `GET /api/v1/providers/models` 查找含 `tts` 的型号，通过 `POST /api/v1/api-model-configs` 保存连接。TTS 连接检测按目录的 `probe` 设置合成短句，成功响应沿用 `connected:true` 和 `usage:null`。当目录指定 `probeInput` 时，检测正文提供账号可用的 `{"voiceId":"…"}` 或 MiMo 克隆用的 `{"referenceAudio":"data:audio/wav;base64,…"}`。参考录音仅用于该次调用。
+
+文本模型的 `POST /api-model-configs/:id/test` 只读取已保存模型配置及其凭据，发起一次短文本调用，传给 pi 的 maxTokens 为 min(64, model.maxTokens)，整体等待上限 30 秒，不自动重试。成功返回 `data:{connected:true,providerId,modelId,durationMs,usage}`；usage 为标准 token 字段或 null。失败使用普通错误包络，不返回 `connected:false`、供应商原文、模型回复或凭据引用。此接口不创建会话、entry 或 run，也不修改 credentialStatus；检测成功不保证任意叙事消息顺序都兼容。
 
 凭据由独立 credentials 模块保存，默认适配 macOS Keychain，引用按 V2 dataRoot 隔离，数据库只存引用。其他平台默认返回存储不可用，可由启动装配注入 CredentialStore。模型用例协调凭据和配置：写入数据库失败时补偿凭据；删除先检查数据库引用并删记录，再删凭据。凭据清理失败返回 CREDENTIAL_DELETE_FAILED/503，可重试相同 DELETE；补偿失败返回 CREDENTIAL_COMPENSATION_FAILED/500。跨资源流程不是数据库强事务，未提供进程崩溃恢复保证。
 

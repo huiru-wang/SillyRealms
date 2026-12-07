@@ -51,9 +51,12 @@ export class ModelService {
     return record ? toModelConfig(record) : null;
   }
 
-  require(id: string): ModelConfig {
+  require(id: string, task?: 'text-generation'): ModelConfig {
     const value = this.get(id);
     if (!value) throw new AppError('MODEL_CONFIG_NOT_FOUND');
+    if (task && value.taskTags.includes('text-to-speech') && !value.taskTags.includes(task) && !value.taskTags.includes('image-text-to-text')) {
+      throw new AppError('MODEL_CAPABILITY_UNSUPPORTED');
+    }
     return value;
   }
 

@@ -28,7 +28,7 @@ export function captureContextSources(services: ContextSources, sessionId: strin
   const world = services.worlds.require(session.worldId);
   const preset = services.presets.require(runConfig?.presetId ?? session.runtimeConfig.narrativePresetId, 'narrative');
   const modelId = requireNarrativeModelId(runConfig?.modelConfigId ?? session.runtimeConfig.apiModelConfigId ?? preset.apiModelConfigId);
-  const modelConfig = services.models.require(modelId);
+  const modelConfig = services.models.require(modelId, 'text-generation');
   const views = services.state.getViews({
     worldId: session.worldId, sessionId: session.id,
   });

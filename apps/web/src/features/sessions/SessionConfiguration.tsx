@@ -7,7 +7,7 @@ import {useRef,useState} from 'react';
 import {useManagement} from '../../app/ManagementData';
 import {usePresetStore} from '../presets/PresetStore';
 import {usePagedResource} from '../../data';
-import type {ModelConfig} from '../models/types';
+import {supportsTextBinding, type ModelConfig} from '../models/types';
 import type {Session} from './types';
 import {presetLabel} from './preset-label';
 import {SessionSettingsDialog} from './SessionSettingsDialog';
@@ -51,8 +51,8 @@ export function SessionConfiguration(props:Props){
   if(config.replyAssistPresetId&&!replyOptions.some(item=>item.id===config.replyAssistPresetId)){
     replyOptions.unshift({id:config.replyAssistPresetId,name:i18n.t("sessions:currentPreset")});
   }
-  const modelOptions=(models.page?.items??[]).map(item=>({id:item.id,name:item.name,modelId:item.modelId}));
-  if(config.apiModelConfigId&&!modelOptions.some(item=>item.id===config.apiModelConfigId))modelOptions.unshift({id:config.apiModelConfigId,name:i18n.t("sessions:currentModel"),modelId:''});
+  const modelOptions=(models.page?.items??[]).filter(supportsTextBinding).map(item=>({id:item.id,name:item.name,modelId:item.modelId}));
+  if(config.apiModelConfigId&&!models.page?.items.some(item=>item.id===config.apiModelConfigId))modelOptions.unshift({id:config.apiModelConfigId,name:i18n.t("sessions:currentModel"),modelId:''});
   return <>
     {presets.error&&<ErrorNotice message={presets.error}/>}
     {presets.replyCatalog.error&&<ErrorNotice message={presets.replyCatalog.error}/>}

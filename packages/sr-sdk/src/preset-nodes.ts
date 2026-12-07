@@ -1,5 +1,5 @@
 export const narrativeSystemOrder: readonly string[] = ['main', 'characterInfo', 'worldInfo', 'worldResources', 'worldState', 'context', 'userInput'];
-export const replySystemOrder: readonly string[] = ['main', 'sessionGoal', 'characterInfo', 'worldInfo', 'currentState', 'context'];
+export const replySystemOrder: readonly string[] = ['main', 'characterInfo', 'worldInfo', 'currentState', 'context'];
 
 export function systemNodeCanDisable(type: 'narrative' | 'reply_assist', id: string) {
   return type === 'reply_assist' ? id !== 'main' && id !== 'context' : id === 'worldResources';

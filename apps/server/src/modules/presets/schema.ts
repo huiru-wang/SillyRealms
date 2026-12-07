@@ -68,15 +68,31 @@ const replyConfigSchema = configShape.extend({
 }).superRefine(({ nodes }, context) => {
   const invalid = (message: string, path: (string | number)[] = ['nodes']) => context.addIssue({ code: 'custom', message, path });
   if (new Set(nodes.map(node => node.id)).size !== nodes.length) invalid('节点 ID 不能重复');
-  if (nodes.filter(node => node.kind === 'system' || node.kind === 'context').map(node => node.id).join(',') !== replyNodeIds.join(',')) invalid('帮答系统节点顺序无效');
+  // Version 5 files and workspaces can still contain the retired goal node.
+  const legacyGoal = nodes.find(node => node.kind === 'system' && node.id === 'sessionGoal');
+  const required = legacyGoal ? ['main', 'sessionGoal', ...replyNodeIds.slice(1)] : replyNodeIds;
+  if (nodes.filter(node => node.kind === 'system' || node.kind === 'context').map(node => node.id).join(',') !== required.join(',')) invalid('帮答系统节点顺序无效');
   for (const [index, node] of nodes.entries()) {
     if (node.kind === 'context') continue;
-    if (replyNodeIds.includes(node.id)) {
+    if (required.includes(node.id)) {
       if (node.kind !== 'system' || node.role !== 'system') invalid('帮答系统节点角色无效');
     } else if (expectedPromptKind('reply_assist', node.id, node.kind) !== node.kind) invalid('帮答自定义节点无效');
     if (node.id === 'main' && !node.enabled) invalid('帮答主提示词必须启用');
     try { compileTemplate(node.prompt); } catch (error) { invalid(error instanceof Error ? error.message : '提示词模板无效', ['nodes', index, 'prompt']); }
   }
+}).transform(config => {
+  const { nodes } = config;
+  const goal = nodes.find(node => node.kind === 'system' && node.id === 'sessionGoal');
+  if (!goal || goal.kind !== 'system') return config;
+  const main = nodes.find(node => node.kind === 'system' && node.id === 'main');
+  if (main?.kind === 'system' && goal.prompt === '<%- session.reply.assist.goal %>') {
+    if (goal.enabled) main.prompt += "<% if (session.reply.assist.goal.trim()) { %>\n\n当前目标：<%- session.reply.assist.goal %><% } %>";
+    config.nodes = nodes.filter(node => node !== goal);
+  } else {
+    // Keep authored EJS and its position relative to shared declarations.
+    goal.kind = 'custom';
+  }
+  return config;
 });
 
 const sharedValue = z.object({ name: z.string().trim().min(1), description: z.string().nullable().default(null) });

@@ -562,6 +562,6 @@ export class WorldService {
   private checkReferences(content: WorldContent): void {
     if (content.defaultPresetId !== null) this.#dependencies.presets.require(content.defaultPresetId, 'narrative');
     if (content.defaultReplyAssistPresetId !== null) this.#dependencies.presets.require(content.defaultReplyAssistPresetId, 'reply_assist');
-    if (content.defaultApiModelConfigId !== null) this.#dependencies.models.require(content.defaultApiModelConfigId);
+    if (content.defaultApiModelConfigId !== null) this.#dependencies.models.require(content.defaultApiModelConfigId, 'text-generation');
   }
 }

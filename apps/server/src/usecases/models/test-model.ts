@@ -1,3 +1,5 @@
+import type { ProbeInput, SpeechOption } from '../../infrastructure/model/speech.js';
+import type { createTts } from '../capabilities/index.js';
 import { AppError, type ErrorCode } from '../../errors.js';
 import type { ModelClient, ModelEvent, ModelMessage, ModelStopReason, ModelUsage } from '../../infrastructure/model/client.js';
 import type { CredentialService } from '../../modules/credentials/service.js';
@@ -18,16 +20,18 @@ export type ModelConnectionResult = {
   durationMs: number;
   usage: ModelUsage | null;
 };
-export type TestModel = (modelConfigId: string, signal?: AbortSignal) => Promise<ModelConnectionResult>;
+export type TestModel = (modelConfigId: string, signal?: AbortSignal, probe?: ProbeInput) => Promise<ModelConnectionResult>;
 export type TestModelDependencies = {
+  speech?: {probe(provider: string, model: string, input: ProbeInput): {text: string; option: SpeechOption} | undefined;
+    synthesize: ReturnType<typeof createTts>['synthesize']};
   models: Pick<ModelService, 'require'>;
   credentials: Pick<CredentialService, 'get'>;
   modelClient: Pick<ModelClient, 'resolve' | 'assertMessageOrder' | 'stream'>;
 };
 
 /** Tests one saved configuration without creating narrative entries or execution records. */
-export function createTestModel({ models, credentials, modelClient }: TestModelDependencies): TestModel {
-  return async (modelConfigId, signal) => {
+export function createTestModel({ models, credentials, modelClient, speech }: TestModelDependencies): TestModel {
+  return async (modelConfigId, signal, probe = {}) => {
     const startedAt = performance.now();
     const controller = new AbortController();
     let timedOut = false;
@@ -55,6 +59,12 @@ export function createTestModel({ models, credentials, modelClient }: TestModelD
     try {
       throwIfAborted();
       const config = models.require(modelConfigId);
+      const sample = speech?.probe(config.providerId, config.modelId, probe);
+      if (sample && speech) {
+        await waitFor(speech.synthesize(modelConfigId, sample.text, {...sample.option, mode: 'sync', signal: controller.signal}));
+        return {providerId: config.providerId, modelId: config.modelId, connected: true, usage: null,
+          durationMs: Math.max(0, Math.round(performance.now() - startedAt))};
+      }
       const model = modelClient.resolve(config.providerId, config.modelId);
       if (!Number.isSafeInteger(model.maxTokens) || model.maxTokens <= 0) {
         throw new AppError('MODEL_CAPABILITY_UNSUPPORTED');

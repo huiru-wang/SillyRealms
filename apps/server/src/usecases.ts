@@ -8,6 +8,8 @@ import { createModelCatalog } from './infrastructure/model/catalog.js';
 import type { ModelClient } from './infrastructure/model/client.js';
 import { createReplyAssist } from './usecases/reply-assist/index.js';
 import { createNarrativeUsecases } from './usecases/narrative/index.js';
+import { speechModels } from './infrastructure/model/adapters/speech/index.js';
+import { createTts } from './usecases/capabilities/index.js';
 import { createTestModel } from './usecases/models/test-model.js';
 import { createModelConfigUsecases } from './usecases/models/model-config.js';
 import { createDeletePreset } from './usecases/delete-preset.js';
@@ -28,8 +30,9 @@ export function createUsecases({ services, transaction, events, modelClient: sup
 }) {
   const pi = new PiClient();
   const modelClient = suppliedClient ?? pi;
-  const catalog = createModelCatalog(pi, [mosiModels, minimaxCnModels]);
+  const catalog = createModelCatalog(pi, [mosiModels, minimaxCnModels, ...speechModels.declarations]);
   const { worlds, sessions, presets, settings } = services;
+  const tts = createTts({...services, resolve: speechModels.resolve});
   const installWorld = createInstallInitialWorld({ worlds, settings });
   const storageFailure = new AbortController();
   const worldUpdates = createWorldUpdates({ worlds, sessions, cache: services.cache, events });
@@ -38,7 +41,8 @@ export function createUsecases({ services, transaction, events, modelClient: sup
     createSession: createSessionUsecase({ worlds, sessions, state: services.state, transaction, events }),
     replyAssist: createReplyAssist({ ...services, modelClient, events }),
     narrative: createNarrativeUsecases({ ...services, events, modelClient, transaction, onStorageFailure: error => storageFailure.abort(error) }),
-    testModel: createTestModel({ models: services.models, credentials: services.credentials, modelClient }),
+    capabilities: {tts},
+    testModel: createTestModel({...services, modelClient, speech: {probe: speechModels.probe, synthesize: tts.synthesize}}),
     listProviders: catalog.listProviders,
     modelConfigs: createModelConfigUsecases({ ...services, catalog }),
     initialize: createInitialize({ presets, settings, worlds, initializePlugins: () => services.plugins.initialize(), initialWorlds: services.initialWorlds, installWorld, transaction }),

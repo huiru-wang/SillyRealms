@@ -8,7 +8,7 @@ import {errorMessage} from '../../i18n/errors.ts';
 import {useTranslation} from 'react-i18next';
 import {useManagement} from '../../app/ManagementData';
 import {usePagedResource} from '../../data';
-import type {ModelConfig} from '../models/types';
+import {supportsTextBinding, type ModelConfig} from '../models/types';
 import type {PresetType} from './types';
 import { SamplingRow } from './SamplingRow';
 import { samplingFields } from './sampling';
@@ -223,9 +223,14 @@ export function PresetLibraryPage() {
       name: '', kind: 'custom', role: 'system', prompt: '', enabled: true,
     } });
   }
+  function nodeName(node: PresetNode) {
+    if (node.kind === 'context') return t('context');
+    if (node.kind === 'custom') return node.name;
+    return t('systemNodes.' + (node.id === 'currentState' ? 'worldState' : node.id));
+  }
   function nodeRow(node: PresetNode, index: number) {
     const source = node.kind === 'context' || node.kind === 'system' ? 'builtin' : node.kind;
-    const name = node.kind === 'context' ? t('context') : node.name;
+    const name = nodeName(node);
     const infoId = formId + '-node-' + index;
     const heading = <span className={styles.nodeName} title={name}>{name}</span>;
     const badge = <Badge className={styles.nodeSource} id={infoId+'-source'} data-variant={'node-'+source}>
@@ -243,24 +248,24 @@ export function PresetLibraryPage() {
     return <div className={styles.nodeRow} key={node.id} data-preset-node={node.id}
       data-custom-node={movable ? node.id : undefined} data-disabled={!node.enabled}
       data-dragging={dragId === node.id} data-drop={drop?.id === node.id ? (drop.after ? 'after' : 'before') : undefined}>
-      {movable ? <IconButton className={styles.dragHandle} data-node-drag-handle aria-label={t('presets:dragNode',{name:node.name})} title={t('dragToReorderOrUseTheArrow')}
+      {movable ? <IconButton className={styles.dragHandle} data-node-drag-handle aria-label={t('presets:dragNode',{name})} title={t('dragToReorderOrUseTheArrow')}
         onPointerDown={event => beginDrag(event, node.id)}
         onKeyDown={event => {
           if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {event.preventDefault(); cancelCurrentDrag(); moveNode(node.id, event.key === 'ArrowUp' ? -1 : 1);}
           if (event.key === 'Escape' && drag.current) {event.preventDefault(); cancelCurrentDrag();}
         }}><GripVertical size={16} /></IconButton>
         : <span className={styles.nodeLead} aria-hidden="true">{node.id === 'main' ? <SlidersHorizontal size={16} /> : <FileText size={16} />}</span>}
-      <RowButton className={styles.nodeMain} data-node-edit aria-describedby={infoId+'-source '+infoId+'-description'} aria-label={node.id === 'main' ? t('presets:editNarrativeStyle') : t('presets:editNode',{name:node.name})}
+      <RowButton className={styles.nodeMain} data-node-edit aria-describedby={infoId+'-source '+infoId+'-description'} aria-label={t('presets:editNode',{name})}
         onClick={() => setDialog({kind: 'node', node, isNew: false})}>
         {heading}
         <small id={infoId+'-description'} title={role}>{role}</small>
       </RowButton>
       <div className={styles.nodeState}>{movable || switchableSystem
-        ? <Switch checked={node.enabled} label={t('presets:enableNode',{name:node.name})}
+        ? <Switch checked={node.enabled} label={t('presets:enableNode',{name})}
           onChange={() => changeNode(node.id, current => ({...current, enabled: !current.enabled}))} />
         : <span className={styles.nodeFixed}>{t('alwaysEnabled')}</span>}</div>
       {badge}
-      <Menu context="node" label={t('presets:moreNodeActions',{name:node.name})} items={[
+      <Menu context="node" label={t('presets:moreNodeActions',{name})} items={[
         ...(movable?[
           {label:t('moveUp'),icon:<ArrowUp size={14}/>,disabled:index===0,onSelect:()=>moveNode(node.id,-1)},
           {label:t('moveDown'),icon:<ArrowDown size={14}/>,disabled:index===preset!.nodes.length-1,onSelect:()=>moveNode(node.id,1)}
@@ -350,7 +355,7 @@ export function PresetLibraryPage() {
           <section className={styles.formSection} aria-labelledby={formId + '-model'} data-preset-section="model">
             <div className={styles.sectionHeading}><h3 id={formId + '-model'}>{t('modelParameters')}</h3></div>
             <SelectField fieldClassName={styles.field} label={t('sessions:apiModel')} className={styles.modelSelect} value={preset.apiModelConfigId??''} onChange={event=>update({apiModelConfigId:event.target.value||null})}>
-                <option value="">{t('settings:unset')}</option>{preset.apiModelConfigId&&!models.page?.items.some(item=>item.id===preset.apiModelConfigId)&&<option value={preset.apiModelConfigId}>{t('sessions:currentModel')}</option>}{models.page?.items.map(model=><option key={model.id} value={model.id}>{model.name} · {model.modelId}</option>)}
+                <option value="">{t('settings:unset')}</option>{preset.apiModelConfigId&&!models.page?.items.some(item=>item.id===preset.apiModelConfigId)&&<option value={preset.apiModelConfigId}>{t('sessions:currentModel')}</option>}{models.page?.items.filter(supportsTextBinding).map(model=><option key={model.id} value={model.id}>{model.name} · {model.modelId}</option>)}
               </SelectField>
             <div className={styles.settingsGroup}>
               {samplingFields.map(field => <SamplingRow key={field.key} field={field} value={preset[field.key]}
@@ -413,7 +418,7 @@ export function PresetLibraryPage() {
     {preset && dialog && (dialog.kind === 'summary' || dialog.kind === 'node') && <PromptEditorDialog
       replyAssist={reply}
       key={dialog.kind === 'node' ? dialog.node.id : dialog.kind}
-      title={dialog.kind === 'summary' ? t('summaryPrompt') : dialog.isNew ? t('addCustomNode') : dialog.node.name}
+      title={dialog.kind === 'summary' ? t('summaryPrompt') : dialog.isNew ? t('addCustomNode') : nodeName(dialog.node)}
       metadata={dialog.kind === 'node' && dialog.node.kind !== 'system'}
       nodeId={dialog.kind === 'node' ? dialog.node.id : undefined}
       initialValue={dialog.kind === 'node' ? dialog.node : {name: '', role: 'system', prompt: preset.summaryPrompt}}

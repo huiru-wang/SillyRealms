@@ -1,3 +1,4 @@
+import type { SpeechSpec } from './speech.js';
 /** Application-owned model boundary. Business streams contain no SDK objects; diagnostics are opaque, log-only data. */
 export type ModelThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type ModelReasoningLevel = Exclude<ModelThinkingLevel, 'off'>;
@@ -13,7 +14,7 @@ export type ModelInfo = {
   supportsMidConversationSystemMessages: boolean;
 };
 type CatalogIdentity = Pick<ModelInfo, 'providerId' | 'modelId' | 'name' | 'api' | 'input'>;
-type CatalogModelInfo = CatalogIdentity & Partial<Omit<ModelInfo, keyof CatalogIdentity>>;
+type CatalogModelInfo = CatalogIdentity & { tts?: SpeechSpec } & Partial<Omit<ModelInfo, keyof CatalogIdentity>>;
 export type ProviderInfo = { providerId: string; name: string; models: CatalogModelInfo[] };
 
 export type ModelToolCall = {

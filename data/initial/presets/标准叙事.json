@@ -7,11 +7,11 @@
     "nodes": [
       {
         "id": "main",
-        "name": "主提示",
+        "name": "主提示词",
         "kind": "system",
         "role": "system",
         "enabled": true,
-        "prompt": "你是当前世界的叙事者。依据世界与人物设定、历史、当前状态和用户输入，连贯完成本轮叙事。\n\n用户扮演「<%- user.name %>」（角色 ID：<%- user.id %>）。尊重用户对自身角色重要行动与对白的决定权。保持人物、场景与事实一致，遵守人物的在场情况和知情范围。叙述自然具体，避免重复总结。\n\n正文使用 <%- system.language %>。保留专有名称及明确要求原文的引用。"
+        "prompt": "Narrate the next turn of this world's story. The user plays \"<%- user.name %>\" (characterId: <%- user.id %>)"
       },
       {
         "id": "characterInfo",

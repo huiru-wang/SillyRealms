@@ -25,7 +25,7 @@ export async function prepareReplyAssistContext(deps: ReplyAssistSources, input:
   const preset = deps.presets.require(input.presetId, 'reply_assist');
   if (preset.type !== 'reply_assist') throw new AppError('PRESET_TYPE_MISMATCH');
   if (!preset.apiModelConfigId) throw new AppError('REPLY_ASSIST_MODEL_NOT_CONFIGURED');
-  const binding = deps.models.require(preset.apiModelConfigId);
+  const binding = deps.models.require(preset.apiModelConfigId, 'text-generation');
   const model = deps.modelClient.resolve(binding.providerId, binding.modelId);
   const { inputBudget, maxTokens } = contextBudget(preset.config, model);
   const world = deps.worlds.require(session.worldId);
