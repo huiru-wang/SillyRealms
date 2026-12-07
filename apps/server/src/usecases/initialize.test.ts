@@ -184,11 +184,7 @@ describe('application initialization', () => {
     const read = vi.spyOn(entry, 'readBytes');
     await init();
     const world = services.worlds.require('sr-world-xiaofanguan');
-    const lian = services.worlds.require('sr-world-lian');
-    expect(lian).toMatchObject({
-      id: 'sr-world-lian', stageComponent: 'JianghuStage',
-    });
-    expect((await services.worlds.getComponents(lian.id)).errors).toEqual({});
+    expect(services.worlds.list().map(item => item.id).sort()).toEqual(['sr-world-driving-lesson', 'sr-world-xiaofanguan']);
     expect(world).toMatchObject({
       name: '小饭馆', tags: ['古风日常', '市井', '美食'], state: {}, cover: 'sr-asset://assets/cover.png',
       defaultPresetId: 'sr-default-preset', defaultApiModelConfigId: null,
@@ -217,7 +213,6 @@ describe('application initialization', () => {
     await reopened();
     expect(readOnRestart).not.toHaveBeenCalled();
     expect(services.worlds.require(world.id)).toEqual(edited);
-    expect(services.worlds.require(lian.id)).toEqual(lian);
     expect(existsSync(join(dataRoot,'components'))).toBe(false);
     expect(readFileSync(cover, 'utf8')).toBe('user asset');
 
