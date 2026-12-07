@@ -112,6 +112,15 @@ declare function synthesize(modelConfigId: string, input: TtsInput, option?: Tts
 
 MiniMax 适配器分别映射 `stream: false/true`。流式解析按协议事件边界读取音频，处理传输分包、无音频控制事件、终止事件和可能的汇总音频，确保每段音频只交付一次。统一出口给出编码音频字节，控制 JSON 和 hex 解码都在适配器内。调用者取消或提前结束迭代时释放上游连接；在原生流结束前出现错误时向迭代器抛错，缓冲路径也不把残缺音频作为成功结果。两种路径均限制总输出，整个消费期间响应取消。详情页“检测连接”默认验证同步路径，一次点击只发一个请求。两种原生模式独立验收。[MiniMax 同步及流式语音 API](https://platform.minimax.cn/docs/api-reference/speech-t2a-http)
 
+### 从 ST-iPhonie 采用的适配经验
+
+公开名称为 `capabilities.tts.synthesize(modelConfigId, input, option?)`。以下依据 ST-iPhonie v1.0.58 源码，作为 SR 适配器及契约测试的设计依据。
+
+1. **同型号的协议路径影响可用参数。** ST-iPhonie 的 Fish 原生、兼容和中转路径对参考音频的支持有差异。SR 的规格由连接的实际协议和精确型号共同决定。一个适配器可以登记多个型号、共享协议描述，再声明有限差异。能力层通过装配拿到匹配的适配器。[请求构造](https://github.com/hey8v0/ST-iPhonie/blob/395353f35d7364948615f5a9f27639f9170febaf/core/providers.js#L42-L83)
+2. **省略字段本身有语义。** 该项目记录了某些 ElevenLabs 型号连默认 false 字段都可能拒绝。SR 将“缺省值的界面提示”和“应写入供应商请求的默认值”分别定义。详情、校验和请求映射依据同一份型号规格；用纯函数构造请求，测试直接断言字段的位置、显式零值和应省略的键。用户显式提交不兼容参数时在请求前返回字段错误。[字段过滤与请求构造](https://github.com/hey8v0/ST-iPhonie/blob/395353f35d7364948615f5a9f27639f9170febaf/core/parameters.js#L158-L177)
+3. **声音选择允许多种表示。** MiniMax 混音、Fish 参考音频、MiMo 自然语言声音描述验证了单一 ID 的适用边界。普通单音色使用 option.voiceId；其他方式经适配器版本化扩展传入。引用音频使用授权的资产 ID，在 Server 解析为对应服务的输入。单音色与混音等条件校验归适配器。[音色模式映射](https://github.com/hey8v0/ST-iPhonie/blob/395353f35d7364948615f5a9f27639f9170febaf/core/parameters.js#L163-L175)
+4. **响应解码和音频交付分别验收。** 该项目将 hex、URL、PCM 等归一化后交给播放器；MiniMax 的 SSE 路径先读完响应再组装 Blob。SR 的流式适配器须在网络响应结束前产出首个有效音频块，严格处理终态、重复的完整音频以及中断。同步路径可复用同一解码逻辑。[响应解码](https://github.com/hey8v0/ST-iPhonie/blob/395353f35d7364948615f5a9f27639f9170febaf/core/providers.js#L85-L102)
+
 ## 后续变更文件目录
 
 ```text

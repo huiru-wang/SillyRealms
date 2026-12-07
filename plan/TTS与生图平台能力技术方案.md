@@ -11,7 +11,7 @@
 | 能力配置与预设 | 平台维护可复用的音色配置、图像预设、默认选择和用户授权 | 同一音色用于试听与朗读，同一画风用于不同世界 |
 | 作品与插件 | 决定何时调用、使用哪个人物或场景、如何展示，保存扩展自己的业务配置 | 官方角色配音插件管理角色映射，世界卡按钮插画，第三方插件自动给场景配图 |
 
-能力模块按操作组织。独立工具、世界卡和插件对同一操作使用同一份用例。首批的 `speech.synthesize` 和 `image.generate` 共用媒体任务和资产生命周期，各自定义输入、准备过程和结果。新增服务商在 `infrastructure/model/adapters/` 实现协议，新增用例在 `capabilities/` 下实现编排。业务数据仍由所属 Service 持久化。
+能力模块按操作组织。独立工具、世界卡和插件对同一操作使用同一份用例。公开入口为 `capabilities.tts.synthesize` 和 `capabilities.image.generate`。需要后台运行时，两种能力共用任务和资产生命周期，各自定义输入、准备过程和结果。新增服务商在 `infrastructure/model/adapters/` 实现协议，新增用例在 `capabilities/` 下实现编排。业务数据仍由所属 Service 持久化。
 
 | 用例目录 | 负责的业务 | 外部调用方式 |
 | --- | --- | --- |
@@ -19,7 +19,7 @@
 | `capabilities/image-generation/` | 解析生图预设、整理提示词、冻结参考图，执行生成 | 用户、世界卡、插件均可准备或生成图像 |
 | `capabilities/model-invocation/`（后续） | 运行插件自己发起的模型请求，返回该调用的结果和用量 | 宿主从已绑定插件身份的入口转交显式输入和获授权的模型连接 |
 
-`capabilities/index.ts` 显式导出已实现能力的工厂和公开类型，由 `src/usecases.ts` 注入依赖。路由、插件 RPC 和已有业务通过装配后的类型化接口调用。媒体任务的调度、恢复与取消由同目录的 `media-jobs.ts` 编排，TTS 与生图共用。模型配置 CRUD 仍归 `usecases/models/`，插件安装和启停仍归 `usecases/plugins/`。叙事与帮答各自持有已有的上下文、写锁及结算流程。
+`capabilities/index.ts` 显式导出已实现能力的工厂和公开类型，由 `src/usecases.ts` 注入依赖。路由、插件 RPC 和已有业务通过装配后的类型化接口调用。媒体任务的调度、恢复与取消由同目录的 `jobs.ts` 编排，TTS 与生图共用。模型配置 CRUD 仍归 `usecases/models/`，插件安装和启停仍归 `usecases/plugins/`。叙事与帮答各自持有已有的上下文、写锁及结算流程。
 
 ```mermaid
 flowchart TD
@@ -54,24 +54,23 @@ flowchart TD
 | 入口 | 提供什么 | 身份和范围 |
 | --- | --- | --- |
 | 独立工具、管理端 HTTP | 输入一段文字试听，或输入提示词、上传参考图出图；查看历史、取消、播放、下载、删除 | 沿用可信管理入口的工作区访问策略，允许没有世界、会话和 Run 的任务 |
-| 世界卡与插件舞台 UI | `useSRMedia()` 提供能力查询、提交、读取、取消和打开结果，Host 转发 | Host 固定当前会话和世界；同一舞台文档共享会话授权。来源标签仅用于展示 |
-| 已启用的服务端插件 | 拟增 `api.media.submit/get`。已结算的输出 Hook 可入队并立刻取得任务 ID | Worker RPC 固定插件、会话和执行。按插件授权自动调用及额度。安装 Hook 维持 KV 范围 |
+| 世界卡与插件舞台 UI | `useSRCapabilities()` 提供当前作用域可用的 tts 和 image 接口，Host 转发 | Host 固定当前会话和世界；同一舞台文档共享会话授权。来源标签仅用于展示 |
+| 已启用的服务端插件 | 通过 `api.capabilities` 访问已授权能力。已结算的输出 Hook 可向对应能力的任务入口提交并取得任务 ID | Worker RPC 固定插件、会话和执行。按插件授权自动调用及额度。安装 Hook 维持 KV 范围 |
 | 插件设置 | 插件管理自己的映射。由可信 Host 提供音色选择和试听对话框，回传选中引用 | 设置桥绑定当前插件，平台处理跨世界选择、凭据和试听授权 |
 
-建议提供 `GET /api/v1/media/capabilities` 与 `/api/v1/media/jobs` 的创建、列表、详情和取消操作，`/api/v1/media/assets/:id` 读取、下载和删除授权范围内的文件。会话使用 `/api/v1/sessions/:id/media/…` 门面，复用现有 session access 检查，下沉到相同用例。工作区接口供管理面或拥有相同可信身份的调用方使用。独立调用不要求创建占位会话。用户通过管理面上传引用图，流式限制大小并取得有归属的资产 ID。
+建议以 `GET /api/v1/capabilities` 查询可用能力，同步或流式合成使用 `POST /api/v1/capabilities/tts/synthesize`，生图使用 `POST /api/v1/capabilities/image/generate`。后台任务由对应能力下的 `jobs` 受理、查询和取消，文件通过授权资产端点读取。会话路由以 `/api/v1/sessions/:id/capabilities/` 为前缀，复用现有访问检查并调用同一用例。模型连接检测继续使用现有管理接口。
 
-示意为拟议 SDK。受理返回持久任务 ID；组件通过状态查询取得结果句柄，刷新后仍可恢复。
+下例直接消费语音合成结果。需要排队、持久化和刷新恢复的调用另走后台任务入口，入队后返回 jobId。
 
 ```ts
-await media.submit({
-  operation: 'speech.synthesize', requestId,
-  input: { text: '掌柜的，来一碗面。', voiceProfileId }
-})
+const capabilities = useSRCapabilities()
 
-await media.submit({
-  operation: 'image.generate', requestId,
-  input: { presetId, instruction: '雨夜的店门口，保留掌柜的服饰',
-    subjects: [{ characterId, references: [{ kind: 'worldResource', itemId }] }] }
+const speech = await capabilities.tts.synthesize(modelConfigId, '掌柜的，来一碗面。', {
+  mode: 'stream', voiceId
+})
+const picture = await capabilities.image.generate({
+  presetId, instruction: '雨夜的店门口，保留掌柜的服饰',
+  subjects: [{ characterId, references: [{ kind: 'worldResource', itemId }] }]
 })
 ```
 
@@ -98,7 +97,7 @@ await media.submit({
 
 把预览分成两步。直接模式的准备无需模型费用。辅助模式由用户或授权插件发起 `prepare`，生成有到期时间、访问范围和修订号的 `preparationId`；确认时提交固定版本。一次提交也可以串行完成两个阶段。自动整理失败时保留用户输入，可改用直接模式。无会话使用说明文字、手选主体和上传图片即可。依赖目标消息的预设应明确告知所缺输入。
 
-参考图使用类型化来源，例如 `worldResource(itemId)`、`characterAvatar(characterId)` 和 `mediaAsset(assetId)`。单个主体可带多张参考，每张可标记人物、画风或构图，跨主体保持配对。有意使用立绘插件结果时，插件从它拥有且与目标执行匹配的记录中选出素材，显式传给平台。若资源无角色关联，由用户或插件声明关联；不要按名字猜。服务端确保素材属于授权范围，将实际字节和摘要固定在准备快照中，处理数量、类型、尺寸和过期。对可解析的外部资源使用受限获取策略或让用户导入副本；调用者不能借资源引用让 Server 任意取址或转发凭据。
+参考图使用类型化来源，例如 `worldResource(itemId)`、`characterAvatar(characterId)` 和 `asset(assetId)`。单个主体可带多张参考，每张可标记人物、画风或构图，跨主体保持配对。有意使用立绘插件结果时，插件从它拥有且与目标执行匹配的记录中选出素材，显式传给平台。若资源无角色关联，由用户或插件声明关联；不要按名字猜。服务端确保素材属于授权范围，将实际字节和摘要固定在准备快照中，处理数量、类型、尺寸和过期。对可解析的外部资源使用受限获取策略或让用户导入副本；调用者不能借资源引用让 Server 任意取址或转发凭据。
 
 适配器逐型号声明负向提示词、参考图种类和数量、尺寸/比例、种子等能力；步数、CFG 等专属参数使用有版本的限定字段。严格校验字段、范围和组合。缺失必需能力时在收费前指出具体冲突；预设可将某些输入明确设为可选，并在预览列出省略项。例如 Imagen 不同型号对负向提示词支持不同，因此编辑器可保留用户模板，应用时按已选型号检查。[Google Cloud 的负向提示词支持说明](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/image/omit-content-using-a-negative-prompt?hl=en)
 
@@ -112,7 +111,7 @@ await media.submit({
 | 会话附着关系 | 媒体任务可附在一条已提交的消息上，记录 sessionId、runId、messageId 及适用的 executionId。插件 Run 数据可保存任务引用。附件显示与媒体结果分别持久化 |
 
 1. **受理与费用。** 在一个事务中预留配额、插入任务。幂等键由可信来源、作用域和 requestId 构成；重复提交相同输入返回原任务，键相同而输入不同返回冲突。服务商提交前持久记录阶段。对网络超时但服务商可能已受理的请求标记结果待核对；仅在服务商支持按任务 ID 查询或幂等恢复时自动对账。用户手动重画使用新请求键。合成字符数、图像张数、整理用 token、耗时分别记账，不能取得的用量为 null。首版控制调用次数、字符数、图片数和并发即可。
-2. **调度与恢复。** 单机部署用 SQLite 队列和一个应用级调度器，原子认领任务，按连接限制并发，排队、运行、成功、失败、取消、结果未知可查询。普通提交返回 202。停止、应用关闭和插件停用都可撤销尚未发出的请求；已送出的调用按适配器能力中止，保留可能计费的记录。启动时恢复排队任务，对不明的运行中阶段做核对。音频和图像生成独立于叙事写锁，后台调用失败只影响媒体任务。
+2. **调度与恢复。** 单机部署用 SQLite 队列和一个应用级调度器，原子认领任务，按连接限制并发，排队、运行、成功、失败、取消、结果未知可查询。后台任务提交返回 202。停止、应用关闭和插件停用都可撤销尚未发出的请求；已送出的调用按适配器能力中止，保留可能计费的记录。启动时恢复排队任务，对不明的运行中阶段做核对。音频和图像生成独立于叙事写锁，后台调用失败只影响媒体任务。
 3. **历史一致性。** 创建时冻结提供商/型号、预设修订、最终文本、参数、参考图与目标执行。队列期间凭据可安全轮换，连接变更成其他型号、用户撤权或源世界失去访问权时停止派发。提交结果时再次验证目标归属；重生成会沿用 runId，应撤下旧执行附件，并阻止迟到结果附到新执行。旧资产依保留策略留作历史或清理。世界升级后相同资源 ID 可对应不同字节，重画可选择复用历史准备结果或重新准备。
 4. **访问与保留。** 管理页查看有权访问的历史。会话范围的查询、事件、播放、下载、取消和删除沿用相同访问检查。资产 ID 本身不授予访问权。通过 Host 授权的临时读取句柄或 Blob 提供 iframe 播放和显示，支持大文件分段读取及句柄撤销。SSE 只投递对应范围的 jobId、状态及修订号，断线按 ID 查询。工作区独立任务首版用轮询。取消、删除和回收分开；试听临时文件按期限回收，用户保存的文件和被引用附件保留，删除世界或会话时清理其专有引用与无主文件。只有用户明确另存后才进入可复用素材或世界包。
 5. **调用权限。** 用户在可信管理面配置按能力的手动或自动授权，列出将发给哪个服务商的文字或图片、可用连接以及上限。会话舞台的调用以作品/会话为主体，默认由 Host 确认或经用户预授权。组件提交的 pluginId、来源字符串或 iframe 内点击标志都不足以获得后台插件额度。后台 RPC 用宿主已绑定的包身份检查所声明能力、用户授予范围、启用状态和预算；旧 manifest 缺省无媒体授权。后台自动生成安排在结算后的输出 Hook，先入队后返回。现有 Hook 为进程内尽力投递；需要补生成时可由用户操作重新受理相同请求键。
@@ -150,13 +149,13 @@ apps/server/
     ├── modules/{presets,settings,sessions,plugins}/ [修改] 预设类型、默认选项、执行锚点、能力声明与授权
     ├── usecases/capabilities/                      [新增] 可独立调用的能力
     │   ├── index.ts                                [新增] 公开工厂与类型
-    │   ├── media-jobs.ts                           [新增] 两种媒体能力共用的任务生命周期
+    │   ├── jobs.ts                                [新增] 两种媒体能力共用的任务生命周期
     │   ├── tts/                                    [新增] 音色解析与合成
     │   ├── image-generation/                       [新增] 提示词准备、参考图与生成
     │   └── model-invocation/                       [后续新增] 插件独立模型请求与结果
     ├── usecases/{models,plugins,narrative,worlds}/  [修改] 分派检测、接入 Hook、撤下失效附件与回收
     ├── usecases/delete-preset.ts                   [修改] 处理新增预设引用
-    ├── routes/{media,models,presets,sessions}.ts    [增改] 工作区和会话接口、管理和删除协调
+    ├── routes/{capabilities,models,presets,sessions}.ts    [增改] 工作区和会话接口、管理和删除协调
     └── app.ts、server.ts、services.ts、usecases.ts  [修改] 装配、恢复、停止调度器
 packages/
 ├── sr-sdk/src/{stage-contract.ts,stage/}            [修改] 会话 SDK 和可撤销的资产读取
