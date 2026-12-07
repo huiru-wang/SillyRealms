@@ -11,16 +11,16 @@ import { bindTransaction } from '../infrastructure/database/transaction.js';
 import type { SessionAccessCheck } from '../http/session-access.js';
 import { EventHub } from '../infrastructure/events/event-hub.js';
 import { createWorldUpdates } from '../usecases/world-updates/index.js';
-import { createDeleteWorld } from '../usecases/delete-world.js';
+import { createDeleteWorld } from '../usecases/worlds/delete-world.js';
 import type { Page } from '../http/pagination.js';
 import { errorHandler, type SuccessResponse } from '../http/response.js';
 import { createServices } from '../services.js';
 import { narrativePreset } from '../testing/fixtures.js';
 import { createWorldRoutes } from './worlds.js';
 import { createSessionUsecase } from '../usecases/create-session.js';
-import { createImportWorld } from '../usecases/import-world.js';
-import { createManualWorldImport, type WorldImportConfirmation } from '../usecases/manual-world-import.js';
-import { createExportWorld } from '../usecases/export-world.js';
+import { createImportWorld } from '../usecases/worlds/import-world.js';
+import { createManualWorldImport, type WorldImportConfirmation } from '../usecases/worlds/manual-world-import.js';
+import { createExportWorld } from '../usecases/worlds/export-world.js';
 import { unzipBytes, worldCardFixture, zipBytes } from '../modules/worlds/test-fixtures.js';
 
 vi.mock('../modules/worlds/service.js', async importOriginal => {

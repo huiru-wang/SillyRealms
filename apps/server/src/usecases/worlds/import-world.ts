@@ -1,6 +1,6 @@
-import { AppError } from '../errors.js';
-import type { SettingsReader } from '../modules/settings/service.js';
-import type { PreparedWorldImport, World, WorldImportInput, WorldService } from '../modules/worlds/service.js';
+import { AppError } from '../../errors.js';
+import type { SettingsReader } from '../../modules/settings/service.js';
+import type { PreparedWorldImport, World, WorldImportInput, WorldService } from '../../modules/worlds/service.js';
 
 export type ImportWorld = (input: WorldImportInput, targetId?: string) => Promise<World>;
 type ImportWorldServices = {

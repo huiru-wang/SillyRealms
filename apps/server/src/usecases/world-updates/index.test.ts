@@ -13,8 +13,8 @@ import { createServices } from '../../services.js';
 import { narrativePreset } from '../../testing/fixtures.js';
 import { worldCardFixture } from '../../modules/worlds/test-fixtures.js';
 import type { World, WorldImportInput } from '../../modules/worlds/service.js';
-import { createImportWorld } from '../import-world.js';
-import { createDeleteWorld } from '../delete-world.js';
+import { createImportWorld } from '../worlds/import-world.js';
+import { createDeleteWorld } from '../worlds/delete-world.js';
 import { createWorldUpdates, type WorldUpdates, type WorldReleaseRecord } from './index.js';
 
 const sourceId = '49e876ea-152b-4d13-a75d-6d342211a127';

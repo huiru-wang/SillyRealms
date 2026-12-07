@@ -1,7 +1,7 @@
-import { AppError } from '../errors.js';
-import type { TransactionRunner } from '../infrastructure/database/transaction.js';
-import type { SessionService } from '../modules/sessions/service.js';
-import type { WorldService } from '../modules/worlds/service.js';
+import { AppError } from '../../errors.js';
+import type { TransactionRunner } from '../../infrastructure/database/transaction.js';
+import type { SessionService } from '../../modules/sessions/service.js';
+import type { WorldService } from '../../modules/worlds/service.js';
 
 export type DeleteWorldOptions = {
   deleteSessions?: boolean;

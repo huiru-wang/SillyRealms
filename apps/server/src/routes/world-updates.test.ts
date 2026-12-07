@@ -12,11 +12,11 @@ import { errorHandler, type SuccessResponse } from '../http/response.js';
 import type { World, WorldImportInput } from '../modules/worlds/service.js';
 import { worldCardFixture, zipBytes } from '../modules/worlds/test-fixtures.js';
 import { createServices } from '../services.js';
-import { createExportWorld } from '../usecases/export-world.js';
-import { createDeleteWorld } from '../usecases/delete-world.js';
+import { createExportWorld } from '../usecases/worlds/export-world.js';
+import { createDeleteWorld } from '../usecases/worlds/delete-world.js';
 import { bindTransaction } from '../infrastructure/database/transaction.js';
-import { createManualWorldImport } from '../usecases/manual-world-import.js';
-import { createImportWorld } from '../usecases/import-world.js';
+import { createManualWorldImport } from '../usecases/worlds/manual-world-import.js';
+import { createImportWorld } from '../usecases/worlds/import-world.js';
 import {
   createWorldUpdates, type WorldUpdates, type WorldReleaseRecord, type WorldVersions,
 } from '../usecases/world-updates/index.js';

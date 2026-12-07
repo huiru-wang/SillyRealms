@@ -4,8 +4,8 @@ import { offsetPage, readOffsetPagination } from '../http/pagination.js';
 import { readJson, success } from '../http/response.js';
 import type { CredentialService } from '../modules/credentials/service.js';
 import type { ModelConfig, ModelService } from '../modules/models/service.js';
-import type { TestModel } from '../usecases/test-model.js';
-import type { CreateModelConfig, ModelConfigUsecases, UpdateModelConfig } from '../usecases/model-config.js';
+import type { TestModel } from '../usecases/models/test-model.js';
+import type { CreateModelConfig, ModelConfigUsecases, UpdateModelConfig } from '../usecases/models/model-config.js';
 
 export function createModelRoutes(
   models: ModelService, credentials: CredentialService, usecases: ModelConfigUsecases,

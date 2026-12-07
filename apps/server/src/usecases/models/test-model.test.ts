@@ -1,11 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AppError } from '../errors.js';
-import { openDatabase } from '../infrastructure/database/connection.js';
-import type { ModelClient, ModelEvent, ModelInfo, ModelSnapshot, ModelUsage } from '../infrastructure/model/client.js';
-import { CredentialService } from '../modules/credentials/service.js';
-import { ModelService } from '../modules/models/service.js';
-import { memoryCredentials } from '../testing/credentials.js';
+import { AppError } from '../../errors.js';
+import { openDatabase } from '../../infrastructure/database/connection.js';
+import type { ModelClient, ModelEvent, ModelInfo, ModelSnapshot, ModelUsage } from '../../infrastructure/model/client.js';
+import { CredentialService } from '../../modules/credentials/service.js';
+import { ModelService } from '../../modules/models/service.js';
+import { memoryCredentials } from '../../testing/credentials.js';
 import { createTestModel } from './test-model.js';
 
 let db: DatabaseSync;

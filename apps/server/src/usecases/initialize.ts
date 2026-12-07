@@ -4,7 +4,7 @@ import { resourceError, type InitialWorld } from '../infrastructure/initial-data
 import type { PresetService } from '../modules/presets/service.js';
 import type { SettingsService } from '../modules/settings/service.js';
 import type { WorldService } from '../modules/worlds/service.js';
-import type { createInstallInitialWorld } from './import-world.js';
+import type { createInstallInitialWorld } from './worlds/import-world.js';
 
 type Dependencies = {
   presets: Pick<PresetService, 'ensureBuiltins' | 'defaultReplyAssistId'>;

@@ -13,7 +13,7 @@ import { createServices, type Services } from '../services.js';
 import { memoryCredentials } from '../testing/credentials.js';
 import { promptNode, narrativePreset, worldPublication } from '../testing/fixtures.js';
 import { unzipBytes, worldCardFixture, zipBytes } from '../modules/worlds/test-fixtures.js';
-import { createImportWorld, createInstallInitialWorld } from './import-world.js';
+import { createImportWorld, createInstallInitialWorld } from './worlds/import-world.js';
 import { createInitialize } from './initialize.js';
 
 describe('application initialization', () => {

@@ -1,4 +1,4 @@
-import type { WorldDownload, WorldService } from '../modules/worlds/service.js';
+import type { WorldDownload, WorldService } from '../../modules/worlds/service.js';
 
 export type ExportWorld = (worldId: string, signal?: AbortSignal) => Promise<WorldDownload>;
 

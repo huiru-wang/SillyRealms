@@ -6,12 +6,12 @@ import { decodeCursor, encodeCursor } from '../http/pagination.js';
 import { numberQuery, readJson, success } from '../http/response.js';
 import { readMultipart } from '../http/multipart.js';
 import { requireSessionAccess, type SessionAccessCheck } from '../http/session-access.js';
-import type { DeleteWorld } from '../usecases/delete-world.js';
+import type { DeleteWorld } from '../usecases/worlds/delete-world.js';
 import type { SessionService } from '../modules/sessions/service.js';
 import { worldImportLimits, type World, type WorldDownload, type WorldContentDownload, type WorldManagementPatch, type WorldService } from '../modules/worlds/service.js';
-import { WorldImportConfirmation, type ManualWorldImport } from '../usecases/manual-world-import.js';
+import { WorldImportConfirmation, type ManualWorldImport } from '../usecases/worlds/manual-world-import.js';
 import { z } from 'zod';
-import type { ExportWorld } from '../usecases/export-world.js';
+import type { ExportWorld } from '../usecases/worlds/export-world.js';
 import type { RuntimeCache } from '../infrastructure/cache/index.js';
 import type { ApplyWorldVersionInput, WorldUpdates } from '../usecases/world-updates/index.js';
 

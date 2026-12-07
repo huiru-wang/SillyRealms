@@ -31,7 +31,7 @@ Server 在现有会话上提供按预设整理上下文、可选一次摘要调�
 | `src/modules/sessions/` | entries、线性历史、计量、激活记录与轮次结算 |
 | `src/modules/state/` | 状态读取、继承、字段候选及受限 when 求值 |
 | `src/usecases/state.ts` | 按目标查询有效字段，经属主 Service 逐项更新并发布已提交的有效变化 |
-| `src/usecases/test-model.ts` | 已保存模型配置的一次短文本连通性检测 |
+| `src/usecases/models/test-model.ts` | 已保存模型配置的一次短文本连通性检测 |
 
 业务模块只通过 `service.ts` 提供能力；叙事用例不读取 Repository、存储行或 SQL，不接收数据库连接；装配注入同步 TransactionRunner，事务分别覆盖受理、上下文发布和最终结算，不包含模型/网络等待。用例、路由和编译器依赖自有 ModelClient/ModelInfo/ModelMessage，不接触 SDK Model、StopReason 或具体 PiClient；只在装配入口选择 PiClient 实现。pi 不依赖业务模块、会话、entry、EventHub 或 HTTP。装配方为叙事与 SSE 注入同一个 EventHub。context 生产代码不依赖 narrative、其他 usecase 或事件传输，只通过进度通知交由外层映射 run 事件；外部代码和类型只能从 context/index.ts 导入。
 

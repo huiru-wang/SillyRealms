@@ -1,7 +1,7 @@
-import { AppError, type ErrorCode } from '../errors.js';
-import type { ModelClient, ModelEvent, ModelMessage, ModelStopReason, ModelUsage } from '../infrastructure/model/client.js';
-import type { CredentialService } from '../modules/credentials/service.js';
-import type { ModelService } from '../modules/models/service.js';
+import { AppError, type ErrorCode } from '../../errors.js';
+import type { ModelClient, ModelEvent, ModelMessage, ModelStopReason, ModelUsage } from '../../infrastructure/model/client.js';
+import type { CredentialService } from '../../modules/credentials/service.js';
+import type { ModelService } from '../../modules/models/service.js';
 
 const TEST_TIMEOUT_MS = 30_000;
 const TEST_MAX_TOKENS = 64;
