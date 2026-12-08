@@ -65,9 +65,9 @@ SDK 声明位于 `@sillyrealms/plugin-sdk`。叙事 Hook 从 handle 的第三个
 
 角色立绘插件 `sillyrealms/character-sprite` 使用 `composer.button` 注册显示开关，通过 `floating` 展示立绘。Hook 从本轮标准角色和资源节点取得可用立绘，在 `<sr_ext_character_sprite>` 块内读取一个 JSON 字符串数组。每个字符串都是资源目录中的完整立绘 ID，例如 `keeper:cooking`。按数组顺序为每个角色保留首个已登记的立绘，同样支持旧卡已登记的连字符 ID。自定义预设须保留这两个节点的相应输出格式。开关用主题主色表示显示，用中性底色表示隐藏。舞台浮层默认位于输入框上方；按住立绘可用鼠标在舞台内拖动，触屏上单指在立绘上左滑切换下一位、右滑切换上一位，首尾循环；双指缩放。触屏默认隐藏两侧切换按钮。同一次舞台中，切换角色和隐藏后重新显示沿用拖动位置。插件标识变更后，旧插件的 Run 记录归原插件所有。
 
-管理页「插件」列出已安装插件、Hook、启用状态和加载错误。包的 `ui.setting` 从 `ui/setting/` 加载，组件通过 `usePluginKV(key,defaultValue)` 读写自己的 KV。v2 使用根级 `components: [{id,path}]` 声明公开 TSX，`ui.stage_extensions: [{id,slot,component}]` 独立贡献舞台 UI。设置文件名继续相对于 `ui/setting/`。v1 的 `ui.components` 从 `ui/components/` 导出供世界卡使用的组件。将 ActionList.tsx 列入清单后可从 `sillyrealms/action-suggestions/ActionList` 导入。未导出的私有依赖只供本包组件相对导入。任何世界的舞台 TSX 都可直接导入已启用插件公开的组件。世界导入和会话准入独立于插件安装状态。插件缺失或停用时，舞台在实际加载引用该导出的模块时报告缺失组件路径。
+管理页「插件」列出已安装插件、Hook、启用状态和加载错误。包的 `ui.setting` 从 `ui/setting/` 加载，组件通过 `useSRPlugin().kv.use(key, defaultValue)` 订阅并读写自己的 KV。v2 使用根级 `components: [{id,path}]` 声明公开 TSX，`ui.stage_extensions: [{id,slot,component}]` 独立贡献舞台 UI。设置文件名继续相对于 `ui/setting/`。v1 的 `ui.components` 从 `ui/components/` 导出供世界卡使用的组件。将 ActionList.tsx 列入清单后可从 `sillyrealms/action-suggestions/ActionList` 导入。未导出的私有依赖只供本包组件相对导入。任何世界的舞台 TSX 都可直接导入已启用插件公开的组件。世界导入和会话准入独立于插件安装状态。插件缺失或停用时，舞台在实际加载引用该导出的模块时报告缺失组件路径。
 
-插件详情的简介来自清单的 description，配置内容来自 ui.setting。设置文档在初始化时接收当前界面外观，通过同一个已绑定的 MessagePort 接收后续外观更新，并校验语义颜色和组件样式。平台在信息区展示清单简介，设置组件自行绘制整个 iframe 内的内容。插件作者可以使用自己的 CSS，也可以在原生元素上使用 SR 主题变量与公共控件类，例如 `.sr-input`、`.sr-button`。设置入口及其包内依赖可导入 React、JSX runtime 和提供 `usePluginKV` 的 SDK。平台管理组件、舞台组件和其他插件的组件均不在设置组件的导入范围内。切换主题时保留组件状态。
+插件详情的简介来自清单的 description，配置内容来自 ui.setting。设置文档在初始化时接收当前界面外观，通过同一个已绑定的 MessagePort 接收后续外观更新，并校验语义颜色和组件样式。平台在信息区展示清单简介，设置组件自行绘制整个 iframe 内的内容。插件作者可以使用自己的 CSS，也可以在原生元素上使用 SR 主题变量与公共控件类，例如 `.sr-input`、`.sr-button`。设置入口及其包内依赖可导入 React、JSX runtime 和提供 `useSRPlugin` 的 SDK。平台管理组件、舞台组件和其他插件的组件均不在设置组件的导入范围内。切换主题时保留组件状态。
 
 ## 存储与审计
 

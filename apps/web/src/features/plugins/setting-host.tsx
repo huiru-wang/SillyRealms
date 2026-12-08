@@ -69,6 +69,8 @@ export function PluginSetting({ plugin }: { plugin: PluginItem }) {
             let result;
             if (data.type === 'kv.get')
               result = await api(base + '/kv?' + new URLSearchParams({ key: data.key }), { signal });
+            else if (data.type === 'kv.list')
+              result = await api(base + '/kv?' + new URLSearchParams({pattern: data.key}), {signal});
             else if (data.type === 'kv.set')
               result = await api(base + '/kv', {
                 method: 'PUT',

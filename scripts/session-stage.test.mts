@@ -95,7 +95,7 @@ test(
         assert.equal(result.success, true, JSON.stringify(result));
         return result.data;
       }
-      const detail = await request('v1/worlds/'+worldId);
+      const detail = await request('v1/worlds/'+worldId+'/stage');
       assert.deepEqual(detail.item.stageExtensions.map(entry=>[entry.slot,entry.component]),
         [['header','InnHeader'],['sidebar','InnLedger']]);
       const catalog = await request('v1/plugins/stage-components');

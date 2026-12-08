@@ -73,20 +73,25 @@ export function createPluginRoutes(plugins: PluginService, usecases: PluginUseca
   routes.get(path + '/setting', (c) =>
     success(c, { items: plugins.setting(c.req.param('publisher') + '/' + c.req.param('name')) }),
   );
-  routes.get(path + '/kv', (c) =>
-    success(c, {
-      value: plugins.getValue(
-        c.req.param('publisher') + '/' + c.req.param('name'),
-        key.parse(c.req.query('key')),
-      ),
-    }),
-  );
-  routes.put(path + '/kv', async (c) => {
-    const body = z
-      .object({ key, value: z.json() })
-      .strict()
-      .parse(await readJson(c));
-    plugins.setValue(c.req.param('publisher') + '/' + c.req.param('name'), body.key, body.value);
+  async function checkKvAccess(id: string, sessionId: string | undefined, request: Request) {
+    if (sessionId === undefined) return; // The management settings surface is bound to its selected package.
+    await requireSessionAccess(access.sessions, identifier.parse(sessionId), request, access.canAccessSession, access.shutdownSignal);
+    request.signal.throwIfAborted();
+    plugins.requireStagePlugin(id);
+  }
+  routes.get(path + '/kv', async c => {
+    const id = c.req.param('publisher') + '/' + c.req.param('name');
+    await checkKvAccess(id, c.req.query('sessionId'), c.req.raw);
+    const pattern = c.req.query('pattern');
+    return success(c, pattern === undefined
+      ? {value: plugins.getValue(id, key.parse(c.req.query('key')))}
+      : plugins.listValues(id, key.parse(pattern)));
+  });
+  routes.put(path + '/kv', async c => {
+    const body = z.object({key, value: z.json()}).strict().parse(await readJson(c));
+    const id = c.req.param('publisher') + '/' + c.req.param('name');
+    await checkKvAccess(id, c.req.query('sessionId'), c.req.raw);
+    plugins.setValue(id, body.key, body.value);
     return success(c, {});
   });
   return routes;

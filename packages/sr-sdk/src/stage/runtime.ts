@@ -1,3 +1,4 @@
+import { createPluginKV } from './plugin-kv.ts';
 import {stageSpeech} from './speech.ts';
 import type {
   Accepted,
@@ -13,6 +14,7 @@ import type {
   SetDraftResult,
   StageEvent,
   Target,
+  Value,
   WireEvent,
   WorldView,
   Write,
@@ -75,9 +77,15 @@ export class SessionRuntime {
   };
   pluginView(pluginId: string): PluginView {
     return {
+      kv: createPluginKV({
+        get: async key => (await this.command<{value?: Value}>('plugin.kv.get', {pluginId, key})).value,
+        list: pattern => this.command('plugin.kv.list', {pluginId, pattern}),
+        set: (key, value) => this.command('plugin.kv.set', {pluginId, key, value}),
+      }),
       runData: {
-        getRecord: (runId, options) =>
-          this.command<PluginRunRecord | null>('plugin.runData.getRecord', { pluginId, runId }, options?.signal),
+        // Installed JS plugins may still pass a cancellation signal while switching Runs.
+        getRecord: (runId, legacyOptions?: ReadOptions) =>
+          this.command<PluginRunRecord | null>('plugin.runData.getRecord', { pluginId, runId }, legacyOptions?.signal),
       },
     };
   }

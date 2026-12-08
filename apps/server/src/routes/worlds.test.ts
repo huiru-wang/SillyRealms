@@ -43,6 +43,20 @@ let app: Hono;
 const base = '/api/v1/worlds';
 const content = () => ({ id: 'world-one', name: '雾港', specVersion: '0.5', publication: worldPublication(), characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
 
+it('projects the world view and rendering settings without transmitting the author card', async () => {
+  const world = services.worlds.create({...content(), characters:[{id:'traveler',name:'Traveler',user_selectable:true,prompt:'private'}],
+    stateDefinition:{run:[{id:'weather',type:'string',description:'private state',value:'sunny'}]}, components:[{id:'Stage',component:'private source'}],
+    resources:[{type:'sprite',items:[{id:'traveler:default',asset:'sr-asset://assets/default.png',prompt:'private'}]}],
+  });
+  const response = await app.request(base + '/' + world.id + '/stage');
+  expect(response.status).toBe(200);
+  const {data:{item}} = await response.json();
+  expect(item.info).toEqual({id:world.id,name:world.name,characters:[{id:'traveler',name:'Traveler'}],
+    stateRoots:{global:[],session:[],run:['weather']},resources:[{type:'sprite',items:[{id:'traveler:default',asset:'sr-asset://assets/default.png'}]}]});
+  expect(item.components).toEqual([{id:'Stage'}]);
+  for (const field of ['openings','lorebook','publication','stateDefinition','presentation']) expect(item).not.toHaveProperty(field);
+});
+
 beforeEach(async () => {
   db = openDatabase(':memory:');
   root = await mkdtemp(join(tmpdir(), 'sr-v2-world-routes-'));

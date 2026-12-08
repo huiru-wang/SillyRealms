@@ -362,8 +362,19 @@ it('reads an enabled component plugin’s Run data across worlds and enforces se
   }
   const query = (pluginId: string, sessionId: string, runId = sessionId+'-run') => routes.request('/'+pluginId+'/run-data/query',
     {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sessionId,runId})});
+  service.setValue(id, 'view/one', null);
+  service.setValue(id, 'view/two', false);
+  service.setValue(official, 'view/other', true);
+  const path = '/' + id + '/kv?pattern=view%2F*&sessionId=';
+  expect((await (await routes.request(path + 'allowed')).json()).data).toEqual({
+    items:[{key:'view/one',value:null},{key:'view/two',value:false}], nextCursor:null});
+  expect((await routes.request(path + 'denied')).status).toBe(404);
   service.enable(id,false);
   expect((await query(id,'allowed')).status).toBe(409);
+  const write = await routes.request('/'+id+'/kv?sessionId=allowed',{method:'PUT',
+    headers:{'content-type':'application/json'},body:JSON.stringify({key:'view/one',value:'denied'})});
+  expect(write.status).toBe(409);
+  expect(service.getValue(id,'view/one')).toBeNull();
   service.enable(id,true);
   expect((await (await query(id,'allowed')).json()).data).toBeNull();
   expect((await query(id,'other')).status).toBe(200);

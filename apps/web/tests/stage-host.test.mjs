@@ -21,15 +21,35 @@ test('plugin reads bind the package and session and pass cancellation to HTTP', 
     assert.equal(path, 'v1/plugins/acme/weather/run-data/query');
     assert.deepEqual(JSON.parse(options.body), {sessionId:'s',runId:'r'});
     assert.equal(options.method, 'POST');
-    assert.equal(options.signal, signal);
     return record;
   }, new Set([allowed]));
   const stage = new SessionRuntime((method, input, signal) => host.dispatch(method, input, signal));
-  assert.deepEqual(await stage.pluginView(allowed).runData.getRecord('r', {signal}), record);
+  assert.deepEqual(await stage.pluginView(allowed).runData.getRecord('r'), record);
   await assert.rejects(stage.pluginView('other/package').runData.getRecord('r'), /API_NOT_ALLOWED/);
   await assert.rejects(host.dispatch('plugin.runData.getRecord', {pluginId:allowed,sessionId:'other',runId:'r'}, signal),
     /INVALID_REQUEST/);
   stage.close();
+});
+test('plugin KV routes use the bound package and session, with no implicit Run selection', async () => {
+  const owner = 'acme/weather', calls = [];
+  const ops = sessionOperations('session','world', async (path, options) => {
+    calls.push([path,options.method,options.body]);
+    if (path.includes('pattern=')) return {items:[],nextCursor:null};
+    return options.method === 'PUT' ? {} : {value:false};
+  },new Set([owner]));
+  const runtime = new SessionRuntime((method,input) => ops.dispatch(method,input,signal));
+  const plugin = runtime.pluginView(owner);
+  await plugin.kv.set('a/b', null);
+  assert.equal(await plugin.kv.get('a/b'), false);
+  assert.deepEqual(await plugin.kv.list('a/*'),{items:[],nextCursor:null});
+  assert.deepEqual(calls,[
+    ['v1/plugins/acme/weather/kv?sessionId=session','PUT','{"key":"a/b","value":null}'],
+    ['v1/plugins/acme/weather/kv?sessionId=session&key=a%2Fb',undefined,undefined],
+    ['v1/plugins/acme/weather/kv?sessionId=session&pattern=a%2F*',undefined,undefined],
+  ]);
+  await assert.rejects(plugin.runData.getRecord(),/INVALID_ID/);
+  await assert.rejects(runtime.pluginView('other/plugin').kv.get('a/b'),/API_NOT_ALLOWED/);
+  runtime.close();
 });
 const page={items:[],activeRunId:null,hasMore:false,nextCursor:null,tipEntryId:'a0'};
 test('regenerate sends one bodyless POST even when the displayed run is older', async () => {

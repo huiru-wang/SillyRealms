@@ -112,6 +112,8 @@
 - Both presets require exactly one immutable `{"id":"context","kind":"context"}` marker. Host assembly emits the adopted summary (system) followed by chronological dialogue at its position, using stored story text. Author-added nodes use kind custom. Lorebook entries expose id, optional title and lazily rendered prompt in an ordered array after load selection. Account for all rendered occurrences in the request budget.
 - Server commits the assistant message, main request metrics, activation and run outcome together. Release the run lock before publishing activation, usage and terminal events.
 
+- Session creation reuses the open world detail. Stage entry and reconnect read the dedicated worlds/:id/stage projection, including the existing WorldView fields. Plugin UI uses package-bound useSRPlugin().kv and explicit runData.getRecord(runId). The session hook supplies latestRunId.
+
 - The session SDK owns SR.WorldStory, its scrolling, story.before / story.after and the centered jump control. Legacy package names resolve inside the frame. StageFrame owns header, sidebar, floating and the platform Composer. World and plugin composer.button extensions render above the editor. Authors use SR.ComposerButton with onClick and optional controlled pressed. Per-source useSRUIState coordinates UI. World 0.6 and plugin v2 declare ordered ui.stage_extensions.
 
 - Regeneration takes only the session. Under its write permit, replay the latest terminal generation run by page key, retaining the original prompt and pre-output summaries. Remove old outputs, subsequent summaries and their metrics, reset main usage, and reserve a fresh assistant ID atomically. The author opening is ineligible. Stop still binds to both run and assistant IDs.

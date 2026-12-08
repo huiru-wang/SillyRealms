@@ -279,8 +279,16 @@ export class PluginService {
   setting(id: string) {
     return this.registered.find((p) => p.manifest.id === id)?.setting ?? [];
   }
+  requireStagePlugin(id: string) {
+    const plugin = this.requirePlugin(id);
+    if (!plugin.enabled || !plugin.components.length) throw new AppError('PLUGIN_RUN_DATA_UNAVAILABLE', id);
+    return plugin;
+  }
   runRecord(id: string, sessionId: string, runId: string) {
     return this.repository.record(id, sessionId, runId);
+  }
+  listValues(id: string, pattern: string) {
+    return this.repository.listValues(id, pattern);
   }
   getValue(id: string, key: string) {
     return this.repository.get(id, key);

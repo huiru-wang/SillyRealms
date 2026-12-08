@@ -40,13 +40,13 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 }
 ```
 
-## 会话插件读取 Run 存档
+## 插件 KV 与轮次记录
 
-在会话舞台加载的插件组件中，`useSRPlugin().runData.getRecord(runId, options?)` 返回 `Promise<PluginRunRecord | null>`。其中 `PluginRunRecord` 为 `{ runId: string; dataVersion: number; data: Value }`。插件身份随模块来源绑定，同包私有组件使用相同绑定。Host 从当前舞台取得会话。可在 options.signal 传 AbortSignal，组件卸载后取消加载。
+插件组件在顶层调用 `const plugin = useSRPlugin()`。舞台和设置页都能用 `plugin.kv.get(key)`、`set(key, value)`、`list(pattern)` 和 `use<T>(key, fallback)` 访问该插件的 KV。缺失键返回 `undefined`，已保存的 JSON `null` 保留原值。`list('view/*')` 按 SQLite GLOB 匹配，按键排序，一次返回全部匹配的 `{items, nextCursor: null}`。React 组件用 `const [value, setValue] = plugin.kv.use('limit', 3)` 订阅一个键。
 
-例如在 React 组件顶层获取 `const { runData } = useSRPlugin()` 和 `const { status, latestRunId } = useSRSession()`，在 effect 中仅当 status 为 idle 且 latestRunId 非空时读取 `await runData.getRecord(latestRunId, { signal })`。指定 Run 内没有记录时返回 null；记录保存 JSON null 时返回带 data: null 的对象。历史组件可传入选中的 Run ID。调用方按 dataVersion 校验本包格式。
+会话舞台通过 `plugin.runData.getRecord(runId)` 读取本插件在指定轮次的记录。需要最新轮次的组件用 `useSRSession()` 取得 `latestRunId` 和 `status`，在状态为 idle 且 ID 非空时发起读取。历史组件可直接传入所选 Run 的 ID。在 effect 清理时忽略过期响应。
 
-有舞台组件的插件应将提供给舞台的 Run 结果视为当前舞台文档可见。世界模块和各插件组件在同一 iframe 内执行。组件读取限定在本插件和当前可访问会话的 Run，插件须已启用并在清单中导出舞台组件；作者预览及设置页没有会话读取绑定。
+结果为 `Promise<PluginRunRecord | null>`。没有记录时返回 null，已保存 JSON null 时返回 `{runId, dataVersion, data: null}`。设置页没有会话，调用 getRecord 会以 SESSION_UNAVAILABLE 失败。舞台宿主绑定当前会话并检查已启用的组件插件。世界和插件组件共用舞台文档，插件应将舞台可读写的 KV 和可读的轮次记录视为该文档可见。
 
 ## Run 与 Message
 

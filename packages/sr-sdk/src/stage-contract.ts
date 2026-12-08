@@ -100,8 +100,14 @@ export type WorldView = {
 
 export type PluginRunRecord = { runId: string; dataVersion: number; data: Value };
 export type PluginView = {
+  readonly kv: {
+    get(key: string): Promise<Value | undefined>;
+    list(pattern: string): Promise<{ items: { key: string; value: Value }[]; nextCursor: string | null }>;
+    set(key: string, value: Value): Promise<void>;
+    use<T>(key: string, fallback: T): [T, (next: T) => void];
+  };
   readonly runData: {
-    getRecord(runId: string, options?: ReadOptions): Promise<PluginRunRecord | null>;
+    getRecord(runId: string): Promise<PluginRunRecord | null>;
   };
 };
 

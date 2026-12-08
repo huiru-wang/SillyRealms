@@ -1,11 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {loadStageWorld, loadStageRender, worldInfo} from '../src/features/worlds/stage-world.ts';
+import {loadStageWorld, loadStageRender} from '../src/features/worlds/stage-world.ts';
 
 const world=()=>({
-  id:'world/one',publication:{release:{version:'1.0.0'}},revision:2,name:'世界',characters:[],openings:[],components:[{id:'stage',path:'components/stage.tsx'},{id:'bad',path:'components/bad.tsx'}],
+  id:'world/one',version:'1.0.0',contentKey:'one',
+  info:{id:'world/one',name:'世界',characters:[],resources:[],stateRoots:{global:['weather'],session:[],run:['coins']}},
+  components:[{id:'stage',path:'components/stage.tsx'},{id:'bad',path:'components/bad.tsx'}],
   stageComponent:'stage',messageRender:{rules:[{id:'card',roles:['assistant'],pattern:'card',replacement:{type:'component',component:'bad'}}]},
-  stateDefinition:{ global: [{ id: "weather", value:'clear', rules:{weather:'private'} }], run: [{ id: "coins", value:8 }] },
 });
 
 test('stage world loads current V2 fields, package resources and a minimal state manifest',async()=>{
@@ -15,11 +16,10 @@ test('stage world loads current V2 fields, package resources and a minimal state
     request:async(path,options)=>{calls.push({path,options});return {item};},
     loadComponents:async received=>{assert.equal(received,item);return modules;},
   });
-  assert.equal(calls[0].path,'v1/worlds/world%2Fone');
+  assert.equal(calls[0].path,'v1/worlds/world%2Fone/stage');
   assert.equal(result.world,item);assert.equal(result.main,'stage');
   assert.deepEqual(result.modules,modules);
-  assert.deepEqual(result.state,{scopes:{global:{weather:true},run:{coins:true}}});
-  assert.equal(JSON.stringify(result.state).includes('private'),false);
+  assert.deepEqual(result.world.info.stateRoots, {global:['weather'], session:[], run:['coins']});
   assert.equal(result.assetBaseUrl,'http://127.0.0.1:5176/api/v1/worlds/world%2Fone/resources/');
   assert.deepEqual(result.rules,item.messageRender.rules);
   result.rules[0].pattern='changed';assert.equal(item.messageRender.rules[0].pattern,'card');
@@ -31,7 +31,7 @@ test('unused component errors remain local and an official stage needs no custom
     origin:'https://web.test',request:async()=>({item}),
     loadComponents:async()=>({code:{},errors:{unused:'load failed'}}),
   });
-  assert.equal(result.main,null);assert.deepEqual(result.rules,[]);assert.deepEqual(result.state,{scopes:{}});
+  assert.equal(result.main,null);assert.deepEqual(result.rules,[]);
   assert.deepEqual(result.modules.errors,{unused:'load failed'});
 });
 
@@ -57,46 +57,45 @@ test('world identity and shape are checked before component loading',async()=>{
 });
 
 test('reconnect checks the current release without recompiling unchanged author content',async()=>{
-  const first={...world(),publication:{release:{version:'1.2.0'}}};
+  const first={...world(),version:'1.2.0'};
   const modules={code:{stage:'first'},errors:{bad:'old error'}};
   const original=await loadStageWorld(first.id,undefined,{request:async()=>({item:first}),loadComponents:async()=>modules});
-  const renamed={...first,name:'Local name',revision:99};
+  const renamed={...first,info:{...first.info,name:'Local name'}};
   const unchanged=await loadStageWorld(first.id,undefined,{
     previous:original,request:async()=>({item:renamed}),loadComponents:async()=>assert.fail('same release does not recompile'),
   });
   assert.equal(unchanged.modules,modules);
-  assert.equal(unchanged.world.name,'Local name');
+  assert.equal(unchanged.world.info.name,'Local name');
   const reinstalled={...renamed,contentKey:'new-install'};
   const refreshed=await loadStageWorld(first.id,undefined,{
     previous:unchanged,request:async()=>({item:reinstalled}),loadComponents:async()=>({code:{stage:'changed'},errors:{}}),
   });
   assert.equal(refreshed.modules.code.stage,'changed');
-  const updated={...renamed,publication:{release:{version:'1.3.0'}}};
+  const updated={...renamed,version:'1.3.0'};
   const compiled={code:{stage:'new content at the same file path'},errors:{}};
   const next=await loadStageWorld(first.id,undefined,{
     previous:unchanged,request:async()=>({item:updated}),loadComponents:async()=>compiled,
   });
   assert.equal(next.modules,compiled);
   assert.deepEqual(next.modules.errors,{});
-  assert.equal(next.world.publication.release.version,'1.3.0');
+  assert.equal(next.world.version,'1.3.0');
 });
 
 test('default SDK reader accepts independent plugins and rescue bypasses package compilation', async () => {
-  const work = {...world(), id:'work', stageComponent:null, resources:[
-    {type:'sprite',prompt:'Author group',items:[{id:'calm',asset:'sr-asset://assets/calm.webp',prompt:'Author note'}]},
-    {type:'clue',prompt:'Evidence',items:[{id:'hall',asset:'sr-asset://assets/hall.webp',prompt:'Author note'}]},
-  ]};
+  const work = {...world(), id:'work', stageComponent:null, info:{...world().info,id:'work',resources:[
+    {type:'sprite',items:[{id:'calm',asset:'sr-asset://assets/calm.webp'}]},
+    {type:'clue',items:[{id:'hall',asset:'sr-asset://assets/hall.webp'}]},
+  ]}};
   const root = 'sillyrealms/stage-components/Stage', compiled = [];
   const deps = {
     origin: 'https://web.test',
-    request: async path => { assert.equal(path, 'v1/worlds/work'); return {item:work}; },
+    request: async path => { assert.equal(path, 'v1/worlds/work/stage'); return {item:work}; },
     loadComponents: async () => { compiled.push('work'); return {code:{Stage:'local'},errors:{}}; },
     loadPackage: async () => { compiled.push('package'); return {code:{'acme/book/Book':'compiled'},errors:{},extensions:[{id:'book',slot:'story.after',owner:'acme/book',module:'acme/book/Book',component:'Book'}]}; },
   };
   const signal = new AbortController().signal;
   const result = await loadStageRender(work.id,false,false,signal,undefined,deps);
   assert.equal(result.render.world.id, work.id);
-  assert.deepEqual(worldInfo(work).resources, []);
   assert.deepEqual(result.render.world.resources, [
     {type:'sprite',items:[{id:'calm',asset:'sr-asset://assets/calm.webp'}]},
     {type:'clue',items:[{id:'hall',asset:'sr-asset://assets/hall.webp'}]},

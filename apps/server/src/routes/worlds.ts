@@ -8,7 +8,7 @@ import { readMultipart } from '../http/multipart.js';
 import { requireSessionAccess, type SessionAccessCheck } from '../http/session-access.js';
 import type { DeleteWorld } from '../usecases/worlds/delete-world.js';
 import type { SessionService } from '../modules/sessions/service.js';
-import { worldImportLimits, type World, type WorldDownload, type WorldContentDownload, type WorldManagementPatch, type WorldService } from '../modules/worlds/service.js';
+import { worldImportLimits, type World, type WorldCard, type WorldDownload, type WorldContentDownload, type WorldManagementPatch, type WorldService } from '../modules/worlds/service.js';
 import { WorldImportConfirmation, type ManualWorldImport } from '../usecases/worlds/manual-world-import.js';
 import { z } from 'zod';
 import type { ExportWorld } from '../usecases/worlds/export-world.js';
@@ -169,6 +169,25 @@ export function createWorldRoutes({ worlds, sessions, importWorld, exportWorld, 
   routes.get('/:id/resources/:path{.+}', async c =>
     contentResponse(c.req.param('id'), c.req.param('path'), await worlds.openPackageFile(c.req.param('id'), c.req.param('path'), c.req.raw.signal),
       c.req.method === 'HEAD', c.req.header('if-none-match')));
+  routes.get('/:id/stage', c => {
+    c.header('Cache-Control', 'no-cache');
+    cache.assertWorldRead(c.req.param('id'));
+    const world = worlds.require(c.req.param('id'));
+    const characters = world.characters as unknown as WorldCard['data']['characters'];
+    const state = world.stateDefinition as unknown as WorldCard['data']['state'];
+    const roots = (scope: 'global' | 'session' | 'run') => state?.[scope]?.map(field => field.id) ?? [];
+    const components = world.components as {id: string; path?: string}[] | null;
+    return success(c, {item: {
+      id: world.id, contentKey: worlds.contentKey(world.id), version: world.publication.release.version,
+      specVersion: world.specVersion, components: components?.map(({id,path}) => ({id,path})) ?? null,
+      stageComponent: world.stageComponent, stageExtensions: world.stageExtensions, messageRender: world.messageRender,
+      info: {
+        id: world.id, name: world.name, characters: characters.map(({id,name,avatar}) => ({id,name,avatar})),
+        resources: (world.resources ?? []).map(({type,items}) => ({type,items:items.map(({id,asset}) => ({id,asset}))})),
+        stateRoots: {global: roots('global'), session: roots('session'), run: roots('run')},
+      },
+    }});
+  });
   routes.get('/:id/components', async c => {
     const id = c.req.param('id'), epoch = cache.captureWorldRead(id), revision = worlds.require(id).revision;
     const components = await worlds.getComponents(id);

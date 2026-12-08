@@ -20,7 +20,7 @@ import '@tailwindcss/browser';
 import { createModuleLoader } from '../../../packages/sr-ui-compiler/src/loader';
 import { WorldContext, worldView } from '../../../packages/sr-sdk/src/stage/context';
 import { SRAssetProvider } from '../../../packages/sr-sdk/src/asset-context';
-import { useSRWorld, useSRState, usePluginKV, SR } from '@sillyrealms/sdk';
+import { useSRWorld, useSRState, SR } from '@sillyrealms/sdk';
 import { StageBridge } from './stage-frame-protocol';
 import './world-component-frame.css';
 import { createPreviewActivity } from './features/worlds/preview-activity';
@@ -29,7 +29,7 @@ let port: MessagePort | undefined,
   locale: FrameLocale | undefined;
 const bridge = new StageBridge();
 const startup = new FrameStartup();
-const sdk = Object.freeze({ useSRWorld, useSRState, usePluginKV, SR: Object.freeze({ Document: SR.Document }) });
+const sdk = Object.freeze({ useSRWorld, useSRState, SR: Object.freeze({ Document: SR.Document }) });
 class Boundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() {

@@ -9,7 +9,7 @@ type ResolvedComponents={items:ComponentSource[];errors:Record<string,string>};
 
 /** Keep manifest definitions separate from runtime source. Missing files never select inline fallback. */
 export async function compileWorldComponents(
-  world:WorldDetail,
+  world:Pick<WorldDetail,'id'|'components'>,
   compile:(sources:ComponentSource[])=>Promise<CompiledComponents & {imports: string[]}>,
   signal?:AbortSignal,
   resolveImports = true,

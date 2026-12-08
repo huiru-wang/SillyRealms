@@ -3,28 +3,31 @@ import { i18n } from '../../i18n/instance.ts';
 import type { CompiledComponents } from '../../../../../packages/sr-ui-compiler/src/index.js';
 import type { MessageRule } from '../../../../../packages/sr-sdk/src/story-types.js';
 import type { WorldDetail } from './api/worlds.js';
-import { stateManifest, type StateManifest } from '../state/manifest.ts';
+import { stateManifest } from '../state/manifest.ts';
 import { worldAssetBaseUrl } from './resources.ts';
-import { previewContentIdentity } from './preview-cache.ts';
+import type { WorldInfo } from '../../../../../packages/sr-sdk/src/stage/context';
+type StageManifest = Pick<WorldDetail, 'id' | 'contentKey' | 'specVersion' | 'components' | 'stageComponent' | 'stageExtensions' | 'messageRender'> & {
+  version: string;
+  info: WorldInfo;
+};
 
 type WorldRequest = <T>(path: string, options?: RequestInit) => Promise<T>;
 export type StageWorld = {
-  world: WorldDetail;
+  world: StageManifest;
   modules: CompiledComponents;
   main: string | null;
   rules: MessageRule[];
-  state: StateManifest;
   assetBaseUrl: string | null;
 };
 export type StageWorldDependencies = {
   request?: WorldRequest;
   origin?: string;
   previous?: StageWorld;
-  loadComponents?: (world: WorldDetail, signal?: AbortSignal) => Promise<CompiledComponents>;
+  loadComponents?: (world: StageManifest, signal?: AbortSignal) => Promise<CompiledComponents>;
 };
 const requestWorld: WorldRequest = async <T>(path: string, options?: RequestInit) =>
   (await import('../../api')).api<T>(path, options);
-async function loadComponents(world: WorldDetail, signal?: AbortSignal) {
+async function loadComponents(world: StageManifest, signal?: AbortSignal) {
   const [{ compileWorldComponents }, { compileComponents }] = await Promise.all([
     import('./compile-world-components'),
     import('../../../../../packages/sr-ui-compiler/src/index'),
@@ -33,15 +36,15 @@ async function loadComponents(world: WorldDetail, signal?: AbortSignal) {
   return compileWorldComponents(world, sources => compileComponents(sources, true), signal, false);
 }
 
-/** Fetch the current V2 domain object and keep each component's compilation failure local. */
+/** Fetch the stage manifest and keep each component's compilation failure local. */
 export async function loadStageWorld(
   worldId: string,
   signal?: AbortSignal,
   dependencies: StageWorldDependencies = {}
 ): Promise<StageWorld> {
   signal?.throwIfAborted();
-  const response = await (dependencies.request ?? requestWorld)<{ item: WorldDetail }>(
-    'v1/worlds/' + encodeURIComponent(worldId),
+  const response = await (dependencies.request ?? requestWorld)<{ item: StageManifest }>(
+    'v1/worlds/' + encodeURIComponent(worldId) + '/stage',
     { signal }
   );
   signal?.throwIfAborted();
@@ -49,15 +52,13 @@ export async function loadStageWorld(
   if (
     !world ||
     world.id !== worldId ||
-    !world.publication ||
-    typeof world.publication.release?.version !== 'string' ||
-    !Array.isArray(world.characters) ||
-    !Array.isArray(world.openings) ||
+    typeof world.version !== 'string' || world.info?.id !== worldId ||
+    !Array.isArray(world.info.characters) || !Array.isArray(world.info.resources) ||
     (world.components !== null && !Array.isArray(world.components))
   )
     throw Error(i18n.t('worlds:invalidWorldResponse'));
   const previous = dependencies.previous;
-  if (previous && previewContentIdentity(previous.world) === previewContentIdentity(world)) {
+  if (previous && previous.world.id === world.id && previous.world.contentKey === world.contentKey && previous.world.version === world.version) {
     return { ...previous, world };
   }
   const modules = await (dependencies.loadComponents ?? loadComponents)(world, signal);
@@ -83,7 +84,6 @@ export async function loadStageWorld(
     modules,
     main: world.stageComponent ?? null,
     rules,
-    state: stateManifest(world.stateDefinition),
     assetBaseUrl,
   };
 }
@@ -133,14 +133,9 @@ export async function loadStageRender(
   signal.throwIfAborted();
   return {
     sources: work,
-    key: JSON.stringify([work.world.id, work.world.contentKey, work.world.publication.release.version, main, rescue]),
+    key: JSON.stringify([work.world.id, work.world.contentKey, work.world.version, main, rescue]),
     render: {
-      world: {
-        ...worldInfo(work.world),
-        resources: (work.world.resources ?? []).map(group => ({
-          type: group.type, items: group.items.map(({ id, asset }) => ({ id, asset })),
-        })),
-      },
+      world: work.world.info,
       main, rescue, legacyImports,
       modules,
       rules: rescue ? [] : work.rules,

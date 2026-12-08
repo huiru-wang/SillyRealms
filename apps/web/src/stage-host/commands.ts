@@ -43,6 +43,11 @@ export function sessionOperations(
   const base = 'v1/sessions/' + encodeURIComponent(id(sessionId));
   const runs = base + '/narrative/runs';
   let assistId: string | null = null;
+  function pluginPath(value: unknown) {
+    const pluginId = id(value);
+    if (!pluginIds.has(pluginId)) throw Error('API_NOT_ALLOWED');
+    return 'v1/plugins/' + pluginId.split('/').map(encodeURIComponent).join('/');
+  }
   return {
     async dispatch(method: unknown, input: unknown, signal: AbortSignal) {
       const data = object(input);
@@ -51,10 +56,21 @@ export function sessionOperations(
       switch (method) {
         case 'plugin.runData.getRecord': {
           fields(data, ['pluginId', 'runId']);
-          const pluginId = id(data.pluginId);
-          if (!pluginIds.has(pluginId)) throw Error('API_NOT_ALLOWED');
-          const path = pluginId.split('/').map(encodeURIComponent).join('/');
-          return post('v1/plugins/' + path + '/run-data/query', { sessionId, runId: id(data.runId) });
+          return post(pluginPath(data.pluginId) + '/run-data/query', { sessionId, runId: id(data.runId) });
+        }
+        case 'plugin.kv.get':
+        case 'plugin.kv.list':
+        case 'plugin.kv.set': {
+          const field = method === 'plugin.kv.list' ? 'pattern' : 'key';
+          const writing = method === 'plugin.kv.set';
+          fields(data, writing ? ['pluginId', 'key', 'value'] : ['pluginId', field]);
+          const path = pluginPath(data.pluginId) + '/kv';
+          const key = data[field];
+          if (typeof key !== 'string' || !key.length || key.length > 256) throw Error('INVALID_REQUEST');
+          const query = new URLSearchParams({sessionId});
+          if (writing) return request(path + '?' + query, {method: 'PUT', body: encodeBody({key, value: data.value}), signal});
+          query.set(field, key);
+          return request(path + '?' + query, {signal, cache: 'no-store'});
         }
         case 'runs.query': {
           fields(data, ['limit', 'cursor']);

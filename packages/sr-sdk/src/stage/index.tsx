@@ -45,9 +45,4 @@ export function useSRPlugin(): import('../stage-contract.js').PluginView {
   throw Error('PLUGIN_UNAVAILABLE');
 }
 
-/** The isolated plugin setting entry supplies this binding. Stage and preview have no settings port. */
-export function usePluginKV<T>(_key:string,_defaultValue:T):[T,(value:T)=>void] {
-  throw Error('usePluginKV 需要插件详情页环境');
-}
-
 export type {SpeechInput, SpeechOption, SpeechResult} from './speech';

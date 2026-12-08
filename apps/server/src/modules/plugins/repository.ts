@@ -106,6 +106,10 @@ export class PluginRepository {
         now,
       );
   }
+  listValues(id: string, pattern: string) {
+    const rows = this.db.prepare('SELECT key,value_json FROM plugin_kv WHERE plugin_id=? AND key GLOB ? ORDER BY key').all(id, pattern);
+    return {items: rows.map(row => ({key: String(row.key), value: JSON.parse(String(row.value_json))})), nextCursor: null};
+  }
   get(id: string, key: string) {
     const row = this.db.prepare('SELECT value_json FROM plugin_kv WHERE plugin_id=? AND key=?').get(id, key);
     return row && JSON.parse(String(row.value_json));

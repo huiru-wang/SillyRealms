@@ -106,7 +106,7 @@ function SectionContent({section,world,roles,character,onChoose,onInspect,inspec
      <OpeningRole options={roles} selected={character} onChoose={onChoose}/>
      <div className={styles.openingActions}>
       <Button data-action="view-initial-state" size="compact" onClick={()=>setStateOpen(true)}>{t('viewInitialState')}</Button>
-      <StartSession worldId={world.id} opening={opening} character={character}/>
+      <StartSession world={world} opening={opening} character={character}/>
      </div>
     </div>
     <div className={styles.openingHeading}>
@@ -123,12 +123,12 @@ function SectionContent({section,world,roles,character,onChoose,onInspect,inspec
   return <WorldPresentation presentation={data.presentation} title={t('worldIntroduction')} emptyText={t('thisWorldHasNoIntroductionYet')}/>;
 }
 
-function StartSession({worldId,opening,character}:{worldId:string;opening:WorldDetail['openings'][number];character?:Character}){
+function StartSession({world,opening,character}:{world:WorldDetail;opening:WorldDetail['openings'][number];character?:Character}){
   const {t} = useTranslation('worlds');
   const [selection,setSelection]=useState<{characterId:string;openingId:string;openingName:string}>();
   return <><Button data-action="create-session" size="compact" variant="primary" disabled={!character}
     onClick={()=>character&&setSelection({characterId:character.id,openingId:opening.id,openingName:opening.name})}>{t('startSession')}</Button>
-    {selection&&<CreateSessionDialog worldId={worldId} worldContext={selection} onClose={()=>setSelection(undefined)}/>}
+    {selection&&<CreateSessionDialog world={world} worldContext={selection} onClose={()=>setSelection(undefined)}/>}
   </>;
 }
 

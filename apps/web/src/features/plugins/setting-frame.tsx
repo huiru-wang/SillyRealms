@@ -7,7 +7,8 @@ import * as jsx from 'react/jsx-runtime';
 import { createModuleLoader } from '../../../../../packages/sr-ui-compiler/src/loader';
 import { stageHostOrigin } from '../../stage-frame-protocol';
 import { localOrigin } from '../../local-origin';
-import { createPluginKV } from './setting-state';
+import { createPluginKV } from '../../../../../packages/sr-sdk/src/stage/plugin-kv';
+import type { PluginView, Value } from '@sillyrealms/sdk';
 
 const policy = document.createElement('meta');
 policy.httpEquiv = 'Content-Security-Policy';
@@ -27,14 +28,19 @@ function Mounted({port, children}: {port: MessagePort; children: React.ReactNode
 offerFramePort('plugin-setting', host, location.hash.slice(1), port => {
   let id = 0;
   const pending = new Map<number, { resolve: (v: object) => void; reject: () => void }>();
-  const usePluginKV = createPluginKV(
-    (type, key, value) =>
-      new Promise((resolve, reject) => {
-        const sequence = ++id;
-        pending.set(sequence, { resolve, reject });
-        port.postMessage({ type, key, value, id: sequence });
-      }),
-  );
+  function rpc<T extends object>(type: string, key: string, value?: Value): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const sequence = ++id;
+      pending.set(sequence, { resolve: result => resolve(result as T), reject });
+      port.postMessage({ type, key, value, id: sequence });
+    });
+  }
+  const kv = createPluginKV({
+    get: async key => (await rpc<{value?: Value}>('kv.get', key)).value,
+    list: pattern => rpc('kv.list', pattern),
+    set: async (key, value) => { await rpc('kv.set', key, value); },
+  });
+  const plugin: PluginView = {kv, runData: {getRecord: async () => { throw Error('SESSION_UNAVAILABLE'); }}};
   const report = (message: string) => port.postMessage({ type: 'error', message });
   let initialized = false;
   let observer: ResizeObserver | undefined;
@@ -63,7 +69,7 @@ offerFramePort('plugin-setting', host, location.hash.slice(1), port => {
           react: React,
           'react/jsx-runtime': jsx,
           // Installed settings compiled against the previous SDK still import usePluginState.
-          '@sillyrealms/sdk': { usePluginKV, usePluginState: usePluginKV },
+          '@sillyrealms/sdk': { useSRPlugin: () => plugin, usePluginKV: kv.use, usePluginState: kv.use },
         },
         (source, module, require) =>
           new Function('module', 'exports', 'require', 'React', source)(module, module.exports, require, React),
