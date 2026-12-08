@@ -21,7 +21,7 @@ export async function deploymentOptions(env = process.env) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     // Use the existing application lifecycle; only deployment's credential adapter differs.
-    const { startServer } = await import('../apps/server/src/server.ts');
+    const { startServer } = await import('../apps/server/src/app/server.ts');
     const running = await startServer(await deploymentOptions());
     const address = running.server.address();
     if (address && typeof address !== 'string') console.log('Server: http://127.0.0.1:' + address.port);

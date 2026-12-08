@@ -1,4 +1,4 @@
-import type { CredentialStore } from '../modules/credentials/service.js';
+import type { CredentialStore } from '../domains/credentials/index.js';
 
 /** Function tests only: never read or modify the machine's real credential store. */
 export function memoryCredentials(): CredentialStore {

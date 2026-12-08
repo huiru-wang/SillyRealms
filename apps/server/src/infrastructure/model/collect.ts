@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { AppError } from '../../errors.js';
+import { AppError } from '../../platform/errors.js';
 import type { ModelClient, ModelDelta, ModelEvent, ModelFinishReason, ModelInfo, ModelMessage, ModelOptions,
   ModelSnapshot, ModelStopReason, ModelUsage } from './client.js';
 

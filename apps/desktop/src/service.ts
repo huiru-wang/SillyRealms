@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { join } from 'node:path';
-import { startServer } from '../../server/src/server.ts';
+import { startServer } from '../../server/src/app/server.ts';
 import { stageOrigin, stagePort, webOrigin, webPort } from './config.ts';
 import { remoteVault, type CredentialReply } from './credentials.ts';
 import { surface } from './surfaces.ts';

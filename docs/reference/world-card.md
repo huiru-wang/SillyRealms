@@ -2,7 +2,7 @@
 
 本页对应当前仓库的导入器。世界卡支持 `spec_version: "0.6"` 及 0.5，两种版本各自校验字段，状态定义跟随世界卡版本，公开版本目录使用 `schema_version: 1`。这些版本与作者的 `publication.release.version` 各自独立。
 
-先做作品请读[第一张世界卡](../creator/first-world.md)；正式发行字段见 [0.5 示例](../world-card.json)，内置作品见[小饭馆](../../data/initial/worlds/xiaofanguan/world.json)。字段校验以[世界卡校验器](../../apps/server/src/modules/worlds/validation.ts)、[状态校验器](../../packages/sr-sdk/src/state-validation.ts)为准；通过 `pnpm world:check` 使用实际契约检查。
+先做作品请读[第一张世界卡](../creator/first-world.md)；正式发行字段见 [0.5 示例](../world-card.json)，内置作品见[小饭馆](../../data/initial/worlds/xiaofanguan/world.json)。字段校验以[世界卡校验器](../../apps/server/src/domains/worlds/validation.ts)、[状态校验器](../../packages/sr-sdk/src/state-validation.ts)为准；通过 `pnpm world:check` 使用实际契约检查。
 
 ## 目录
 
@@ -337,6 +337,6 @@ world:check 使用当前导入和模块检查能力，但不执行组件、调�
 
 手动导入列出 ID 相同或名称去除首尾空白后相同的全部副本。首次导入采用 data.id，继续导入为新世界卡时生成新 UUID，覆盖沿用目标 ID。导出写入当前安装的 ID。旧卡仅在缺少 data.id 时从旧发行 UUID 读取身份。发现候选时显示已安装与待导入的发行版本，可覆盖指定副本或继续导入为独立世界。兼容的覆盖保留该副本的会话、状态与管理设置，支持同版本重装。带正式更新源的卡可由玩家明确选择并确认[应用指定发行版](world-updates.md#应用指定版本)，在同一 worldId 下替换作者内容并保留会话和运行状态。世界导出重建作者卡与资源，不是运行数据库备份。默认叙事预设、帮答预设和模型绑定由应用管理，不随世界卡导出；不能依赖作者本地 ID 让接收者自动取得同样模型。
 
-参考来源：[解析/导出](../../apps/server/src/modules/worlds/parser.ts) · [资源校验](../../apps/server/src/modules/worlds/assets.ts) · [ZIP 处理](../../apps/server/src/modules/worlds/archive.ts) · [资源路径](../../packages/sr-sdk/src/asset-url.ts)。
+参考来源：[解析/导出](../../apps/server/src/domains/worlds/parser.ts) · [资源校验](../../apps/server/src/domains/worlds/assets.ts) · [ZIP 处理](../../apps/server/src/domains/worlds/archive.ts) · [资源路径](../../packages/sr-sdk/src/asset-url.ts)。
 
 世界舞台 TSX 可以按包限定名称导入插件公开的组件，例如 `import ActionList from "sillyrealms/action-suggestions/ActionList"`。世界卡只需像通常一样登记自己的舞台组件。导入世界和创建会话均可在插件安装前完成。舞台实际加载该模块时，从已启用插件的公开组件中解析；缺失时报告具体的组件路径。历史卡中的 `data.required_plugins` 在导入时忽略，重新导出的世界卡省略此字段。

@@ -4,13 +4,13 @@ import { isModelType, getSupportedThinkingLevels } from '@earendil-works/pi-ai/m
 import type {
   AnyModel, Api, AssistantMessageEvent, Context, Message, Model, SimpleStreamOptions, ToolCall,
 } from '@earendil-works/pi-ai';
-import { AppError, type ErrorCode } from '../../../../errors.js';
+import { AppError, type ErrorCode } from '../../../../platform/errors.js';
 import type {
   ModelClient, ModelEvent, ModelFinishReason, ModelInfo, ModelMessage, ModelOptions,
   ModelStopReason, ModelThinkingLevel, ModelThinkingLevelMap, ProviderInfo,
 } from '../../client.js';
 import { emitModelDiagnostic } from '../../diagnostics.js';
-import { modelTaskTags, type ModelTaskTag } from '../../../../lib/model-task-tags.js';
+import { modelTaskTags, type ModelTaskTag } from '../../../../shared/model-task-tags.js';
 import type { ModelCatalog } from '../../catalog.js';
 import { PiContent } from './stream-content.js';
 import { hasInputUsageReport, normalizeUsage } from './usage.js';

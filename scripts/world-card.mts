@@ -5,7 +5,7 @@ import { dirname, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   inspectWorldSource, prepareWorldSourcePackage, type WorldSourceInspection,
-} from '../apps/server/src/modules/worlds/service.js';
+} from '../apps/server/src/domains/worlds/index.js';
 import { assertOutsidePackage, buildWorldNpm, checkWorldComponents as checkComponents, WorldCardToolError as ToolError } from './world-card-checks.mjs';
 
 const repositoryRoot = fileURLToPath(new URL('../', import.meta.url));

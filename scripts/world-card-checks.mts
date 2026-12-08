@@ -2,7 +2,7 @@ import { worldNpmAsset } from '../packages/sr-ui-compiler/src/stage-package.js';
 import { build } from 'esbuild';
 import { realpath } from 'node:fs/promises';
 import { basename, dirname, relative, resolve, sep } from 'node:path';
-import type { WorldSourceInspection } from '../apps/server/src/modules/worlds/service.js';
+import type { WorldSourceInspection } from '../apps/server/src/domains/worlds/index.js';
 // This pure compiler entry never loads browser WASM or executes author components.
 import { inspectModule, moduleGraph, npmSpecifier, externalModules } from '../packages/sr-ui-compiler/src/modules.js';
 

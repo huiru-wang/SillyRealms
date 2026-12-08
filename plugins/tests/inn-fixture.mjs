@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 
 const require = createRequire(new URL('../../apps/server/package.json', import.meta.url));
-const { unzipBytes } = require('tsx/cjs/api').require('./src/modules/worlds/test-fixtures.ts', require.resolve('./package.json'));
+const { unzipBytes } = require('tsx/cjs/api').require('./src/testing/world-archive.ts', require.resolve('./package.json'));
 
 export async function readInnFixture() {
   const base = new URL('../../data/initial/', import.meta.url);

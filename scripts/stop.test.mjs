@@ -24,7 +24,7 @@ test('only development and local preview entry points qualify as service seeds',
   assert.equal(serviceKind(runner('server', 'debug')), 'serverRunner');
   assert.equal(serviceKind(runner('web', 'dev:world-preview')), 'webRunner');
   assert.equal(serviceKind('node ' + root + '/apps/web/node_modules/.bin/../vite/bin/vite.js --mode world-preview'), 'web');
-  assert.equal(serviceKind('node --watch --inspect=127.0.0.1:9229 --import tsx src/server.ts --debug'), 'server');
+  assert.equal(serviceKind('node --watch --inspect=127.0.0.1:9229 --import tsx src/app/server.ts --debug'), 'server');
   for (const command of [
     pnpm + ' stop', pnpm + ' build', pnpm + ' test', runner('server', 'preview'),
     'node /tmp/vite/bin/vite.js build', 'node scripts/world-card.mts check',
@@ -39,8 +39,8 @@ test('stop selects the current checkout and its complete child groups, never ano
     row(20, 10, 20, pnpm + ' debug'),
     row(21, 20, 20, 'node scripts/start.mjs debug'),
     row(30, 21, 30, runner('server', 'debug')),
-    row(31, 30, 30, 'node --watch --import tsx src/server.ts --debug'),
-    row(32, 31, 30, 'node --import tsx src/server.ts --debug'),
+    row(31, 30, 30, 'node --watch --import tsx src/app/server.ts --debug'),
+    row(32, 31, 30, 'node --import tsx src/app/server.ts --debug'),
     row(40, 21, 40, runner('web', 'dev')),
     row(41, 40, 40, 'node /tmp/vite/bin/vite.js'),
     row(42, 41, 40, '/work/esbuild --service=1'),
@@ -91,7 +91,7 @@ test('unverified working directories and similarly named sibling folders are exc
   const rows = [
     row(20, 1, 20, 'node scripts/start.mjs dev'),
     row(30, 1, 30, runner('web', 'dev')),
-    row(40, 1, 40, 'node --import tsx src/server.ts'),
+    row(40, 1, 40, 'node --import tsx src/app/server.ts'),
   ];
   assert.deepEqual(selectWorkspaceTargets(rows, new Map([[30, root + '-backup'], [40, root]]), root, 999),
     { groupIds: [], processIds: [], processes: [] });
@@ -114,7 +114,7 @@ test('an absolute startup entry belongs to its own repo even when invoked from a
     row(21, 20, 21, runner('web', 'dev')),
     row(30, 1, 30, 'node ' + root + '/scripts/start.mjs debug'),
     row(31, 30, 31, runner('server', 'debug')),
-    row(40, 1, 40, 'node --import tsx ' + other + '/apps/server/src/server.ts'),
+    row(40, 1, 40, 'node --import tsx ' + other + '/apps/server/src/app/server.ts'),
   ];
   const directories = new Map([[20, root], [21, other], [30, other], [31, root], [40, root + '/apps/server']]);
   const targets = selectWorkspaceTargets(rows, directories, root, 999);

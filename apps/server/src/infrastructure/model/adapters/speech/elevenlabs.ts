@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AppError } from '../../../../errors.js';
+import { AppError } from '../../../../platform/errors.js';
 import { model, mp3, voice } from './model.js';
 import { maxAudioBytes } from '../../speech.js';
 import { bytes, decodeAudio, invalidAudio, post } from './transport.js';

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AppError } from '../../../../errors.js';
+import { AppError } from '../../../../platform/errors.js';
 import type { AudioFormat, SpeechExecution, SpeechModel, SpeechSpec } from '../../speech.js';
 
 export const voice = z.string().trim().min(1).max(256);

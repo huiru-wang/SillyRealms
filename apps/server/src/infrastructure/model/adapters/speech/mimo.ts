@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AppError } from '../../../../errors.js';
+import { AppError } from '../../../../platform/errors.js';
 import { bearer, model, pcm, wav } from './model.js';
 import { decodeAudio, events, jsonBody, post } from './transport.js';
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ERRORS } from '../../errors.js';
+import { ERRORS } from '../../platform/errors.js';
 import { RuntimeCache } from './index.js';
 
 const owner = { sessionId: 'one', worldId: 'world', runId: 'run-one' };

@@ -1,4 +1,5 @@
-import { dirname, relative, resolve, sep } from 'node:path';
+import { isBuiltin } from 'node:module';
+import { basename, dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import tseslint from 'typescript-eslint';
 
@@ -8,14 +9,29 @@ const tables = {
   presets: ['presets'],
   models: ['api_model_configs'],
   settings: ['app_settings'],
-  worlds: ['worlds', 'world_tags'],
+  worlds: ['worlds', 'world_tags', 'world_tag_order'],
   sessions: ['sessions', 'entries', 'runs'],
   state: [],
 };
 const businessTables = new Set(Object.values(tables).flat());
 const sourcePath = file => relative(sourceRoot, file).split(sep).join('/');
-const moduleOwner = path => /^modules\/([^/]+)\//.exec(path)?.[1] ?? null;
-const composition = new Set(['app.ts', 'server.ts', 'services.ts', 'usecases.ts']);
+const domainOwner = path => /^domains\/([^/]+)(?:\/|$)/.exec(path)?.[1] ?? null;
+const flowDomains = new Set(['narrative', 'reply-assist', 'context', 'capabilities', 'initialize', 'world-updates']);
+const isOperation = path => flowDomains.has(domainOwner(path)) || /^domains\/[^/]+\/operations\//.test(path);
+const isRoutes = path => /^domains\/[^/]+\/routes\.ts$/.test(path);
+const isHttp = path => path.startsWith('platform/http/') || isRoutes(path) || path === 'domains/narrative/narrative-query.ts';
+// Named public contracts that a service may consume without acquiring a writer.
+// Readers are structural interfaces with compile-time negative tests in testing/reader-contracts.
+const pureExports = new Set(['worlds:narrativeResourceVariables']);
+const readerTypes = new Set(['models:ModelReader', 'presets:PresetReader', 'settings:SettingsReader',
+  'sessions:SessionReader', 'worlds:WorldReader', 'worlds:World', 'worlds:WorldCard', 'sessions:Session']);
+const contextValues = new Set(['worlds:narrativeResourceVariables', 'state:MODEL_STATE_PROMPT']);
+const contextTypes = new Set([
+  'models:ModelConfig', 'models:ModelService', 'presets:Preset', 'presets:PresetNode', 'presets:PresetService',
+  'sessions:ContextActivation', 'sessions:RequestMetrics', 'sessions:Session', 'sessions:SessionEntry', 'sessions:SessionService',
+  'settings:SettingsReader', 'state:StateService', 'state:StateViews', 'worlds:World', 'worlds:WorldCard', 'worlds:WorldService',
+]);
+const composition = path => path.startsWith('app/');
 const jsonTypes = new Set(['JsonObject', 'JsonValue']);
 
 function typeOnly(node) {
@@ -31,18 +47,21 @@ const boundaries = {
     type: 'problem',
     schema: [],
     messages: {
+      root: 'Server production files belong to app, domains, infrastructure, shared or platform.',
+      routeEntry: 'Only app/mount.ts mounts domain routes.',
+      leaf: 'Shared and platform utilities must remain independent of higher layers.',
       repository: 'Repository and stored row types are private to the owning module.',
       infrastructure: 'Infrastructure cannot depend on business modules, usecases, HTTP or composition.',
       pi: 'Model infrastructure cannot depend on database or events infrastructure, and modules cannot perform model execution.',
       sdk: 'Only the pi adapter may import pi SDK types or implementations.',
       adapter: 'Business and transport code depend on the SDK-neutral model contract; concrete adapters belong in composition.',
-      module: 'The only public business module entry is service.ts.',
-      worldUpdatesEntry: 'World update consumers must import only usecases/world-updates/index.ts, including public types.',
-      contextEntry: 'Context consumers must import only usecases/context/index.ts, including public types.',
+      module: 'Cross-domain imports must use the explicit domain index.ts.',
+      worldUpdatesEntry: 'World update consumers must import only domains/world-updates/index.ts, including public types.',
+      contextEntry: 'Context consumers must import only domains/context/index.ts, including public types.',
       contextDependency: 'Context preparation cannot depend on other usecases or event transport infrastructure.',
       readonly: 'Cross-module module dependencies must be named type-only domain types or explicit Readers, never a full Service.',
       wildcard: 'Export explicit public types and capabilities; wildcard exports can leak module internals.',
-      reverse: 'Modules cannot depend on usecases or HTTP/composition; usecases cannot depend on HTTP/composition.',
+      reverse: 'Dependency reverses the domain, HTTP, or composition boundary.',
       storage: 'Database capabilities belong in Repositories; usecases may receive only TransactionRunner.',
       lifecycle: 'Only server/database infrastructure may open or close the database.',
       sqlLayer: 'SQL belongs in the owning Repository, not routes, usecases or Services.',
@@ -52,22 +71,23 @@ const boundaries = {
   create(context) {
     const filename = context.filename;
     const localPath = sourcePath(filename);
-    const owner = moduleOwner(localPath);
-    const isModule = owner !== null;
+    const owner = domainOwner(localPath);
+    const isTransport = isHttp(localPath);
+    const isUsecase = isOperation(localPath) && !isTransport;
+    const isModule = owner !== null && !isTransport && !isUsecase && localPath !== 'domains/' + owner + '/index.ts';
     const isTest = /\.test\.ts$/.test(filename) || localPath.startsWith('testing/');
-    const isRepository = isModule && localPath === 'modules/' + owner + '/repository.ts';
-    const isService = isModule && localPath === 'modules/' + owner + '/service.ts';
-    const isTransport = /^(?:routes|http)\//.test(localPath);
-    const isUsecase = localPath.startsWith('usecases/');
-    const isWorldUpdates = localPath.startsWith('usecases/world-updates/');
-    const isContext = localPath.startsWith('usecases/context/');
+    const isRepository = localPath === 'domains/' + owner + '/repository.ts';
+    const isService = localPath === 'domains/' + owner + '/service.ts';
+    const isContext = owner === 'context';
+    const isShared = localPath.startsWith('shared/');
+    const isPlatform = localPath.startsWith('platform/');
     const isDatabase = localPath.startsWith('infrastructure/database/');
     const isInfrastructure = localPath.startsWith('infrastructure/');
     const adapters = 'infrastructure/model/adapters/';
     const isAdapter = localPath.startsWith(adapters);
     const isPi = localPath.startsWith(adapters + 'pi/');
     const isModel = localPath.startsWith('infrastructure/model/');
-    const isServer = localPath === 'server.ts';
+    const isServer = localPath === 'app/server.ts';
     const privateImports = new Set();
 
     function checkImport(node, source, exporting = false, explicitTypes) {
@@ -78,30 +98,35 @@ const boundaries = {
         context.report({ node, messageId: 'sdk' });
         return;
       }
-      if (!isTest && (isModule || isUsecase || isInfrastructure) && (source === 'hono' || source.startsWith('hono/'))) {
+      if (!isTest && isShared && isBuiltin(source) && !['util', 'path'].includes(source.replace(/^node:/, ''))) {
+        context.report({ node, messageId: 'leaf' });
+        return;
+      }
+      if (!isTest && !isTransport && (owner || isShared || isInfrastructure) && (source === 'hono' || source.startsWith('hono/'))) {
         context.report({ node, messageId: 'reverse' });
       }
       if (!isTest && source === 'node:sqlite' && !isDatabase && !isServer) {
-        if (isTransport || isUsecase || !typesOnly || (!isService && !isRepository && localPath !== 'services.ts')) {
+        if (isTransport || isUsecase || !typesOnly || (!isService && !isRepository && localPath !== 'app/services.ts')) {
           context.report({ node, messageId: 'lifecycle' });
         }
       }
       if (!source.startsWith('.') && !source.startsWith('/')) return;
       const targetPath = resolve(dirname(filename), source);
-      const target = sourcePath(targetPath).replace(/\.js$/, '.ts');
-      const targetContext = target === 'usecases/context' || target.startsWith('usecases/context/');
-      if (!isContext && targetContext && target !== 'usecases/context/index.ts') {
-        context.report({ node, messageId: 'contextEntry' });
+      const resolved = sourcePath(targetPath).replace(/\.js$/, '.ts');
+      const target = ['routes', 'repository', 'service'].includes(basename(resolved)) ? resolved + '.ts' : resolved;
+      const targetOwner = domainOwner(target);
+      const targetIndex = target === 'domains/' + targetOwner + '/index.ts';
+      const targetService = target === 'domains/' + targetOwner + '/service.ts';
+      const repository = target === 'domains/' + targetOwner + '/repository.ts';
+      if (isRoutes(target) && localPath !== 'app/mount.ts' && !(isTest && owner === targetOwner)) {
+        context.report({ node, messageId: 'routeEntry' });
         return;
       }
-      const targetWorldUpdates = target === 'usecases/world-updates' || target.startsWith('usecases/world-updates/');
-      if (!isWorldUpdates && targetWorldUpdates && target !== 'usecases/world-updates/index.ts') {
-        context.report({ node, messageId: 'worldUpdatesEntry' });
+      if (!isTest && (isShared || isPlatform) && (targetOwner || composition(target) || target.startsWith('infrastructure/') ||
+          (!isTransport && isHttp(target)) || (isPlatform && target.startsWith('shared/')))) {
+        context.report({ node, messageId: 'leaf' });
         return;
       }
-      const targetOwner = moduleOwner(target);
-      const targetService = targetOwner !== null && target === 'modules/' + targetOwner + '/service.ts';
-      const repository = targetOwner !== null && target === 'modules/' + targetOwner + '/repository.ts';
       if (repository && (exporting || targetOwner !== owner || (!isService && !isTest))) {
         context.report({ node, messageId: 'repository' });
         return;
@@ -109,17 +134,33 @@ const boundaries = {
       if (repository && node.specifiers) {
         for (const specifier of node.specifiers) privateImports.add(specifier.local.name);
       }
-      if (target.startsWith(adapters) && !isAdapter && !composition.has(localPath)) {
+      if (target.startsWith(adapters) && !isAdapter && !composition(localPath)) {
         context.report({ node, messageId: 'adapter' });
         return;
       }
-      if (isTest) return;
-      if (isContext && ((target.startsWith('usecases/') && !targetContext) || target.startsWith('infrastructure/events/'))) {
+      const contextImportsFlow = targetOwner && targetOwner !== owner && (
+        isOperation(target) || (targetIndex && (!names.length || names.some((name, i) => {
+          const specifier = node.specifiers?.[i];
+          if (specifier && specifier.type !== 'ImportSpecifier') return true;
+          const allowed = typesOnly || specifier?.importKind === 'type' ? contextTypes : contextValues;
+          return !allowed.has(targetOwner + ':' + name);
+        }))));
+      if (!isTest && isContext && (contextImportsFlow || target.startsWith('infrastructure/events/'))) {
         context.report({ node, messageId: 'contextDependency' });
         return;
       }
-      if (isInfrastructure && (targetOwner !== null || target.startsWith('usecases/') || /^(?:routes|http)\//.test(target) || composition.has(target))) {
+      if (!isTest && isInfrastructure && (targetOwner || isHttp(target) || composition(target))) {
         context.report({ node, messageId: 'infrastructure' });
+        return;
+      }
+      if (targetOwner && targetOwner !== owner && !targetIndex && !isRoutes(target)) {
+        const messageId = targetOwner === 'context' ? 'contextEntry' : targetOwner === 'world-updates' ? 'worldUpdatesEntry' : 'module';
+        context.report({ node, messageId });
+        return;
+      }
+      if (isTest) return;
+      if (target.startsWith('testing/') || target.endsWith('.test.ts')) {
+        context.report({ node, messageId: 'reverse' });
         return;
       }
       if ((isModel && /^infrastructure\/(?:database|events)\//.test(target))
@@ -127,13 +168,17 @@ const boundaries = {
         context.report({ node, messageId: 'pi' });
         return;
       }
-      if ((isModule && (target.startsWith('usecases/') || /^(?:routes|http)\//.test(target) || composition.has(target)))
-        || (isUsecase && (/^(?:routes|http)\//.test(target) || composition.has(target)))
-        || (isTransport && composition.has(target))) {
+      if ((owner && !isTransport && (isHttp(target) || composition(target)))
+        || (isModule && isOperation(target)) || (isTransport && composition(target))
+        || (owner && target === 'domains/' + owner + '/index.ts' && !isTransport)) {
         context.report({ node, messageId: 'reverse' });
         return;
       }
-      if (isRepository && targetService) {
+      if (owner && targetOwner !== owner && targetOwner && exporting) {
+        context.report({ node, messageId: 'reverse' });
+        return;
+      }
+      if ((isRepository && targetService) || (isModule && target.startsWith('infrastructure/events/'))) {
         context.report({ node, messageId: 'reverse' });
         return;
       }
@@ -146,7 +191,7 @@ const boundaries = {
           context.report({ node, messageId: 'storage' });
           return;
         }
-        if (isModule && !isRepository) {
+        if (owner && !isUsecase && !isRepository) {
           if (target !== 'infrastructure/database/connection.ts' || !typesOnly || !names.length || names.some(name => !jsonTypes.has(name))) {
             context.report({ node, messageId: 'storage' });
           }
@@ -161,10 +206,12 @@ const boundaries = {
       }
       if (targetOwner !== null && targetOwner !== owner) {
         if (isRepository) context.report({ node, messageId: 'reverse' });
-        else if (!targetService) context.report({ node, messageId: 'module' });
-        else if (isModule && (!typesOnly || !names.length
-          || node.specifiers?.some(item => item.type !== 'ImportSpecifier' && item.type !== 'ExportSpecifier')
-          || names.some(name => !name || /(?:Service|Repository|Row)$/.test(name)))) {
+        else if (isModule && (!names.length || names.some((name, i) => {
+          const specifier = node.specifiers?.[i];
+          if (specifier && specifier.type !== 'ImportSpecifier') return true;
+          const type = typesOnly || specifier?.importKind === 'type';
+          return !(type ? readerTypes : pureExports).has(targetOwner + ':' + name);
+        }))) {
           context.report({ node, messageId: 'readonly' });
         }
       }
@@ -185,6 +232,11 @@ const boundaries = {
     }
 
     return {
+      Program(node) {
+        if (!/^(app|domains|infrastructure|platform|shared|testing)\//.test(localPath)) {
+          context.report({ node, messageId: 'root' });
+        }
+      },
       ImportDeclaration: node => checkImport(node, node.source.value),
       'ExportNamedDeclaration:exit'(node) {
         if (node.source) checkImport(node, node.source.value, true);

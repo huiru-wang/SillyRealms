@@ -1,7 +1,7 @@
-import type { ModelReader } from '../modules/models/service.js';
-import type { PresetReader } from '../modules/presets/service.js';
-import type { SessionReader } from '../modules/sessions/service.js';
-import type { WorldReader } from '../modules/worlds/service.js';
+import type { ModelReader } from '../domains/models/index.js';
+import type { PresetReader } from '../domains/presets/index.js';
+import type { SessionReader } from '../domains/sessions/index.js';
+import type { WorldReader } from '../domains/worlds/index.js';
 
 /** Compile-time contracts only; this function is never executed. */
 export function readerContracts(world: WorldReader, session: SessionReader, preset: PresetReader, model: ModelReader): void {

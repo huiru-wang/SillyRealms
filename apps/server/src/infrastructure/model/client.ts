@@ -1,3 +1,5 @@
+import type { ModelFinishReason, ModelStopReason } from '../../shared/model-result.js';
+export type { ModelFinishReason, ModelStopReason } from '../../shared/model-result.js';
 import type { SpeechSpec } from './speech.js';
 /** Application-owned model boundary. Business streams contain no SDK objects; diagnostics are opaque, log-only data. */
 export type ModelThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
@@ -59,8 +61,6 @@ export type ModelUsage = {
   cacheReadTokens: number;
   cacheWriteTokens: number;
 };
-export type ModelFinishReason = 'stop' | 'length' | 'tool_calls' | 'deferred';
-export type ModelStopReason = 'aborted' | 'provider_error' | 'context_window_exceeded' | 'invalid_output' | 'incomplete_output';
 export type ModelEvent =
   /** First event after beginning an SDK invocation attempt, without awaiting provider I/O; does not assert network delivery. */
   | { type: 'request_started' }

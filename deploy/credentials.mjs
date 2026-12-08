@@ -94,7 +94,7 @@ class EncryptedCredentialStore {
 /**
  * The 32-byte master key is provisioned once outside the data directory by deploy.sh.
  * Missing, insecure or invalid keys fail closed; this never generates or replaces a key.
- * @returns {Promise<import('../apps/server/src/modules/credentials/service.js').CredentialStore>}
+ * @returns {Promise<import('../apps/server/src/domains/credentials/index.js').CredentialStore>}
  */
 export async function createEncryptedCredentialStore({ directory, keyFile }) {
   if (!directory || !keyFile) throw new Error('Credential directory and master key file are required');

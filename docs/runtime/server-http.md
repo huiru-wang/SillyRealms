@@ -2,13 +2,13 @@
 
 ## 调用边界
 
-HTTP适配器位于 `apps/server/src/routes/`，可调用业务模块Service或应用usecase的读写能力。单域操作直接调用Service，跨模块写编排及世界文件导入导出流程交给usecases；跨模块只读展示投影可在route组合。业务模块位于modules/<name>，唯一出口是service.ts，Repository 及 parser/validation/assets/archive/files、预设 card/default 等内部实现私有。Service跨模块只依赖Reader只读能力；usecase不写SQL，需要事务的用例只接收绑定到共享连接的同步事务能力，Repository保留本域必要原子性。叙事用例不接收事务能力，用户与助手分别保存。
+HTTP 工厂位于 `apps/server/src/domains/<name>/routes.ts`，由 `app/mount.ts` 按顺序挂载。其他域通过 `index.ts` 使用公开业务接口。Service 跨域读取依赖 Reader，Repository 仅由本域 Service 使用。单域 CRUD 可从路由调用 Service。跨域写入由属主域的 operations 或独立流程编排，通过注入的同步 TransactionRunner、写许可和属主 Service 完成。叙事受理和结算分属两个事务，提交后按锁的生命周期发布事件。
 
-数据库连接与结构、EventHub/SSE、pi 模型适配分别位于 `src/infrastructure/database/`、`src/infrastructure/events/`、`src/infrastructure/model/adapters/pi/`。叙事生命周期位于 `src/usecases/narrative/`，不进入 transport 或基础设施；pi 适配不读写业务存储、不发布业务事件。
+数据库连接与结构、EventHub/SSE、pi 模型适配分别位于 `src/infrastructure/database/`、`src/infrastructure/events/`、`src/infrastructure/model/adapters/pi/`。叙事生命周期位于 `src/domains/narrative/`，不进入 transport 或基础设施；pi 适配不读写业务存储、不发布业务事件。
 
 Service 公共输入输出采用显式驼峰领域类型，存储行到领域对象的转换位于 Service，存储行及列名留在模块内部。HTTP 使用 V2 管理接口契约；跨模块展示字段由 route 调属主 Service 组合，不放回 Repository JOIN 或相互依赖的 Service 展示逻辑。作者 JSON、状态键及文档协议里的键不做递归改名。
 
-业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=28`。结构匹配的 v25、v26 或 v27 自动升级。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 和 sr-default-reply-assist-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
+业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=33`。结构匹配的 v25 至 v32 自动升级。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 和 sr-default-reply-assist-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
 
 ## 普通 JSON 响应
 
@@ -44,7 +44,7 @@ Service 公共输入输出采用显式驼峰领域类型，存储行到领域对
 - 资源创建返回 201，叙事受理返回 202，普通成功返回 200。删除也返回 200 包络，不使用无正文的 204。
 - 健康检查返回成功包络，data 为 `{ ok: true }`。
 - 失败保留正确的 HTTP 4xx/5xx 状态，不用 200 表示失败。
-- 错误码、中文描述及 HTTP 状态统一定义在 `src/errors.ts`。可公开的参数详情并入 errorMessage，不新增 detail/error 等字段。
+- 错误码、中文描述及 HTTP 状态统一定义在 `src/platform/errors.ts`。可公开的参数详情并入 errorMessage，不新增 detail/error 等字段。
 - 未知异常统一为 INTERNAL_ERROR/500，不暴露原始 SQL、路径、堆栈或回调异常内容。
 
 普通JSON写入请求使用 `Content-Type: application/json`（也接受 application/*+json），正文必须是 JSON 对象。普通结构字段使用 Service 的 camelCase 命名。世界卡 data 保留作者协议。预设文件和 CRUD 使用相同的 config。业务校验由对应 Service 或用例完成。叙事 stop 与模型 test 不要求请求正文。
@@ -275,7 +275,7 @@ SHA-256 示例需替换为所选目录记录真实值。服务端校验当前目
 
 无更新源、目录缺失/非法、目标不存在、不支持格式、同版哈希冲突、下载或校验失败、世界忙、revision 冲突、玩家角色或状态不兼容均返回标准错误；不得以旧结果伪装本次成功。本地路径和原始网络凭据不作为公共错误内容返回。成功提交后才向关联会话发布[world.updated](server-events.md#世界内容更新)。
 
-应用能力集中在 `usecases/world-updates/`，通过唯一 index.ts 公开入口装配；世界模块仍负责正式内容、文件串行和替换补偿。check/get/apply 与删除撤销共用同一实例，shutdown 取消网络并等待所有检查、应用和补偿收尾后才关闭数据库。
+应用能力集中在 `domains/world-updates/`，通过唯一 index.ts 公开入口装配；世界模块仍负责正式内容、文件串行和替换补偿。check/get/apply 与删除撤销共用同一实例，shutdown 取消网络并等待所有检查、应用和补偿收尾后才关闭数据库。
 
 ## 会话、消息与线性历史
 
@@ -506,7 +506,7 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 
 ## 验证
 
-函数验证使用内存或临时 SQLite、临时文件和最小 CredentialStore 替身，不访问真实凭据。配合 `typecheck`、`lint` 检查接口和边界。state 路由通过进程内请求验证，不启动真实服务或执行浏览器链路测试，前端另有函数级控制器与桥接验证，见 Web 文档。架构lint覆盖modules属主、模块唯一出口、Reader依赖、usecases边界、context唯一公开出口及无叙事/EventHub反向依赖、跨层存储访问和SQL属主；类型检查验证Reader不可调用写方法及事务不能接受异步回调。
+函数验证使用内存或临时 SQLite、临时文件和最小 CredentialStore 替身，不访问真实凭据。配合 `typecheck`、`lint` 检查接口和边界。state 路由通过进程内请求验证，不启动真实服务或执行浏览器链路测试，前端另有函数级控制器与桥接验证，见 Web 文档。架构 lint 覆盖域属主、业务与路由出口、Reader 依赖、编排边界、context唯一公开出口及无叙事/EventHub反向依赖、跨层存储访问和SQL属主；类型检查验证Reader不可调用写方法及事务不能接受异步回调。
 
 ## 已安装的舞台组件
 

@@ -7,7 +7,7 @@ import { access, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, write
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { inspectWorldSource } from '../apps/server/src/modules/worlds/service.js';
+import { inspectWorldSource } from '../apps/server/src/domains/worlds/index.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const script = join(root, 'scripts/release-world.ts');

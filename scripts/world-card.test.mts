@@ -11,7 +11,7 @@ import { pipeline } from 'node:stream/promises';
 import { transformSync } from 'esbuild';
 import { createModuleLoader } from '../packages/sr-ui-compiler/src/loader.ts';
 import { buildWorldNpm } from './world-card-checks.mjs';
-import { inspectWorldSource } from '../apps/server/src/modules/worlds/service.js';
+import { inspectWorldSource } from '../apps/server/src/domains/worlds/index.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const script = join(root, 'scripts/world-card.mts');

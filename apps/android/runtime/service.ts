@@ -3,7 +3,7 @@ import { Socket } from 'node:net';
 import { createInterface } from 'node:readline';
 import { once } from 'node:events';
 import { join } from 'node:path';
-import { startServer } from '../../server/src/server.ts';
+import { startServer } from '../../server/src/app/server.ts';
 import { webPort, webOrigin, stagePort, stageOrigin } from '../../../scripts/runtime-origins.ts';
 import { surface } from '../../../scripts/runtime-surfaces.ts';
 import { remoteVault } from '../../../scripts/runtime-vault.ts';

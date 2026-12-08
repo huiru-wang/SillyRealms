@@ -4,7 +4,7 @@ import type { RequestListener, ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { allowsEntry, stagePolicy } from '../apps/web/entry-policy.ts';
-import { isWorldResourceRead } from '../apps/server/src/http/origin.ts';
+import { isWorldResourceRead } from '../apps/server/src/platform/http/origin.ts';
 import { authHeader, managementPage, stageOrigin, stagePage, webOrigin } from './runtime-origins.ts';
 
 const mime: Record<string, string> = {

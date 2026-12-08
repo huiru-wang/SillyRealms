@@ -6,9 +6,11 @@ import { join } from 'node:path';
 import { openDatabase } from '../../apps/server/src/infrastructure/database/connection.ts';
 import { bindTransaction } from '../../apps/server/src/infrastructure/database/transaction.ts';
 import { renderTemplates } from '../../apps/server/src/infrastructure/template-runtime/index.ts';
-import { createServices } from '../../apps/server/src/services.ts';
-import { createPluginRoutes } from '../../apps/server/src/routes/plugins.ts';
-import { createPluginUsecases, splitNarrative } from '../../apps/server/src/usecases/plugins/index.ts';
+import { createServices } from '../../apps/server/src/app/services.ts';
+import { createApp } from '../../apps/server/src/app/create-app.ts';
+import { createUsecases } from '../../apps/server/src/app/usecases.ts';
+import { EventHub } from '../../apps/server/src/infrastructure/events/event-hub.ts';
+import { splitNarrative } from '../../apps/server/src/domains/plugins/index.ts';
 
 import { readInnFixture } from './inn-fixture.mjs';
 
@@ -23,14 +25,16 @@ test('character-sprite installation, output protocol and confirmed reinstall pre
     const services = createServices(db, dir);
     const plugins = services.plugins;
     await plugins.initialize();
-    const routes = createPluginRoutes(plugins, createPluginUsecases(services, bindTransaction(db)), services);
+    const events = new EventHub();
+    const usecases = createUsecases({services, events, transaction: bindTransaction(db)});
+    const app = createApp({services, events, usecases});
     async function upload(confirmation?: string) {
       const name = 'character-sprite-1.5.1.zip';
       const bytes = readFileSync(new URL('data/initial/plugins/' + name, root));
       const body = new FormData();
       body.set('file', new Blob([new Uint8Array(bytes)]), name);
       if (confirmation) body.set('confirmation', confirmation);
-      return routes.request('/install', {method:'POST', body});
+      return app.request('/api/v1/plugins/install', {method:'POST', body});
     }
     assert.equal(plugins.requirePlugin(id).enabled, true);
     plugins.enable('sillyrealms/action-suggestions', false);
@@ -64,7 +68,7 @@ test('character-sprite installation, output protocol and confirmed reinstall pre
       await plugins.drainOutput();
       return {request:map.get('userInput').messages[0].message.content, record:plugins.runRecord(id, 's', runId)?.data, events};
     }
-    const catalogue = await (await routes.request('/stage-components')).json();
+    const catalogue = await (await app.request('/api/v1/plugins/stage-components')).json();
     const pkg = catalogue.data.plugins.find((item: {packageId:string}) => item.packageId === id);
     assert.deepEqual(pkg.extensions.map(entry => entry.slot), ['composer.button', 'floating']);
     const result = await turn({output:block(['missing:sad', 'hall-morning', 'cooking', null,

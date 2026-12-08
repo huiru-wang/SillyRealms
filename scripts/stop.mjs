@@ -39,7 +39,7 @@ export function serviceKind(command) {
   if (pnpm && rootPnpm.test(pnpm)) return 'root';
   if (!nodeCommand.test(command)) return null;
   if (/\/vite\/bin\/vite\.js(?:\s+preview)?(?:\s+--mode\s+world-preview)?\s*$/.test(command)) return 'web';
-  if (/(?:^|\s|\/)src\/server\.ts(?:\s+--debug)?\s*$/.test(command)) return 'server';
+  if (/(?:^|\s|\/)src\/(?:app\/)?server\.ts(?:\s+--debug)?\s*$/.test(command)) return 'server';
   return null;
 }
 
@@ -66,7 +66,10 @@ function ownsService(kind, command, cwd, root) {
   if (kind === 'launcher') return resolve(cwd, startupEntry(command)) === join(root, 'scripts', 'start.mjs');
   if (kind === 'server') {
     const withoutDebug = command.replace(/\s+--debug\s*$/, '').trim();
-    if (![join(root, 'apps', 'server', 'src', 'server.ts'), 'src/server.ts'].some(entry => withoutDebug.endsWith(' ' + entry))) return false;
+    // Include processes launched before the server entry moved into app/.
+    const entries = ['src/app/server.ts', 'src/server.ts'];
+    if (!entries.some(entry => withoutDebug.endsWith(' ' + entry) ||
+      withoutDebug.endsWith(' ' + join(root, 'apps', 'server', entry)))) return false;
   }
   if (kind === 'root') return cwd === root;
   const directory = join(root, 'apps', kind.startsWith('server') ? 'server' : 'web');

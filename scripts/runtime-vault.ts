@@ -1,4 +1,4 @@
-import type { CredentialStore } from '../apps/server/src/modules/credentials/service.ts';
+import type { CredentialStore } from '../apps/server/src/domains/credentials/index.ts';
 
 export type CredentialCall = { type: 'credential'; id: number; method: keyof CredentialStore; ref: string; secret?: string };
 export type CredentialReply = { type: 'result'; id: number; value?: string | null | boolean; failed?: boolean };

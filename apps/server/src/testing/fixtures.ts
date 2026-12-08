@@ -1,4 +1,4 @@
-import type { CreatePresetInput, PresetNode } from '../modules/presets/service.js';
+import type { CreatePresetInput, PresetNode } from '../domains/presets/index.js';
 
 export function promptNode(nodes: readonly PresetNode[], id: string) {
   const node = nodes.find(item => item.id === id);

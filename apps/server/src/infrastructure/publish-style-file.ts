@@ -1,5 +1,5 @@
 import {constants, copyFileSync, linkSync} from 'node:fs';
-import {AppError} from '../errors.js';
+import {AppError} from '../platform/errors.js';
 
 /** Publish a staged style without replacing an existing file, including on storage that denies hard links. */
 export function publishStyleFile(source: string, target: string) {

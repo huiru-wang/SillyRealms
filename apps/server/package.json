@@ -7,12 +7,12 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "dev": "tsx watch src/server.ts",
-    "start": "tsx src/server.ts",
+    "dev": "tsx watch src/app/server.ts",
+    "start": "tsx src/app/server.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "lint": "eslint src",
-    "debug": "node --watch --inspect=127.0.0.1:9229 --import tsx src/server.ts --debug"
+    "debug": "node --watch --inspect=127.0.0.1:9229 --import tsx src/app/server.ts --debug"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.5.0",

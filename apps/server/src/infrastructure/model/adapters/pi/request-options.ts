@@ -1,7 +1,7 @@
 import type { Api, Model } from '@earendil-works/pi-ai';
 import { clampThinkingLevel } from '@earendil-works/pi-ai/models';
 import type { ModelDiagnostic, ModelOptions, ModelReasoningLevel } from '../../client.js';
-import { AppError } from '../../../../errors.js';
+import { AppError } from '../../../../platform/errors.js';
 import { resolveSampling } from './sampling.js';
 
 export function resolveRequestOptions(model: Model<Api>, options: ModelOptions) {

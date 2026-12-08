@@ -1,4 +1,4 @@
-import { AppError } from '../../errors.js';
+import { AppError } from '../../platform/errors.js';
 
 /** Identity-based capabilities remain inside the server process. */
 export type RunWritePermit = Readonly<{ sessionId: string; worldId: string; runId: string }>;

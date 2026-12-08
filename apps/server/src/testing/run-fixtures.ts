@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { JsonObject, JsonValue } from '../infrastructure/database/connection.js';
-import type { RequestMetrics } from '../modules/sessions/service.js';
-import type { Services } from '../services.js';
+import type { RequestMetrics } from '../domains/sessions/index.js';
+import type { Services } from '../app/services.js';
 
 
 export function storedMetrics(db: DatabaseSync, runId: string) {

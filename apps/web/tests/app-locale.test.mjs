@@ -54,7 +54,7 @@ test('document instances default to Chinese and change independently without a D
 
 test('every published API error code has a message in every supported language', () => {
   // Read the public catalog without importing database, server or CLI code.
-  const source = readFileSync(new URL('../../server/src/errors.ts', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../../server/src/platform/errors.ts', import.meta.url), 'utf8');
   const codes = [...source.matchAll(/^  ([A-Z][A-Z0-9_]*):\s*\{/gm)].map(match => match[1]);
   assert.ok(codes.includes('WORLD_REVISION_CONFLICT'));
   for (const code of [...codes, 'SERVER_UNAVAILABLE', 'INVALID_RESPONSE']) {

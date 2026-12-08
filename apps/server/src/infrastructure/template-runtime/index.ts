@@ -1,6 +1,6 @@
 import { maxOutputBytes } from './compiler.mjs';
 import { Worker } from 'node:worker_threads';
-import { AppError } from '../../errors.js';
+import { AppError } from '../../platform/errors.js';
 
 export type TextNode = { id: string; prompt: string };
 export type MaterialBody = TextNode & { group: 'characters' | 'lore'; position: number };

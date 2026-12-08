@@ -1,4 +1,4 @@
-import { modelTaskTags, type ModelTaskTag } from '../../lib/model-task-tags.js';
+import { modelTaskTags, type ModelTaskTag } from '../../shared/model-task-tags.js';
 import type { ProviderInfo } from './client.js';
 
 export interface ModelCatalog {

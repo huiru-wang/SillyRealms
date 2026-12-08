@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AppError } from '../../errors.js';
+import { AppError } from '../../platform/errors.js';
 import type { ProviderDeclaration } from './catalog.js';
 
 export const maxAudioBytes = 32 * 1024 * 1024;

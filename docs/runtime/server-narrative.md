@@ -13,27 +13,27 @@ Server 在现有会话上提供按预设整理上下文、可选一次摘要调�
 | 位置 | 职责 |
 | --- | --- |
 | `src/infrastructure/cache/index.ts` | 全应用共享内存写锁、持有者校验与解锁 |
-| `src/usecases/narrative/index.ts` | 普通提交/重新生成准入、运行锁和执行身份、查询、停止与关闭 |
-| `src/usecases/narrative/start.ts` | 用户就绪后的公共生命周期、唯一上下文入口、通知与释放锁 |
-| `src/usecases/narrative/regenerate.ts` | 最新目标校验、删除及清除终态事务、提交后删除与状态回执 |
-| `src/usecases/narrative/execute.ts` | 等待上下文结果、主模型调用、助手保存、通知和总 usage/终态 |
-| `src/usecases/context/index.ts` | prepareContext 唯一公开入口及显式公开类型 |
-| `src/usecases/context/stages/capture/` | 首次异步等待前通过公开 Service 冻结 session 当前消息、当前轮次状态及配置 |
-| `src/usecases/context/prepare.ts` | 会话上下文阶段编排、成功摘要保存、准备结果与已提交回执 |
-| `src/usecases/context/stages/render/` | 一次 EJS 渲染，输出含原生 context 节点的有序 Map |
-| `src/usecases/context/stages/history/`、`activation/` | 恢复前轮采用的历史，投影本轮输入，执行一次角色和世界书激活 |
-| `src/usecases/context/stages/compact/` | 预算判定、Run 边界选择、可选一次摘要及消息级替换 |
-| `src/usecases/context/stages/assemble/` | 按节点顺序组装最终消息、复算整份输入、生成下标和用量诊断 |
-| `src/usecases/narrative/model-call.ts` | 将模型公开增量和最终快照映射为叙事事件 |
+| `src/domains/narrative/index.ts` | 普通提交/重新生成准入、运行锁和执行身份、查询、停止与关闭 |
+| `src/domains/narrative/start.ts` | 用户就绪后的公共生命周期、唯一上下文入口、通知与释放锁 |
+| `src/domains/narrative/regenerate.ts` | 最新目标校验、删除及清除终态事务、提交后删除与状态回执 |
+| `src/domains/narrative/execute.ts` | 等待上下文结果、主模型调用、助手保存、通知和总 usage/终态 |
+| `src/domains/context/index.ts` | prepareContext 唯一公开入口及显式公开类型 |
+| `src/domains/context/stages/capture/` | 首次异步等待前通过公开 Service 冻结 session 当前消息、当前轮次状态及配置 |
+| `src/domains/context/prepare.ts` | 会话上下文阶段编排、成功摘要保存、准备结果与已提交回执 |
+| `src/domains/context/stages/render/` | 一次 EJS 渲染，输出含原生 context 节点的有序 Map |
+| `src/domains/context/stages/history/`、`activation/` | 恢复前轮采用的历史，投影本轮输入，执行一次角色和世界书激活 |
+| `src/domains/context/stages/compact/` | 预算判定、Run 边界选择、可选一次摘要及消息级替换 |
+| `src/domains/context/stages/assemble/` | 按节点顺序组装最终消息、复算整份输入、生成下标和用量诊断 |
+| `src/domains/narrative/model-call.ts` | 将模型公开增量和最终快照映射为叙事事件 |
 | `src/infrastructure/model/client.ts`、`collect.ts` | SDK 无关模型契约、collectModel/raceAbort、快照复制和调用指标；不依赖业务或事件传输 |
 | `src/infrastructure/model/adapters/pi/` | 固定版本 pi 的 ModelClient 实现，内部转换 SDK 消息与结果 |
 | `src/infrastructure/database/`、`events/` | 数据库连接/同步事务及 EventHub/SSE 传输 |
-| `src/modules/sessions/` | entries、线性历史、计量、激活记录与轮次结算 |
-| `src/modules/state/` | 状态读取、继承、字段候选及受限 when 求值 |
-| `src/usecases/state.ts` | 按目标查询有效字段，经属主 Service 逐项更新并发布已提交的有效变化 |
-| `src/usecases/models/test-model.ts` | 已保存模型配置的一次短文本连通性检测 |
+| `src/domains/sessions/` | entries、线性历史、计量、激活记录与轮次结算 |
+| `src/domains/state/` | 状态读取、继承、字段候选及受限 when 求值 |
+| `src/domains/state/operations/update.ts` | 按目标查询有效字段，经属主 Service 逐项更新并发布已提交的有效变化 |
+| `src/domains/models/operations/test-model.ts` | 已保存模型配置的一次短文本连通性检测 |
 
-业务模块只通过 `service.ts` 提供能力；叙事用例不读取 Repository、存储行或 SQL，不接收数据库连接；装配注入同步 TransactionRunner，事务分别覆盖受理、上下文发布和最终结算，不包含模型/网络等待。用例、路由和编译器依赖自有 ModelClient/ModelInfo/ModelMessage，不接触 SDK Model、StopReason 或具体 PiClient；只在装配入口选择 PiClient 实现。pi 不依赖业务模块、会话、entry、EventHub 或 HTTP。装配方为叙事与 SSE 注入同一个 EventHub。context 生产代码不依赖 narrative、其他 usecase 或事件传输，只通过进度通知交由外层映射 run 事件；外部代码和类型只能从 context/index.ts 导入。
+业务域通过 `index.ts` 显式公开能力；叙事用例不读取 Repository、存储行或 SQL，不接收数据库连接；装配注入同步 TransactionRunner，事务分别覆盖受理、上下文发布和最终结算，不包含模型/网络等待。用例、路由和编译器依赖自有 ModelClient/ModelInfo/ModelMessage，不接触 SDK Model、StopReason 或具体 PiClient；只在装配入口选择 PiClient 实现。pi 不依赖业务模块、会话、entry、EventHub 或 HTTP。装配方为叙事与 SSE 注入同一个 EventHub。context 生产代码不依赖 narrative、其他 usecase 或事件传输，只通过进度通知交由外层映射 run 事件；外部代码和类型只能从 context/index.ts 导入。
 
 主叙事与滚动摘要请求均携带本轮接受时捕获的 modelParameters，包含可选温度、Top P、频率惩罚、存在惩罚，以及 thinkingEnabled 和可选 thinkingLevel。标准深度为 minimal、low、medium、high、xhigh、max；开启思考且未指定深度时沿用 SR 的默认行为，传 medium 给 Pi，由对应路由处理。叙事、滚动摘要和 AI 帮答共用 Pi 请求适配入口。对于显式档位，适配器直接用 Pi 的 clampThinkingLevel 解析原始选择：优先保留该档，其次向上选择第一个可用档位，没有更高档时向下选择。关闭思考或模型不支持思考时省略 SDK reasoning 选项。对开启思考后的显式档位调整，诊断 reasoning_adjusted 记录请求档位 requested、解析档位 effective 及原因 reason。
 
@@ -62,7 +62,7 @@ pi-ai 1.5.0 的 OpenAI 兼容适配器在模型及思考档位默认值之后合
 6. 模型结束、错误或停止时保存完整或部分公开助手消息。完全没有公开内容时仅保留此前提交的消息。
 7. 同一结算事务保存助手、激活记录、主请求计量和 Run 终态。释放锁后发布激活、用量和终态。
 
-同会话同时只允许一轮，冲突返回 RUN_ALREADY_ACTIVE/409，不排队；不同会话独立执行。services.ts 装配的 RuntimeCache 在全应用共享，用户保存前加锁，覆盖摘要、正文和结算；失败/取消/关闭均释放。会话编辑、删除、手工追加、正文/扩展/计量/结束结果写入返回 SESSION_WRITE_LOCKED/409；session/run 状态写入及该世界任意 run 活跃时的 global 状态写入返回 STATE_WRITE_LOCKED/409，空更新批次和同值也不例外。内部本轮持有者令牌只授权消息、摘要和结束结果落库，不向外部事件订阅者传播。结算完成、通知之前解锁，finally 按对象身份幂等释放，避免覆盖新 run。active Map 仅保留停止/查询所需的执行句柄；读取、SSE、stop 不受写锁影响。不提供多进程锁或可恢复任务存储。
+同会话同时只允许一轮，冲突返回 RUN_ALREADY_ACTIVE/409，不排队；不同会话独立执行。app/services.ts 装配的 RuntimeCache 在全应用共享，用户保存前加锁，覆盖摘要、正文和结算；失败/取消/关闭均释放。会话编辑、删除、手工追加、正文/扩展/计量/结束结果写入返回 SESSION_WRITE_LOCKED/409；session/run 状态写入及该世界任意 run 活跃时的 global 状态写入返回 STATE_WRITE_LOCKED/409，空更新批次和同值也不例外。内部本轮持有者令牌只授权消息、摘要和结束结果落库，不向外部事件订阅者传播。结算完成、通知之前解锁，finally 按对象身份幂等释放，避免覆盖新 run。active Map 仅保留停止/查询所需的执行句柄；读取、SSE、stop 不受写锁影响。不提供多进程锁或可恢复任务存储。
 
 run.completed 要求模型正常 done、finishReason=stop、无工具请求、正文非空且助手写入成功。叙事正文请求因 length 截断时按 output_limit_reached 结束，舞台提示调高当前预设的「最大输出长度」。deferred 或缺少终态仍按 output_incomplete 结束；工具请求按 tool_execution_unsupported 结束；只有 reasoning 的正常结果仍保留但不视为完整正文回答。SDK 最终结果可以修正增量，明确的 snapshot 使用替换语义。模型消息 finish 与 run 持久化成功分开：生成正常而保存失败，最终仍为 run.stopped。
 
@@ -231,7 +231,7 @@ API Key、鉴权 header、明确凭据字段及模型错误中的已知密钥值
 
 ## AI 帮答与会话锁
 
-`usecases/reply-assist/` 在检查配置前按会话取得 RuntimeCache 占用。`prepareReplyAssistContext` 通过 context 的公开入口同步读取帮答模型、参数、可见材料、会话目标和历史。保留真实消息角色，按完整轮裁剪并保护最近情境，可使用来源匹配的旧摘要。生成只调用一次模型，结束时释放占用，再发布终态。
+`domains/reply-assist/` 在检查配置前按会话取得 RuntimeCache 占用。`prepareReplyAssistContext` 通过 context 的公开入口同步读取帮答模型、参数、可见材料、会话目标和历史。保留真实消息角色，按完整轮裁剪并保护最近情境，可使用来源匹配的旧摘要。生成只调用一次模型，结束时释放占用，再发布终态。
 
 叙事持锁期间帮答返回 409 RUN_ALREADY_ACTIVE。帮答持锁期间叙事发送、重新生成和重复帮答返回 409 REPLY_ASSIST_ALREADY_ACTIVE。会话写入和本地状态写入分别返回 SESSION_WRITE_LOCKED 和 STATE_WRITE_LOCKED。帮答不持有叙事写许可，不阻塞世界全局状态，不生成 entry、摘要或用量。
 

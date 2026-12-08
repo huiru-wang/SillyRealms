@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {readThemeDirectory, type BasicColors} from '@sillyrealms/sdk/theme-directory';
 import { z } from 'zod';
-import { pluginId, pluginVersion } from '../../lib/plugin-identity.js';
+import { pluginId, pluginVersion } from '../../shared/plugin-identity.js';
 
 const bundledRoot = fileURLToPath(new URL('../../../../../data/initial/', import.meta.url));
 const id = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/);

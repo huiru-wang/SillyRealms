@@ -8,7 +8,7 @@ import { migrateV27 } from './migrate-v27.js';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { AppError } from '../../errors.js';
+import { AppError } from '../../platform/errors.js';
 
 export const DATABASE_VERSION = 33;
 export const DATABASE_APPLICATION_ID = 0x53525632; // SRV2; distinct from the old Server database.
