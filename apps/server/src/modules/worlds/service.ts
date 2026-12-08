@@ -225,7 +225,7 @@ export class WorldService {
 
   private listOptions(options: WorldListOptions) {
     const result = z.object({
-      q: z.string().trim().max(200).optional(), tag: z.string().trim().min(1).optional(),
+      q: z.string().trim().max(200).optional(), tag: z.union([z.string().trim().min(1), z.array(z.string().trim().min(1))]).optional(),
       limit: z.number().int().min(1).max(200).default(50), offset: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER - 201).default(0),
       before: z.object({ createdAt: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), id: z.string().min(1) }).strict().optional(),
     }).strict().safeParse(options);
@@ -302,6 +302,14 @@ export class WorldService {
 
   listTags(): WorldTag[] {
     return this.#repository.listTags().map(row => ({ name: row.name, worldCount: row.world_count }));
+  }
+
+  moveTag(name: string, target: string, after: boolean): void {
+    this.#repository.moveTag(name, target, after);
+  }
+
+  deleteTag(name: string): void {
+    this.#repository.deleteTag(name, id => this.#dependencies.cache.assertWorldWrite(id));
   }
 
   deleteRecord(id: string): boolean {

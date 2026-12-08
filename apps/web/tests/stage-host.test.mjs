@@ -156,3 +156,36 @@ test('plugin subscriptions match the origin once and preserve the business name'
   assert.deepEqual(exact,['actions.ready','another']);
   assert.throws(()=>runtime.events.subscribe(['plugin:acme/*'],()=>{}));
 });
+
+test('speech returns only audio to its caller and cancels an unfinished read',async t=>{
+  const {deliverSpeech}=await import('../src/stage-host/tts.ts');
+  const bytes=Uint8Array.of(1,2,3), headers={'Content-Type':'audio/mpeg','X-SR-Audio-Format':'mp3','X-SR-Source-Mode':'sync'};
+  let cancelled=false;
+  t.mock.method(globalThis,'fetch',async (url,init)=>{
+    assert.equal(url,'/api/v1/sessions/session/capabilities/tts/synthesize');
+    assert.equal(JSON.parse(init.body).input,'小禾');
+    return new Response(new ReadableStream({
+      start(c){c.enqueue(bytes);if(JSON.parse(init.body).option.mode!=='stream')c.close();},
+      cancel(){cancelled=true;},
+    }),{headers});
+  });
+  let done;
+  const runtime=new SessionRuntime((method,input)=>new Promise((resolve,reject)=>{
+    assert.equal(method,'tts.synthesize');
+    done=deliverSpeech('session',input,new AbortController(),(value,transfer=[])=>resolve(structuredClone(value,{transfer})));
+    done.catch(reject);
+  }));
+  const tts=runtime.capabilities.tts;
+  const sync=await tts.synthesize('小禾');
+  assert.deepEqual(new Uint8Array(await sync.audio.arrayBuffer()),bytes);
+  const stop=new AbortController(), streamed=await tts.synthesize('小禾',{mode:'stream',signal:stop.signal});
+  assert.equal(streamed.sourceMode,'sync');
+  const reader=streamed.audio.getReader();
+  assert.deepEqual((await reader.read()).value,bytes);
+  const next=reader.read();
+  stop.abort();
+  await assert.rejects(next,{name:'AbortError'});
+  await done;
+  assert.equal(cancelled,true);
+  runtime.close();
+});

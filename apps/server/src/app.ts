@@ -72,7 +72,10 @@ export function createApp({ events, services, usecases, canAccessSession, webOri
       events.publish(id, { event: 'session.configuration.updated', data: { sessionId: id } });
     }
   }));
-  app.route('/api/v1/capabilities', createCapabilityRoutes(usecases.capabilities.tts, shutdown.signal));
+  app.route('/api/v1', createCapabilityRoutes(usecases.capabilities.tts, shutdown.signal, {
+    access: (id, req) => requireSessionAccess(services.sessions, id, req, canAccessSession, shutdown.signal),
+    binding: id => services.sessions.requireTtsBinding(id),
+  }));
   app.route('/api/v1/api-model-configs', createModelRoutes(
     services.models, services.credentials, usecases.modelConfigs, usecases.testModel, shutdown.signal,
   ));

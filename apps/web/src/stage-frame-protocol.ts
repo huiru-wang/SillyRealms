@@ -37,7 +37,7 @@ export class StageBridge {
         reject(reason);
       };
       const abort = () => cancel(new DOMException('Aborted', 'AbortError'));
-      const timer = setTimeout(() => cancel(Error('REQUEST_TIMEOUT')), this.timeout);
+      const timer = setTimeout(() => cancel(Error('REQUEST_TIMEOUT')), method === 'tts.synthesize' ? 125_000 : this.timeout);
       const cleanup = () => {
         clearTimeout(timer);
         signal?.removeEventListener('abort', abort);

@@ -42,14 +42,14 @@ function PluginDetailSections({ plugin, children }: { plugin: PluginItem; childr
   const showSettings = hasSettings && active === 'settings';
 
   return <>
-    {hasSettings && <nav className={styles.tabs} aria-label={plugin.name || plugin.id}>
+    <nav className={styles.tabs} aria-label={plugin.name || plugin.id}>
       <Button variant="tab" aria-current={!showSettings ? 'page' : undefined} onClick={() => setActive('management')}>
         {t('pluginManagement')}
       </Button>
-      <Button variant="tab" aria-current={showSettings ? 'page' : undefined} onClick={() => setActive('settings')}>
+      {hasSettings && <Button variant="tab" aria-current={showSettings ? 'page' : undefined} onClick={() => setActive('settings')}>
         {t('pluginSettings')}
-      </Button>
-    </nav>}
+      </Button>}
+    </nav>
     {hasSettings && <section className={styles.detailBody} aria-label={t('pluginSettings')} hidden={!showSettings}>
       <PluginSetting plugin={plugin}/>
     </section>}

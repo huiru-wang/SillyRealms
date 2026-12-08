@@ -6,6 +6,7 @@ import { WorldDocumentRenderer } from './document.js';
 export {
   useSRWorld,
   useSRSession,
+  useSRCapabilities,
   useSRState,
   useSRStateAPI,
 } from './context.js';
@@ -48,3 +49,5 @@ export function useSRPlugin(): import('../stage-contract.js').PluginView {
 export function usePluginKV<T>(_key:string,_defaultValue:T):[T,(value:T)=>void] {
   throw Error('usePluginKV 需要插件详情页环境');
 }
+
+export type {SpeechInput, SpeechOption, SpeechResult} from './speech';

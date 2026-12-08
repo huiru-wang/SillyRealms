@@ -1,16 +1,37 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import { AppError } from '../errors.js';
 import { readJson } from '../http/response.js';
-import { speechInput, speechOption } from '../infrastructure/model/speech.js';
+import { speechInput, speechOption, type SpeechInput, type SpeechOption } from '../infrastructure/model/speech.js';
 import type { createTts } from '../usecases/capabilities/index.js';
 
+type Tts = ReturnType<typeof createTts>;
+const limit = bodyLimit({maxSize: 15 * 1024 * 1024, onError: () => {throw new AppError('PAYLOAD_TOO_LARGE');}});
 const request = z.strictObject({modelConfigId: z.string().min(1), input: speechInput, option: speechOption.optional()});
-export function createCapabilityRoutes(tts: ReturnType<typeof createTts>, shutdown: AbortSignal) {
+export function createCapabilityRoutes(tts: Tts, shutdown: AbortSignal, session: {
+  access: (id: string, req: Request) => Promise<void>;
+  binding: (id: string) => {modelConfigId: string; voiceId?: string; extensions?: SpeechOption['extensions']};
+}) {
   const routes = new Hono();
-  routes.post('/tts/synthesize', bodyLimit({maxSize: 15 * 1024 * 1024, onError: () => {throw new AppError('PAYLOAD_TOO_LARGE');}}), async c => {
+  routes.post('/capabilities/tts/synthesize', limit, async c => {
     const {modelConfigId, input, option} = request.parse(await readJson(c));
+    return synthesize(c, modelConfigId, input, option);
+  });
+  const sessionRequest = request.omit({modelConfigId: true});
+  routes.post('/sessions/:id/capabilities/tts/synthesize', limit, async c => {
+    const id = c.req.param('id');
+    await session.access(id, c.req.raw);
+    const {input, option} = sessionRequest.parse(await readJson(c));
+    const {modelConfigId, voiceId, extensions} = session.binding(id);
+    return synthesize(c, modelConfigId, input, {
+      ...(voiceId && {voiceId}), ...option,
+      ...(extensions && {extensions: {...extensions, ...option?.extensions}}),
+    });
+  });
+  return routes;
+
+  async function synthesize(c: Context, modelConfigId: string, input: SpeechInput, option?: SpeechOption) {
     const stopped = new AbortController();
     const signal = AbortSignal.any([stopped.signal, c.req.raw.signal, shutdown]);
     const result = await tts.synthesize(modelConfigId, input, {...option, signal});
@@ -31,6 +52,5 @@ export function createCapabilityRoutes(tts: ReturnType<typeof createTts>, shutdo
       async cancel() { stopped.abort(); await iterator.return?.(); },
     }, {highWaterMark: 0});
     return new Response(body, {headers});
-  });
-  return routes;
+  }
 }

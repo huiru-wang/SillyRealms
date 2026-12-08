@@ -14,6 +14,7 @@ import { useNotify } from '../components/ui/Notifications';
 import { notifySessionCommandError } from '../features/sessions/session-error-notices';
 import styles from '../features/sessions/Sessions.module.css';
 
+import {deliverSpeech} from './tts';
 import {VoiceControl} from './VoiceControl';
 
 export type StageRender = {
@@ -135,8 +136,18 @@ export function StageHost(props: Props) {
         const ac = new AbortController();
         pending.set(data.id, ac);
         try {
-          if (pending.size > 100 || new TextEncoder().encode(JSON.stringify(data)).byteLength > 2 * 1024 * 1024)
+          const maxBytes = (data.method === 'tts.synthesize' ? 15 : 2) * 1024 * 1024;
+          if (pending.size > 100 || new TextEncoder().encode(JSON.stringify(data)).byteLength > maxBytes)
             throw Error('REQUEST_LIMIT');
+          if (data.method === 'tts.synthesize') {
+            const timeout = setTimeout(() => ac.abort(), 125_000);
+            try {
+              await deliverSpeech(props.sessionId, data.data, ac, (result, transfer = []) => {
+                port1.postMessage({type: 'response', id: data.id, data: result}, transfer);
+              });
+            } finally { clearTimeout(timeout); }
+            return;
+          }
           const result = await ops.dispatch(data.method, data.data, ac.signal);
           if (!ac.signal.aborted) port1.postMessage({ type: 'response', id: data.id, data: result });
         } catch (error) {
@@ -197,6 +208,7 @@ export function StageHost(props: Props) {
       aria-hidden={!props.ready}
       title="舞台"
       className={styles.preview}
+      allow="autoplay"
       sandbox="allow-scripts allow-same-origin"
       src={source.href}
       onLoad={event => loaded.current?.(event.currentTarget)}

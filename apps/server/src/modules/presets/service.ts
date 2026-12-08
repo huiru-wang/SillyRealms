@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
-import { builtinPresets, upgradeStandardNarrativeMain } from './default.js';
+import { builtinPresets, upgradeStandardMain } from './default.js';
 import { loadInitialData, resourceError } from '../../infrastructure/initial-data/catalog.js';
 import { PresetRepository, type StoredPreset } from './repository.js';
 import { presetDocumentSchema, type PresetDocument, presetValueSchema } from './schema.js';
@@ -72,7 +72,7 @@ export class PresetService {
     for (const [id, { file, value }] of this.#templates) {
       try {
         const installed = this.installDocument(value, id);
-        if (upgradeStandardNarrativeMain(installed, value)) {
+        if (upgradeStandardMain(installed, value)) {
           this.update(id, { config: installed.config }, installed.revision);
         }
       } catch (error) {

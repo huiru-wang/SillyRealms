@@ -5,7 +5,7 @@
 | 顺序 | 章节 | 接口与类型 |
 | --- | --- | --- |
 | 01 | [组件入口与运行环境](01-environments.md) | 包根导入、模块 ID、会话舞台与详情预览的权限 |
-| 02 | [会话与轮次](02-session.md) | `useSRSession`、`useSRPlugin`、`PluginRunRecord`、`SessionView`、`SessionStatus`、`RunQuery`、`RunPage`、`Run`、`Message`、`ToolCall`、`StopReason`、`RunUsage`、`SetDraftResult` |
+| 02 | [会话与轮次](02-session.md) | `useSRSession`、`useSRCapabilities`、`useSRPlugin`、`PluginRunRecord`、`SessionView`、`SessionStatus`、`RunQuery`、`RunPage`、`Run`、`Message`、`ToolCall`、`StopReason`、`RunUsage`、`SetDraftResult` |
 | 03 | [事件与流式输出](03-events.md) | `events.subscribe`、`StageEvent`、`SessionEventData`、正文与思考文本 |
 | 04 | [状态读写](04-state.md) | `useSRState`、`useSRStateAPI`、`Scope`、`Target`、`Field`、`Value`、`Write`、`WriteResult`、`ReadStatus`、`ReadOptions` |
 | 05 | [世界与资源](05-world.md) | `useSRWorld`、`WorldView`、`AssetSource`、`queryGlobal`、`assetUrl` |

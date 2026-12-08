@@ -46,6 +46,17 @@ describe('model configuration HTTP operations', () => {
   it.each([
     { providerId: 'mosi', modelId: 'moss-image-sft-1.0', input: ['text'], taskTags: ['text-to-image'] },
     { providerId: 'minimax-cn', modelId: 'MiniMax-H3-Image', input: ['text', 'image'], taskTags: ['text-to-image', 'image-text-to-image'] },
+    ...[
+      'nai-diffusion-5-full', 'nai-diffusion-5-full-medium', 'nai-diffusion-5-curated',
+      'nai-diffusion-4-5-full', 'nai-diffusion-4-5-curated', 'nai-diffusion-4-full',
+      'nai-diffusion-4-curated-preview', 'nai-diffusion-3', 'nai-diffusion-furry-3',
+    ].map(modelId => ({ providerId: 'novelai', modelId, input: ['text', 'image'], taskTags: ['text-to-image', 'image-text-to-image'] })),
+    ...[
+      'nai-diffusion-5-full-inpainting', 'nai-diffusion-5-full-medium-inpainting',
+      'nai-diffusion-4-5-full-inpainting', 'nai-diffusion-4-5-curated-inpainting',
+      'nai-diffusion-4-full-inpainting', 'nai-diffusion-4-curated-inpainting',
+      'nai-diffusion-3-inpainting', 'nai-diffusion-furry-3-inpainting',
+    ].map(modelId => ({ providerId: 'novelai', modelId, input: ['text', 'image'], taskTags: ['image-text-to-image'] })),
   ])('lists, saves and reads back $providerId/$modelId through the existing API', async expected => {
     const response = await app.request('/api/v1/providers/models');
     expect(response.status).toBe(200);

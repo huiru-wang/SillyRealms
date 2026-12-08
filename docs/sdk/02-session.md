@@ -79,3 +79,18 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 `setDraft(text)` 只替换本 frame 的草稿，允许空串。调用者可等待结果：成功为 `{ ok: true }`，失败为 `{ ok: false, reason }`。`assist_active` 表示当前输入框正由 AI 帮答写入，`draft_too_long` 表示长度超过 100,000 或运行时传入非字符串，`session_closed` 表示 frame 会话运行时已关闭。
 
 [会话类型](../../packages/sr-sdk/src/stage-contract.ts) · [运行时实现](../../packages/sr-sdk/src/stage/runtime.ts) · 下一章：[03 事件与流式输出](03-events.md)
+
+## 语音合成
+
+会话舞台内的世界卡和插件组件可以从包根导入 `useSRCapabilities`。用户在会话设置中选择组件可用的 TTS 模型、默认音色和模型扩展参数。组件只需给出输入，角色分句及播放策略由组件决定。未授权时调用以 `SESSION_TTS_DISABLED` 结束。
+
+```tsx
+const {tts} = useSRCapabilities();
+const result = await tts.synthesize(text, {signal});
+if (result.mode === 'sync') {
+  const url = URL.createObjectURL(result.audio);
+  // 将 URL 交给播放器，结束或卸载时调用 URL.revokeObjectURL(url)。
+}
+```
+
+`input` 支持文本或 `{kind, value}`。`option` 可包含 `mode`、`voiceId`、`language`、`speed`、`output`、`extensions` 和 `signal`。默认同步返回 Blob，指定 `mode: 'stream'` 时返回 `ReadableStream<Uint8Array>`。两种结果都包含实际编码 `format` 和上游工作模式 `sourceMode`。使用 `signal` 取消合成和读取，或取消不再使用的流。字节通过本次调用单独返回，SSE、会话历史与存档均不包含音频。详情预览及插件设置页无此入口。

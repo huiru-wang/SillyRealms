@@ -57,6 +57,10 @@ async function run() {
   if (fields !== '当前版本2.0.0导入版本1.0.0') throw Error('Incorrect versions: '+fields);
   await act(async () => click('取消'));
   if (document.querySelector('[role=dialog]') || confirmations || uploads!==1) throw Error('Cancel must not upload again');
+  const detailTabs = document.querySelectorAll('nav button[data-variant="tab"]');
+  if (detailTabs.length !== 1 || detailTabs[0]?.textContent !== '插件管理' || detailTabs[0]?.getAttribute('aria-current') !== 'page') {
+    throw Error('A plugin without settings must show its active management tab');
+  }
   await selectFile();
   await act(async () => click('确认覆盖'));
   await waitForDialog(false);

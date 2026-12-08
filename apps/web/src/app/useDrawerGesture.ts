@@ -2,7 +2,7 @@ import {useLayoutEffect, type RefObject} from 'react';
 import {canStartDrawerDrag, DrawerDrag} from './drawer-gesture';
 
 function ownsGesture(target: Element, boundary: Element) {
-  if (target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="slider"],[role="separator"],[draggable="true"],[data-node-drag-handle]')) return true;
+  if (target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="slider"],[role="separator"],[draggable="true"],[data-node-drag-handle],[data-library-tag]')) return true;
   for (let node: Element | null = target; node && node !== boundary; node = node.parentElement) {
     if (node.scrollWidth > node.clientWidth + 1 && /^(auto|scroll|overlay)$/.test(getComputedStyle(node).overflowX)) return true;
   }

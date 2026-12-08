@@ -1,3 +1,4 @@
+import {stageSpeech} from './speech.ts';
 import type {
   Accepted,
   Command,
@@ -55,9 +56,11 @@ export class SessionRuntime {
     }
   }
   stateRevision = 0;
+  readonly capabilities: {tts: ReturnType<typeof stageSpeech>};
   readonly command: Command;
   constructor(command: Command) {
     this.command = command;
+    this.capabilities = {tts: stageSpeech(command)};
   }
   watch = (listener: () => void) => {
     this.observers.add(listener);

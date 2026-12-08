@@ -149,7 +149,7 @@ describe('AI reply assist',()=>{
     await vi.waitFor(()=>expect(f.seen.at(-1)?.event).toBe('reply_assist.completed'));
     const messages=f.stream.mock.calls[0]![1];
     const rendered=messages.map(message=>message.content).join('\n');
-    expect(messages[0]?.content).toContain('「Traveler」（角色 ID：p）');
+    expect(messages[0]?.content).toContain('The user plays "Traveler" (characterId: p).');
     expect(loadYaml(messages[1]!.content)).toEqual([
       {id:'p', name:'Traveler', prompt:'Ready Traveler'},
       {id:'alice', name:'Alice', prompt:'Trusted Traveler/70'},

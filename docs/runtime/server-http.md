@@ -81,6 +81,7 @@ Service 公共输入输出采用显式驼峰领域类型，存储行到领域对
 | GET / POST | /api-model-configs | 模型配置列表 / 创建 |
 | GET / PATCH / DELETE | /api-model-configs/:id | 模型配置读取 / 修改 / 删除 |
 | POST | /api-model-configs/:id/test | 使用已保存配置执行一次短文本连通性检测 |
+| POST | /sessions/:id/capabilities/tts/synthesize | 使用该会话授权的模型返回语音 |
 | POST | /capabilities/tts/synthesize | 按已保存模型配置合成语音，返回音频字节或音频流 |
 | GET | /providers/models | 按 provider 分组的应用模型目录、能力参数与消息顺序兼容性 |
 | GET / PATCH | /app-settings | 读取 / 更新应用默认预设、模型、语言和封面马赛克密度 |
@@ -110,6 +111,26 @@ modelParameters 包含可选有限数值 temperature（0–2）、topP（0–1�
 `GET /providers/models` 返回 `data.items: ProviderModelGroup[]`，应用目录将 Pi 的公开元数据与随版本发布的服务商声明按 providerId 分组，保留已有分组名和顺序。Pi 内同一 modelId 优先展示聊天元数据。MOSI 新增 moss-image-sft-1.0，MiniMax 国内在原 minimax-cn 分组下提供 MiniMax-H3-Image。纯生图或分类器条目仅显示标识、名称、协议与输入模态。前端先选 provider，再从该组 models 选择模型。
 
 配置写入时从同一应用目录按 providerId/modelId 读取只读 taskTags，取值为 `text-generation`、`image-text-to-text`、`text-to-image`、`image-text-to-image`、`text-to-speech`。其中 `text-to-speech` 表示文本转语音。兼收图文的生图条目只有已确认可省略参考图的路由才附加 text-to-image。列表和详情直接读取保存的数组，未知新模型拒绝创建；原身份下架后可保留标签并修改名称或凭据。
+
+#### NovelAI 生图模型
+
+在模型配置中选择 `NovelAI`（`providerId: novelai`），在 API Key 栏填写账户的 Persistent API Token。目录协议为 `novelai-images`。下表列出可保存的 API 标识。V5 Curated 局部重绘复用 V4.5 Curated 的条目。官方列为退役的 V1 Anime Full / Curated、Furry Beta V1.3 和 Anime V2 已从可选范围排除。[官方模型目录](https://docs.novelai.net/en/image/models/) · [模型 ID 对照](https://github.com/Nya-Foundation/NekoAI-JS#models)
+
+| 型号 | 文生图 / 图生图 ID | 局部重绘 ID |
+| --- | --- | --- |
+| V5 Full | `nai-diffusion-5-full` | `nai-diffusion-5-full-inpainting` |
+| V5 Full (Medium Effort) | `nai-diffusion-5-full-medium` | `nai-diffusion-5-full-medium-inpainting` |
+| V5 Curated | `nai-diffusion-5-curated` | 复用 `nai-diffusion-4-5-curated-inpainting` |
+| V4.5 Full | `nai-diffusion-4-5-full` | `nai-diffusion-4-5-full-inpainting` |
+| V4.5 Curated | `nai-diffusion-4-5-curated` | `nai-diffusion-4-5-curated-inpainting` |
+| V4 Full | `nai-diffusion-4-full` | `nai-diffusion-4-full-inpainting` |
+| V4 Curated | `nai-diffusion-4-curated-preview` | `nai-diffusion-4-curated-inpainting` |
+| Anime V3 | `nai-diffusion-3` | `nai-diffusion-3-inpainting` |
+| Furry V3 | `nai-diffusion-furry-3` | `nai-diffusion-furry-3-inpainting` |
+
+**上游调用方式。** NovelAI 在 `https://image.novelai.net` 接收 JSON POST，使用 `Authorization: Bearer <Persistent API Token>`。请求体包含提示词 `input`、精确的 `model`、`action` 和 `parameters`。文生图用 `generate`，图生图用 `img2img` 并提供 Base64 原图、强度和噪声，局部重绘用 `infill` 并提供原图和遮罩。[官方 API](https://image.novelai.net/docs/index.html) · [图生图说明](https://docs.novelai.net/en/image/controltools/) · [局部重绘说明](https://docs.novelai.net/en/image/inpaint/)
+
+公开客户端对 V3 使用 `POST /ai/generate-image` 并从 ZIP 读取图片，对 V4、V4.5、V5 使用 `POST /ai/generate-image-stream` 并解码 MessagePack 结果流。V4 起通过 `v4_prompt` 和 `v4_negative_prompt` 组织画面和角色提示。V5 使用 `params_version: 4`，其中 Medium Effort 固定为 14 步、Euler Ancestral 采样器，且限制自定义负面提示。SR 在模型配置中登记这些协议能力；保存配置只验证目录身份并保存凭据。[公开客户端调用参考](https://github.com/xinvxueyuan/NovelAI-Image-MCP/blob/main/skills/novelai-mcp-tools/SKILL.md) · [Medium Effort 官方说明](https://docs.novelai.net/en/image/effort/)
 
 | ModelInfo 字段 | 含义 |
 | --- | --- |
@@ -142,6 +163,8 @@ promptCache 是 SDK 提供的最佳估计保留时长，缺失表示未提供，
 - 首段音频之前的失败使用标准 JSON 错误包络。流中途失败使响应体读取失败。服务端设置 120 秒执行截止时间、32 MiB 单次音频上限，处理取消、提前退出和应用关闭；不会因上游错误重发。模型检测沿用独立的 30 秒截止时间。
 - 通过 `GET /api/v1/providers/models` 查找含 `tts` 的型号，通过 `POST /api/v1/api-model-configs` 保存连接。TTS 连接检测按目录的 `probe` 设置合成短句，成功响应沿用 `connected:true` 和 `usage:null`。当目录指定 `probeInput` 时，检测正文提供账号可用的 `{"voiceId":"…"}` 或 MiMo 克隆用的 `{"referenceAudio":"data:audio/wav;base64,…"}`。参考录音仅用于该次调用。
 
+会话入口 `POST /api/v1/sessions/:id/capabilities/tts/synthesize` 接受 `{input, option?}`，响应头和音频格式与独立入口一致。服务端检查会话访问权限，再从 `runtimeConfig.tts` 读取本地授权。授权包含 `modelConfigId`、`providerId`、`modelId`，可带 `voiceId` 和 `extensions`。调用选项覆盖默认音色，扩展按命名空间覆盖。写入 `tts: null` 关闭授权。配置缺失时返回 403，已绑定连接更换型号后需要重新选择。合成不创建 Run、条目、审计或音频文件，也不广播会话事件。
+
 文本模型的 `POST /api-model-configs/:id/test` 只读取已保存模型配置及其凭据，发起一次短文本调用，传给 pi 的 maxTokens 为 min(64, model.maxTokens)，整体等待上限 30 秒，不自动重试。成功返回 `data:{connected:true,providerId,modelId,durationMs,usage}`；usage 为标准 token 字段或 null。失败使用普通错误包络，不返回 `connected:false`、供应商原文、模型回复或凭据引用。此接口不创建会话、entry 或 run，也不修改 credentialStatus；检测成功不保证任意叙事消息顺序都兼容。
 
 凭据由独立 credentials 模块保存，默认适配 macOS Keychain，引用按 V2 dataRoot 隔离，数据库只存引用。其他平台默认返回存储不可用，可由启动装配注入 CredentialStore。模型用例协调凭据和配置：写入数据库失败时补偿凭据；删除先检查数据库引用并删记录，再删凭据。凭据清理失败返回 CREDENTIAL_DELETE_FAILED/503，可重试相同 DELETE；补偿失败返回 CREDENTIAL_COMPENSATION_FAILED/500。跨资源流程不是数据库强事务，未提供进程崩溃恢复保证。
@@ -157,14 +180,16 @@ promptCache 是 SDK 提供的最佳估计保留时长，缺失表示未提供，
 | GET / HEAD | /worlds/:id/export | 按当前世界重建 ZIP / 下载头 |
 | GET | /worlds/:id/session-count | 查询该世界的关联会话数，返回 `{sessionCount}`，禁止缓存 |
 | GET / PATCH / DELETE | /worlds/:id | 领域详情 / 管理字段修改 / 删除世界及确认后的关联会话 |
-| GET | /worlds/tags | 已绑定标签 `{name,worldCount}` |
+| GET | /worlds/tags | 按工作区展示顺序返回已绑定标签 `{name,worldCount}`，尚未排序的标签按名称追加 |
+| POST | /worlds/tags/move | `{name,target,after}` 将标签移到目标标签之前或之后，返回当前标签列表 |
+| POST | /worlds/tags/delete | `{name}` 在同一事务中从所有世界移除该标签，递增受影响世界的 revision，返回当前标签列表 |
 | GET | /worlds/:id/components | 已解析组件源码及按组件 ID 返回的错误 |
 | GET / HEAD | /worlds/:id/original | 下载或检查已保存原件 |
 | GET / HEAD | /worlds/:id/resources/* | 读取或检查包内组件、素材等资源 |
 
 手动导入首先提交 multipart 的 `file`。无匹配时返回 201。按 `data.id` 或 trim 后名称查询所有匹配副本，命中时返回 409 `WORLD_IMPORT_CONFIRMATION`，data 包含 id、name、version、token 和 candidates（id、name、version、revision、createdAt、sessionCount）。再次提交同一文件，附带 token 和 action。copy 创建独立副本（201），replace 还需 targetId，原位覆盖成功返回 200。token 绑定文件、匹配依据及候选副本的修订。按名称跨作品覆盖时保留所选本地 ID，采用导入卡的更新源，清除旧发行目录。
 
-世界列表支持 q（名称包含匹配，最多 200 字符）、tag（精确标签名）、limit（1–200，默认 24）、cursor；不接受 offset/tagId。按 createdAt/id 倒序进行 keyset 分页，编辑内容或状态不改变顺序。游标绑定名称及标签筛选，不能挪到其他查询。Repository 读取摘要、正式发行信息并批量读取本页标签，不逐世界读取作者正文；sessionCount 由 route 调 SessionService 批量组合，版本摘要由同一 worldUpdates.getSummaries 读取本地目录后批量聚合，不跨模块 JOIN，也不访问远端。
+世界列表支持 q（名称包含匹配，最多 200 字符）、tag（可重复，精确匹配全部所选标签）、limit（1–200，默认 24）、cursor；不接受 offset/tagId。按 createdAt/id 倒序进行 keyset 分页，编辑内容或状态不改变顺序。游标绑定名称及标签筛选，不能挪到其他查询。Repository 读取摘要、正式发行信息并批量读取本页标签，不逐世界读取作者正文；sessionCount 由 route 调 SessionService 批量组合，版本摘要由同一 worldUpdates.getSummaries 读取本地目录后批量聚合，不跨模块 JOIN，也不访问远端。
 
 列表及详情的 contentKey 用于使同版本覆盖后的渲染缓存失效。列表项为 `{id,contentKey,name,cover,coverMosaicEnabled,tags:string[],sessionCount,createdAt,updatedAt,currentVersion,latestVersion,updateStatus}`。详情为 `data.item`，顶层字段包括 id、revision、specVersion、name、presentation、cover、coverMosaicEnabled、tags、characters、resources、openings、lorebook、stateDefinition、messageRender、components、stageComponent、extensions、publication、currentVersion、latestVersion、updateStatus、defaultPresetId、defaultReplyAssistPresetId、defaultApiModelConfigId、createdAt、updatedAt。不再包装 item.data 或返回空 warnings；stateDefinition 是作者声明，详情不包含运行 state。presentation 为 null 或 `{type:"markdown",text:string}` / `{type:"component",component:string}`；不接受字符串简写。角色和开局的 presentation 使用相同结构，角色正文为 prompt；作者对象内部协议键不递归转换。publication 为严格 WorldPublication 对象，内部沿用 creator_notes、release.published_at、update_url 等作者协议键；不是任意 metadata 字典。
 

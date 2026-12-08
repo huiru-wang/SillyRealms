@@ -131,7 +131,12 @@ export class WorldRepository {
   listSummaries({ q, tag, before, limit = 50, offset = 0 }: WorldListOptions) {
     const conditions: string[] = [], args: SQLInputValue[] = [];
     if (q) { conditions.push('instr(w.name, ?) > 0'); args.push(q); }
-    if (tag) { conditions.push('EXISTS (SELECT 1 FROM world_tags t WHERE t.world_id=w.id AND t.name=?)'); args.push(tag); }
+    const selected = [...new Set(typeof tag === 'string' ? [tag] : tag)];
+    if (selected.length) {
+      conditions.push(`w.id IN (SELECT world_id FROM world_tags WHERE name IN (SELECT value FROM json_each(?))
+        GROUP BY world_id HAVING count(*) = ?)`);
+      args.push(JSON.stringify(selected), selected.length);
+    }
     if (before) { conditions.push('(w.created_at < ? OR (w.created_at = ? AND w.id < ?))'); args.push(before.createdAt, before.createdAt, before.id); }
     const filter = conditions.length ? ' WHERE ' + conditions.join(' AND ') : '';
     const rows = this.db.prepare("SELECT w.id,w.name,w.update_source_id,w.publication_json,w.cover,CASE WHEN json_type(w.extensions_json,'$.cover_mosaic_enabled')='true' THEN 1 ELSE 0 END AS cover_mosaic_enabled,w.created_at,w.updated_at FROM worlds w" + filter + ' ORDER BY w.created_at DESC,w.id DESC LIMIT ? OFFSET ?').all(...args, limit, offset);
@@ -190,8 +195,34 @@ export class WorldRepository {
   }
 
   listTags(): { name: string; world_count: number }[] {
-    return this.db.prepare('SELECT name, count(*) AS world_count FROM world_tags GROUP BY name ORDER BY name').all()
+    return this.db.prepare(`SELECT t.name, count(*) AS world_count FROM world_tags t
+      LEFT JOIN world_tag_order o ON o.name=t.name
+      GROUP BY t.name ORDER BY o.position IS NULL, o.position, t.name`).all()
       .map(row => ({ name: String(row.name), world_count: Number(row.world_count) }));
+  }
+
+  moveTag(name: string, target: string, after: boolean): void {
+    transaction(this.db, () => {
+      const names = this.listTags().map(tag => tag.name);
+      const from = names.indexOf(name), to = names.indexOf(target);
+      if (from < 0 || to < 0 || from === to) return;
+      names.splice(from, 1);
+      names.splice(names.indexOf(target) + Number(after), 0, name);
+      this.db.exec('DELETE FROM world_tag_order');
+      const insert = this.db.prepare('INSERT INTO world_tag_order(name,position) VALUES (?,?)');
+      names.forEach((tag, position) => insert.run(tag, position));
+    });
+  }
+
+  deleteTag(name: string, assertWritable: (worldId: string) => void): void {
+    transaction(this.db, () => {
+      const affected = this.db.prepare('SELECT world_id FROM world_tags WHERE name=?').all(name);
+      for (const row of affected) assertWritable(String(row.world_id));
+      this.db.prepare(`UPDATE worlds SET revision=revision+1,updated_at=?
+        WHERE id IN (SELECT world_id FROM world_tags WHERE name=?)`).run(Date.now(), name);
+      this.db.prepare('DELETE FROM world_tags WHERE name=?').run(name);
+      this.db.prepare('DELETE FROM world_tag_order WHERE name=?').run(name);
+    });
   }
 
   delete(id: string): boolean {

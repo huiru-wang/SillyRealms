@@ -6,11 +6,12 @@ import {PageHeader} from '../../components/ui/PageHeader';
 import {Button,UploadButton} from '../../components/ui/Button';
 import {useNotify} from '../../components/ui/Notifications';
 import {api,ApiError} from '../../api';
-import {usePagedResource,useResource} from '../../data';
+import {usePagedResource} from '../../data';
 import {useManagement} from '../../app/ManagementData';
 import {ErrorNotice,Loading} from '../../app/ui';
-import type {Tag,WorldListItem,WorldDetail} from './api/worlds';
+import type {WorldListItem,WorldDetail} from './api/worlds';
 import {WorldImportDialog,isImportConflict,type ImportConflict,type ImportChoice} from './WorldImportDialog';
+import {WorldTagBar} from './WorldTagBar';
 import {WorldCard} from './WorldCard';
 import {WorldCleanupNotice} from './WorldActions';
 import styles from './WorldLibraryPage.module.css';
@@ -18,15 +19,28 @@ import styles from './WorldLibraryPage.module.css';
 export function WorldLibraryPage(){
   const {t} = useTranslation('worlds');
  const [query,setQuery]=useSearchParams(),navigate=useNavigate();
- const tag=query.get('tag')??'';
+ const selected=[...new Set(query.getAll('tag').map(tag=>tag.trim()).filter(Boolean))];
  const [importing,setImporting]=useState(false), [unconfirmed,setUnconfirmed]=useState(false);
  const [confirmation,setConfirmation]=useState<{file:File; conflict:ImportConflict}>();
  const notify=useNotify();
  const pending=useRef(false);const {worldsRevision,sessionsRevision,refreshWorlds}=useManagement();
- const params=new URLSearchParams({limit:'24',...(tag?{tag}:{})});
+ const params=new URLSearchParams({limit:'24'});
+ for(const tag of selected)params.append('tag',tag);
  const list=usePagedResource<WorldListItem>('v1/worlds?'+params,worldsRevision+sessionsRevision);
- const tags=useResource<{items:Tag[]}>('v1/worlds/tags',worldsRevision);
- const filter=(tag:string)=>setQuery(tag?{tag}:{});
+ function setFilter(names:string[]){
+  const next=new URLSearchParams(query);
+  next.delete('tag');
+  for(const name of names)next.append('tag',name);
+  setQuery(next);
+ }
+ function deletedTag(name:string){
+  const next=new URLSearchParams(window.location.search);
+  if(next.has('tag',name)){
+    next.delete('tag',name);
+    setQuery(next,{replace:true});
+  }
+  list.reload();
+ }
  async function importWorld(file:File,choice?:ImportChoice){
   if(pending.current)return;pending.current=true;setImporting(true);setUnconfirmed(false);
   try{
@@ -48,7 +62,7 @@ export function WorldLibraryPage(){
   }
   finally{pending.current=false;setImporting(false);}
  }
- return <section className={styles.page}>
+ return <section className={styles.page} data-world-viewport>
   <PageHeader title={t('worlds')} actions={<UploadButton variant="primary" icon={<Upload size={16}/>} loading={importing} aria-label={t('importWorld')} accept=".json,.zip,application/json,application/zip,application/x-zip-compressed" onChange={e=>{const file=e.target.files?.[0];if(file)void importWorld(file);}}>{t('importWorld')}</UploadButton>}/>
   {confirmation && <WorldImportDialog key={confirmation.conflict.token} conflict={confirmation.conflict} busy={importing}
     onClose={()=>setConfirmation(undefined)} onChoose={choice=>void importWorld(confirmation.file,choice)}/>}
@@ -56,17 +70,13 @@ export function WorldLibraryPage(){
   {unconfirmed&&<div className={styles.importError}><Button onClick={()=>{refreshWorlds();setUnconfirmed(false);}}>{t('refreshList')}</Button></div>}
 
   <div className={styles.body}>
-   <nav className={styles.categories} aria-label={t('worldTags')}>
-    <Button variant="ghost" className={styles.category} aria-pressed={!tag} onClick={()=>filter('')}>{t('all')}</Button>
-    {tag&&!tags.value?.items.some(item=>item.name===tag)&&<Button variant="ghost" className={styles.category} aria-pressed>{t('current')}{tag}</Button>}
-    {tags.value?.items.map(item=><Button key={item.name} variant="ghost" className={styles.category} aria-pressed={tag===item.name} onClick={()=>filter(item.name)}>{item.name}</Button>)}
-    {tags.error&&<ErrorNotice message={tags.error} onRetry={tags.reload}/>}
-   </nav>
+   <WorldTagBar selected={selected} revision={worldsRevision} onDelete={deletedTag}
+     onToggle={name=>setFilter(selected.includes(name)?selected.filter(tag=>tag!==name):[...selected,name])}/>
    <div className={styles.galleryArea}>
     {list.loading&&!list.page&&<Loading text={t('loadingWorlds')}/>}
     {list.error&&<ErrorNotice message={list.error} onRetry={()=>list.page?void list.more():list.reload()}/>}
     <div className={styles.gallery}>{list.page?.items.map(world=><WorldCard key={world.id} world={world} onClick={()=>navigate('/worlds/'+encodeURIComponent(world.id)+'?'+new URLSearchParams({library:query.toString()}))}/>)}</div>
-    {!list.loading&&!list.error&&list.page?.items.length===0&&<div className={styles.empty}><Info size={20}/><strong>{tag?t('noWorldsInThisCategory'):t('noWorldsYet')}</strong>{tag&&<Button onClick={()=>filter('')}>{t('viewAll')}</Button>}</div>}
+    {!list.loading&&!list.error&&list.page?.items.length===0&&<div className={styles.empty}><Info size={20}/><strong>{selected.length?t('noWorldsInThisCategory'):t('noWorldsYet')}</strong>{selected.length>0&&<Button onClick={()=>setFilter([])}>{t('viewAll')}</Button>}</div>}
     {list.page?.hasMore&&<Button className={styles.loadMore} loading={list.loading} onClick={()=>void list.more()}>{t('loadMore')}</Button>}
    </div>
   </div>

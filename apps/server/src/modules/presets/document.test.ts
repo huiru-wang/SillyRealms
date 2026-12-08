@@ -24,8 +24,8 @@ describe('portable preset documents', () => {
   it('folds legacy goals into the main prompt on read and import, preserving authored templates', () => {
     const standard = presets.getDefault('reply_assist');
     const main = promptNode(standard.config.nodes, 'main');
-    const previousMain = main.prompt.split('<% if (session.reply.assist.goal.trim())')[0]!;
-    const expectedMain = main.prompt;
+    const previousMain = '保留我的帮答提示。';
+    const expectedMain = previousMain + '<% if (session.reply.assist.goal.trim()) { %>\n\n当前目标：<%- session.reply.assist.goal %><% } %>';
     main.prompt = previousMain;
     const goal = { ...main, id: 'sessionGoal', name: '当前目标', prompt: '<%- session.reply.assist.goal %>' };
     standard.config.nodes.splice(1, 0, goal);

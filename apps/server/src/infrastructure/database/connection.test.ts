@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DATABASE_APPLICATION_ID, DATABASE_VERSION, encodeJson, openDatabase, schemaV30, schemaV31 } from './connection.js';
+import { DATABASE_APPLICATION_ID, DATABASE_VERSION, encodeJson, openDatabase, schemaV30, schemaV31, schemaV32 } from './connection.js';
 import { PLUGIN_TABLES, SCHEMA_SQL as v27 } from './schema-v27.js';
 import { SCHEMA_SQL as v26 } from './schema-v26.js';
 import { SCHEMA_SQL as v25 } from './schema-v25.js';
@@ -30,7 +30,7 @@ describe('V2 database lifecycle and constraints', () => {
 
   it('initializes the workspace tables without inserting business data', () => {
     const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
-    expect(tables.map(row => row.name)).toEqual(['api_model_configs', 'app_settings', 'entries', 'plugin_hook_audit', 'plugin_kv', 'plugin_run_data', 'plugins', 'presets', 'runs', 'sessions', 'world_tags', 'worlds']);
+    expect(tables.map(row => row.name)).toEqual(['api_model_configs', 'app_settings', 'entries', 'plugin_hook_audit', 'plugin_kv', 'plugin_run_data', 'plugins', 'presets', 'runs', 'sessions', 'world_tag_order', 'world_tags', 'worlds']);
     expect(db.prepare('PRAGMA foreign_keys').get()?.foreign_keys).toBe(1);
     expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(DATABASE_VERSION);
     expect(db.prepare('PRAGMA application_id').get()?.application_id).toBe(DATABASE_APPLICATION_ID);
@@ -63,6 +63,28 @@ describe('V2 database lifecycle and constraints', () => {
       expect(untouched.prepare('PRAGMA user_version').get()?.user_version).toBe(version);
       expect(untouched.prepare('SELECT updated_at FROM app_settings').get()?.updated_at).toBe(456);
     } finally { untouched.close(); }
+  });
+
+  it('adds workspace tag ordering to v32 while preserving per-world tag order', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sr-v32-'));
+    directories.push(dir);
+    const path = join(dir, 'workspace.sqlite');
+    const old = new DatabaseSync(path);
+    old.exec(schemaV32);
+    old.exec(`PRAGMA application_id=${DATABASE_APPLICATION_ID}; PRAGMA user_version=32;
+      INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at)
+      VALUES('w','0.5','{}','World','[]','[]','{}',1,1);
+      INSERT INTO world_tags VALUES('w','b',0),('w','a',1);`);
+    old.close();
+    const migrated = openDatabase(path);
+    try {
+      expect(migrated.prepare('SELECT name FROM world_tags ORDER BY sort_order').all()).toEqual([{name:'b'},{name:'a'}]);
+      migrated.exec("INSERT INTO world_tag_order VALUES('a',0),('b',1)");
+    } finally { migrated.close(); }
+    const reopened = openDatabase(path);
+    try {
+      expect(reopened.prepare('SELECT name FROM world_tag_order ORDER BY position').all()).toEqual([{name:'a'},{name:'b'}]);
+    } finally { reopened.close(); }
   });
 
   it('upgrades v31 without changing local world IDs and retains the remote identity only for online updates', () => {

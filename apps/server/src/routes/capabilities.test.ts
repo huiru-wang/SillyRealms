@@ -27,7 +27,7 @@ const setup = () => {
   const services = createServices(db, path, memoryCredentials()), events = new EventHub();
   const usecases = createUsecases({services, transaction: bindTransaction(db), events});
   const app = createApp({services, events, usecases});
-  return {services, usecases, app, async close() { await app.shutdown(); db.close(); rmSync(path, {recursive: true, force: true}); }};
+  return {db, services, usecases, events, app, async close() { await app.shutdown(); db.close(); rmSync(path, {recursive: true, force: true}); }};
 };
 let env: ReturnType<typeof setup>;
 beforeEach(() => { env = setup(); });
@@ -214,4 +214,43 @@ it('rechecks a previously bound text connection after its provider and model cha
   expect((await rejected.json()).errorCode).toBe('MODEL_CAPABILITY_UNSUPPORTED');
   expect(() => env.services.models.require(preset.apiModelConfigId!, 'text-generation')).toThrow('MODEL_CAPABILITY_UNSUPPORTED');
   expect(() => env.services.presets.create({...narrativePreset('Another'),apiModelConfigId:legacy.id})).toThrow('MODEL_CAPABILITY_UNSUPPORTED');
+});
+
+it('delivers session speech with the granted model and voice, without writing execution or publishing events', async () => {
+  const {services, usecases, db, events, app} = env;
+  const defaults = await usecases.initialize();
+  const worldId = 'sr-world-driving-lesson';
+  const text = services.models.create({name:'Story',providerId:'test',modelId:'test',credentialRef:'unused'});
+  const {item} = usecases.createSession({worldId, openingId:'harbor', userCharacterId:'brother',
+    runtimeConfig:{narrativePresetId:defaults.defaultPresetId!, apiModelConfigId:text.id}});
+  const path = '/api/v1/sessions/' + item.id + '/capabilities/tts/synthesize';
+  const binding = {providerId:'minimax-cn',modelId:'speech-2.8-hd',
+    modelConfigId:await save('minimax-cn','speech-2.8-hd'),voiceId:'sister'};
+  const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    expect(body.voice_setting.voice_id).toBe('sister');
+    return body.stream ? new Response(sse(miniChunk,miniEnd)) : Response.json(miniEnd);
+  });
+  vi.stubGlobal('fetch',fetch);
+  expect((await app.request(path, post({input:'你好'}))).status).toBe(403);
+  services.sessions.update(item.id,{runtimeConfig:{tts:binding}});
+  const denied = createApp({services, events, usecases, canAccessSession:()=>false});
+  expect((await denied.request(path,post({input:'你好'}))).status).toBe(404);
+  expect((await app.request(path,post({input:'你好',modelConfigId:binding.modelConfigId}))).status).toBe(400);
+  expect(fetch).not.toHaveBeenCalled();
+  const changes = () => db.prepare('SELECT total_changes() AS n').get()!.n;
+  const start = changes(), publish = vi.spyOn(events,'publish');
+  for (const mode of ['sync','stream']) {
+    const result = await app.request(path, post({input:'你好',option:{mode}}));
+    expect(result.status).toBe(200);
+    expect(result.headers.get('Content-Type')).toBe('audio/mpeg');
+    expect((await result.arrayBuffer()).byteLength).toBeGreaterThanOrEqual(frame.length);
+  }
+  expect(changes()).toBe(start);
+  expect(publish).not.toHaveBeenCalled();
+  services.models.update(binding.modelConfigId,{modelId:'speech-2.8-turbo'});
+  expect((await app.request(path,post({input:'你好'}))).status).toBe(422);
+  services.sessions.update(item.id,{runtimeConfig:{tts:null}});
+  expect((await app.request(path,post({input:'你好'}))).status).toBe(403);
+  expect(fetch).toHaveBeenCalledTimes(2);
 });

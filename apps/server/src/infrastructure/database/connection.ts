@@ -10,7 +10,7 @@ import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { AppError } from '../../errors.js';
 
-export const DATABASE_VERSION = 32;
+export const DATABASE_VERSION = 33;
 export const DATABASE_APPLICATION_ID = 0x53525632; // SRV2; distinct from the old Server database.
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 export type JsonObject = { [key: string]: JsonValue };
@@ -29,7 +29,9 @@ const workspaceSchema = schemaV26.replace("CHECK(spec_version = '0.5')", "CHECK(
 export const schemaV30 = workspaceSchema + PLUGIN_TABLES;
 export const schemaV31 = workspaceSchema + PLUGIN_CONFIG_TABLES + PLUGIN_RUNTIME_TABLES;
 const addUpdateSource = 'ALTER TABLE worlds ADD COLUMN update_source_id TEXT;';
-const currentSchema = schemaV31 + addUpdateSource;
+export const schemaV32 = schemaV31 + addUpdateSource;
+const tagOrderTable = 'CREATE TABLE world_tag_order (name TEXT PRIMARY KEY NOT NULL, position INTEGER NOT NULL);';
+const currentSchema = schemaV32 + tagOrderTable;
 const expectedSchema = expectedObjects(currentSchema);
 const normalizeSql = (sql: string) => sql.replace(/"worlds"/g, 'worlds').replace(/\s+/g, ' ').trim().toLowerCase();
 
@@ -66,7 +68,7 @@ export function openDatabase(path: string): DatabaseSync {
   try {
     db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON');
     const initial = inspectDatabase(db);
-    if (isEmpty(initial) || [25, 26, 27, 28, 29, 30, 31].includes(initial.version)) {
+    if (isEmpty(initial) || [25, 26, 27, 28, 29, 30, 31, 32].includes(initial.version)) {
       db.exec('PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE');
       try {
         const current = inspectDatabase(db);
@@ -89,6 +91,8 @@ export function openDatabase(path: string): DatabaseSync {
           assertCompatible(current, 30, expectedObjects(schemaV30));
         } else if (current.version === 31) {
           assertCompatible(current, 31, expectedObjects(schemaV31));
+        } else if (current.version === 32) {
+          assertCompatible(current, 32, expectedObjects(schemaV32));
         } else {
           assertCompatible(current);
         }
@@ -107,6 +111,7 @@ export function openDatabase(path: string): DatabaseSync {
             publication_json = json_remove(publication_json,'$.package_id')
             WHERE json_type(publication_json,'$.package_id') IS NOT NULL`);
         }
+        if (!isEmpty(current) && current.version < 33) db.exec(tagOrderTable);
         db.exec('PRAGMA user_version=' + DATABASE_VERSION);
         assertCompatible(inspectDatabase(db));
         db.exec('COMMIT; PRAGMA foreign_keys=ON');

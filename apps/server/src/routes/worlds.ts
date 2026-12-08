@@ -98,8 +98,11 @@ export function createWorldRoutes({ worlds, sessions, importWorld, exportWorld, 
   }
   routes.get('/', async c => {
     if (c.req.query('offset') !== undefined || c.req.query('tagId') !== undefined) throw new AppError('INVALID_REQUEST');
-    const q = (c.req.query('q') ?? '').trim(), tag = (c.req.query('tag') ?? '').trim();
-    const scope = JSON.stringify(['worlds', q, tag]);
+    const q = (c.req.query('q') ?? '').trim();
+    const tags = [...new Set((c.req.queries('tag') ?? []).map(tag => tag.trim()).filter(Boolean))].sort();
+    const scope = tags.length > 1
+      ? JSON.stringify(['worlds', q, 'all', createHash('sha256').update(JSON.stringify(tags)).digest('hex')])
+      : JSON.stringify(['worlds', q, tags[0] ?? '']);
     const cursor = c.req.query('cursor');
     let before: { createdAt: number; id: string } | undefined;
     if (cursor !== undefined) {
@@ -107,7 +110,7 @@ export function createWorldRoutes({ worlds, sessions, importWorld, exportWorld, 
       if (Object.keys(value).length !== 2 || !Number.isSafeInteger(value.createdAt) || Number(value.createdAt) < 0 || typeof value.id !== 'string' || !value.id) throw new AppError('INVALID_REQUEST');
       before = { createdAt: Number(value.createdAt), id: value.id };
     }
-    const page = worlds.listPage({ q, tag: tag || undefined, before, limit: numberQuery(c, 'limit') ?? 24 });
+    const page = worlds.listPage({ q, tag: tags, before, limit: numberQuery(c, 'limit') ?? 24 });
     const counts = sessions.countByWorldIds(page.items.map(world => world.id));
     const summaries = await worldUpdates.getSummaries(page.items);
     const items = page.items.map(world => ({
@@ -119,6 +122,17 @@ export function createWorldRoutes({ worlds, sessions, importWorld, exportWorld, 
     return success(c, { items, hasMore: page.hasMore, nextCursor: page.hasMore && last ? encodeCursor(scope, { createdAt: last.createdAt, id: last.id }) : null });
   });
   routes.get('/tags', c => success(c, { items: worlds.listTags() }));
+  const tagName = z.string().trim().min(1);
+  routes.post('/tags/move', async c => {
+    const { name, target, after } = z.object({ name: tagName, target: tagName, after: z.boolean() }).strict().parse(await readJson(c));
+    worlds.moveTag(name, target, after);
+    return success(c, { items: worlds.listTags() });
+  });
+  routes.post('/tags/delete', async c => {
+    const { name } = z.object({ name: tagName }).strict().parse(await readJson(c));
+    worlds.deleteTag(name);
+    return success(c, { items: worlds.listTags() });
+  });
   routes.post('/import', async c => {
     if (!c.req.header('content-type')?.toLowerCase().startsWith('multipart/form-data')) {
       throw new AppError('INVALID_REQUEST', '世界导入需要 multipart/form-data');

@@ -78,7 +78,12 @@ export const metricsSchema = z.object({
   }
 });
 
+const ttsBinding = z.strictObject({
+  modelConfigId: identifier, providerId: identifier, modelId: identifier,
+  voiceId: identifier.optional(), extensions: z.record(z.string(), z.json()).optional(),
+});
 export const runtimeConfigSchema = z.object({
+  tts: ttsBinding.nullable().optional(),
   narrativePresetId: identifier,
   apiModelConfigId: identifier.nullable(),
   replyAssistPresetId: identifier.nullable(),

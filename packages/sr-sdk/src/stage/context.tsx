@@ -55,6 +55,9 @@ export function useSRSession(): SessionView {
     [r, status, latestRunId]
   );
 }
+export function useSRCapabilities() {
+  return useRuntime().capabilities;
+}
 export function useSRStateAPI() {
   return useRuntime().state;
 }

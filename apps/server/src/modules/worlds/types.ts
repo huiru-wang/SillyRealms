@@ -53,7 +53,7 @@ export type WorldTag = { name: string; worldCount: number };
 export type WorldSummary = Pick<World, 'id' | 'updateSourceId' | 'name' | 'publication' | 'cover' | 'coverMosaicEnabled' | 'tags' | 'createdAt' | 'updatedAt'>;
 export type WorldDetail = Omit<World, 'state'>;
 export type WorldManagementPatch = Partial<Pick<World, 'name' | 'tags' | 'coverMosaicEnabled' | 'defaultPresetId' | 'defaultReplyAssistPresetId' | 'defaultApiModelConfigId'>> & { expectedRevision: number };
-export type WorldListOptions = { q?: string; tag?: string; limit?: number; offset?: number; before?: { createdAt: number; id: string } };
+export type WorldListOptions = { q?: string; tag?: string | string[]; limit?: number; offset?: number; before?: { createdAt: number; id: string } };
 export type WorldPage = { items: WorldSummary[]; hasMore: boolean };
 
 export const worldContentFields = [

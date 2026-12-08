@@ -105,7 +105,6 @@ export function ModelsPage(){
      </header>
      <div className={styles.detailBody}>
       <dl className={styles.facts}>
-       <div><dt>{t('connectionName')}</dt><dd>{selected.name}</dd></div>
        <div><dt>{t('provider')}</dt><dd>{providers.find(provider=>provider.providerId===selected.providerId)?.name??selected.providerId}</dd></div>
        <div><dt>{t('model')}</dt><dd>{selectedModel?.name??selected.modelId}</dd></div>
        <div><dt>API Key</dt><dd className={styles.credential}>{selected.credentialStatus==='configured'?<><ShieldCheck size={16}/>{t('credentialsSaved')}</>:selected.credentialStatus==='unavailable'?t('credentialStorageIsUnavailable'):t('noSavedCredentials')}</dd></div>
@@ -134,11 +133,11 @@ export function ModelsPage(){
       {draft.modelId&&!draftModel&&<option value={draft.modelId} disabled>{draft.modelId} ({catalog.value?t('notInCatalog'):t('saved')})</option>}
       {draftProvider?.models.map(model=><option key={model.modelId} value={model.modelId}>{model.name===model.modelId?model.name:model.name+' · '+model.modelId}</option>)}
      </SelectField>
-     {draftModel&&<ModelMetadata model={draftModel}/>}
      {catalog.value&&draft.modelId&&!draftModel&&<p className={styles.catalogStatus} role="status">{keepsSavedSelection(draft)?t('thisModelIsNotInTheCatalog2'):t('theSelectedModelIsNoLongerIn')}</p>}
     </div>
     <Field label={t('connectionName')}><Input disabled={busy} value={draft.name} placeholder={draftModel?.name??t('forExampleEverydayStorytelling')} onChange={event=>setDraft({...draft,name:event.target.value})}/></Field>
     <Field label="API Key"><Input disabled={busy} type="password" autoComplete="off" value={draft.apiKey} placeholder={draft.id?(draft.original?.providerId===draft.providerId?t('leaveBlankToKeepTheSavedKey'):t('enterANewApiKeyAfterChanging')):t('enterApiKey')} onChange={event=>setDraft({...draft,apiKey:event.target.value})}/></Field>
+    {draftModel&&<ModelMetadata model={draftModel}/>}
    </div>
   </Modal>}
   {deleting&&<Modal title={t('deleteModelConfiguration')} onBeforeClose={()=>!pending.current} onClose={()=>setDeleting(null)} footer={<><Button disabled={busy} onClick={()=>setDeleting(null)}>{t('cancel')}</Button><Button variant="primary" intent="danger" loading={busy} onClick={()=>void remove()}>{t('delete')}</Button></>}><p>{t('models:deleteConfirmation',{name:deleting.name})}</p></Modal>}

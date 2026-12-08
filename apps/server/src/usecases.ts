@@ -4,6 +4,7 @@ import type { EventHub } from './infrastructure/events/event-hub.js';
 import { PiClient } from './infrastructure/model/adapters/pi/client.js';
 import { mosiModels } from './infrastructure/model/adapters/mosi.js';
 import { minimaxCnModels } from './infrastructure/model/adapters/minimax-cn.js';
+import { novelAiModels } from './infrastructure/model/adapters/novelai.js';
 import { createModelCatalog } from './infrastructure/model/catalog.js';
 import type { ModelClient } from './infrastructure/model/client.js';
 import { createReplyAssist } from './usecases/reply-assist/index.js';
@@ -30,7 +31,7 @@ export function createUsecases({ services, transaction, events, modelClient: sup
 }) {
   const pi = new PiClient();
   const modelClient = suppliedClient ?? pi;
-  const catalog = createModelCatalog(pi, [mosiModels, minimaxCnModels, ...speechModels.declarations]);
+  const catalog = createModelCatalog(pi, [mosiModels, minimaxCnModels, ...speechModels.declarations, novelAiModels]);
   const { worlds, sessions, presets, settings } = services;
   const tts = createTts({...services, resolve: speechModels.resolve});
   const installWorld = createInstallInitialWorld({ worlds, settings });

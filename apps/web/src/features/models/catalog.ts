@@ -56,7 +56,7 @@ export function cacheDuration(seconds: number | null | undefined): string {
   return i18n.t('models:duration.seconds',{count:seconds,value:formatNumber(seconds)});
 }
 
-export type ModelFact = { field: string; label: string; value: string; detail?: string; wide?: boolean };
+export type ModelFact = { field: string; label: string; value: string; detail?: string; showField?: boolean };
 export function modelFacts(model: CatalogModel): ModelFact[] {
   const levels = model.reasoning === false ? i18n.t('models:notSupported') : model.thinkingLevels?.length ? model.thinkingLevels.join(' / ') : i18n.t('models:notProvided');
   const modalities = model.input?.map(value => value === 'text' ? i18n.t('models:text') : value === 'image' ? i18n.t('models:images') : value).join(' · ') || i18n.t('models:notProvided');
@@ -75,6 +75,6 @@ export function modelFacts(model: CatalogModel): ModelFact[] {
       ? i18n.t('models:cacheRetention',{short:cacheDuration(model.promptCache.short),long:cacheDuration(model.promptCache.long)}) : i18n.t('models:notProvided'),
       detail: model.promptCache && Object.values(model.promptCache).some(value => typeof value === 'number' && Number.isFinite(value) && value >= 0)
         ? i18n.t('models:retentionDurationFromTheCatalog') : undefined },
-    { field: 'thinkingLevels', label: i18n.t('models:availableReasoningLevels'), value: levels, wide: true },
+    { field: 'thinkingLevels', label: i18n.t('models:availableReasoningLevels'), value: levels },
   ];
 }

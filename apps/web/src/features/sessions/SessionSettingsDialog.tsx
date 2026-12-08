@@ -9,6 +9,7 @@ import {Range} from '../../components/ui/Range';
 type Option={id:string;name:string;modelId?:string};
 type Props={
   replyPreset:string|null;replyPresets:Option[];onReplyPresetChange:(value:string|null)=>void;
+  speechSettings?: import('react').ReactNode;
   goal:string;onGoalChange:(value:string)=>void;
   narrativeLabel:string;replyLabel:string;
   title:string;preset:string;model:string;
@@ -41,6 +42,7 @@ export function SessionSettingsDialog(props:Props){
           </SelectField>
         <label>{i18n.t("sessions:assistGoal")}<Textarea value={props.goal} maxLength={2000} disabled={props.disabled} onChange={event=>props.onGoalChange(event.target.value)}/></label>
       </fieldset>
+      {props.speechSettings}
       <fieldset className="host-settings-fields">
         <legend>{i18n.t("sessions:groupReading")}</legend>
         <div className="host-reading-settings">

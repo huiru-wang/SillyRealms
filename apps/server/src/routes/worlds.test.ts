@@ -159,6 +159,39 @@ describe('world routes', () => {
     expect(await data(await app.request(base + '/tags'))).toEqual({ items: [{ name: '城市', worldCount: 2 }, { name: '荒野', worldCount: 1 }] });
   });
 
+  it('intersects all tags before pagination and binds cursors to the distinct selection', async () => {
+    for (const [id, tags] of [['one',['b','a']], ['two',['a','b']], ['three',['b']], ['four',['a']]] as const)
+      services.worlds.create({ ...content(), id, tags:[...tags] });
+    const first = await data<Page<WorldListItem>>(await app.request(base+'?tag=a&tag=b&limit=1'));
+    expect(first.hasMore).toBe(true);
+    const second = await data<Page<WorldListItem>>(await app.request(base+'?tag=b&tag=a&tag=b&limit=1&cursor='+first.nextCursor));
+    expect(second.hasMore).toBe(false);
+    expect([...first.items,...second.items].map(item=>item.id).sort()).toEqual(['one','two']);
+    await failure(await app.request(base+'?tag=a&cursor='+first.nextCursor),'INVALID_REQUEST',400);
+    expect((await data<Page<WorldListItem>>(await app.request(base))).items).toHaveLength(4);
+  });
+
+  it('saves relative tag moves and atomically removes a tag from every affected world', async () => {
+    for (const [id,tags] of [['one',['b','a']],['two',['c','b']],['three',['a']]] as const)
+      services.worlds.create({...content(),id,tags:[...tags]});
+    const names = async () => (await data<{items:{name:string}[]}>(await app.request(base+'/tags'))).items.map(tag=>tag.name);
+    for(let i=0;i<2;i++)await data(await jsonRequest('/tags/move','POST',{name:'c',target:'a',after:false}));
+    expect(await names()).toEqual(['c','a','b']);
+    expect(services.worlds.require('two')).toMatchObject({revision:1,tags:['c','b']});
+    await data(await jsonRequest('/tags/move','POST',{name:'c',target:'a',after:true}));
+    expect(await names()).toEqual(['a','c','b']);
+    const lock=services.cache.acquireWorldUpdate('two');
+    await failure(await jsonRequest('/tags/delete','POST',{name:'b'}),'WORLD_UPDATE_IN_PROGRESS',409);
+    services.cache.releaseWorldUpdate(lock);
+    expect(services.worlds.require('one')).toMatchObject({revision:1,tags:['b','a']});
+    for(let i=0;i<2;i++)await data(await jsonRequest('/tags/delete','POST',{name:'b'}));
+    expect(await names()).toEqual(['a','c']);
+    expect(services.worlds.require('one')).toMatchObject({revision:2,tags:['a']});
+    expect(services.worlds.require('two')).toMatchObject({revision:2,tags:['c']});
+    expect(services.worlds.require('three')).toMatchObject({revision:1,tags:['a']});
+    await failure(await jsonRequest('/one','PATCH',{tags:['a','b'],expectedRevision:1}),'WORLD_REVISION_CONFLICT',409);
+  });
+
   it('exposes and updates only the typed cover flag while preserving foreign extension data', async () => {
     const extensions = { author: { release: 'v1', notes: ['keep'] }, custom: 2 };
     const world = services.worlds.create({ ...content(), extensions });

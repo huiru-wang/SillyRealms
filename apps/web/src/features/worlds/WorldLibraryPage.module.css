@@ -1,18 +1,28 @@
 .page{
   container-type:inline-size;container-name:world-library;
-  min-height:100%;padding:var(--page-header-top) var(--page-inset) 50px;
+  display:flex;flex-direction:column;height:100%;
+  padding:var(--page-header-top) var(--page-inset) 0;
   transition:padding-left var(--motion-layout) var(--ease-layout),
     padding-right var(--motion-layout) var(--ease-layout);
 }
 
 .body{
   display:grid;grid-template-columns:126px minmax(0,1fr);
-  gap:var(--space-6);align-items:start;
+  flex:1;min-height:0;grid-template-rows:minmax(0,1fr);column-gap:var(--space-6);
   transition:column-gap var(--motion-layout) var(--ease-layout);
 }
-.categories{display:flex;flex-direction:column;gap:var(--space-2);min-width:0;padding-top:0}
-.categories .category{justify-content:flex-start;text-align:left;white-space:nowrap;font-size:var(--font-16)}
-.galleryArea{min-width:0}
+.tagBar{display:flex;flex-direction:column;align-items:flex-start;min-height:0;min-width:0}
+.categories{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-3);min-width:0;max-width:100%;overflow:auto;padding:var(--space-2)}
+.tagItem{position:relative;flex:none;max-width:100%}
+.tagItem .tagChip{max-width:100%;border-radius:var(--radius-xs);user-select:none;-webkit-touch-callout:none}
+.tagChip :global(.sr-button-label){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tagChip[aria-pressed=true]{--button-border:var(--selection-border);--button-hover:var(--selection-bg)}
+.categories[data-editing] .tagChip{cursor:grab;touch-action:none}
+.categories[data-editing] .tagChip:active{cursor:grabbing}
+.tagItem[data-target] .tagChip{outline:2px solid var(--focus);outline-offset:1px}
+.tagRemove{position:absolute;top:-8px;right:-8px;width:24px;height:24px;padding:2px;display:grid;place-items:center;border:2px solid var(--canvas);border-radius:50%;background:var(--danger-action-bg);color:var(--danger-action-fg);cursor:pointer}
+.galleryArea{min-width:0;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;padding-bottom:max(var(--space-6),env(safe-area-inset-bottom))}
+.galleryArea button:focus-visible{outline-offset:-3px}
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,min(240px,calc((100% - 18px) / 2)));gap:18px;max-width:1040px;align-items:start}
 .card{border:1px solid var(--stroke);border-radius:var(--radius-card);position:relative;overflow:hidden;width:100%;min-width:0;aspect-ratio:2 / 3;display:block;padding:0;text-align:left;background:var(--media-bg);isolation:isolate;transition:border-color var(--duration-ui)}
 .card:hover,.card:focus-visible{border-color:var(--stroke-strong);}
@@ -28,10 +38,12 @@
 .empty{min-height:290px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:13px;color:var(--text-muted);border:1px dashed var(--stroke-strong);border-radius:var(--radius-panel)}
 .empty strong{color:var(--text);font-size:16px;font-weight:500}
 @container world-library (max-width:630px){
- .body{display:block}
- .categories{flex-direction:row;overflow-x:auto;scrollbar-width:none;padding:0 0 6px;margin-bottom:4px}
+ .body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+ .tagBar{flex-direction:row;align-items:center}
+ .categories{flex:1;flex-direction:row;align-items:center;scrollbar-width:none}
+ .tagBar>button{flex:none}
+ .tagItem{max-width:min(100%,18rem)}
  .categories::-webkit-scrollbar{display:none}
- .categories .category{flex:none;min-height:var(--control-compact-height);padding:0 var(--space-2);font-size:var(--font-14)}
  .gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
  .cardText{padding:13px 12px}
  .cardTitle{font-size:14px}

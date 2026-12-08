@@ -30,7 +30,7 @@
 - 普通 HTTP 统一 `{ success, errorCode, errorMessage, data }`，错误集中 errors.ts 映射并保留正确状态码；未知异常不泄漏 SQL、路径或堆栈。SSE/文件下载保留原始正文，传输开始前错误仍用 JSON 失败包络。
 - routes 使用 http/response.ts，HTTP 正文/query/游标处理留在传输层，业务校验留在 Service。跨模块列表/详情展示投影由 route 调公开 Service 组合。接口契约见 `../../docs/runtime/server-http.md`。
 - 主叙事只将最终候选命中的世界书、角色 ID 随主结算写入 sessions.context_activation_json。准备失败及补偿结算保留前次结果。解锁后通过 session.context_activation.updated 通知平台，查询时按当前会话所属世界卡投影。
-- 新工作区初始化 SQLite v32、世界卡 0.5/0.6 和预设 v5。精确匹配的 v25 至 v31 数据库在启动时事务升级至 v32。v32 保留已安装主键与会话，并迁移在线更新来源。跨越 v31 时一次性重建空的 plugin_run_data 和 plugin_hook_audit。按会话、Run 和插件绑定结果，写入前在事务内检查来源 executionId。输出 Hook 在成功结算解锁后投递。
+- 新工作区初始化 SQLite v33、世界卡 0.5/0.6 和预设 v5。精确匹配的 v25 至 v32 数据库在启动时事务升级至 v33。v33 使用 world_tag_order 保存工作区标签顺序。v32 保留已安装主键与会话，并迁移在线更新来源。跨越 v31 时一次性重建空的 plugin_run_data 和 plugin_hook_audit。按会话、Run 和插件绑定结果，写入前在事务内检查来源 executionId。输出 Hook 在成功结算解锁后投递。
 - 本轮仅做函数级测试、typecheck、lint，不启动真实服务或执行 HTTP/浏览器链路验证。函数测试使用内存或临时库、临时文件以及最小凭据替身，不访问真实 Keychain；架构测试检查入口/层级/SQL属主，类型测试检查 Reader 不具有写方法。关闭 HTTP/SSE 后再关库。
 
 ## 世界卡发行与 OTA

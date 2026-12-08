@@ -86,6 +86,7 @@ export class SessionService {
       throw new AppError('INVALID_SESSION_CHARACTER');
     }
     const config = value.runtimeConfig;
+    if (config.tts) this.#checkTtsBinding(config.tts);
     const preset = this.#dependencies.presets.require(config.narrativePresetId, 'narrative');
     this.#dependencies.models.require(requireNarrativeModelId(config.apiModelConfigId ?? preset.apiModelConfigId), 'text-generation');
     if (config.replyAssistPresetId) this.#dependencies.presets.require(config.replyAssistPresetId, 'reply_assist');
@@ -142,7 +143,22 @@ export class SessionService {
     return toSession(this.#repository.update(id, patch));
   }
 
+  #checkTtsBinding(binding: NonNullable<Session['runtimeConfig']['tts']>) {
+    const model = this.#dependencies.models.get(binding.modelConfigId);
+    if (!model?.taskTags.includes('text-to-speech') || model.providerId !== binding.providerId || model.modelId !== binding.modelId) {
+      throw new AppError('MODEL_CAPABILITY_UNSUPPORTED');
+    }
+    return binding;
+  }
+
+  requireTtsBinding(id: string) {
+    const binding = this.require(id).runtimeConfig.tts;
+    if (!binding) throw new AppError('SESSION_TTS_DISABLED');
+    return this.#checkTtsBinding(binding);
+  }
+
   #validateConfigReferences(config: Partial<Session['runtimeConfig']>) {
+    if (config.tts) this.#checkTtsBinding(config.tts);
     if (config.narrativePresetId) this.#dependencies.presets.require(config.narrativePresetId, 'narrative');
     if (config.apiModelConfigId) this.#dependencies.models.require(config.apiModelConfigId, 'text-generation');
     if (config.replyAssistPresetId) this.#dependencies.presets.require(config.replyAssistPresetId, 'reply_assist');

@@ -32,6 +32,7 @@ test('the host projects only requested global paths and rejects every write/scop
 });
 test('tag normalization is ordered and list navigation stays inside worlds',()=>{
  assert.deepEqual(parseTags(' 夜，海港\n夜, 山 '),['夜','海港','山']);
+ assert.equal(libraryReturn('tag=a&tag=b%26c&tag=a'),'/worlds?tag=a&tag=b%26c');
  assert.equal(libraryReturn('q=港&tag=夜&redirect=https://evil.test'),'/worlds?tag=%E5%A4%9C');
 });
 test('downloads reject error envelopes and preserve JSON originals as attachments',async()=>{

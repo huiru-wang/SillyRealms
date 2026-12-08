@@ -1,0 +1,9 @@
+{
+  "name": "@sr-world/driving-lesson",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./game/engine.js",
+    "./speech": "./game/speech.js"
+  }
+}

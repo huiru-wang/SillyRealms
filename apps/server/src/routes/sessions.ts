@@ -174,7 +174,7 @@ export function createSessionRoutes({ events, sessions, worlds, createSession, c
     const patch = await readJson<UpdateSessionInput>(c);
     assertAccepting(shutdownSignal);
     const item = projectSession(sessions.update(id, patch), worlds);
-    if (patch.title !== undefined || patch.runtimeConfig?.narrativePresetId !== undefined) {
+    if (patch.title !== undefined || patch.runtimeConfig?.narrativePresetId !== undefined || patch.runtimeConfig?.tts !== undefined) {
       events.publish(id, { event: 'session.configuration.updated', data: { sessionId: id } });
     }
     return success(c, { item });
