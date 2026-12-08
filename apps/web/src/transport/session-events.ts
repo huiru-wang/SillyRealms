@@ -1,3 +1,5 @@
+import { api } from '../api.ts';
+import type {RunPage} from '../../../../packages/sr-sdk/src/stage-contract.ts';
 import { hostFetch } from './android.ts';
 import type { WireEvent } from '../../../../packages/sr-sdk/src/stage-contract.ts';
 
@@ -58,6 +60,27 @@ export class SessionChannel {
   private readonly controller = new AbortController();
   private timer?: ReturnType<typeof setTimeout>;
   connected = false;
+  catalogRevision = 0;
+  private latest?:Promise<RunPage>;
+  private catalogRead?:ReturnType<typeof import('../features/worlds/stage-package').readComponentCatalog>;
+  readCatalog = () => {
+    if (!this.catalogRead) {
+      const read = import('../features/worlds/stage-package').then(module=>module.readComponentCatalog(this.controller.signal));
+      this.catalogRead=read;
+      void read.catch(()=>{if(this.catalogRead===read) this.catalogRead=undefined;});
+    }
+    return this.catalogRead;
+  };
+  calibrate = () => {
+    if (!this.connected) return Promise.reject(Error('SESSION_UNAVAILABLE'));
+    if (!this.latest) {
+      const read=api<RunPage>('v1/sessions/'+encodeURIComponent(this.sessionId)+'/narrative/runs?limit=1',
+        {signal:this.controller.signal,cache:'no-store'});
+      this.latest=read;
+      void read.catch(()=>{if(this.latest===read) this.latest=undefined;});
+    }
+    return this.latest;
+  };
   readonly sessionId: string;
   constructor(sessionId: string) {
     this.sessionId = sessionId;
@@ -78,6 +101,8 @@ export class SessionChannel {
     };
   };
   private connection(value: boolean) {
+    this.latest=undefined;
+    if (!value) { this.catalogRead=undefined; this.catalogRevision++; }
     this.connected = value;
     for (const fn of this.connections) fn();
   }
@@ -95,6 +120,8 @@ export class SessionChannel {
       this.connection(true);
       await readSessionEvents(response.body, (event) => {
         if (signal.aborted) return;
+        if (event.event==='plugins.catalog.updated') {this.catalogRead=undefined;this.catalogRevision++;}
+        if (event.event.startsWith('run.')) this.latest=undefined;
         for (const listener of this.listeners) {
           try {
             listener(event);

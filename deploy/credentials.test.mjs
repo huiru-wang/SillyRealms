@@ -153,8 +153,9 @@ test('deployment options inject the encrypted adapter without starting a server'
   assert.equal(options.webOrigin, 'http://sr.example.test');
   assert.equal(options.stageOrigin, 'http://sr.example.test:8081');
   assert.equal(options.debug, true);
-  await options.credentialStore.set('v2:test:injected', 'test-injected-secret');
-  assert.equal(await options.credentialStore.get('v2:test:injected'), 'test-injected-secret');
+  const store=await options.openCredentialStore();
+  await store.set('v2:test:injected', 'test-injected-secret');
+  assert.equal(await store.get('v2:test:injected'), 'test-injected-secret');
   assert.equal((await readdir(join(dataRoot, 'credentials'))).length, 1);
   await assert.rejects(deploymentOptions({ SERVER_DATA_ROOT: dataRoot }), /SERVER_CREDENTIAL_KEY_FILE is required/);
 });

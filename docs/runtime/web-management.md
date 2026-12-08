@@ -6,7 +6,7 @@ Web 通过 HTTP 和 SSE 对接 Server。管理与会话功能如下：
 
 | 入口 | 产品能力 |
 |---|---|
-| 世界卡 | JSON/ZIP 导入、标签分类、分页内容库、静态详情与只读作者预览、作者发行信息和版本检查/升级/回退、名称/标签/默认配置及封面马赛克管理、导出/原件下载、确认后删除世界及关联会话 |
+| 世界卡 | JSON/ZIP 导入、标签分类、分页内容库、静态详情与作者预览、作者发行信息和版本检查/升级/回退、名称/标签/默认配置及封面马赛克管理、导出/原件下载、确认后删除世界及关联会话 |
 | 预设 | 列表、按需读取详情、创建、复制、编辑、删除、文件导入导出、设为默认；支持叙事与 AI 帮答类型 |
 | 模型 | 分页列表、详情、新增、修改、删除、凭据保存状态、设为默认；按 provider 选择 SDK 模型并紧凑展示能力参数 |
 | 插件 | 查看已登记的包及 Hook、配置启用状态、执行审计及包内设置 |
@@ -90,9 +90,9 @@ Web 通过 HTTP 和 SSE 对接 Server。管理与会话功能如下：
 
 ## 作者内容预览与部署
 
-预览入口 `world-component.html` 使用独立来源，本地运行时使用主站的主机名和 5177 端口。`pnpm dev:stage` 提供作者介绍/开局预览及隔离的 frame.html 舞台文档；未启动它时管理和静态内容仍可用，组件加载错误由右下角通知展示，组件区域提供重试。会话页使用独立 frame.html；舞台重建不销毁会话业务控制器。
+设置、组件预览、正文和舞台由独立来源的 `frame.html` 展示。本地开发使用主站的主机名和 5177 端口。隔离服务不可用时，这些区域提供错误反馈及重试。舞台重建时会话控制器继续持有 SSE。
 
-`pnpm --filter @sillyrealms/web build` 分别构建 `dist`（管理）和 `dist-preview`（world-component.html 与 frame.html 隔离文档）。两个目录必须部署在不同来源；不能把预览文档放回管理来源。配置如下：
+`pnpm --filter @sillyrealms/web build` 分别构建 `dist`（管理）和 `dist-preview`（唯一隔离文档 frame.html）。两个目录必须部署在不同来源；不能把预览文档放回管理来源。配置如下：
 
 | 配置 | 用途 |
 |---|---|
@@ -105,7 +105,7 @@ Web 通过 HTTP 和 SSE 对接 Server。管理与会话功能如下：
 
 来源必须是无路径/凭据的 HTTP(S) origin；HTTPS 管理页使用 HTTPS 预览。Vite 开发/预览服务隔离 HTML 入口，预览拒绝 /api。独立静态部署在构建时指定 VITE_WEB_ORIGIN 和 VITE_WORLD_PREVIEW_ORIGIN，并在服务端指定对应来源。生产静态宿主也需保持相同部署边界：只提供对应目录；预览返回 `frame-ancestors <Web origin>` 响应头，并保留 HTML 内 CSP；管理来源代理 /api，预览来源不代理。
 
-预览 CSP 限制 connect-src/form-action/frame-src/object-src 为 none；脚本只在预览来源执行，图片/音频允许世界资源来源、HTTPS 和许可的数据来源，字体允许世界资源来源。保留 sandbox 与消息来源/窗口/nonce 校验。宿主只接受 world.queryGlobal 的显式路径，绑定 worldId 后请求 POST /state/query 并返回路径行；不暴露完整状态、会话、模型或写 API。世界包资源 CORS 允许素材读取，不开放业务 API 跨域访问。
+四个场景共同允许 HTTP(S)、WebSocket、HTTPS 字体及图片/媒体资源。sandbox 禁止表单、嵌套页面和管理页导航。宿主验证窗口、来源、协议版本与 nonce，再按绑定的 worldId 分发 global 查询与更新；写入服从服务端写锁。
 
 素材使用 `/api/v1/worlds/:id/resources/`；SDK 将 `sr-asset://assets/...` 转换为保留 assets/ 前缀的资源 URL。组件源码从 /components 按需读取，path 优先，当前详情共享源码请求及结果，编译缓存按源码内容失效。详情内最多保留 10 个作者组件预览实例（介绍、各角色及各开局独立计数），超出时按首次打开顺序淘汰；重访不调整顺序。切换页签、角色或开局时隐藏缓存实例，保留交互状态和当前开局选择；淘汰、重试或离开详情才销毁对应 iframe、连接和状态请求。离开详情同时取消共享源码请求。管理字段更新不重建预览，组件声明或正式发行版本变化会重建。隐藏时暂停 HTML 音视频和 CSS 动画，不承诺暂停作者计时器或 Web Audio；音视频不会在切回时自动播放。错误局部展示，重试刷新源码并只重建该实例。完整缓存与状态新鲜度约束见[世界组件](../design/world-components.md#详情切换与缓存)。
 
@@ -113,8 +113,10 @@ Web 通过 HTTP 和 SSE 对接 Server。管理与会话功能如下：
 
 只执行函数级测试、TypeScript 类型检查和服务端架构 lint。不启动开发服务、不访问真实凭据、不执行 HTTP、浏览器或模型调用链路测试。前端函数测试覆盖预设转换、世界资源地址、预览来源/权限、状态投影、下载与编译缓存；服务端函数测试覆盖世界摘要/版本/组件读取、导入导出与文件清理、会话身份、状态、数据库结构和旧库拒绝。预览配置只做函数加载检查；未执行真实浏览器隔离、视觉或媒体播放验收。
 
-Server 的 `/api/v1/runtime/config` 使用 `{stage:{origin,entryPath},debug}`，不再传单独 port。Web stageURL 按完整 origin 构造 frame.html，校验隔离与 HTTPS，并保留 hostOrigin/nonce。Vite 的 world-preview 模式开放 frame.html/world-component.html 并一同打入 dist-preview，禁止 API 代理；管理模式拒绝这两个 HTML 入口。会话页现已通过独立 features 与受限桥接入叙事、state 和查询契约；源码/函数验证不替代真实模型与浏览器验收。
+Server 的 `/api/v1/runtime/config` 使用 `{stage:{origin,entryPath},debug}`，不再传单独 port。Web stageURL 按完整 origin 构造 frame.html，校验隔离与 HTTPS，并保留 hostOrigin/nonce。Vite 的 world-preview 模式将唯一的 frame.html 打入 dist-preview，禁止 API 代理；管理模式拒绝隔离入口。会话页现已通过独立 features 与受限桥接入叙事、state 和查询契约；源码/函数验证不替代真实模型与浏览器验收。
 
 预设库可切换叙事与 AI 帮答。帮答模板单独选择本机模型、采样参数与最大输出长度。输入预算由绑定模型的上下文窗口自动确定；应用设置通过 defaultReplyAssistPresetId 选择默认帮答预设。创建会话时和舞台会话设置中都可以为当前会话单独选择帮答预设。新安装选中内置标准帮答，升级安装保留 null。模型未绑定时仍可编辑和分享预设。
 
 设置 → 外观可从默认和已导入的 Markdown 阅读样式中选择，或直接导入 CSS。当前数据根的样式目录在 Web、桌面与 Android 上均为 `styles/markdown/`。同一工作区共享文件，选择按客户端的本机外观偏好保存，并同步同源标签页。文件失效回退到默认；重新进入设置可查看无效文件的原因。
+
+「插件」中的「语音与音色」管理工作区语音配置。设置页上方编辑参数、试听草稿并保存。下方列出已保存的配置，点击一项可回到上方编辑。本页重播使用最近一次成功合成的音频，关闭页面释放试听结果。

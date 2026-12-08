@@ -6,11 +6,10 @@ import {Button,IconButton} from '../../components/ui/Button';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
-import { api } from '../../api';
-import type { RunPage } from '../../../../../packages/sr-sdk/src/stage-contract';
+import {ApiError} from '../../api';
 import { Settings2 } from 'lucide-react';
 import { SidebarToggle } from '../../components/ui/SidebarToggle';
-import { readSession, readRuntimeConfig, type RuntimeConfig } from './client';
+import { readSession, readStage, type RuntimeConfig } from './client';
 import { contextActivationEvent, SessionChannel } from '../../transport/session-events';
 import { StageHost } from '../../stage-host/StageHost';
 import { loadStageRender } from '../worlds/stage-world';
@@ -65,10 +64,7 @@ function SessionScreen({ id }: { id: string }) {
       if (!stream.connected) return;
       const read = new AbortController();
       calibration = read;
-      void api<RunPage>('v1/sessions/' + encodeURIComponent(id) + '/narrative/runs?limit=1', {
-        signal: read.signal,
-        cache: 'no-store',
-      })
+      void stream.calibrate()
         .then((page) => {
           if (read.signal.aborted) return;
           const latest = page.items[0];
@@ -80,18 +76,29 @@ function SessionScreen({ id }: { id: string }) {
         })
         .catch(() => {});
     }
+    let connectedBefore = false;
+    let sessionRead: AbortController | undefined;
     stream.watch(() => {
       setLabel(stream.connected ? 'connected' : 'connecting');
       alignToolbar();
       if (stream.connected) {
-        refresh((n) => n + 1);
+        if (connectedBefore) refresh((n) => n + 1);
+        connectedBefore = true;
         refreshActivation(n => n + 1);
         countUsage((n) => n + 1);
       }
     });
     stream.subscribe((e) => {
       if (e.event === contextActivationEvent || e.event === 'world.updated') refreshActivation(n => n + 1);
-      if (e.event === 'world.updated' || e.event === 'session.configuration.updated') refresh((n) => n + 1);
+      if (e.event === 'world.updated') refresh(n => n + 1);
+      if (e.event === 'session.configuration.updated') {
+        sessionRead?.abort();
+        const read = new AbortController();
+        sessionRead = read;
+        void readSession(id, read.signal).then(item => {
+          if (!read.signal.aborted) setSession(current => current && current.updatedAt > item.updatedAt ? current : item);
+        }).catch(error => { if (!read.signal.aborted) notify({error}); });
+      }
       if (['run.created', 'run.completed', 'run.stopped', 'run.summarizing', 'run.summarized'].includes(e.event))
         calibration?.abort();
       if (e.event === 'run.created') {
@@ -114,22 +121,26 @@ function SessionScreen({ id }: { id: string }) {
     void stream.open();
     return () => {
       calibration?.abort();
+      sessionRead?.abort();
       stream.close();
     };
   }, [id, refreshSessions, notify]);
   useEffect(() => {
     const ac = new AbortController();
-    void Promise.all([readSession(id, ac.signal), readRuntimeConfig(id, ac.signal)])
-      .then(async ([s, c]) => {
+    if (!channel) return;
+    let retryContent = true;
+    const fetchStage = () => readStage(id, ac.signal)
+      .then(async ({session: s, world, deployment: c}) => {
         if (ac.signal.aborted) return;
-        setSession(s);
+        setSession(current => current && current.updatedAt > s.updatedAt ? current : s);
         setConfig((old) => (old && JSON.stringify(old) === JSON.stringify(c) ? old : c));
+        const catalogRevision=channel.catalogRevision;
         const next = await loadStageRender(
-          s.worldId,
+          world,
           rescue,
           c.debug,
           ac.signal,
-          sources.current
+          sources.current, {readCatalog:channel.readCatalog,catalogRevision}
         );
         if (!ac.signal.aborted) {
           if (!rescue) sources.current = next.sources;
@@ -139,12 +150,14 @@ function SessionScreen({ id }: { id: string }) {
       })
       .catch((reason) => {
         if (!ac.signal.aborted) {
+          if (retryContent && reason instanceof ApiError && ['WORLD_CONTENT_CHANGED','WORLD_REVISION_CONFLICT'].includes(reason.errorCode)) { retryContent=false; void fetchStage(); return; }
           setStageReady(false);
           setError(String(reason));
         }
       });
+    void fetchStage();
     return () => ac.abort();
-  }, [id, rescue, attempt, revision]);
+  }, [id, rescue, attempt, revision,channel]);
   function reload(useDefault: boolean) {
     setError('');
     setRootError('');

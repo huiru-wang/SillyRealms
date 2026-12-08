@@ -1,5 +1,5 @@
 import {ErrorNotice} from '../../app/ui';
-import { Fragment, useEffect, useId, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BookOpen, ChevronDown, ChevronRight, Users } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
@@ -57,16 +57,25 @@ export function SessionContextActivation({ sessionId, worldId, refreshKey }: {
   sessionId: string; worldId?: string; refreshKey: number;
 }) {
   const { t } = useTranslation('sessions');
+  const [open, setOpen] = useState(false);
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<ActivationResult | null>();
   const [failed, setFailed] = useState(false);
+  const loaded = useRef<string | null>(null);
+  useEffect(() => { loaded.current = null; setResult(undefined); }, [sessionId]);
   useEffect(() => {
+    if (!open) return;
+    const key = JSON.stringify([sessionId, refreshKey, retry]);
+    if (loaded.current === key) return;
     const ac = new AbortController();
     setFailed(false);
-    void readContextActivation(sessionId, ac.signal, setResult, () => setFailed(true));
+    void readContextActivation(sessionId, ac.signal, value => {
+      loaded.current = key;
+      setResult(value);
+    }, () => setFailed(true));
     return () => ac.abort();
-  }, [sessionId, refreshKey, retry]);
-  return <>{failed && <ErrorNotice message={'sessions:activationReadFailed'}/>}<SessionToolbarPopover label={t('activation')} panelLabel={t('activation')} panelClassName={styles.panel} openOnHover>
+  }, [sessionId, refreshKey, retry, open]);
+  return <>{failed && <ErrorNotice message={'sessions:activationReadFailed'}/>}<SessionToolbarPopover onOpenChange={setOpen} label={t('activation')} panelLabel={t('activation')} panelClassName={styles.panel} openOnHover>
       {failed && <p><Button size="compact" onClick={() => setRetry(n => n + 1)}>{t('common:retry')}</Button></p>}
       {result ? <ActivationGroups result={result} worldId={worldId} />
         : result === null ? <p>{t('activationNone')}</p> : !failed && <p role="status">{t('common:loading')}</p>}

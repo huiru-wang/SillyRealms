@@ -19,14 +19,14 @@ function read(key:string){try{return localStorage.getItem(key);}catch{return nul
 function save(key:string,value:string){try{localStorage.setItem(key,value);}catch{/* In-memory preferences still work. */}}
 function initialCollapse(){
  const option=new URLSearchParams(location.search).get('sidebar');
- return option==='collapsed'||option!=='expanded'&&read('sr-studio-sidebar')==='collapsed';
+ return option==='collapsed'||option!=='expanded'&&read('sr.v34.sidebar')==='collapsed';
 }
 export function AppShell(){
  const {t}=useTranslation('common');
  const [viewport,setViewport]=useState(window.innerWidth);
  const narrow=viewport<=760;
  const [collapsed,setCollapsed]=useState(initialCollapse),[drawer,setDrawer]=useState(false);
- const [preferred,setPreferred]=useState(()=>Number(read('sr-studio-sidebar-width'))||0);
+ const [preferred,setPreferred]=useState(()=>Number(read('sr.v34.sidebar-width'))||0);
  const [dragging,setDragging]=useState(false);
  const maxWidth=Math.max(minWidth,Math.min(360,narrow?viewport-48:Math.floor(viewport*.4)));
  const bounded=(n:number)=>Math.min(maxWidth,Math.max(minWidth,Math.round(n)));
@@ -54,7 +54,7 @@ export function AppShell(){
   if(narrow)setDrawer(!drawer);
   else{
    const keyboard=event.detail===0;
-   setCollapsed(!collapsed);save('sr-studio-sidebar',collapsed?'expanded':'collapsed');
+   setCollapsed(!collapsed);save('sr.v34.sidebar',collapsed?'expanded':'collapsed');
    requestAnimationFrame(()=>{const next=collapsed?closer.current:visibleToggle();if(next)restoreDialogFocus(next,keyboard);});
   }
  }
@@ -78,8 +78,8 @@ export function AppShell(){
    <div role="separator" aria-controls="sr-sidebar" aria-orientation="vertical" aria-label={t('sidebarWidth')} aria-valuenow={width} aria-valuemin={minWidth} aria-valuemax={maxWidth} tabIndex={0} className={styles.handle}
     onPointerDown={e=>{if(e.button!==0)return;e.currentTarget.setPointerCapture(e.pointerId);setDragging(true);}}
     onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))setPreferred(bounded(e.clientX));}}
-    onLostPointerCapture={()=>{setDragging(false);save('sr-studio-sidebar-width',String(width));}}
-    onKeyDown={e=>{const steps:Record<string,number>={Home:minWidth,End:maxWidth,ArrowLeft:width-8,ArrowRight:width+8};if(e.key in steps){e.preventDefault();const next=bounded(steps[e.key]);setPreferred(next);save('sr-studio-sidebar-width',String(next));}}}/>
+    onLostPointerCapture={()=>{setDragging(false);save('sr.v34.sidebar-width',String(width));}}
+    onKeyDown={e=>{const steps:Record<string,number>={Home:minWidth,End:maxWidth,ArrowLeft:width-8,ArrowRight:width+8};if(e.key in steps){e.preventDefault();const next=bounded(steps[e.key]);setPreferred(next);save('sr.v34.sidebar-width',String(next));}}}/>
   </aside>
   <div className={styles.canvas} inert={narrow&&drawer}>
    {separateWindowBar&&<div className={styles.windowBar}>

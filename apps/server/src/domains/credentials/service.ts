@@ -9,7 +9,7 @@ export type CredentialStatus = 'configured' | 'missing' | 'unavailable';
 export class CredentialService {
   readonly #prefix: string;
   constructor(dataRoot: string, private readonly store: CredentialStore = new MacKeychainStore()) {
-    this.#prefix = 'v2:' + createHash('sha256').update(resolve(dataRoot)).digest('hex').slice(0, 24) + ':';
+    this.#prefix = 'v34:' + createHash('sha256').update(resolve(dataRoot)).digest('hex').slice(0, 24) + ':';
   }
   referenceFor(modelId: string): string { return this.#prefix + modelId; }
   owns(reference: string): boolean { return reference.startsWith(this.#prefix); }

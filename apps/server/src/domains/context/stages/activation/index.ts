@@ -1,6 +1,5 @@
 import type { MaterialBody } from '../../../../infrastructure/template-runtime/index.js';
 import { languageNames, type AppLocale } from '@sillyrealms/sdk/locale';
-import { narrativeForActivation } from '@sillyrealms/roleplay';
 import type { StateService, StateViews } from '../../../state/index.js';
 import { narrativeResourceVariables, type World, type WorldCard } from '../../../worlds/index.js';
 import type { NarrativeHistoryMessage } from '../history/index.js';
@@ -61,7 +60,7 @@ export function evaluateLoad(rule: LoadRule, scan: readonly string[], views: Sta
 export function selectContextMaterials(input: MaterialSources, conditions: Conditions) {
   const { world, state, userCharacterId, history, inputText } = input;
   const { views, records, userName } = state;
-  const scan = [input.summary ?? '', ...history.map(item => narrativeForActivation(item.text, item.role)), narrativeForActivation(inputText, 'user')];
+  const scan = [input.summary ?? '', ...history.map(item => item.text), inputText];
   const diagnostics: { id: string; reason: string; path: string }[] = [];
   const selection: { characters: ContextMaterialDiagnostic[]; lore: ContextMaterialDiagnostic[] } = { characters: [], lore: [] };
   const active = (source: { id: string; enabled?: boolean; load?: LoadRule }, path: string,

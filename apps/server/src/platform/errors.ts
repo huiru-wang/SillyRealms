@@ -1,5 +1,4 @@
 export const ERRORS = {
-  SESSION_TTS_DISABLED: {message: '当前会话未启用语音合成', status: 403},
   WORLD_UPDATE_IN_PROGRESS: { message: '世界正在更新，请稍后重试', status: 409 },
   WORLD_UPDATE_BUSY: { message: '世界正在运行或更新，暂时无法应用版本', status: 409 },
   WORLD_UPDATE_NO_SOURCE: { message: '作者未提供更新源', status: 422 },

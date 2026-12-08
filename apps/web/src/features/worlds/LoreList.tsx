@@ -2,7 +2,7 @@ import {RowButton} from '../../components/ui/Button';
 import {useTranslation} from 'react-i18next';
 import {useId,useMemo,useState} from 'react';
 import {ChevronRight} from 'lucide-react';
-import {WorldDocumentRenderer} from '@sillyrealms/sdk/world-document';
+import {WorldDocument} from './WorldDocument';
 import type {LoreEntry} from './api/worlds';
 import {Badge} from '../../components/ui/Field';
 import {loreStateReferences,stateReferencePath} from './lore-condition';
@@ -34,7 +34,7 @@ export function LoreList({entries}:{entries:LoreEntry[]}){
      </li>)}</ul>:references===null?t('cannotParseLinkedState'):t('noStateReferences')}</dd>
      <dt>{t('originalExpression')}</dt><dd><pre><code>{when}</code></pre></dd>
     </dl>}
-    <WorldDocumentRenderer showStyleWarning={false} title={entry.title||t('lorebookEntry')} content={entry.prompt}/>
+    <WorldDocument title={entry.title||t('lorebookEntry')} content={entry.prompt}/>
    </div>}
   </section>;
  })}</div></>;

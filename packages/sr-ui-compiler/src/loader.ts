@@ -1,4 +1,4 @@
-import { isStageImport, isRetiredStageImport } from './stage-package.ts';
+import { isStageImport } from './stage-package.ts';
 
 /** The evaluator is supplied only by the sandboxed iframe, never by the Host. */
 export function createModuleLoader(
@@ -36,7 +36,6 @@ export function createModuleLoader(
     try {
       const module={exports:{} as any};
       evaluate(code[id]!,module,name=>{
-        if(isRetiredStageImport(name))return {default:Symbol.for('react.fragment'),__esModule:true};
         if (name === '@sillyrealms/sdk' && pluginBindings && Object.hasOwn(pluginBindings.owners, id)) {
           const owner = pluginBindings.owners[id]!;
           if (!pluginSdks.has(owner)) pluginSdks.set(owner, pluginBindings.sdkForPlugin(owner));

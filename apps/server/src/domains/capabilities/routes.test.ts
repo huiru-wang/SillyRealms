@@ -216,41 +216,32 @@ it('rechecks a previously bound text connection after its provider and model cha
   expect(() => env.services.presets.create({...narrativePreset('Another'),apiModelConfigId:legacy.id})).toThrow('MODEL_CAPABILITY_UNSUPPORTED');
 });
 
-it('delivers session speech with the granted model and voice, without writing execution or publishing events', async () => {
-  const {services, usecases, db, events, app} = env;
-  const defaults = await usecases.initialize();
-  const worldId = 'sr-world-driving-lesson';
-  const text = services.models.create({name:'Story',providerId:'test',modelId:'test',credentialRef:'unused'});
-  const {item} = usecases.createSession({worldId, openingId:'harbor', userCharacterId:'brother',
-    runtimeConfig:{narrativePresetId:defaults.defaultPresetId!, apiModelConfigId:text.id}});
-  const path = '/api/v1/sessions/' + item.id + '/capabilities/tts/synthesize';
-  const binding = {providerId:'minimax-cn',modelId:'speech-2.8-hd',
-    modelConfigId:await save('minimax-cn','speech-2.8-hd'),voiceId:'sister'};
-  const fetch = vi.fn(async (_url: string, init: RequestInit) => {
-    const body = JSON.parse(String(init.body));
-    expect(body.voice_setting.voice_id).toBe('sister');
-    return body.stream ? new Response(sse(miniChunk,miniEnd)) : Response.json(miniEnd);
-  });
-  vi.stubGlobal('fetch',fetch);
-  expect((await app.request(path, post({input:'你好'}))).status).toBe(403);
-  services.sessions.update(item.id,{runtimeConfig:{tts:binding}});
-  const denied = createApp({services, events, usecases, canAccessSession:()=>false});
-  expect((await denied.request(path,post({input:'你好'}))).status).toBe(404);
-  expect((await app.request(path,post({input:'你好',modelConfigId:binding.modelConfigId}))).status).toBe(400);
+it('filters connections before pagination and checks the selected model before calling the provider', async () => {
+  const {services, app} = env;
+  services.models.create({name:'A story model',providerId:'test',modelId:'text',credentialRef:'unused'});
+  const modelConfigId = await save('minimax-cn','speech-2.8-hd');
+  await save('minimax-cn','speech-2.8-turbo');
+  const page = (await (await app.request(base + '?task=text-to-speech&limit=1')).json()).data;
+  expect(page.items.map((row: {id:string}) => row.id)).toEqual([modelConfigId]);
+  expect(page.hasMore).toBe(true);
+  expect((await app.request(base + '?cursor=' + page.nextCursor)).status).toBe(400);
+  expect((await app.request(base + '?task=other')).status).toBe(400);
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  expect((await app.request(synth, post({modelConfigId,input:'hello',expectedModel:{providerId:'minimax-cn',modelId:'different'}}))).status).toBe(422);
+  expect((await app.request('/api/v1/sessions/unused/capabilities/tts/synthesize', post({input:'hello'}))).status).toBe(404);
   expect(fetch).not.toHaveBeenCalled();
-  const changes = () => db.prepare('SELECT total_changes() AS n').get()!.n;
-  const start = changes(), publish = vi.spyOn(events,'publish');
-  for (const mode of ['sync','stream']) {
-    const result = await app.request(path, post({input:'你好',option:{mode}}));
-    expect(result.status).toBe(200);
-    expect(result.headers.get('Content-Type')).toBe('audio/mpeg');
-    expect((await result.arrayBuffer()).byteLength).toBeGreaterThanOrEqual(frame.length);
-  }
-  expect(changes()).toBe(start);
-  expect(publish).not.toHaveBeenCalled();
-  services.models.update(binding.modelConfigId,{modelId:'speech-2.8-turbo'});
-  expect((await app.request(path,post({input:'你好'}))).status).toBe(422);
-  services.sessions.update(item.id,{runtimeConfig:{tts:null}});
-  expect((await app.request(path,post({input:'你好'}))).status).toBe(403);
-  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it('rejects session speech configuration on both create and edit', async () => {
+  const {services,usecases,app} = env;
+  const {defaultPresetId} = await usecases.initialize();
+  const {id} = services.models.create({name:'Story',providerId:'test',modelId:'story',credentialRef:'unused'});
+  const input = {worldId:'sr-world-driving-lesson', openingId:'harbor', userCharacterId:'brother',
+    runtimeConfig:{narrativePresetId:defaultPresetId!,apiModelConfigId:id}};
+  const session = usecases.createSession(input).item;
+  const old = {tts:null};
+  expect((await app.request('/api/v1/sessions',post({...input,runtimeConfig:{...input.runtimeConfig,...old}}))).status).toBe(400);
+  expect((await app.request('/api/v1/sessions/'+session.id,{...post({runtimeConfig:old}),method:'PATCH'})).status).toBe(400);
+  expect(services.sessions.require(session.id).runtimeConfig).not.toHaveProperty('tts');
 });

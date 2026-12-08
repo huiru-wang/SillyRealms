@@ -1,10 +1,8 @@
-import { ErrorReporterContext } from '../../../../packages/sr-sdk/src/error-notification';
+import { ErrorNotification, ErrorReporterContext } from '../../../../packages/sr-sdk/src/error-notification';
 import { ChevronDown, ChevronUp, Mic, Send, Square } from 'lucide-react';
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { RoleplayComposer } from '../features/sessions/composer/RoleplayComposer';
 import { ComposerMoreMenu } from '../features/sessions/ComposerMoreMenu';
-import { trimTrailingEmptyRoleplayLines } from '@sillyrealms/roleplay';
 import { randomId } from '../random-id';
 import type { SessionRuntime } from '../../../../packages/sr-sdk/src/stage/runtime';
 import styles from '../features/sessions/Sessions.module.css';
@@ -20,10 +18,9 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
   const [expanded, expand] = useState(true),
     [pending, setPending] = useState(false);
   const lock = useRef(false),
-    editor = useRef<HTMLDivElement>(null);
+    editor = useRef<HTMLTextAreaElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
   const draft = r.draft;
-  const captureVoice = useRef<(() => (text:string)=>string)|null>(null);
   const mic = useRef<HTMLSpanElement>(null);
   const attempt = useRef<{id: string; update: ReturnType<typeof voiceDraft>} | null>(null);
   const level = useRef(0);
@@ -48,11 +45,12 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
     function receive({data}: MessageEvent) {
       if (data?.type !== 'voice' || typeof data.id !== 'string') return;
       if (data.phase === 'start') {
-        if (!captureVoice.current || (!mic.current && !openMenuAnchor.current) || !r.connected || r.status !== 'idle' || r.assistId || lock.current) {
+        const field = editor.current;
+        if (!field || (!mic.current && !openMenuAnchor.current) || !r.connected || r.status !== 'idle' || r.assistId || lock.current) {
           channel.postMessage({type:'voice-cancel', id:data.id});
           return;
         }
-        attempt.current = {id:data.id, update:voiceDraft(r, captureVoice.current())};
+        attempt.current = {id:data.id, update:voiceDraft(r, field.selectionStart, field.selectionEnd)};
         level.current = 0;
         setVoiceHint('listening');
         setVoice(Date.now());
@@ -107,7 +105,7 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
   const focusOnExpand = useRef(false);
   useLayoutEffect(() => {
     if (expanded && focusOnExpand.current) {
-      editor.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
+      editor.current?.focus();
       focusOnExpand.current = false;
     }
   }, [expanded]);
@@ -124,9 +122,8 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
       setPending(false);
     }
   }
-  function submit(value: string) {
-    const text = trimTrailingEmptyRoleplayLines(value);
-    if (attempt.current || r.status !== 'idle' || r.assistId || !text.trim()) return;
+  function submit(text: string) {
+    if (attempt.current || r.status !== 'idle' || r.assistId || !text.trim() || text.length > 100000) return;
     const revision = r.draftRevision;
     void act(async () => {
       await r.send(text);
@@ -171,9 +168,27 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
               canRegenerate={!pending && r.status === 'idle' && !r.assistId && r.canRegenerate}
               onRegenerate={() => { cancelVoice(); void act(r.regenerate); }}
             />
-            <div ref={editor} className={styles.editor}>
-              <RoleplayComposer captureVoice={captureVoice} value={draft} disabled={!!r.assistId} onChange={text => { if (text !== r.draft) { cancelVoice(); r.edit(text); } }} onSubmit={submit} />
-            </div>
+            <textarea
+              ref={editor}
+              className={styles.editor+' sr-composer-editor'}
+              rows={1}
+              aria-label={t('sessions:enterMessage')}
+              placeholder={t('sessions:replyPlaceholder')}
+              disabled={!!r.assistId}
+              value={draft}
+              onChange={event => {
+                cancelVoice();
+                r.edit(event.currentTarget.value);
+              }}
+              onKeyDown={event => {
+                if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) &&
+                    !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
+                  event.preventDefault();
+                  submit(r.draft);
+                }
+              }}
+            />
+            {draft.length > 100000 && <ErrorNotification message="sessions:messageTooLong"/>}
             {r.active || r.assistId ? (
               <button
                 className={styles.send}

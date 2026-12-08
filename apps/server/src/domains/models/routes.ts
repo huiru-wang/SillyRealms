@@ -1,4 +1,5 @@
 import type { ModelCatalog } from '../../infrastructure/model/catalog.js';
+import { modelTaskSchema } from '../../shared/model-task-tags.js';
 import { z } from 'zod';
 import { bodyLimit } from 'hono/body-limit';
 import { Hono } from 'hono';
@@ -21,14 +22,16 @@ export function createModelRoutes(
     credentialStatus: await credentials.status(model.credentialRef),
   });
   routes.get('/', async c => {
-    const pagination = readOffsetPagination(c, 'models', { defaultLimit: 50, maxLimit: 1000 });
-    const { items, hasMore } = models.listPage(pagination);
+    const task = modelTaskSchema.optional().parse(c.req.query('task'));
+    const scope = task ? 'models:' + task : 'models';
+    const pagination = readOffsetPagination(c, scope, { defaultLimit: 50, maxLimit: 1000 });
+    const { items, hasMore } = models.listPage({...pagination, task});
     // Bound OS credential-store calls instead of spawning one process for every row at once.
     const result: Awaited<ReturnType<typeof view>>[] = [];
     for (let offset = 0; offset < items.length; offset += 8) {
       result.push(...await Promise.all(items.slice(offset, offset + 8).map(view)));
     }
-    return success(c, offsetPage(result, hasMore, pagination, 'models'));
+    return success(c, offsetPage(result, hasMore, pagination, scope));
   });
   const probe = z.strictObject({voiceId: z.string().min(1).max(256).optional(), referenceAudio: z.string().max(14000000).optional()});
   routes.post('/:id/test', bodyLimit({maxSize: 15 * 1024 * 1024, onError: () => {throw new AppError('PAYLOAD_TOO_LARGE');}}), async c => success(c, await testModel(

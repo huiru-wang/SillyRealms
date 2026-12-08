@@ -42,7 +42,7 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 
 ## 插件 KV 与轮次记录
 
-插件组件在顶层调用 `const plugin = useSRPlugin()`。舞台和设置页都能用 `plugin.kv.get(key)`、`set(key, value)`、`list(pattern)` 和 `use<T>(key, fallback)` 访问该插件的 KV。缺失键返回 `undefined`，已保存的 JSON `null` 保留原值。`list('view/*')` 按 SQLite GLOB 匹配，按键排序，一次返回全部匹配的 `{items, nextCursor: null}`。React 组件用 `const [value, setValue] = plugin.kv.use('limit', 3)` 订阅一个键。
+插件组件在顶层调用 `const plugin = useSRPlugin()`。插件设置和被导入的插件组件均可用 `plugin.kv.get(key)`、`set(key, value)`、`delete(key)`、`list(pattern)` 和 `use<T>(key, fallback)` 访问该插件的 KV。缺失键返回 `undefined`，已保存的 JSON `null` 保留原值。`list('view/*')` 按 SQLite GLOB 匹配，按键排序，一次返回全部匹配的 `{items, nextCursor: null}`。React 组件用 `const [value, setValue] = plugin.kv.use('limit', 3)` 订阅一个键。
 
 会话舞台通过 `plugin.runData.getRecord(runId)` 读取本插件在指定轮次的记录。需要最新轮次的组件用 `useSRSession()` 取得 `latestRunId` 和 `status`，在状态为 idle 且 ID 非空时发起读取。历史组件可直接传入所选 Run 的 ID。在 effect 清理时忽略过期响应。
 
@@ -80,17 +80,19 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 
 [会话类型](../../packages/sr-sdk/src/stage-contract.ts) · [运行时实现](../../packages/sr-sdk/src/stage/runtime.ts) · 下一章：[03 事件与流式输出](03-events.md)
 
-## 语音合成
+## 模型目录与语音合成
 
-会话舞台内的世界卡和插件组件可以从包根导入 `useSRCapabilities`。用户在会话设置中选择组件可用的 TTS 模型、默认音色和模型扩展参数。组件只需给出输入，角色分句及播放策略由组件决定。未授权时调用以 `SESSION_TTS_DISABLED` 结束。
+世界预览、插件设置和会话舞台共用 `useSRCapabilities()`。组件从 `models.list({task, limit, cursor, signal})` 获取当前工作区的模型连接、名称和精确型号。按 `text-to-speech` 查询时，结果还包含型号的 `tts` 参数和输出规格。按返回的 nextCursor 加载下一页。
 
 ```tsx
-const {tts} = useSRCapabilities();
-const result = await tts.synthesize(text, {signal});
-if (result.mode === 'sync') {
-  const url = URL.createObjectURL(result.audio);
-  // 将 URL 交给播放器，结束或卸载时调用 URL.revokeObjectURL(url)。
+const {models, tts} = useSRCapabilities();
+async function audition(options: import('@sillyrealms/sdk').SpeechOption, signal: AbortSignal) {
+  const page = await models.list({task:'text-to-speech', signal});
+  const connection = page.items[0];
+  if (!connection?.tts) return;
+  // 选择已保存的适用音色后，将该型号所需参数传入 options。
+  return tts.synthesize(connection.id, '欢迎来到码头。', {...options, signal});
 }
 ```
 
-`input` 支持文本或 `{kind, value}`。`option` 可包含 `mode`、`voiceId`、`language`、`speed`、`output`、`extensions` 和 `signal`。默认同步返回 Blob，指定 `mode: 'stream'` 时返回 `ReadableStream<Uint8Array>`。两种结果都包含实际编码 `format` 和上游工作模式 `sourceMode`。使用 `signal` 取消合成和读取，或取消不再使用的流。字节通过本次调用单独返回，SSE、会话历史与存档均不包含音频。详情预览及插件设置页无此入口。
+输入支持文本或 `{kind,value}`。options 可包含 mode、voiceId、language、speed、output、extensions、signal，以及可选的 expectedModel（providerId、modelId）。保存配置的组件可以用 expectedModel 检测已改型的连接。默认返回包含 Blob 的同步结果，stream 返回 ReadableStream，两种结果均包含实际编码和 sourceMode。音频仅交付给发起调用的文档。模型调用独立于会话和插件授权。

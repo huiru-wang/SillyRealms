@@ -83,7 +83,6 @@ export type SRPluginManifest = {
   minHostVersion?: string;
   locales?: Record<string, string>;
   runDataVersion?: number;
-} & ({specVersion:1; ui?: {setting?:string;components?:string[]}} | {
-  specVersion:2; components?: {id:string;path:string}[];
+  specVersion:3; components?: {id:string;path:string}[];
   ui?: {setting?:string;stage_extensions?: {id:string;slot:'header'|'sidebar'|'floating'|'story.before'|'story.after'|'composer.button';component:string}[]};
-});
+};

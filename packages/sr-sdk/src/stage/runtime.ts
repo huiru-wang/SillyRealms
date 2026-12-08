@@ -1,24 +1,16 @@
-import { createPluginKV } from './plugin-kv.ts';
-import {stageSpeech} from './speech.ts';
+import {pluginView,stateAPI} from './component-api.ts';
 import type {
   Accepted,
   Command,
-  Field,
   ReadOptions,
-  PluginView,
-  PluginRunRecord,
   Run,
   RunPage,
   RunQuery,
   SessionView,
   SetDraftResult,
   StageEvent,
-  Target,
-  Value,
   WireEvent,
   WorldView,
-  Write,
-  WriteResult,
 } from '../stage-contract.ts';
 
 export class SessionRuntime {
@@ -58,11 +50,13 @@ export class SessionRuntime {
     }
   }
   stateRevision = 0;
-  readonly capabilities: {tts: ReturnType<typeof stageSpeech>};
   readonly command: Command;
-  constructor(command: Command) {
+  readonly state: ReturnType<typeof stateAPI>;
+  private readonly readLatest:(signal:AbortSignal)=>Promise<RunPage>;
+  constructor(command: Command, readLatest = (signal:AbortSignal)=>command<RunPage>('runs.query',{limit:1},signal)) {
+    this.readLatest=readLatest;
+    this.state = stateAPI(command,()=>{this.stateRevision++;this.changed();});
     this.command = command;
-    this.capabilities = {tts: stageSpeech(command)};
   }
   watch = (listener: () => void) => {
     this.observers.add(listener);
@@ -75,20 +69,7 @@ export class SessionRuntime {
     this.revision++;
     for (const listener of this.observers) listener();
   };
-  pluginView(pluginId: string): PluginView {
-    return {
-      kv: createPluginKV({
-        get: async key => (await this.command<{value?: Value}>('plugin.kv.get', {pluginId, key})).value,
-        list: pattern => this.command('plugin.kv.list', {pluginId, pattern}),
-        set: (key, value) => this.command('plugin.kv.set', {pluginId, key, value}),
-      }),
-      runData: {
-        // Installed JS plugins may still pass a cancellation signal while switching Runs.
-        getRecord: (runId, legacyOptions?: ReadOptions) =>
-          this.command<PluginRunRecord | null>('plugin.runData.getRecord', { pluginId, runId }, legacyOptions?.signal),
-      },
-    };
-  }
+  pluginView(pluginId:string) { return pluginView(this.command,pluginId); }
   readonly runs = {
     query: async (params: RunQuery = {}, options?: ReadOptions): Promise<RunPage> => {
       const page = await this.command<RunPage>('runs.query', params, options?.signal);
@@ -132,7 +113,7 @@ export class SessionRuntime {
     this.controller = controller;
     const revision = this.executionRevision;
     try {
-      const page = await this.runs.query({ limit: 1 }, controller);
+      const page = await this.readLatest(controller.signal);
       if (controller.signal.aborted || revision !== this.executionRevision || !this.connected) return;
       const run = page.items[0];
       if (
@@ -243,16 +224,6 @@ export class SessionRuntime {
     if (typeof text !== 'string' || text.length > 100000) return { ok: false, reason: 'draft_too_long' };
     this.edit(text);
     return { ok: true };
-  };
-  readonly state = {
-    query: (target: Target, paths?: readonly string[], options?: ReadOptions) =>
-      this.command<Field[]>('state.query', { target, paths }, options?.signal),
-    update: async (target: Target, updates: readonly Write[]) => {
-      const result = await this.command<WriteResult[]>('state.update', { target, updates });
-      this.stateRevision++;
-      this.changed();
-      return result;
-    },
   };
   close() {
     this.closed = true;

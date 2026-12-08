@@ -1,6 +1,7 @@
 import React from 'react';
-import {useSRSession,useSRStateAPI,useSRCapabilities} from '@sillyrealms/sdk';
-import {createSpeechPlayer} from '@sr-world/driving-lesson/speech';
+import {useSRSession,useSRStateAPI,useSRState} from '@sillyrealms/sdk';
+import SpeechPlayer from 'sillyrealms/tts/SpeechPlayer';
+import {createSpeechQueue} from '@sr-world/driving-lesson/speech';
 import PersonalityPicker from './PersonalityPicker';
 import {nextSilence,beginTurn,personalities,clockText,initial,ingest,maps,mountView,observation,parseLine,restore,step} from '@sr-world/driving-lesson';
 
@@ -16,9 +17,13 @@ const target = {scope:'session'};
 const copy = value => JSON.parse(JSON.stringify(value));
 export default function DrivingStage() {
   const {runs,events,status,latestRunId,send}=useSRSession(),api=useSRStateAPI();
-  const {tts}=useSRCapabilities();
-  const playerRef=React.useRef(null);
+  const voice=useSRState('xiaoheVoiceProfile',{scope:'global'});
+  const [brotherCards,setBrotherCards]=React.useState([]);
   const [playBlocked,setPlayBlocked]=React.useState(false);
+  const player=React.useMemo(()=>createSpeechQueue(setPlayBlocked),[]);
+  React.useEffect(()=>{
+    if(!voice.loading)player.enable(Boolean(voice.value));
+  },[voice.loading,voice.value,player]);
   const host=React.useRef(null),game=React.useRef(null);
   if(!game.current)game.current=initial();
   const gate=React.useRef(true),choosing=React.useRef(false);
@@ -43,9 +48,6 @@ export default function DrivingStage() {
     let calibratedId=null;
     let buffered=[],cancelView=()=>{};
     const abort=new AbortController();
-    const player=createSpeechPlayer(tts, blocked=>{if(!closed)setPlayBlocked(blocked);},
-      ()=>{if(!closed)setNotice('台词朗读失败，请检查会话语音设置');});
-    playerRef.current=player;
     let liveExecution=null;
     function ingestOutput(final=false) {
       const state=game.current;
@@ -119,7 +121,14 @@ export default function DrivingStage() {
     function receive(e){
       if(!ready){buffered.push(e);return;}
       const d=e.data;
-      if(e.event==='run.created'){start(d.runId,d.assistantEntryId,d.messages[0].content);liveExecution=d.assistantEntryId;setNotice('');return;}
+      if(e.event==='run.created'){
+        const message=d.messages[0], newTurn=d.runId!==runId;
+        start(d.runId,d.assistantEntryId,message.content);
+        if(newTurn && !game.current.proactive && message.content.trim()){
+          setBrotherCards(cards=>[...cards.slice(-4),{id:message.id,text:message.content}]);
+        }
+        liveExecution=d.assistantEntryId;setNotice('');return;
+      }
       if(e.event==='run.delta'){
         if(game.current.source!==d.assistantEntryId){void reconcile(d.runId,revision);return;}
         const m=d.messages[0];
@@ -163,8 +172,8 @@ export default function DrivingStage() {
       }catch(error){if(!closed){gate.current=true;setLoadFailed(true);setNotice('舞台加载失败 · '+String(error.message??error));}}
     }
     void boot();
-    return ()=>{closed=true;player.reset();playerRef.current=null;clearInterval(timer);abort.abort();off();cancelView();syncRef.current=null;};
-  },[api,runs,events,bootKey,tts]);
+    return ()=>{closed=true;player.reset();clearInterval(timer);abort.abort();off();cancelView();syncRef.current=null;};
+  },[api,runs,events,bootKey,player]);
   React.useEffect(()=>{if(status==='idle')syncRef.current?.();},[status,latestRunId]);
   const moods={calm:'专注',happy:'开心',angry:'有点气',nervous:'紧张',surprised:'吃惊',hurt:'委屈'};
   return <section className="drive-stage">
@@ -180,6 +189,10 @@ export default function DrivingStage() {
       .drive-stack{display:flex;flex-direction:column;align-items:flex-start;gap:5px;max-height:64vh;overflow:hidden;justify-content:flex-end}
       .drive-name{color:#ffe0a3;background:transparent;border:0;padding:0;font:inherit;font-weight:700;cursor:pointer;pointer-events:auto}
       .drive-old{animation:drive-fade 10s linear both}.drive-old p{font-size:.94em}@keyframes drive-fade{0%,90%{opacity:.77}100%{opacity:0}}
+      .drive-brother{align-self:flex-end;min-width:0;max-width:min(30em,90%);margin-inline-start:24px;background:#fff0ce;color:#433824;border-inline-start:4px solid #aa722d;animation:drive-brother-rise 9s ease-out both;overflow-wrap:anywhere}
+      .drive-brother b{color:#694516}.drive-brother p{color:inherit;white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+      @keyframes drive-brother-rise{0%{opacity:0;transform:translateY(8px)}8%,48%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-28px)}}
+      @media(prefers-reduced-motion:reduce){.drive-brother{animation-name:drive-brother-fade}@keyframes drive-brother-fade{0%,60%{opacity:1}100%{opacity:0}}}
       .drive-dialog button{pointer-events:auto}
       dialog.drive-picker{position:fixed;inset:auto;margin:0;transform:translate(-50%,-50%);box-sizing:border-box;width:364px;padding:24px;overflow:auto;
         border:1px solid #a4b7a5;border-radius:18px;color:#213e37;background:#fcf6e8;box-shadow:0 22px 70px #10272555;font:500 15px/1.5 system-ui,sans-serif}
@@ -196,16 +209,21 @@ export default function DrivingStage() {
       .drive-picker :is(select,button):focus-visible{outline:2px solid #48776a;outline-offset:3px}
       @media(max-width:590px){.drive-foot,.drive-head{left:8px;right:8px}.drive-dialog{font-size:12px}}
     `}</style>
+    {voice.value && <SpeechPlayer key={voice.value} profileId={voice.value} controls="hidden" onReady={player.bind}/>}
     <div ref={host} className="drive-scene"/>
     <div className="drive-head"><div className="drive-tag"><strong>{maps[hud.scene].name}</strong><small>{hud.parked?'练习完成':maps[hud.scene].goal} · {clockText(hud.gameTick)}</small></div>
       <div className="drive-tele"><b className="drive-speed">{Math.round(Math.abs(hud.v)*3.6)}</b> km/h　<b>{hud.gear}</b>
         <small style={{display:'block'}}>车况 {Math.round(hud.hp)}%</small><meter value={hud.hp} max="100" aria-label="车辆耐久"/></div></div>
     <div className="drive-foot"><div className="drive-stack">
       {hud.cards.map(card=><PreviousCard key={card.id+'-'+card.tick} card={card} age={(hud.gameTick-card.tick)/60} label={moods[card.mood]}/>)}
+      {brotherCards.map(card=><div className="drive-dialog drive-brother" key={card.id}
+        onAnimationEnd={()=>setBrotherCards(cards=>cards.filter(item=>item.id!==card.id))}>
+        <b>哥哥 · 副驾</b><p>{card.text}</p>
+      </div>)}
       <div className="drive-dialog"><button className="drive-name" disabled={!personality || status!=='idle'} onClick={openPicker}>小禾 · {moods[hud.mood]}</button>
         {hud.speech && <p>{hud.speech}</p>}
         {(hud.hit||notice)&&<small className="drive-notice">{notice||hud.hit}</small>}
-        {playBlocked && <button onClick={()=>playerRef.current?.resume()}>播放小禾的台词</button>}
+        {playBlocked && <button onClick={()=>player.resume()}>播放小禾的台词</button>}
         {loadFailed && <button onClick={()=>{setLoadFailed(false);retryBoot();}}>重试</button>}
       </div>
     </div></div>

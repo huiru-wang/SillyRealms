@@ -15,7 +15,7 @@ describe('world publication protocol', () => {
     expect(() => parseCard({ ...current, data: { ...current.data, publication: undefined } })).toThrow('publication');
     expect(() => parseCard({ ...current, spec_version: '0.1' })).toThrow('spec_version');
     const data = { ...current.data, publication: publication(), extensions: { authoring: { revision: '第二章' } } };
-    const parsed = parseCard({ spec_version: '0.5', data });
+    const parsed = parseCard({ spec_version: '0.7', data });
     expect(parsed.data.publication).toEqual(publication());
     expect(parsed.data.extensions).toEqual(data.extensions);
     const offline = parseCard({ ...current, data: { ...current.data, extensions: data.extensions } });
@@ -23,13 +23,13 @@ describe('world publication protocol', () => {
     expect(offline.data.extensions).toEqual(data.extensions);
   });
 
-  it('requires a path-safe data.id and upgrades only unambiguous legacy files on read', () => {
+  it('requires a path-safe data.id and rejects obsolete publication identifiers', () => {
     const card = worldCardFixture(), {id, ...data} = card.data;
     expect(() => parseCard({...card, data})).toThrow('id');
     expect(() => parseCard({...card, data:{...data,id:'../another'}})).toThrow('id');
     const legacy = {...data, publication:{...data.publication,package_id:id}};
     const read = (value: unknown) => parseCardBytes(Buffer.from(JSON.stringify({...card,data:value})));
-    expect(read(legacy)).toEqual(card);
+    expect(() => read(legacy)).toThrow();
     expect(() => read({...legacy,id:'another'})).toThrow('publication');
   });
 

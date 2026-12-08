@@ -1,8 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {worldAssetBaseUrl,safeImage} from '../src/features/worlds/resources.ts';
-import {worldPreviewURL} from '../src/features/worlds/preview-url.ts';
-import {previewPaths} from '../src/features/worlds/world-component-protocol.ts';
+import {stageURL} from '../src/stage-url.ts';
+const worldPreviewURL=(origin,host,nonce)=>stageURL({stage:{origin,entryPath:'/frame.html'}},host,nonce);
+import {sessionOperations} from '../src/stage-host/commands.ts';
 import {parseTags,libraryReturn} from '../src/features/worlds/management.ts';
 import {readWorldDownload} from '../src/features/worlds/download.ts';
 import {createPreviewCompiler} from '../src/features/worlds/preview-compilation-cache.ts';
@@ -20,15 +21,20 @@ test('world resource addresses retain the package directory and reject unsafe im
 });
 test('preview origins are isolated and HTTPS hosts cannot downgrade',()=>{
  const url=worldPreviewURL('http://127.0.0.1:5177','http://127.0.0.1:5176','nonce');
- assert.equal(url.pathname,'/world-component.html');assert.equal(url.searchParams.get('hostOrigin'),'http://127.0.0.1:5176');
+ assert.equal(url.pathname,'/frame.html');assert.equal(url.searchParams.get('hostOrigin'),'http://127.0.0.1:5176');
  for(const origin of ['http://127.0.0.1:5176','http://localhost/path','javascript:x'])assert.throws(()=>worldPreviewURL(origin,'http://127.0.0.1:5176','nonce'));
  assert.throws(()=>worldPreviewURL('http://localhost:5177','https://web.test','nonce'));
 });
-test('the host projects only requested global paths and rejects every write/scope escalation',()=>{
- assert.deepEqual(previewPaths('world.queryGlobal',{paths:['weather.sky']}),['weather.sky']);
- assert.throws(()=>previewPaths('state.update',{paths:[]}));
- assert.throws(()=>previewPaths('world.queryGlobal',{paths:['x'],scope:'session'}));
- assert.throws(()=>previewPaths('world.queryGlobal',{paths:['__proto__.x']}));
+test('world previews query and update bound global state and require a session for Run reads',async()=>{
+ const calls=[];
+ const ops=sessionOperations(null,'world',async(path,options)=>{calls.push([path,JSON.parse(options.body)]);return []});
+ const signal=new AbortController().signal,target={scope:'global'};
+ await ops.dispatch('state.query',{target},signal);
+ await ops.dispatch('state.update',{target,updates:[{path:'weather',value:'rain'}]},signal);
+ assert.deepEqual(calls,[['v1/state/query',{scope:'global',worldId:'world'}],['v1/state/update',{scope:'global',worldId:'world',updates:[{path:'weather',value:'rain'}]}]]);
+ await assert.rejects(ops.dispatch('runs.query',{},signal),/SESSION_UNAVAILABLE/);
+ await assert.rejects(ops.dispatch('state.query',{target:{scope:'run'}},signal),/SESSION_UNAVAILABLE/);
+ assert.equal(calls.length,2);
 });
 test('tag normalization is ordered and list navigation stays inside worlds',()=>{
  assert.deepEqual(parseTags(' 夜，海港\n夜, 山 '),['夜','海港','山']);
@@ -74,8 +80,8 @@ test('stage configuration uses an explicit isolated origin and keeps the managem
  assert.equal(url.searchParams.get('hostOrigin'),'http://127.0.0.1:5176');assert.equal(url.hash,'#nonce');
  assert.throws(()=>stageURL({...config,stage:{...config.stage,origin:'http://127.0.0.1:5176'}},'http://127.0.0.1:5176','nonce'));
  assert.throws(()=>stageURL(config,'https://web.test','nonce'));
- for(const path of ['/frame.html','/world-component.html']){assert.equal(allowsEntry(path,true),true);assert.equal(allowsEntry(path,false),false);}
- for(const path of ['/api','/api/v1/sessions','/index.html','/'])assert.equal(allowsEntry(path,true),false);
+ assert.equal(allowsEntry('/frame.html',true),true);assert.equal(allowsEntry('/frame.html',false),false);
+ for(const path of ['/api','/api/v1/sessions','/index.html','/world-component.html','/'])assert.equal(allowsEntry(path,true),false);
  assert.equal(allowsEntry('/assets/frame.js',true),true);
 });
 
@@ -90,7 +96,7 @@ test('LAN world and session frames accept only their paired Web host',async()=>{
  assert.equal(stageHostOrigin('?hostOrigin=http://192.168.1.22:5176',stage,localOrigin(stage,5176)),null);
 });
 
-test('isolated build includes both renderer documents while management builds only its own entry',async()=>{
+test('isolated build includes a single renderer document while management builds only its own entry',async()=>{
  const {loadConfigFromFile}=await import('vite');
  const isolated=await loadConfigFromFile({command:'build',mode:'world-preview'});
  const management=await loadConfigFromFile({command:'build',mode:'production'});
@@ -103,7 +109,7 @@ test('isolated build includes both renderer documents while management builds on
  assert.equal(management.config.server.proxy['/api'].changeOrigin,false);
  assert.equal(isolated.config.preview.proxy,undefined);
  const entries=isolated.config.build.rollupOptions.input;
- assert.ok(entries.stage.endsWith('/frame.html'));assert.ok(entries.world.endsWith('/world-component.html'));
+ assert.ok(entries.stage.endsWith('/frame.html'));assert.deepEqual(Object.keys(entries),['stage']);
  assert.equal(isolated.config.server.proxy,undefined);
  assert.ok(management.config.build.rollupOptions.input.endsWith('/index.html'));
 });

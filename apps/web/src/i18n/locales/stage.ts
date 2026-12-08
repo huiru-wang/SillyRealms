@@ -66,7 +66,7 @@ export const stageZh = {
     message_persist_failed: '本轮消息未能保存。', internal_error: '本轮生成遇到错误并已停止。',
   },
   message: {
-    componentFailed: '组件显示失败，已保留原文', instructions: '叙事指令',
+    componentFailed: '组件显示失败，已保留原文',
     matchingFailed: '消息展示规则处理失败，已显示原文',
     invalidRules: '部分消息展示规则无效，已保留原文', missingComponent: '消息组件不可用，已保留原文',
   },
@@ -159,7 +159,7 @@ export const stageEn: Translated<typeof stageZh> = {
     internal_error: 'Generation encountered an error and stopped.',
   },
   message: {
-    componentFailed: 'The component could not display. Original text is preserved.', instructions: 'Narrative instructions',
+    componentFailed: 'The component could not display. Original text is preserved.',
     matchingFailed: 'Message display rules failed. Original text is shown.',
     invalidRules: 'Some message display rules are invalid. Original text is preserved.',
     missingComponent: 'The message component is unavailable. Original text is preserved.',
@@ -252,7 +252,7 @@ export const stageJa: Translated<typeof stageZh> = {
     message_persist_failed: '今回のメッセージを保存できませんでした。', internal_error: '今回の生成中にエラーが発生したため、停止しました。',
   },
   message: {
-    componentFailed: 'コンポーネントを表示できませんでした。元のテキストは保持されています。', instructions: '物語生成の指示',
+    componentFailed: 'コンポーネントを表示できませんでした。元のテキストは保持されています。',
     matchingFailed: 'メッセージの表示ルールの処理に失敗しました。元のテキストを表示しています。',
     invalidRules: '一部のメッセージ表示ルールが無効です。元のテキストは保持されています。',
     missingComponent: 'メッセージコンポーネントを利用できません。元のテキストは保持されています。',

@@ -21,7 +21,7 @@ const sourceId = '49e876ea-152b-4d13-a75d-6d342211a127';
 const updateUrl = 'https://publisher.example/releases.json';
 function card(version: string) {
   const value = worldCardFixture();
-  return { ...value, spec_version: '0.5', data: { ...value.data,
+  return { ...value, spec_version: '0.7', data: { ...value.data,
     id: sourceId, publication: { authors: [{ name: '作者' }], creator_notes: '作者说明',
       release: { version, published_at: '2026-11-26T00:00:00Z', notes: 'Release ' + version }, update_url: updateUrl },
     characters: value.data.characters.map(character => ({ ...character, prompt: 'Prompt ' + version })),
@@ -30,7 +30,7 @@ function card(version: string) {
 function artifact(version: string): WorldImportInput { return { format: 'json', bytes: Buffer.from(JSON.stringify(card(version))) }; }
 function record(version: string): WorldReleaseRecord {
   const input = artifact(version);
-  return { version, published_at: '2026-11-26T00:00:00Z', notes: 'Release ' + version, spec_version: '0.5',
+  return { version, published_at: '2026-11-26T00:00:00Z', notes: 'Release ' + version, spec_version: '0.7',
     artifact: { format: 'json', url: 'https://cdn.example/' + version + '.json', sha256: createHash('sha256').update(input.bytes).digest('hex'), size_bytes: input.bytes.length } };
 }
 function indexText(versions = ['1.0.0', '2.0.0']) {

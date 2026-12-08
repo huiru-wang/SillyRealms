@@ -14,7 +14,7 @@
 | `{ scope: 'run' }` | 读取或更新会话最新一轮，新轮受理后 Hook 跟随 |
 | `{ scope: 'run', runId }` | 显式绑定本会话的指定轮次 |
 
-`Scope` 是上述三个作用域名称。省略 runId 时由服务端定位最新轮。会话无轮次或指定轮次不存在时返回 `RUN_NOT_FOUND`。详情预览仅允许显式 global 读取。
+`Scope` 是上述三个作用域名称。省略 runId 时由服务端定位最新轮。会话无轮次或指定轮次不存在时返回 `RUN_NOT_FOUND`。世界详情绑定当前世界，可读写 global。
 
 ## useSRState
 
@@ -25,13 +25,15 @@
 | `value` | `Value \| undefined`，缺值与合法 JSON 值 null 可区分 |
 | `loading`、`error` | `ReadStatus`，分别为 boolean 与 Error 或 null |
 | `refresh()` | `Promise<void>`，重新读取，失败体现在 error 字段 |
-| `set?(value)` | 会话中提供，返回单项写回执的 Promise。预览中没有此成员 |
+| `set(value)` | 返回单项写回执的 Promise，遵守目标作用域的写锁 |
 
 `Value` 接受 null、布尔值、数值、字符串及由这些值组成的数组和对象。读写路径支持点分属性和已有数组下标，如 `orders[0].items[1]`。改变数组长度时提交完整数组。会话中收到匹配路径、其父子路径或整个作用域的变化时，Hook 会重新读取。绑定当前轮次的 Hook 会在建轮和重连时刷新。
 
 ## useSRStateAPI
 
-在会话中调用 `const state = useSRStateAPI()`。两个方法都是针对绑定目标的一次性操作。
+调用 `const state = useSRStateAPI()`。会话舞台支持下列两个方法。读取某个作用域当前的根名，可用 `(await state.query({ scope: 'run' })).map(row => row.path)`。
+
+详情预览可以用 `state.query({scope: "global"})` 读取当前世界的全部根，也可以用 `state.update({scope: "global"}, updates)` 持久化更新。
 
 | 方法 | 行为 |
 | --- | --- |

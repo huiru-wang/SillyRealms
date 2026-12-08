@@ -16,7 +16,7 @@ export async function zipPluginFiles(files: Record<string, string>) {
 export function testPluginDistribution() {
   const id = fixtureOfficialId, version = '1.0.0';
   return {...loadInitialData(), plugins:[{id, version, file:'builtin.zip', official:true, readBytes:() => zipPluginFiles({
-    'manifest.json': JSON.stringify({specVersion:1, id, version, name:'Bundled panel', ui:{components:['Panel.tsx']}}),
-    'ui/components/Panel.tsx':'export default function Panel(){return null}',
+    'manifest.json': JSON.stringify({specVersion:3, id, version, name:'Bundled panel', components:[{id:'Panel',path:'sr-asset://components/Panel.tsx'}]}),
+    'components/Panel.tsx':'export default function Panel(){return null}',
   })}]};
 }

@@ -1,6 +1,6 @@
 # 世界状态与轮次快照
 
-世界卡 0.5 用 `data.state.global`、`session`、`run` 三个数组声明状态。每项必填 `id`、`type`、`value`、`description`，可选 `rules`，数值根还可声明 `min` 和 `max`。作用域来自数组位置。同域 ID 唯一，跨域可以同名。省略域等价于空域。卡上的 value 用于初始化，导出世界卡时仍保留作者值。[卡格式](../reference/world-card.md#状态定义)
+世界卡 0.7 用 `data.state.global`、`session`、`run` 三个数组声明状态。每项必填 `id`、`type`、`value`、`description`，可选 `rules`，数值根还可声明 `min` 和 `max`。作用域来自数组位置。同域 ID 唯一，跨域可以同名。省略域等价于空域。卡上的 value 用于初始化，导出世界卡时仍保留作者值。[卡格式](../reference/world-card.md#状态定义)
 
 ## 值的归属
 

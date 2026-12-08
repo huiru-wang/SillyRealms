@@ -9,7 +9,7 @@ const receipt = {runId:'round',userEntryId:'user',assistantEntryId:'new-ai',
   userMessage:{id:'user',role:'user',status:'complete',content:'Go',timestamp:1},tipEntryId:'user',deletedMessageIds:['old-ai']};
 function setup(allowed = true) {
   const regenerate = vi.fn(() => receipt), stop = vi.fn((runId: string) => ({runId,stopping:true}));
-  const routes = createNarrativeRoutes({access: bindSessionAccess({exists:id=>id==='s'}, () => allowed),
+  const routes = createNarrativeRoutes({stage: () => ({}), access: bindSessionAccess({exists:id=>id==='s'}, () => allowed),
     narrative:{regenerate,stop} as unknown as NarrativeUsecases,shutdownSignal:new AbortController().signal});
   const app = new Hono().route('/sessions',routes).onError(errorHandler);
   const post = (path: string, body?: unknown) => app.request('/sessions/s/narrative/runs/'+path,

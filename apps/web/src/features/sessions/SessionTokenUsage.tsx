@@ -2,7 +2,7 @@ import {ErrorNotice} from '../../app/ui';
 import {IconButton} from '../../components/ui/Button';
 import {useTranslation} from 'react-i18next';
 import {i18n} from '../../i18n/instance.ts';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { api } from '../../api';
 import {SessionToolbarPopover} from './SessionToolbarPopover';
@@ -17,22 +17,27 @@ export function SessionTokenUsage({ sessionId, refreshKey }: {
   useTranslation();
   const [usage, setUsage] = useState<RecordedUsage | null>(null);
   const [loading, setLoading] = useState(true), [error, setError] = useState(false);
+  const [open, setOpen] = useState(false);
   const [retry, setRetry] = useState(0);
-  useEffect(() => { setUsage(null); }, [sessionId]);
+  const loaded = useRef<string | null>(null);
+  useEffect(() => { loaded.current = null; setUsage(null); }, [sessionId]);
   useEffect(() => {
+    if (!open) return;
+    const key = JSON.stringify([sessionId, refreshKey, retry]);
+    if (loaded.current === key) return;
     const controller = new AbortController();
     setLoading(true); setError(false);
     void api<RecordedUsage>('v1/sessions/' + encodeURIComponent(sessionId) + '/narrative/usage', {
       signal: controller.signal, cache: 'no-store',
     }).then(value => {
-      if (!controller.signal.aborted) { setUsage(value); setError(false); }
+      if (!controller.signal.aborted) { loaded.current = key; setUsage(value); setError(false); }
     }).catch(() => {
       if (!controller.signal.aborted) setError(true);
     }).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [sessionId, refreshKey, retry]);
+  }, [sessionId, refreshKey, retry, open]);
 
   const composition = usage?.latestContext?.contextComposition;
   const contextParts = useMemo(() => contextSegments(composition), [composition,i18n.resolvedLanguage]);
@@ -40,7 +45,7 @@ export function SessionTokenUsage({ sessionId, refreshKey }: {
   const cumulativeParts = useMemo(() => cumulative ? cumulativeSegments(cumulative) : [], [cumulative,i18n.resolvedLanguage]);
   const hitRate = usage ? cacheHitRate(usage) : null;
 
-  return <>{error && <ErrorNotice message={usage ? 'sessions:usageRefreshFailed' : 'sessions:usageUnavailable'}/>}<SessionToolbarPopover key={sessionId} openOnHover label={i18n.t("sessions:usage")} sectionLabel={i18n.t("sessions:tokenUsage")} panelLabel={i18n.t("sessions:usageDetails")}>
+  return <>{error && <ErrorNotice message={usage ? 'sessions:usageRefreshFailed' : 'sessions:usageUnavailable'}/>}<SessionToolbarPopover onOpenChange={setOpen} key={sessionId} openOnHover label={i18n.t("sessions:usage")} sectionLabel={i18n.t("sessions:tokenUsage")} panelLabel={i18n.t("sessions:usageDetails")}>
       {error && <div><IconButton onClick={() => setRetry(value => value + 1)} aria-label={i18n.t("sessions:retryUsage")}><RefreshCw size={13} /></IconButton></div>}
       {loading && !usage ? <div className="host-usage-loading" role="status">{i18n.t("sessions:loadingUsage")}</div> : usage && <>
         <section className="host-usage-context" aria-label={i18n.t("sessions:recentContext")}>

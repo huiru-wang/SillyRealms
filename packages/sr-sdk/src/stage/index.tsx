@@ -40,9 +40,10 @@ export type {
 } from '../stage-contract.js';
 export const SR = Object.freeze({ ComposerButton, WorldStory, ErrorNotification, MessageBody: MessageContent, Document: WorldDocumentRenderer });
 
-/** The session stage binds this export to the importing plugin package. */
+/** The component loader binds this export to the importing plugin package. */
 export function useSRPlugin(): import('../stage-contract.js').PluginView {
   throw Error('PLUGIN_UNAVAILABLE');
 }
 
 export type {SpeechInput, SpeechOption, SpeechResult} from './speech';
+export type {ModelConnection, ModelConnectionPage, ModelTask, SpeechSpecification} from './capabilities';

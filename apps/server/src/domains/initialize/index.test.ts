@@ -233,6 +233,10 @@ describe('application initialization', () => {
     expect(characters.map((item: { user_selectable: boolean }) => item.user_selectable)).toEqual([true, false, false]);
     const world = await createImportWorld(services)({ format: 'zip', bytes }, 'local-copy');
     const model = services.models.create({ name: 'Test', providerId: 'test', modelId: 'test', credentialRef: 'test' });
+    const driving=services.worlds.require('sr-world-driving-lesson');
+    const opening=driving.openings[0] as {id:string;user_character_ids?:string[]};
+    expect(usecases.createSession({worldId:driving.id,openingId:opening.id,userCharacterId:opening.user_character_ids?.[0] ?? 'brother',
+      runtimeConfig:{narrativePresetId:defaultPresetId!,apiModelConfigId:model.id}}).item.worldId).toBe(driving.id);
     const privateRoot = { id: '组件账本', type: 'number', value: 120, description: 'SESSION_ONLY_MARKER' };
     services.worlds.update(world.id, { stateDefinition: { ...definition, session: [privateRoot],
       global: [{ ...privateRoot, id: '全局记录', description: 'GLOBAL_ONLY_MARKER' }] } });
@@ -307,7 +311,7 @@ describe('application initialization', () => {
 
   it('skips existing initial worlds without interpreting their saved resource declarations', async () => {
     const entry = services.initialWorlds[0]!;
-    const world = services.worlds.create({ id: entry.id, specVersion: '0.5', name: 'Saved',
+    const world = services.worlds.create({ id: entry.id, specVersion: '0.7', name: 'Saved',
       publication: worldPublication(), characters: [{ id: 'me', name: 'Me', user_selectable: true }],
       openings: [{ id: 'start', name: 'Start', content: 'Hello' }],
     });

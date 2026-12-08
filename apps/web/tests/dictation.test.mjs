@@ -6,7 +6,7 @@ import {startDictation} from '../src/stage-host/dictation.ts';
 
 test('speech revisions replace only the captured selection, and never overwrite a newer draft', () => {
   const runtime = {draft:'甲乙丙',draftRevision:0,edit(text){this.draft=text;this.draftRevision++;}};
-  const update = voiceDraft(runtime, text=>'甲'+text+'丙');
+  const update = voiceDraft(runtime, 1, 2);
   assert.equal(update('好'),'ok');
   assert.equal(update('好啊'),'ok');
   assert.equal(runtime.draft,'甲好啊丙');
@@ -16,6 +16,12 @@ test('speech revisions replace only the captured selection, and never overwrite 
   runtime.edit('行动建议');
   assert.equal(update('迟到的结果'),'changed');
   assert.equal(runtime.draft,'行动建议');
+});
+
+test('dictation maps textarea offsets to the original multiline draft', () => {
+  const runtime = {draft:'一\r\n二\r\n三',draftRevision:0,edit(text){this.draft=text;this.draftRevision++;}};
+  assert.equal(voiceDraft(runtime, 2, 3)('“替换”'), 'ok');
+  assert.equal(runtime.draft, '一\r\n“替换”\r\n三');
 });
 
 test('Web Speech replaces interim results and flushes final words after stop', t => {

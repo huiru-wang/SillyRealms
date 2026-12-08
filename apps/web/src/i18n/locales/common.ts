@@ -1,4 +1,6 @@
 export const commonZh = {
+  openExternalLink: '打开外部链接',
+  unsupportedExternalLink: '当前客户端无法打开此类链接',
   "navigation": "导航",
   "sidebarWidth": "侧栏宽度",
   "worlds": "世界库",
@@ -76,6 +78,8 @@ export const commonZh = {
 };
 
 export const commonEn = {
+  openExternalLink: 'Open external link',
+  unsupportedExternalLink: 'This client cannot open this type of link.',
   "navigation": "Navigation",
   "sidebarWidth": "Sidebar width",
   "worlds": "Worlds",
@@ -153,6 +157,8 @@ export const commonEn = {
 };
 
 export const commonJa: typeof commonZh = {
+  openExternalLink: '外部リンクを開く',
+  unsupportedExternalLink: 'この種類のリンクはこのアプリで開けません。',
   "navigation": "导航",
   "sidebarWidth": "侧栏宽度",
   worlds: 'ワールド',

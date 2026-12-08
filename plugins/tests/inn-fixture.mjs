@@ -11,3 +11,10 @@ export async function readInnFixture() {
   const files = await unzipBytes(await readFile(new URL('worlds/' + file, base)));
   return { world: JSON.parse(files['world.json']).data, files };
 }
+
+export async function readActionPackage() {
+  const base=new URL('../../data/initial/',import.meta.url);
+  const manifest=JSON.parse(await readFile(new URL('manifest.json',base),'utf8'));
+  const entry=manifest.plugins.find(p=>p.id==='sillyrealms/action-suggestions');
+  return unzipBytes(await readFile(new URL('plugins/'+entry.file,base)));
+}

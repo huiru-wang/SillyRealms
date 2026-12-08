@@ -12,5 +12,5 @@ export function managementPage(url: URL) {
 }
 
 export function stagePage(url: URL) {
-  return url.origin === stageOrigin && ['/frame.html', '/world-component.html'].includes(url.pathname);
+  return url.origin === stageOrigin && url.pathname === '/frame.html';
 }

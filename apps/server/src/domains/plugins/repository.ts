@@ -106,6 +106,9 @@ export class PluginRepository {
         now,
       );
   }
+  deleteValue(id: string, key: string) {
+    this.db.prepare('DELETE FROM plugin_kv WHERE plugin_id=? AND key=?').run(id, key);
+  }
   listValues(id: string, pattern: string) {
     const rows = this.db.prepare('SELECT key,value_json FROM plugin_kv WHERE plugin_id=? AND key GLOB ? ORDER BY key').all(id, pattern);
     return {items: rows.map(row => ({key: String(row.key), value: JSON.parse(String(row.value_json))})), nextCursor: null};

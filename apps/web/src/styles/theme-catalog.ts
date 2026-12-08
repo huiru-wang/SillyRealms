@@ -11,24 +11,6 @@ function readOption(value: unknown, defaults: BasicColors): ThemeOption {
   return {...readLegacyOption(value), sheet: ''};
 }
 
-// Older installations stored either an ID or a complete, named built-in definition.
-const legacyThemes = [
-  ['graphite', '石墨', 'neutral-gray'],
-  ['graphite', '石墨灰', 'neutral-gray'],
-  ['deep-sea', '深海', 'neutral-gray'],
-  ['slate', '夜岩蓝', 'neutral-gray'],
-  ['pine', '松针', 'neutral-gray'],
-  ['umber', '烟褐', 'neutral-gray'],
-  ['linen', '亚麻', 'warm-white'],
-  ['parchment', '砂纸', 'warm-white'],
-  ['glacier', '冰川', 'warm-white'],
-  ['mist', '雾银', 'warm-white'],
-  ['mauve', '藕灰', 'warm-white'],
-  ['porcelain', '瓷白', 'warm-white'],
-  ['dark', '深色', 'neutral-gray'],
-  ['light', '浅色', 'warm-white'],
-] as const;
-
 export function createThemeCatalog(files: Record<string, unknown>) {
   const basic = Object.entries(files)
     .sort(([a], [b]) => a.localeCompare(b))
@@ -71,33 +53,19 @@ export function createThemeCatalog(files: Record<string, unknown>) {
 
   function savedDefinition(saved: unknown): ThemeDefinition {
     if (typeof saved === 'string') {
-      const replacement = legacyThemes.find(([id]) => id === saved);
-      const definition = definitions.get(saved) ?? (replacement && definitions.get(replacement[2]));
-      if (!definition && saved === 'cream-wild-pixel') {
-        // Older copies of the example stored one ID and the selected appearance separately.
-        const mode = localStorage.getItem('sr-studio-theme');
-        const split = (mode === 'light' || mode === 'dark') && definitions.get(saved + '-' + mode);
-        if (split && split.baseMode === mode) return split;
-      }
+      const definition=definitions.get(saved);
       if (!definition) throw Error('未知主题');
       return definition;
     }
-    const {id, name, mode} = resolveTheme(saved);
-    const previous = legacyThemes.find(([oldId, oldName]) => id === oldId && name === oldName);
-    const replacement = previous && definitions.get(previous[2]);
-    const definition = saved as ThemeDefinition;
-    if (previous && !(id === mode && definition.colors !== undefined)) {
-      return replacement?.baseMode === mode ? replacement : builtinTheme(mode);
-    }
-    return definition;
+    resolveTheme(saved);
+    return saved as ThemeDefinition;
   }
 
   function setTheme(definition: ThemeDefinition) {
     const resolved = apply(definition);
     try {
       const stored = optionFor(definition) ? definition.id : definition;
-      localStorage.setItem('sr-studio-theme-definition', JSON.stringify(stored));
-      localStorage.setItem('sr-studio-theme', resolved.mode);
+      localStorage.setItem('sr.v34.theme', JSON.stringify(stored));
     } catch {
       /* The current appearance still works when storage is unavailable. */
     }
@@ -118,19 +86,13 @@ export function createThemeCatalog(files: Record<string, unknown>) {
 
   function initializeTheme() {
     try {
-      const saved = localStorage.getItem('sr-studio-theme-definition');
+      const saved = localStorage.getItem('sr.v34.theme');
       if (saved) {
         apply(savedDefinition(JSON.parse(saved)));
         return;
       }
-    } catch {
-      /* Invalid or removed themes fall back to the saved mode. */
-    }
-    let mode: ThemeMode = 'dark';
-    try {
-      if (localStorage.getItem('sr-studio-theme') === 'light') mode = 'light';
-    } catch {}
-    apply(builtinTheme(mode));
+    } catch { /* Ignore an unavailable setting. */ }
+    apply(builtinTheme('dark'));
   }
   return {getThemeOptions: () => themeOptions, loadThemeFiles, builtinTheme, setTheme, initializeTheme, forgetTheme};
 }

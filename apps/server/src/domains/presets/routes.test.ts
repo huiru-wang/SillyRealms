@@ -57,7 +57,7 @@ describe('preset HTTP operations', () => {
     services.settings.update({ defaultPresetId: preset.id });
     services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'm', credentialRef: 'ref' });
     const world = services.worlds.create({
-      id: 'world', name: '小饭馆', specVersion: '0.5', publication: worldPublication(), defaultPresetId: preset.id,
+      id: 'world', name: '小饭馆', specVersion: '0.7', publication: worldPublication(), defaultPresetId: preset.id,
       characters: [{ id: 'traveler', name: '掌柜', user_selectable: true }],
       openings: [{ id: 'opening', name: '开局', content: '开门' }],
     });
@@ -87,7 +87,7 @@ describe('preset HTTP operations', () => {
   it('reports world reply-assist references before allowing preset deletion', async () => {
     const reply = services.presets.create({ ...services.presets.getDefault('reply_assist'), name: 'World reply' });
     const world = services.worlds.create({
-      name: '小饭馆', specVersion: '0.5', publication: worldPublication(), defaultReplyAssistPresetId: reply.id,
+      name: '小饭馆', specVersion: '0.7', publication: worldPublication(), defaultReplyAssistPresetId: reply.id,
       characters: [{ id: 'traveler', name: '掌柜', user_selectable: true }],
       openings: [{ id: 'opening', name: '开局', content: '开门' }],
     });

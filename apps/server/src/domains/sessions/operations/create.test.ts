@@ -35,7 +35,7 @@ beforeEach(() => {
   services.presets.create({ ...preset, id: 'preset' });
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'not-read-on-create' });
   services.worlds.create({
-    id: 'world', name: 'World', specVersion: '0.5', publication: worldPublication(),
+    id: 'world', name: 'World', specVersion: '0.7', publication: worldPublication(),
     characters: [{ id: 'traveler', name: '掌柜', user_selectable: true }, { id: 'npc', name: 'NPC' }],
     openings: [{ id: 'start', name: '夜归', content: '{{user.name}}，欢迎回来。{{user.name}}！', state: [{ id: "coins", value: 20 }, { id: "bag", value: { gold: 5 } }] }],
     stateDefinition: {
@@ -94,7 +94,7 @@ describe('create a ready session', () => {
       : { type: 'component' as const, component: 'PreviewOnly' };
     services.worlds.update('world', {
       openings: [{ id: opening.id, name: opening.name, content: opening.content, presentation }],
-      components: [{ id: 'PreviewOnly', component: 'export default function PreviewOnly(){throw Error("must not execute on create")}' }],
+      components: [{ id: 'PreviewOnly', path: 'sr-asset://components/PreviewOnly.tsx' }],
     });
     const components = vi.spyOn(services.worlds, 'getComponents');
     const result = usecases.createSession(input);

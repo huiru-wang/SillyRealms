@@ -152,7 +152,7 @@ Web 的管理入口使用 `PageHeader`。主标题位于固定标题锚点，操
 
 桌面和手机上的所有平台错误（包括表单校验、请求、渲染、会话舞台和作者预览错误）与操作确认均使用同一视口右下角通知。每条通知自显示起停留 7 秒。点击或轻触通知可立即关闭该条，键盘聚焦后也可按 Enter 或空格关闭。通知预留安全区，跨页面显示，保持当前焦点。加载状态、字段无效标记和恢复操作保留在对应控件或内容区。
 
-窄屏管理页（≤760px）支持单指跟手拖动抽屉。从距左边缘 24px 到屏幕中线起手右拖打开，在侧栏或遮罩上左拖关闭；两侧各预留 24px 给系统边缘手势。遮罩深浅随拖动进度变化。慢拖松手以抽屉宽度的一半为分界，快速甩动按松手方向吸附，多指或取消手势恢复原状态。会话舞台、隔离作者组件、弹窗、输入控件及横向滚动或拖拽区域保留自身交互。
+窄屏管理页（≤760px）支持单指跟手拖动抽屉。从距左边缘 24px 到屏幕中线起手右拖打开，在侧栏或遮罩上左拖关闭；两侧各预留 24px 给系统边缘手势。遮罩深浅随拖动进度变化。慢拖松手以抽屉宽度的一半为分界，快速甩动按松手方向吸附，多指或取消手势恢复原状态。世界详情的静态正文通过实例端口把符合条件的单指滑动传给管理页。会话舞台、作者组件、弹窗、输入控件及横向滚动或拖拽区域保留自身交互。
 
 侧栏收起时，导航按钮与当前页标题同一行，位于标题左侧。手机使用同一按钮打开抽屉。会话详情遵循同一规则；侧栏展开时，收起按钮仅显示在侧栏内。页面内容使用剩余视口高度。预设详情在所有宽度下将预设名称置于左侧，更多菜单与保存按钮在同一行靠右；窄屏将保存状态放在名称下方。通过侧栏的「预设」入口打开列表。模型的单栏详情提供返回列表入口。
 
@@ -231,7 +231,7 @@ ZIP 中的 `manifest.json` 与 `theme.css` 必填，可选的 `reading.css` 提�
 | 页面标题与说明 | `.sr-page-header`、`.sr-page-title`、`.sr-page-description` |
 | 表单与选择 | `.sr-field`、`.sr-field-caption`、`.sr-field-description`、`.sr-input`、`.sr-textarea`、`.sr-select-trigger`、`.sr-select-panel`、`.sr-select-option`、`.sr-switch`、`.sr-switch-track`、`.sr-switch-thumb`、`.sr-range` |
 | 面板、弹窗、菜单与通知 | `.sr-panel`、`.sr-badge`、`.sr-flyout`、`.sr-menu`、`.sr-menu-item`、`.sr-dialog`、`.sr-dialog-header`、`.sr-dialog-footer`、`.sr-dialog-backdrop`、`.sr-toast` |
-| 会话 → 输入区 | `.sr-composer`、`.sr-composer-editor`、`.sr-composer-placeholder` |
+| 会话 → 输入区 | `.sr-composer`、`.sr-composer-editor`、`.sr-composer-editor::placeholder` |
 
 普通选择器设置组件的共用外观；父级上下文限定生效位置。世界详情内容区、会话详情和设置页分别提供 `[data-world-content]`、`[data-session-detail]` 和 `.settings-page`。操作菜单通过菜单自身的 `.sr-preset-actions`、`.sr-world-actions`、`.sr-node-actions`、`.sr-session-actions` 区分来源，即使挂载到弹层容器也可区分。
 

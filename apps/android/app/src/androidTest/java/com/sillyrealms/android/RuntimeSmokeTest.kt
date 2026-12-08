@@ -49,6 +49,7 @@ class RuntimeSmokeTest {
             assertEquals(403, get("$WEB/api/v1/runtime/config").first)
             assertEquals(404, get("$STAGE/api/v1/runtime/config").first)
             assertEquals(200, get("$STAGE/frame.html").first)
+            assertEquals(404, get("$STAGE/world-component.html").first)
             for (path in listOf("worlds", "providers/models")) {
                 val (code, body) = get("$WEB/api/v1/$path", true)
                 assertEquals(200, code)

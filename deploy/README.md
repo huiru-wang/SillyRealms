@@ -20,7 +20,7 @@ WEB_ORIGIN=http://203.0.113.10 STAGE_ORIGIN=http://203.0.113.10:8081 ./deploy.sh
 - 成功后保存 `/etc/sillyrealms/deploy.json`。已有部署配置、主密钥和 systemd 服务可复用；数据目录仅在数据库符合当前结构时可继续使用。备份时同时保存整个数据目录和 `/etc/sillyrealms/`。如果之前自定义过 `SR_CONFIG_DIR`，每次执行都要指定原目录。
 - 自定义路径和端口可设置 `SERVER_DATA_ROOT`、`STATIC_ROOT`、`NGINX_DIR`、`SERVER_PORT`。环境变量优先于已保存的值。Nginx 服务须使用该目录下的 nginx.conf，并在 http 块包含 conf.d/*.conf 和 mime.types。
 - 主站与舞台使用不同的端口或域名。HTTPS 首次部署还需设置 `WEB_TLS_CERT`、`WEB_TLS_KEY`、`STAGE_TLS_CERT`、`STAGE_TLS_KEY`；使用私有 CA 时用 `TLS_CA_FILE` 指定部署检查所需的 CA 文件。公网访问需通过已有的访问控制入口。
-- 每个数据根只运行一个 Server，更新时先完整停止旧进程。新版使用 SQLite v26，首次打开结构匹配的 v25 工作区时会升级。升级前可备份原数据根和凭据。
+- 每个数据根只运行一个 Server，更新时先完整停止旧进程。部署使用 SQLite v34。首次启用新版需选择空数据根。
 
 ## 检查与日志
 
@@ -31,3 +31,5 @@ journalctl -u sillyrealms -n 80
 ```
 
 首次运行 `--check` 也需传入两个来源。该选项读取本机部署配置并检查工具，无需更新仓库或启停服务。
+
+静态发布校验管理目录的 index.html 与隔离目录的 frame.html；其他 HTML 入口会使发布失败。隔离入口、管理资源和静态配置应成套切换。

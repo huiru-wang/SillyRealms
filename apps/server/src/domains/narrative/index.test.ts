@@ -66,7 +66,7 @@ beforeEach(async () => {
   services.models.create({ id: 'model', name: 'Model', providerId: model.providerId, modelId: model.modelId, credentialRef });
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
-    id: 'world', name: 'World', specVersion: '0.5', publication: worldPublication(), state: { day: 1 },
+    id: 'world', name: 'World', specVersion: '0.7', publication: worldPublication(), state: { day: 1 },
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
     openings: [{ id: 'start', name: 'Start', content: 'An unused opening' }],
   });

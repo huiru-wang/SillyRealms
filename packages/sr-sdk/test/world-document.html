@@ -10,7 +10,7 @@ r=render('<div data-sr-markdown="true">**outer**<div data-sr-markdown="true">**i
 check('nested explicit containers',r.html.includes('<strong>outer</strong>')&&r.html.includes('<strong>inner</strong>'));
 r=render('<!doctype html><html><head><style>.card{color:red;background-image:url(https://evil.test/a);position:fixed}@import url(https://evil.test/a)</style><meta http-equiv="refresh" content="0;url=https://evil.test"></head><body><div class="card" onclick="evil()">内容</div><script>evil()<\/script></body></html>');
 check('full document reports filtered CSS',r.removedStyles);
-check('full document preserves safe CSS only',r.full&&r.head.includes('color:')&&!/url|position|import/i.test(r.head)&&!/<script|onclick|meta/i.test(r.html+r.head));
+check('full document preserves safe CSS only',r.full&&r.css.includes('color:')&&!/url|position|import/i.test(r.css)&&!/<script|onclick|meta/i.test(r.html+r.css));
 r=render('<style>.a{color:red}</style><p>ok</p>');
 check('safe CSS does not cause a warning',!r.removedStyles);
 r=render('<div style="color:red;background-image:u\\72l(https://evil.test);position:fixed">x</div><style>.a{color:blue;background:url(https://evil.test)}</style>','message');
@@ -24,7 +24,7 @@ check('only a single registered slot survives',!r.html.includes('fake')&&(r.html
 r=render('```html\n<div data-sr-markdown="true">**not bold**</div>\n```\n\n`**code**`');
 check('code is not reinterpreted as Markdown',!r.html.includes('<strong>')&&r.html.includes('**not bold**'));
 r=render('<html><head><style>.x{color:red}</style></head><body><p>hello</p></body></html>','message');
-check('complete document works inline without author style',r.full&&r.html.includes('<p>hello</p>')&&!r.head&&!r.html.includes('<style'));
+check('complete document works inline without author style',r.full&&r.html.includes('<p>hello</p>')&&!r.css&&!r.html.includes('<style'));
 const assetBaseUrl='http://127.0.0.1:5189/api/v1/worlds/card-one/resources/';
 const withAssets=(source,profile='document')=>renderWorldDocument(source,{profile,assetBaseUrl});
 const dom=html=>new DOMParser().parseFromString(html,'text/html');
@@ -39,7 +39,7 @@ check('Markdown image source entities resolve the decoded package filename',dom(
 r=withAssets('<div data-sr-markdown="true">![港口](sr-asset://assets/images/harbor.webp)</div>');
 check('nested Markdown package images use the same resolver',dom(r.html).querySelector('img')?.getAttribute('src')===assetBaseUrl+'assets/images/harbor.webp');
 r=withAssets('<!doctype html><html><head><style>.a{color:red}</style></head><body><img src="sr-asset://assets/images/harbor.webp"></body></html>');
-check('full document retains safe styles and package image',r.head.includes('color:')&&dom(r.html).querySelector('img')?.getAttribute('src')===assetBaseUrl+'assets/images/harbor.webp');
+check('full document retains safe styles and package image',r.css.includes('color:')&&dom(r.html).querySelector('img')?.getAttribute('src')===assetBaseUrl+'assets/images/harbor.webp');
 r=withAssets('正常段落<img src="sr-asset://assets/../secret"><img src="sr-asset://assets/%2e%2e/secret"><img src="sr-asset://components/Main.tsx">','message');
 check('bad local images fail locally without discarding message text',!dom(r.html).querySelector('img[src]')&&r.html.includes('正常段落')&&r.assetErrors.length>0);
 r=render('<img src="sr-asset://assets/images/harbor.webp">保留正文');

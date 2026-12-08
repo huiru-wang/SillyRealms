@@ -5,7 +5,7 @@ export type ReadingStyleItem = {id:string; name:string; version:string};
 export type ReadingStyleFile = ReadingStyleItem & {source:string};
 export type ReadingStyleCatalog = {items:ReadingStyleItem[]; invalid:{file:string;reason:string}[]};
 const endpoint = 'v1/markdown-styles';
-const key = 'sr.reading-style';
+const key = 'sr.v34.reading-style';
 let selected = 'default', version = '', revision = 0;
 let nextRevision = 0;
 // A ZIP reserves its place in selection order, but only claims it if it contains reading.css.

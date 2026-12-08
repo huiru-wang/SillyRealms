@@ -1,7 +1,4 @@
-type Surface = 'world-preview' | 'plugin-setting' | 'session-stage';
-
 type FrameHost = {
-  surface: Surface;
   url: URL;
   source: () => Window | null | undefined;
   signal: AbortSignal;
@@ -10,7 +7,7 @@ type FrameHost = {
 };
 
 /** Install before assigning src. Only the document which created the port can receive init. */
-export function listenForFrame({surface, url, source, signal, onConnect, onNavigate}: FrameHost) {
+export function listenForFrame({url, source, signal, onConnect, onNavigate}: FrameHost) {
   let port: MessagePort | undefined;
   let loaded = false;
   let closed = signal.aborted;
@@ -29,7 +26,7 @@ export function listenForFrame({surface, url, source, signal, onConnect, onNavig
   }
   function accept(event: MessageEvent) {
     if (closed || port || !event.source || event.source !== source() || event.origin !== url.origin ||
-        event.data?.type !== 'frame-ready' || event.data.surface !== surface ||
+        event.data?.type !== 'sr-frame-ready' || event.data.version !== 1 ||
         event.data.nonce !== url.hash.slice(1) || event.ports.length !== 1) return;
     window.removeEventListener('message', accept);
     port = event.ports[0];
@@ -49,7 +46,7 @@ export function listenForFrame({surface, url, source, signal, onConnect, onNavig
   };
 }
 
-export function offerFramePort(surface: Surface, host: string | null, nonce: string, bind: (port: MessagePort) => void) {
+export function offerFramePort(host: string | null, nonce: string, bind: (port: MessagePort) => void) {
   if (!host || !nonce || window.parent === window) return;
   const {port1, port2} = new MessageChannel();
   bind(port1);
@@ -58,5 +55,5 @@ export function offerFramePort(surface: Surface, host: string | null, nonce: str
     port1.postMessage({type: 'frame-leaving'});
     port1.close();
   }, {once: true});
-  window.parent.postMessage({type: 'frame-ready', surface, nonce}, host, [port2]);
+  window.parent.postMessage({type: 'sr-frame-ready', version: 1, nonce}, host, [port2]);
 }

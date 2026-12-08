@@ -10,7 +10,7 @@ export function windowsVault(root: string, encryption: Encryption) {
   const directory = join(root, 'credentials');
   return async (call: CredentialCall): Promise<CredentialReply> => {
     try {
-      if (!/^v2:[0-9a-f]{24}:[\w-]+$/.test(call.ref) || !await encryption.isAsyncEncryptionAvailable()) {
+      if (!/^v34:[0-9a-f]{24}:[\w-]+$/.test(call.ref) || !await encryption.isAsyncEncryptionAvailable()) {
         throw Error('Credential store unavailable');
       }
       const file = join(directory, createHash('sha256').update(call.ref).digest('hex') + '.enc');

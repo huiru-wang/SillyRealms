@@ -18,7 +18,7 @@
 
 - 会话从世界详情的 CreateSessionDialog 创建，从侧栏世界分组打开；世界叙事预设/模型默认显式为空时不从应用设置补值；帮答默认从世界详情预填，null 沿会话契约表示跟随应用默认，创建必须提交 openingId，由服务端原子初始化状态并保存首条消息。两个会话表单在预设标签后显示本机绑定的模型配置名称。会话模型框支持右侧清除并提交 null，后续叙事跟随当前叙事预设。ManagementData 同步目录、会话数量和本次文件清理重试入口。
 - 世界管理表单分离基线与草稿，只提交变化字段及 expectedRevision，冲突保留修改。资源走 /api/v1/worlds/:id/resources/，不请求 runtime/web-config。
-- 作者预览使用独立 origin（默认 5177）、独立构建 dist-preview 和只读 global bridge；管理页默认 5176。预览无 API 代理，不与管理页同源，不开放模型、消息、会话或写操作。部署约束见管理工作区文档。
+- 世界预览、插件设置与会话舞台在独立来源使用相同 SDK、模块加载器和命令分发。预览绑定当前世界，支持 global 查询和更新。插件模块绑定自身 KV，读取 Run 还需会话。
 - 世界详情的 WorldComponentCache 在固定 DOM 位置按世界介绍/开局/角色身份共用最多 10 个作者 iframe，超限 FIFO 淘汰最早打开者，重访/重试不更新顺序。Tab 切换只隐藏，保留内部状态及开局选择；离开详情统一释放。源码请求归预览池共享，单实例淘汰不能取消其他实例加载；重试刷新源码且只重建本实例。组件声明内容决定失效，名称/标签/默认配置及数组引用变化不重建。隐藏通知仅控制媒体、CSS 动画与高度测量，不宣称暂停任意作者代码；不扩展 SDK 权限或会话缓存。
 
 - 管理列表沿用现有布局，不添加常驻世界搜索表单或会话世界选择器；关联会话保留 worldId 导航上下文。弹窗恢复鼠标焦点时不显示键盘焦点环，键盘导航的焦点提示必须保留。
@@ -28,7 +28,7 @@
 - OpeningState 只展示 openingStateRows 验证后的 run 初始值，覆盖按完整根替换，不按 rules 补字段。字段 key/value 保持同排，数组按实际元素分批展示，来源只标根节点；与 WorldState 共用 StateBrowser 的帮助和深层导航，滚动恢复分别使用 data-modal-body / data-world-content，Escape 优先收起帮助。
 - 世界入口在头部选择角色，创建确认沿用该角色；提交当前 openingId 和角色，开局名称可作为会话标题。创建后进入会话舞台，消息与正则组件替换统一在独立来源 frame 渲染，不增加开场标记或专用分支。名称标签在更多菜单弹窗编辑，叙事预设、帮答预设、模型默认项与封面马赛克在世界配置 Tab 编辑。马赛克仅替换列表封面图层，复用共享 Switch/Range；密度草稿由 ManagementData 共享并保存，封面采用 Canvas 缩小采样和最近邻放大，文字/渐变不参与像素化。
 
-- 隔离 world-preview 服务/构建同时提供 frame.html 与 world-component.html，管理来源拒绝这两个入口。runtime/config 使用明确的 stage.origin/entryPath/debug，不接受 port 推导。SessionPage 挂载 stage-host/StageHost；后者只管理 iframe、受限 bridge 和外观，不保存业务状态，不因 frame 重载停止生成。
+- world-preview 只发布 /frame.html。四种展示共用 ComponentFrame、版本化端口握手、SDK 和联网策略。宿主准备数据并绑定世界/会话/插件，init.root.kind 只选择组件、静态文档或舞台根。静态正文在 frame 内清洗并报告自然高度。预览池继续按实体保留实例，舞台 SSE 由会话宿主持有。
 
 ## 会话运行与 Stage SDK
 

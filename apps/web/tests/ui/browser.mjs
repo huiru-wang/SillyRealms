@@ -132,9 +132,9 @@ try{
   }
  }
  // Same-mode custom themes must reach an existing renderer without reloading it.
- await call('Page.navigate',{url:origin+'/worlds/'+encodeURIComponent(world.id)});await until('!!document.querySelector("iframe[src*=world-component]")');await pause(700);
+ await call('Page.navigate',{url:origin+'/worlds/'+encodeURIComponent(world.id)});await until(`!!document.querySelector('iframe[src*="/frame.html"][aria-hidden=false]')`);await pause(700);
  const tree=await call('Page.getFrameTree');
- const findFrame=node=>node.frame.url.includes('world-component.html')?node.frame:(node.childFrames??[]).map(findFrame).find(Boolean);
+ const findFrame=node=>node.frame.url.includes('/frame.html')?node.frame:(node.childFrames??[]).map(findFrame).find(Boolean);
  const preview=findFrame(tree.frameTree);assert(preview,'Missing world preview frame');
  const context=await call('Page.createIsolatedWorld',{frameId:preview.id,worldName:'ui-appearance-test'});
  const frameRead=async expression=>(await call('Runtime.evaluate',{expression,contextId:context.executionContextId,returnByValue:true})).result.value;

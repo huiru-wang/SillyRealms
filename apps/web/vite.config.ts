@@ -6,9 +6,9 @@ import {localWebOrigins} from '../../scripts/local-network.mts';
 import {allowsEntry, stagePolicy} from './entry-policy';
 
 function surface(preview: boolean, hosts: string[]): Plugin {
-  const policy = (path: string) => stagePolicy(hosts, path);
-  const applyPolicy = (html: string, path: string) =>
-    html.replace(/content="default-src[^"]*"/, () => 'content="' + policy(path) + '"');
+  const policy = () => stagePolicy(hosts);
+  const applyPolicy = (html: string) =>
+    html.replace(/content="default-src[^"]*"/, () => 'content="' + policy() + '"');
 
   function configure(server: ViteDevServer | PreviewServer) {
     server.printUrls = () => {
@@ -27,14 +27,14 @@ function surface(preview: boolean, hosts: string[]): Plugin {
         res.end('Not found');
         return;
       }
-      if (preview) res.setHeader('Content-Security-Policy', policy(path) + '; frame-ancestors ' + hosts.join(' '));
+      if (preview) res.setHeader('Content-Security-Policy', policy() + '; frame-ancestors ' + hosts.join(' '));
       next();
     });
   }
 
   return {
     name: 'web-entry-boundary',
-    transformIndexHtml: (html, context) => preview ? applyPolicy(html, context.path) : html,
+    transformIndexHtml: html => preview ? applyPolicy(html) : html,
     configureServer: configure,
     configurePreviewServer(server) {
       configure(server);
@@ -42,14 +42,14 @@ function surface(preview: boolean, hosts: string[]): Plugin {
       // The build may have been produced on another network. Pin its HTML policy to this host.
       server.middlewares.use((req, res, next) => {
         const path = new URL(req.url ?? '/', 'http://localhost').pathname;
-        if (!['/frame.html', '/world-component.html'].includes(path) ||
+        if (path !== '/frame.html' ||
           (req.method !== 'GET' && req.method !== 'HEAD')) return next();
         const file = resolve(server.config.root, server.config.build.outDir, path.slice(1));
         void readFile(file, 'utf8').then(html => {
           res.setHeader('Content-Type', 'text/html; charset=utf-8');
           res.setHeader('Cache-Control', 'no-cache');
-          res.setHeader('Content-Security-Policy', policy(path) + '; frame-ancestors ' + hosts.join(' '));
-          res.end(req.method === 'HEAD' ? undefined : applyPolicy(html, path));
+          res.setHeader('Content-Security-Policy', policy() + '; frame-ancestors ' + hosts.join(' '));
+          res.end(req.method === 'HEAD' ? undefined : applyPolicy(html));
         }).catch(next);
       });
     },
@@ -84,7 +84,7 @@ export default defineConfig(({mode, command}) => {
     build: {
       outDir: resolve(env.SR_WEB_BUILD_ROOT ?? '.', preview ? 'dist-preview' : 'dist'),
       rollupOptions: {input: preview
-        ? {stage: resolve(process.cwd(), 'frame.html'), world: resolve(process.cwd(), 'world-component.html')}
+        ? {stage: resolve(process.cwd(), 'frame.html')}
         : resolve(process.cwd(), 'index.html')},
     },
   };

@@ -22,7 +22,7 @@ async function fixture(t: TestContext) {
   const directory = join(temporary, 'world');
   await mkdir(directory);
   const card = {
-    spec_version: '0.5',
+    spec_version: '0.7',
     data: {
       id: sourceId, name: '测试旅店',
       publication: {
@@ -141,9 +141,11 @@ test('release retains official asset and component checks before publishing any 
   const missing = run(f.args, f.temporary);
   assert.equal(missing.status, 1);
   assert.match(String(missing.report.message), /missing.svg/);
+  await mkdir(join(f.directory,'components'));
+  await writeFile(join(f.directory,'components/Stage.tsx'),"import bad from 'missing-package'; export default function Stage(){return null;}");
   await f.save({ ...f.card, data: { ...f.card.data,
-    components: [{ id: 'Stage', component: "import bad from 'missing-package'; export default function Stage(){return null;}" }],
-    stage_component: 'Stage',
+    components: [{ id: 'Stage', path:'sr-asset://components/Stage.tsx' }],
+    ui:{stage_component:'Stage'},
   } });
   const component = run(f.args, f.temporary);
   assert.equal(component.status, 1);
@@ -179,7 +181,7 @@ test('release rejects retired formats and missing publication before creating ou
   const { name, characters, openings } = f.card.data;
   for (const card of [
     { ...f.card, spec_version: '0.1' },
-    { spec_version: '0.5', data: { name, characters, openings } },
+    { spec_version: '0.7', data: { name, characters, openings } },
   ]) {
     await f.save(card);
     const result = run(f.args, f.temporary);

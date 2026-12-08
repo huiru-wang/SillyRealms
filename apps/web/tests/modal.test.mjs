@@ -122,7 +122,7 @@ test('deleting a reading style clears its persisted choice and frame CSS only af
   rejectDelete=false;
   await deleteReadingStyle(id);
   assert.equal(selectedStyle(),'default');
-  assert.equal(values.get('sr.reading-style'),'default');
+  assert.equal(values.get('sr.v34.reading-style'),'default');
   assert.equal(messages.at(-1).source,'');
 });
 
@@ -212,17 +212,17 @@ test('import selects the theme and its optional reading CSS independently on the
   const messages=[];
   t.after(connectReadingStyle({postMessage:message=>messages.push(message)}));
   await importInterfaceTheme(new File(['zip'],'bundle.zip'));
-  assert.equal(values.get('sr-studio-theme-definition'),'"test"');
-  assert.equal(values.get('sr.reading-style'),companion.id);
+  assert.equal(values.get('sr.v34.theme'),'"test"');
+  assert.equal(values.get('sr.v34.reading-style'),companion.id);
   assert.equal(selectedStyle(),companion.id);
   assert.equal(messages.at(-1).source,companion.source);
   bundled=false;
   await importInterfaceTheme(new File(['zip'],'plain.zip'));
-  assert.equal(values.get('sr-studio-theme-definition'),'"plain"');
+  assert.equal(values.get('sr.v34.theme'),'"plain"');
   assert.equal(selectedStyle(),companion.id);
   await importReadingStyle(new File([standalone.source],'Separate.css'));
-  assert.equal(values.get('sr-studio-theme-definition'),'"plain"');
-  assert.equal(values.get('sr.reading-style'),standalone.id);
+  assert.equal(values.get('sr.v34.theme'),'"plain"');
+  assert.equal(values.get('sr.v34.reading-style'),standalone.id);
   assert.equal(messages.at(-1).source,standalone.source);
   await chooseReadingStyle('default');
 });

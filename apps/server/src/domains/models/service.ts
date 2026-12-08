@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { AppError } from '../../platform/errors.js';
-import { taskTagsSchema } from '../../shared/model-task-tags.js';
+import { modelTaskSchema, taskTagsSchema } from '../../shared/model-task-tags.js';
 import { ModelRepository, type StoredModelConfig } from './repository.js';
 import type { CreateModelInput, ModelConfig, ModelListOptions, ModelPage, UpdateModelInput } from './types.js';
 
@@ -21,6 +21,7 @@ const createSchema = valueSchema.extend({ taskTags: taskTagsSchema.default([]), 
 const patchSchema = valueSchema.partial().strict()
   .refine(value => Object.values(value).some(item => item !== undefined), '模型配置更新不能为空');
 const listSchema = z.object({
+  task: modelTaskSchema.optional(),
   limit: z.number().int().min(1).max(1000).default(100),
   offset: z.number().int().min(0).default(0),
 }).strict();

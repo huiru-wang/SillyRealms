@@ -75,7 +75,7 @@ afterEach(async () => {
 
 function createWorld(id: string) {
   return services.worlds.create({
-    id, name: id, specVersion: '0.5', publication: worldPublication(), state: { day: 1 },
+    id, name: id, specVersion: '0.7', publication: worldPublication(), state: { day: 1 },
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
     openings: [{ id: 'start', name: 'Start', content: 'Opening' }],
   });

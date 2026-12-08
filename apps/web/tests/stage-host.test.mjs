@@ -42,12 +42,14 @@ test('plugin KV routes use the bound package and session, with no implicit Run s
   await plugin.kv.set('a/b', null);
   assert.equal(await plugin.kv.get('a/b'), false);
   assert.deepEqual(await plugin.kv.list('a/*'),{items:[],nextCursor:null});
+  await plugin.kv.delete('a/b');
   assert.deepEqual(calls,[
     ['v1/plugins/acme/weather/kv?sessionId=session','PUT','{"key":"a/b","value":null}'],
     ['v1/plugins/acme/weather/kv?sessionId=session&key=a%2Fb',undefined,undefined],
     ['v1/plugins/acme/weather/kv?sessionId=session&pattern=a%2F*',undefined,undefined],
+    ['v1/plugins/acme/weather/kv?sessionId=session&key=a%2Fb','DELETE',undefined],
   ]);
-  await assert.rejects(plugin.runData.getRecord(),/INVALID_ID/);
+  await assert.rejects(plugin.runData.getRecord(),/INVALID_REQUEST/);
   await assert.rejects(runtime.pluginView('other/plugin').kv.get('a/b'),/API_NOT_ALLOWED/);
   runtime.close();
 });
@@ -182,7 +184,8 @@ test('speech returns only audio to its caller and cancels an unfinished read',as
   const bytes=Uint8Array.of(1,2,3), headers={'Content-Type':'audio/mpeg','X-SR-Audio-Format':'mp3','X-SR-Source-Mode':'sync'};
   let cancelled=false;
   t.mock.method(globalThis,'fetch',async (url,init)=>{
-    assert.equal(url,'/api/v1/sessions/session/capabilities/tts/synthesize');
+    assert.equal(url,'/api/v1/capabilities/tts/synthesize');
+    assert.equal(JSON.parse(init.body).modelConfigId,'voice');
     assert.equal(JSON.parse(init.body).input,'小禾');
     return new Response(new ReadableStream({
       start(c){c.enqueue(bytes);if(JSON.parse(init.body).option.mode!=='stream')c.close();},
@@ -190,15 +193,15 @@ test('speech returns only audio to its caller and cancels an unfinished read',as
     }),{headers});
   });
   let done;
-  const runtime=new SessionRuntime((method,input)=>new Promise((resolve,reject)=>{
+  const {stageSpeech}=await import('../../../packages/sr-sdk/src/stage/speech.ts');
+  const tts=stageSpeech((method,input)=>new Promise((resolve,reject)=>{
     assert.equal(method,'tts.synthesize');
-    done=deliverSpeech('session',input,new AbortController(),(value,transfer=[])=>resolve(structuredClone(value,{transfer})));
+    done=deliverSpeech(input,new AbortController(),(value,transfer=[])=>resolve(structuredClone(value,{transfer})));
     done.catch(reject);
   }));
-  const tts=runtime.capabilities.tts;
-  const sync=await tts.synthesize('小禾');
+  const sync=await tts.synthesize('voice','小禾');
   assert.deepEqual(new Uint8Array(await sync.audio.arrayBuffer()),bytes);
-  const stop=new AbortController(), streamed=await tts.synthesize('小禾',{mode:'stream',signal:stop.signal});
+  const stop=new AbortController(), streamed=await tts.synthesize('voice','小禾',{mode:'stream',signal:stop.signal});
   assert.equal(streamed.sourceMode,'sync');
   const reader=streamed.audio.getReader();
   assert.deepEqual((await reader.read()).value,bytes);
@@ -207,5 +210,27 @@ test('speech returns only audio to its caller and cancels an unfinished read',as
   await assert.rejects(next,{name:'AbortError'});
   await done;
   assert.equal(cancelled,true);
-  runtime.close();
+});
+
+test('a sessionless settings frame lists exact speech models and exposes only component fields', async () => {
+  const requests = [];
+  const config = {id:'one', name:'Voice', providerId:'a', modelId:'shared', taskTags:['text-to-speech'], credentialStatus:'configured'};
+  const spec = {inputKinds:['text']};
+  const host = sessionOperations(null,null,async path => {
+    requests.push(path);
+    if (path === 'v1/providers/models') return {items:[
+      {providerId:'b',models:[{modelId:'shared',tts:{}}]},
+      {providerId:'a',models:[{modelId:'shared',tts:spec}]},
+    ]};
+    return {items:[config],hasMore:false,nextCursor:null};
+  });
+  const {createCapabilities} = await import('../../../packages/sr-sdk/src/stage/capabilities.ts');
+  const capabilities = createCapabilities((method,data) => host.dispatch(method,data,signal),
+    () => { throw Error('unexpected synthesis'); });
+  const query = {task:'text-to-speech',limit:2};
+  const result = await capabilities.models.list(query);
+  assert.deepEqual(result.items,[{id:'one',name:'Voice',providerId:'a',modelId:'shared',taskTags:['text-to-speech'],tts:spec}]);
+  await capabilities.models.list(query);
+  assert.equal(requests.filter(path => path === 'v1/providers/models').length,1);
+  assert.ok(requests.includes('v1/api-model-configs?task=text-to-speech&limit=2'));
 });

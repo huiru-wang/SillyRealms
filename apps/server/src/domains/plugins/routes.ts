@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { RequireSessionAccess } from '../../platform/http/admission.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -15,7 +16,14 @@ export function createPluginRoutes(plugins: PluginService, usecases: PluginUseca
   const toggle = z.object({ enabled: z.boolean() }).strict();
   const key = z.string().min(1).max(256);
   routes.get('/', (c) => success(c, { items: plugins.list() }));
-  routes.get('/stage-components', c => success(c, {plugins:plugins.components()}));
+  routes.get('/stage-components', c => {
+    const packages = plugins.components();
+    const identity = packages.map(p => [p.packageId, p.instance]);
+    const etag = '"' + createHash('sha256').update(JSON.stringify(identity)).digest('hex') + '"';
+    c.header('ETag', etag);
+    c.header('Cache-Control', 'private, no-cache');
+    return c.req.header('If-None-Match') === etag ? c.body(null, 304) : success(c, {plugins: packages});
+  });
   routes.post('/install', async c => {
     const form = await readMultipart(c.req.raw, MAX_PLUGIN_ZIP + 8192);
     const file = form.get('file');
@@ -69,9 +77,10 @@ export function createPluginRoutes(plugins: PluginService, usecases: PluginUseca
     plugins.clearLogs(c.req.param('publisher') + '/' + c.req.param('name'));
     return success(c, {});
   });
-  routes.get(path + '/setting', (c) =>
-    success(c, { items: plugins.setting(c.req.param('publisher') + '/' + c.req.param('name')) }),
-  );
+  routes.get(path + '/setting', c => {
+    const items = plugins.setting(c.req.param('publisher') + '/' + c.req.param('name'));
+    return success(c, {entry: items.length ? 'Setting' : null, items});
+  });
   async function checkKvAccess(id: string, sessionId: string | undefined, request: Request) {
     if (sessionId === undefined) return; // The management settings surface is bound to its selected package.
     await access.requireSession(identifier.parse(sessionId), request);
@@ -85,6 +94,12 @@ export function createPluginRoutes(plugins: PluginService, usecases: PluginUseca
     return success(c, pattern === undefined
       ? {value: plugins.getValue(id, key.parse(c.req.query('key')))}
       : plugins.listValues(id, key.parse(pattern)));
+  });
+  routes.delete(path + '/kv', async c => {
+    const id = c.req.param('publisher') + '/' + c.req.param('name');
+    await checkKvAccess(id, c.req.query('sessionId'), c.req.raw);
+    plugins.deleteValue(id, key.parse(c.req.query('key')));
+    return success(c, {});
   });
   routes.put(path + '/kv', async c => {
     const body = z.object({key, value: z.json()}).strict().parse(await readJson(c));

@@ -7,13 +7,20 @@ import { readJson, success } from '../../platform/http/response.js';
 import type { NarrativeUsecases, SubmitInput } from './index.js';
 
 export type NarrativeRouteOptions = {
+  stage: (sessionId: string, origin: string) => object;
   narrative: NarrativeUsecases;
   access: RequireSessionAccess;
   shutdownSignal: AbortSignal;
 };
 
-export function createNarrativeRoutes({ narrative, access, shutdownSignal }: NarrativeRouteOptions) {
+export function createNarrativeRoutes({ narrative, stage, access, shutdownSignal }: NarrativeRouteOptions) {
   const routes = new Hono();
+  routes.get('/:sessionId/narrative/stage', async c => {
+    const id = c.req.param('sessionId');
+    await access(id, c.req.raw);
+    c.header('Cache-Control', 'no-store');
+    return success(c, stage(id, new URL(c.req.url).origin));
+  });
   routes.post('/:sessionId/narrative/runs', async c => {
     const sessionId = c.req.param('sessionId');
     await access(sessionId, c.req.raw);

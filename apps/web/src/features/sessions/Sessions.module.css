@@ -45,17 +45,10 @@
 .moreMenu button{width:100%;justify-content:flex-start;white-space:nowrap}
 .moreMenu button[aria-disabled="true"]{opacity:.5;cursor:default}
 .composer:focus-within{border-color:var(--focus);box-shadow:var(--composer-glass-shadow),0 0 0 1px color-mix(in srgb,var(--focus) 35%,transparent)}
-.editor{min-width:0;align-self:stretch}
-.editor :global(.sr-roleplay-composer){min-width:0;width:100%}
-.editor :global(.sr-composer-editor-wrap){position:relative}
-.editor :global(.sr-composer-editor){box-sizing:border-box;min-height:44px;max-height:min(184px,var(--composer-editor-room,184px),max(44px,calc((var(--session-viewport-height,100dvh) - var(--session-toolbar-height)) * .34)));overflow-y:auto;overscroll-behavior:contain;padding:10px 5px;background:transparent;border:0;outline:0;color:var(--text);font:inherit;font-size:15px;line-height:24px;overflow-wrap:anywhere;white-space:pre-wrap;scrollbar-width:thin;scrollbar-color:var(--stroke-strong) transparent}
-.editor :global(.sr-composer-editor):focus,
-.editor :global(.sr-composer-editor):focus-visible{outline:none;box-shadow:none}
-.editor :global(.sr-composer-editor p){margin:0;min-height:24px}
-.editor :global(.sr-composer-placeholder){position:absolute;top:10px;left:5px;right:5px;pointer-events:none;color:var(--text-muted);font-size:15px;line-height:24px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.editor :global(.sr-composer-block){border-left:2px solid var(--accent);padding-left:10px}
-.editor :global(.sr-composer-block)::before{content:attr(data-label);margin-right:8px;color:var(--text-muted);font-size:11px}
-.editor :global(.sr-composer-instruction){color:var(--text-secondary)}
+.editor{width:100%;min-width:0;align-self:end;field-sizing:content;resize:none;box-sizing:border-box;min-height:44px;max-height:min(184px,var(--composer-editor-room,184px),max(44px,calc((var(--session-viewport-height,100dvh) - var(--session-toolbar-height)) * .34)));overflow-y:auto;overscroll-behavior:contain;padding:10px 5px;background:transparent;border:0;outline:0;color:var(--text);font:inherit;font-size:15px;line-height:24px;overflow-wrap:anywhere;white-space:pre-wrap;scrollbar-width:thin;scrollbar-color:var(--stroke-strong) transparent}
+.editor:focus,.editor:focus-visible{outline:none;box-shadow:none}
+.editor::placeholder{color:var(--text-muted)}
+.editor:disabled{opacity:.45}
 
 .collapse,.send,.expand{display:grid;place-items:center;width:var(--control-prominent-height);height:var(--control-prominent-height);min-width:var(--control-prominent-height);min-height:44px;flex:none;padding:0;border-radius:17px;color:var(--text-secondary)}
 .collapse{width:var(--touch-target);min-width:var(--touch-target)}
@@ -105,8 +98,7 @@
   .status{font-size:11px;gap:5px}
   .contextButton{min-width:var(--touch-target)}
   .composer{border-radius:22px}
-  .editor :global(.sr-composer-editor){font-size:16px;max-height:min(168px,var(--composer-editor-room,168px),max(44px,calc((var(--session-viewport-height,100dvh) - var(--session-toolbar-height)) * .34)))}
-  .editor :global(.sr-composer-placeholder){font-size:16px}
+  .editor{font-size:16px;max-height:min(168px,var(--composer-editor-room,168px),max(44px,calc((var(--session-viewport-height,100dvh) - var(--session-toolbar-height)) * .34)))}
 }
 /* When native controls and session actions cannot share a row, keep the actions below them. */
 @media(max-width:480px){

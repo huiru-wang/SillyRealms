@@ -4,11 +4,11 @@
 
 | 顺序 | 章节 | 接口与类型 |
 | --- | --- | --- |
-| 01 | [组件入口与运行环境](01-environments.md) | 包根导入、模块 ID、会话舞台与详情预览的权限 |
+| 01 | [组件入口与运行环境](01-environments.md) | 包根导入、模块 ID、三个入口的上下文与组件依赖 |
 | 02 | [会话与轮次](02-session.md) | `useSRSession`、`useSRCapabilities`、`useSRPlugin`、`PluginRunRecord`、`SessionView`、`SessionStatus`、`RunQuery`、`RunPage`、`Run`、`Message`、`ToolCall`、`StopReason`、`RunUsage`、`SetDraftResult` |
 | 03 | [事件与流式输出](03-events.md) | `events.subscribe`、`StageEvent`、`SessionEventData`、正文与思考文本 |
 | 04 | [状态读写](04-state.md) | `useSRState`、`useSRStateAPI`、`Scope`、`Target`、`Field`、`Value`、`Write`、`WriteResult`、`ReadStatus`、`ReadOptions` |
-| 05 | [世界与资源](05-world.md) | `useSRWorld`、`WorldView`、`AssetSource`、`queryGlobal`、`assetUrl` |
+| 05 | [世界与资源](05-world.md) | `useSRWorld`、`WorldView`、`AssetSource`、`assetUrl` |
 | 06 | [文档、正文与消息组件](06-rendering.md) | `SR.Document`、`SR.MessageBody`、`MessageComponentProps` |
 | 07 | [舞台组件](07-components.md) | `SR.WorldStory`、`useSRUIState`、六个舞台插槽和输入框胶囊按钮 |
 

@@ -24,7 +24,7 @@ const publication = (version = '1.0.0'): WorldPublication => ({
 });
 const card = (version = '1.0.0') => {
   const value = worldCardFixture();
-  return { ...value, spec_version: '0.5', data: { ...value.data, publication: publication(version) } };
+  return { ...value, spec_version: '0.7', data: { ...value.data, publication: publication(version) } };
 };
 const bytes = (value: unknown) => Buffer.from(JSON.stringify(value));
 const rawIndex = '{\n  "id": "' + sourceId + '", "schema_version": 1, "versions": []\n}\n';
@@ -283,7 +283,7 @@ describe('in-place world replacement', () => {
 
 describe('retained-state compatibility', () => {
   const definition = () => ({
-    id: sourceId, name: 'World', specVersion: '0.5', publication: publication(),
+    id: sourceId, name: 'World', specVersion: '0.7', publication: publication(),
     characters: card().data.characters,
     stateDefinition: {
       global: [{ id: "coins", type: 'number', value: 3, description: 'coins', min: 0, max: 100 }],

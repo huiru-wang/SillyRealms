@@ -1,7 +1,6 @@
 import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {ErrorNotification} from './error-notification.js';
 import {createPortal} from 'react-dom';
-import {parseRoleplay} from '@sillyrealms/roleplay';
 import {localizeDocumentTasks,renderWorldDocument} from './world-document/render.js';
 import {useStoryConfiguration,type MessageComponentProps,type MessageMatch} from './story-context.js';
 import type {Message as StageMessage} from './stage-contract.js';
@@ -37,49 +36,18 @@ export const MessageContent = React.memo(function MessageContent({message,runId,
   },[message.content,message.role,config]);
   const rendered=useMemo(()=>{
     let cursor=0,raw='';const portals:Array<{key:string;component:React.ComponentType<MessageComponentProps>;props:MessageComponentProps}>=[];
-    const parsed=parseRoleplay(message.content,message.role);
-    const instructions=parsed.ranges.filter(range=>range.kind==='instruction');
-    const selected=failed?[]:selectMessageMatches(message.content,matches,config.rules,config.components,instructions);
-    const spans=protectedRanges(message.content);
-    const fallback=failed?[]:matches.filter(item=>item.replacement.type==='component'&&!selected.includes(item)&&canShowLiteralPlaceholder(item,spans)&&!instructions.some(range=>item.start<range.end&&item.end>range.start)&&!selected.some(other=>item.start<other.end&&item.end>other.start));
-    const blocked=[...selected,...fallback,...instructions];
-    // Tags which were not recognized as valid user instructions are literal text,
-    // except inside Markdown code or existing HTML where the renderer handles them.
-    const literalTags=Array.from(message.content.matchAll(/<\/?sr_instruction>/g)).filter(match=>{
-      const start=match.index!,lineStart=message.content.lastIndexOf('\n',start-1)+1,lineEnd=message.content.indexOf('\n',start);
-      const standalone=message.content.slice(lineStart,lineEnd<0?message.content.length:lineEnd).trim()===match[0];
-      return !blocked.some(range=>start<range.end&&start+match[0].length>range.start)&&!spans.some(span=>(span.type==='code'||(span.type==='html'&&!standalone&&start!==span.start))&&start<span.end&&start+match[0].length>span.start)&&!(start>0&&message.content[start-1]==='\\');
-    });
-    // Decode protocol-only escapes after matching on original offsets. Ordinary
-    // Markdown escapes are left to marked, and code/HTML regions stay literal.
-    const htmlContainers=spans.filter(span=>span.type==='syntax'&&span.containerStart!==undefined&&span.containerEnd!==undefined&&message.content[span.start]==='<').map(span=>({start:span.containerStart!,end:span.containerEnd!}));
-    const displayEscapes:Array<{at:number;end:number;text:string}>=[];
-    if(message.role==='user'){
-      for(let index=0;index<message.content.length;index++){
-        if(message.content[index]!=='\\')continue;
-        let end=index+1;while(message.content[end]==='\\')end++;
-        const count=end-index,next=message.content[end];
-        const unprotected=(finish:number)=>!blocked.some(range=>index<range.end&&finish>range.start)&&!spans.some(span=>(span.type==='code'||span.type==='html')&&index<span.end&&finish>span.start)&&!htmlContainers.some(range=>index<range.end&&finish>range.start);
-        if(count===1&&(index===0||message.content[index-1]==='\n')&&(end===message.content.length||next==='\n')&&unprotected(end))displayEscapes.push({at:index,end,text:''});
-        else if(count%2===1&&(next==='“'||next==='”')&&unprotected(end+1)){
-          displayEscapes.push({at:end-1,end:end+1,text:next==='“'?'&#8220;':'&#8221;'});
-        }
-        index=end-1;
-      }
-    }
-    const plain=(start:number,end:number)=>{
-      const changes=[...displayEscapes.filter(item=>item.at>=start&&item.end<=end),...literalTags.filter(item=>item.index!>=start&&item.index!+item[0].length<=end).map(item=>({at:item.index!,end:item.index!+item[0].length,text:escapeHtml(item[0])}))].sort((a,b)=>a.at-b.at||a.end-b.end);
-      let result='',position=start;for(const change of changes){if(change.at<position)continue;result+=message.content.slice(position,change.at)+change.text;position=change.end;}return result+message.content.slice(position,end);
-    };
-    const parts=[...selected.map(item=>({start:item.start,end:item.end,item,literal:false,instruction:false})),...fallback.map(item=>({start:item.start,end:item.end,item,literal:true,instruction:false})),...instructions.map(range=>({start:range.start,end:range.end,item:undefined,literal:false,instruction:true}))].sort((a,b)=>a.start-b.start);
+    const spans = protectedRanges(message.content);
+    const selected = failed ? [] : selectMessageMatches(message.content, matches, config.rules, config.components, spans);
+    const fallback = failed ? [] : matches.filter(item =>
+      item.replacement.type === 'component' && !selected.includes(item) && canShowLiteralPlaceholder(item, spans) &&
+      !selected.some(other => item.start < other.end && item.end > other.start));
+    const parts = [...selected, ...fallback].sort((a, b) => a.start - b.start);
     let structuralWarning=false,missingComponent=false;
-    for(const part of parts){
-      if(part.start<cursor)continue;
-      raw+=plain(cursor,part.start);cursor=part.end;
-      if(part.instruction)continue;
-      const item=part.item!;
+    for(const item of parts){
+      if(item.start<cursor)continue;
+      raw+=message.content.slice(cursor,item.start);cursor=item.end;
       const component=item.replacement.type==='component'?config.components[item.replacement.component]:undefined;
-      if(part.literal){raw+=escapeHtml(item.match);structuralWarning=true;continue;}
+      if(fallback.includes(item)){raw+=escapeHtml(item.match);structuralWarning=true;continue;}
       if(item.replacement.type==='component'){
         const Component=component;
         if(!Component){raw+=escapeHtml(item.match);missingComponent=true;continue;}
@@ -88,9 +56,9 @@ export const MessageContent = React.memo(function MessageContent({message,runId,
         portals.push({key,component:Component,props:{match:item.match,groups:item.groups,namedGroups:item.namedGroups,message:{id:message.id,role:message.role},runId}});
       } else raw+=substitute(item.replacement.text,item);
     }
-    raw+=plain(cursor,message.content.length);
+    raw+=message.content.slice(cursor);
     const document=renderWorldDocument(raw,{profile:'message',slots:new Set(portals.map(portal=>portal.key)),assetBaseUrl});
-    return {html:document.html,css:document.css,assetErrors:document.assetErrors,portals,structuralWarning,missingComponent,instructions:parsed.instructionText};
+    return {html:document.html,css:document.css,assetErrors:document.assetErrors,portals,structuralWarning,missingComponent};
   },[message.id,message.role,message.content,matches,config,runId,failed,assetBaseUrl]);
   useLayoutEffect(()=>{
     const container=ref.current;if(!container)return;
@@ -99,7 +67,7 @@ export const MessageContent = React.memo(function MessageContent({message,runId,
     setTargets(Array.from(container.querySelectorAll('[data-sr-slot]')));
   },[rendered]);
   useLayoutEffect(()=>{if(ref.current)localizeDocumentTasks(ref.current,'已完成','未完成');},[rendered]);
-  return <div className="sr-rich"><div className="sr-markdown sr-message-markdown" data-sr-reading-root="" data-md-role={styleByRole ? message.role : undefined} ref={ref}/>{rendered.css&&<style>{rendered.css}</style>}{rendered.assetErrors.length>0&&<ErrorNotification message={'资源无效 · '+rendered.assetErrors.join('；')}/>}{rendered.instructions.length>0&&<div className="sr-rp-instruction-panel"><span>{'指令'}</span>{rendered.instructions.map((text,index)=><p key={index}>{text}</p>)}</div>}{failed&&<ErrorNotification message="匹配失败"/>}{(warning||rendered.structuralWarning)&&<ErrorNotification message="规则无效"/>}{rendered.missingComponent&&<ErrorNotification message="组件缺失"/>}{rendered.portals.map(portal=>{
+  return <div className="sr-rich"><div className="sr-markdown sr-message-markdown" data-sr-reading-root="" data-md-role={styleByRole ? message.role : undefined} ref={ref}/>{rendered.css&&<style>{rendered.css}</style>}{rendered.assetErrors.length>0&&<ErrorNotification message={'资源无效 · '+rendered.assetErrors.join('；')}/>}{failed&&<ErrorNotification message="匹配失败"/>}{(warning||rendered.structuralWarning)&&<ErrorNotification message="规则无效"/>}{rendered.missingComponent&&<ErrorNotification message="组件缺失"/>}{rendered.portals.map(portal=>{
     const target=targets.find(node=>node.getAttribute('data-sr-slot')===portal.key);if(!target)return null;
     const Component=portal.component;return createPortal(<ComponentBoundary fallback={portal.props.match} notice={'组件错误'}><Component {...portal.props}/></ComponentBoundary>,target,portal.key);
   })}</div>;

@@ -35,11 +35,11 @@ async function start(canAccessSession?: (id: string) => boolean) {
   return {routes, services, service, upload};
 }
 const files = {
-  'manifest.json': JSON.stringify({id, specVersion:1, name:'Weather', version:'1.0.0', main:'main.js', ui:{setting:'Setting.tsx'}}),
+  'manifest.json': JSON.stringify({id, specVersion:3, name:'Weather', version:'1.0.0', main:'main.js', ui:{setting:'sr-asset://components/Setting.tsx'}}),
   'config/defaults.json': '{"units":"metric"}',
   'main.js': `import defaults from './config/defaults.json';
     export default {'plugin:installed': {async handle(api) { await api.kv.set('units', defaults.units); }}};`,
-  'ui/setting/Setting.tsx': 'export default function Setting(){return null}',
+  'components/Setting.tsx': 'export default function Setting(){return null}',
 };
 it('rejects the retired presetNodes declaration before publishing a plugin', async () => {
   const {upload} = await start();
@@ -50,22 +50,34 @@ it('rejects the retired presetNodes declaration before publishing a plugin', asy
   expect(db.prepare('SELECT id FROM plugins WHERE id=?').get(id)).toBeUndefined();
 });
 
-it('loads v2 UI by declared ID, keeps settings separate and rejects unknown slots',async()=>{
+it('rejects obsolete plugin versions, declarations and setting paths before installation',async()=>{
+  const {upload}=await start();
+  const manifest=JSON.parse(files['manifest.json']);
+  for(const patch of [{specVersion:1},{specVersion:2},{ui:{components:['Book.tsx']}},{ui:{setting:'Book.tsx'}},
+    {ui:{setting:'Book'}},{ui:{setting:'sr-asset://components/../x.tsx'}}]) {
+    expect((await upload({...files,'manifest.json':JSON.stringify({...manifest,...patch})})).status).toBe(422);
+    expect(db.prepare('SELECT id FROM plugins WHERE id=?').get(id)).toBeUndefined();
+  }
+});
+it('loads a settings file by URI and exposes the same file under its declared public ID',async()=>{
   const {upload,routes}=await start();
-  const manifest={id,specVersion:2,name:'Handbook',version:'1.0.0',components:[
+  const manifest={id,specVersion:3,name:'Handbook',version:'1.0.0',components:[
     {id:'Handbook',path:'sr-asset://components/Book.tsx'}
-  ],ui:{setting:'Setting.tsx',stage_extensions:[{id:'book',slot:'story.after',component:'Handbook'}]}};
-  const source={'components/Book.tsx':'export default function Book(){return null}', 'ui/setting/Setting.tsx':files['ui/setting/Setting.tsx']};
+  ],ui:{setting:'sr-asset://components/Book.tsx',stage_extensions:[{id:'book',slot:'story.after',component:'Handbook'}]}};
+  const source={'components/Book.tsx':'export default function Book(){return null}', 'components/Setting.tsx':files['components/Setting.tsx']};
   for(const slot of ['composer.actions','overlay']) {
     const bad={...manifest,ui:{...manifest.ui,stage_extensions:[{...manifest.ui.stage_extensions[0],slot}]}};
     expect((await upload({...source,'manifest.json':JSON.stringify(bad)})).status).toBe(422);
   }
   expect((await upload({...source,'manifest.json':JSON.stringify(manifest)})).status).toBe(201);
-  const catalog=(await (await routes.request('/stage-components')).json()).data.plugins;
+  const response=await routes.request('/stage-components');
+  const etag=response.headers.get('etag')!;
+  expect((await routes.request('/stage-components',{headers:{'If-None-Match':etag}})).status).toBe(304);
+  const catalog=(await response.json()).data.plugins;
   expect(catalog.find((entry:{packageId:string})=>entry.packageId===id)).toMatchObject({
-    items:[{id:'Handbook'}],extensions:manifest.ui.stage_extensions
+    exports:['Handbook'],items:[{id:'Handbook'}],extensions:manifest.ui.stage_extensions
   });
-  expect((await routes.request('/'+id+'/setting')).status).toBe(200);
+  expect((await (await routes.request('/'+id+'/setting')).json()).data).toMatchObject({entry:'Setting',items:[{id:'Setting',component:source['components/Book.tsx']}]});
 });
 it('imports the archived action plugin independently and caps matched output at four suggestions', async () => {
   const services = createServices(db, root, undefined, testPluginDistribution());
@@ -335,8 +347,8 @@ it('admits one concurrent upload and installs packages without server hooks', as
   expect(statuses.sort()).toEqual([201,409]);
   expect(db.prepare("SELECT revision FROM plugin_kv WHERE plugin_id=? AND key='units'").get(id)?.revision).toBe(1);
   const ui = {
-    'manifest.json': JSON.stringify({id:'acme/panel', specVersion:1, version:'1.0.0', name:'Panel', ui:{setting:'Panel.tsx'}}),
-    'ui/setting/Panel.tsx':'export default function Panel(){return null}',
+    'manifest.json': JSON.stringify({id:'acme/panel', specVersion:3, version:'1.0.0', name:'Panel', ui:{setting:'sr-asset://components/Panel.tsx'}}),
+    'components/Panel.tsx':'export default function Panel(){return null}',
   };
   expect((await upload(ui)).status).toBe(201);
   expect(service.requirePlugin('acme/panel').hooks).toEqual([]);
@@ -345,13 +357,13 @@ it('admits one concurrent upload and installs packages without server hooks', as
 it('reads an enabled component plugin’s Run data across worlds and enforces session and Run scope', async () => {
   const { routes, services, service, upload } = await start(session => session !== 'denied');
   const official = fixtureOfficialId;
-  const manifest = {id, specVersion:1, name:'Weather', version:'1.0.0', ui:{components:['Weather.tsx']}};
+  const manifest = {id, specVersion:3, name:'Weather', version:'1.0.0', components:[{id:'Weather',path:'sr-asset://components/Weather.tsx'}]};
   expect((await upload({'manifest.json':JSON.stringify(manifest),
-    'ui/components/Weather.tsx':'export default function Weather(){return null}'})).status).toBe(201);
+    'components/Weather.tsx':'export default function Weather(){return null}'})).status).toBe(201);
   services.models.create({ id:'model', name:'Model', providerId:'test', modelId:'test', credentialRef:'api-model-config:model' });
   services.presets.create({...narrativePreset(), id:'preset'});
   for (const worldId of ['uses-plugin', 'standalone']) {
-    services.worlds.create({id:worldId, name:worldId, specVersion:'0.5', publication:worldPublication(),
+    services.worlds.create({id:worldId, name:worldId, specVersion:'0.7', publication:worldPublication(),
       characters:[{id:'player',name:'Player',user_selectable:true}],
       openings:[{id:'start', name:'Start', content:'Opening'}]});
   }

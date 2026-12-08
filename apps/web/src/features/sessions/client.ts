@@ -1,3 +1,4 @@
+import type { StageManifest } from '../worlds/stage-world';
 import {api,json} from '../../api.ts';
 import type {Session} from './types.ts';
 export type SessionPatch={title?:string|null;runtimeConfig?:Partial<Session['runtimeConfig']>};
@@ -11,6 +12,12 @@ export type RuntimeConfig={stage:{origin:string;entryPath:'/frame.html'};debug:b
 export function deleteSession(id:string){
   return api<{id:string}>('v1/sessions/'+encodeURIComponent(id),{method:'DELETE'});
 }
-export function readRuntimeConfig(sessionId:string,signal?:AbortSignal){
-  return api<RuntimeConfig>('v1/runtime/config?'+new URLSearchParams({sessionId}),{signal,cache:'no-store'});
+export async function readStage(id: string, signal: AbortSignal) {
+  const result = await api<{session: Session; world: StageManifest; deployment: RuntimeConfig}>(
+    'v1/sessions/' + encodeURIComponent(id) + '/narrative/stage', {signal, cache: 'no-store'});
+  if (result?.session?.id !== id || !result.session.runtimeConfig || result.world?.id !== result.session.worldId ||
+      result.world?.specVersion!=='0.7' || !result.world.contentKey || !('stageComponent' in result.world) ||
+      !('stageExtensions' in result.world) || !('messageRender' in result.world) ||
+      !result.deployment?.stage?.origin || result.deployment.stage.entryPath!=='/frame.html' || typeof result.deployment.debug!=='boolean') throw Error('INVALID_RESPONSE');
+  return result;
 }

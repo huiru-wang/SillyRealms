@@ -15,14 +15,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@lexical/react": "^0.53.0",
-    "@lexical/utils": "^0.53.0",
-    "@sillyrealms/roleplay": "workspace:*",
     "@sillyrealms/sdk": "workspace:*",
     "@sillyrealms/ui-compiler": "workspace:*",
     "@tailwindcss/browser": "4.1.17",
     "i18next": "27.2.6",
-    "lexical": "^0.53.0",
     "lucide-react": "0.468.0",
     "react": "19.2.0",
     "react-dom": "19.2.0",

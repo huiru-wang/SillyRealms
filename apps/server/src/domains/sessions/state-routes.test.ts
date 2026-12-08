@@ -17,7 +17,7 @@ import type { SessionEntry, WorldSessionGroup } from './service.js';
 import type { StateWriteResult } from '../state/index.js';
 import { narrativePreset } from '../../testing/fixtures.js';
 import { createUsecases } from '../../app/usecases.js';
-import { type SessionSummary, type SessionView } from './routes.js';
+import { type SessionSummary, type SessionView } from './projection.js';
 
 let db: DatabaseSync, services: Services, app: ReturnType<typeof createApp>, dataRoot: string;
 let events: EventHub;
@@ -37,7 +37,7 @@ beforeEach(() => {
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'ref' });
   services.worlds.create({
-    id: 'world', specVersion: '0.5', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
+    id: 'world', specVersion: '0.7', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
     stateDefinition: {  }, state: { day: 1, weather: 'rain' },
   });
   services.sessions.create({ ...sessionInput('one'), state: { coins: 1, reputation: 0 } });
@@ -96,7 +96,7 @@ describe('session HTTP operations', () => {
     it.each([false, true])('pages nonempty worlds with complete ordered children (access adapter: %s)', async restricted => {
       if (!restricted) app = createApp({ events, services, usecases });
       services.worlds.create({
-        id: 'other', name: 'World', specVersion: '0.5', publication: worldPublication(),
+        id: 'other', name: 'World', specVersion: '0.7', publication: worldPublication(),
         characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
         openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
       });
@@ -128,7 +128,7 @@ describe('session HTTP operations', () => {
 
     it('uses only accessible sessions for counts, ordering and pagination', async () => {
       services.worlds.create({
-        id: 'z', name: 'Second', specVersion: '0.5', publication: worldPublication(),
+        id: 'z', name: 'Second', specVersion: '0.7', publication: worldPublication(),
         characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
         openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
       });
@@ -190,9 +190,9 @@ describe('session HTTP operations', () => {
     const deployment = await data<object>(response);
     expect(Object.keys(deployment).sort()).toEqual(['debug', 'stage']);
     const check = async () => {
-      const scoped = await request('GET', path + '?sessionId=one');
+      const scoped = await request('GET','/sessions/one/narrative/stage');
       expect(scoped.headers.get('cache-control')).toBe('no-store');
-      expect(await data(scoped)).toEqual(deployment);
+      expect(await data(scoped)).toMatchObject({session:{id:'one',worldId:'world'},world:{id:'world'},deployment});
     };
     await check();
     services.worlds.update('world', { characters: [
@@ -200,8 +200,9 @@ describe('session HTTP operations', () => {
       { id: 'keeper', name: 'Keeper' },
     ], resources: [{ type: 'sprite', items: [{ id: 'default', prompt: 'At rest', asset: 'https://example.test/keeper.png' }] }] });
     await check();
-    for (const id of ['blocked', 'missing', '']) {
-      await failure(await request('GET', path + '?sessionId=' + id), 'SESSION_NOT_FOUND', 404);
+    expect((await request('GET',path+'?sessionId=one')).status).toBe(400);
+    for (const id of ['blocked', 'missing']) {
+      await failure(await request('GET','/sessions/'+id+'/narrative/stage'), 'SESSION_NOT_FOUND', 404);
     }
   });
 
@@ -286,7 +287,7 @@ describe('session HTTP operations', () => {
 
   it('filters by worldId and advances a scoped cursor across tied timestamps', async () => {
     services.sessions.delete('one'); services.sessions.delete('blocked');
-    services.worlds.create({ id: 'other', specVersion: '0.5', publication: worldPublication(), name: 'Other', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
+    services.worlds.create({ id: 'other', specVersion: '0.7', publication: worldPublication(), name: 'Other', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
     vi.spyOn(Date, 'now').mockReturnValue(100);
     for (const id of ['a', 'b', 'c']) services.sessions.create(sessionInput(id));
     services.sessions.create({ ...sessionInput('foreign'), worldId: 'other' });

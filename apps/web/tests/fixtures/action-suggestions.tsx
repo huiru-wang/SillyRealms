@@ -4,7 +4,8 @@ import { createModuleLoader } from '../../../../packages/sr-ui-compiler/src/load
 import * as SDK from '@sillyrealms/sdk';
 import { StageFrame } from '../../src/frame/StageFrame';
 import { UIState } from '../../../../packages/sr-sdk/src/stage/ui-state';
-import manifest from '../../../../plugins/sillyrealms/action-suggestions/manifest.json';
+declare const ACTION_MANIFEST:{ui:{stage_extensions:Array<{id:string;slot:string;component:string}>}};
+const manifest = ACTION_MANIFEST;
 import type { StageSlot } from '@sillyrealms/sdk/stage-ui';
 import { RuntimeContext } from '../../../../packages/sr-sdk/src/stage/context';
 import { SessionRuntime } from '../../../../packages/sr-sdk/src/stage/runtime';
@@ -67,7 +68,7 @@ async function run() {
   await act(() => finish('r'));
   const stale = requests.shift()!;
   await act(() => create('r'));
-  check(stale.signal?.aborted, 'Same-Run regeneration cancels previous read');
+  check(!stale.signal,'Run record reads use only the Run identity');
   await act(() => finish('r','run.stopped'));
   await read('r',null);
   await act(async () => stale.resolve(record('r',['过期'])));

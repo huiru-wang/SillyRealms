@@ -12,9 +12,9 @@ import { z } from 'zod';
 import { pluginId, pluginVersion } from '../../shared/plugin-identity.js';
 
 const pathSchema = z.string().regex(/^(?:[\w-]+\/)*[\w.-]+$/);
-const legacyManifest = z
+const manifestSchema = z
   .object({
-    specVersion: z.literal(1),
+    specVersion: z.literal(3),
     id: pluginId,
     version: pluginVersion,
     name: z.string().min(1),
@@ -27,26 +27,20 @@ const legacyManifest = z
     description: z.string().optional(),
     main: pathSchema.endsWith('.js').optional(),
     runDataVersion: z.number().int().positive().default(1),
-    ui: z
-      .object({
-        components: z.array(pathSchema.endsWith('.tsx')).optional(),
-        setting: pathSchema.endsWith('.tsx').optional(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-
-const currentManifest = legacyManifest.extend({
-  specVersion: z.literal(2), components:componentEntries.optional(),
-  ui:z.object({setting:pathSchema.endsWith('.tsx').optional(),stage_extensions:extensionList.optional()}).strict().optional()
-}).superRefine((manifest,ctx) => {
+    components: componentEntries.optional(),
+    ui: z.object({
+      setting: z.string().refine(value => {
+        try { return parseSRAssetUri(value, 'components').endsWith('.tsx'); }
+        catch { return false; }
+      }, 'Expected a component TSX URI').optional(),
+      stage_extensions: extensionList.optional(),
+    }).strict().optional(),
+  }).strict().superRefine((manifest, ctx) => {
   const ids = new Set(manifest.components?.map(entry => entry.id));
   manifest.ui?.stage_extensions?.forEach((entry,i) => {
     if (!ids.has(entry.component)) ctx.addIssue({code:'custom',path:['ui','stage_extensions',i,'component'],message:'Component not found'});
   });
 });
-const manifestSchema = z.discriminatedUnion('specVersion',[legacyManifest,currentManifest]);
 
 type Translations = Partial<Record<AppLocale, SRPluginTranslation>>;
 
@@ -85,9 +79,7 @@ export function readPlugin(root: string, id: string) {
   }
   const manifest = manifestSchema.parse(JSON.parse(read('manifest.json')));
   if (id !== manifest.id) throw Error('插件 ID 无效');
-  const entries = manifest.specVersion === 2
-    ? (manifest.components ?? []).map(({id,path}) => ({id,path:parseSRAssetUri(path,'components')}))
-    : (manifest.ui?.components ?? []).map(file => 'ui/components/' + file);
+  const entries = (manifest.components ?? []).map(({id,path}) => ({id,path:parseSRAssetUri(path,'components')}));
   if (
     !manifest.main &&
     !entries.length &&
@@ -133,7 +125,7 @@ export function readPlugin(root: string, id: string) {
   );
   let setting;
   try {
-    setting = pluginComponents(manifest.ui?.setting ? ['ui/setting/' + manifest.ui.setting] : [], read, 'setting');
+    setting = pluginComponents(manifest.ui?.setting ? [{id: 'Setting', path: parseSRAssetUri(manifest.ui.setting, 'components')}] : [], read);
   } catch (reason) {
     throw new Error('ui.setting: ' + String(reason), {cause:reason});
   }

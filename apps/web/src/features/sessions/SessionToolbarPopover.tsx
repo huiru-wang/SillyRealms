@@ -5,11 +5,12 @@ import { restoreDialogFocus } from '../../components/ui/focus';
 
 type OpenMode = 'closed' | 'hover' | 'click';
 
-export function SessionToolbarPopover({ label, panelLabel, sectionLabel, panelClassName = '', openOnHover = false, children }: {
-  label: string; panelLabel: string; sectionLabel?: string; panelClassName?: string; openOnHover?: boolean; children: ReactNode;
+export function SessionToolbarPopover({ label, panelLabel, sectionLabel, panelClassName = '', openOnHover = false, onOpenChange, children }: {
+  label: string; panelLabel: string; sectionLabel?: string; panelClassName?: string; openOnHover?: boolean; onOpenChange?: (value: boolean) => void; children: ReactNode;
 }) {
   const [mode, setMode] = useState<OpenMode>('closed');
   const open = mode !== 'closed';
+  useEffect(() => { onOpenChange?.(open); }, [open, onOpenChange]);
   const trigger = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const id = useId();

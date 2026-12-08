@@ -9,10 +9,12 @@ type Dependencies = {models: Pick<ModelService, 'require'>; credentials: Pick<Cr
   resolve: (providerId: string, modelId: string) => SpeechModel | undefined};
 export function createTts({models, credentials, resolve}: Dependencies) {
   return {
-    async synthesize(modelConfigId: string, input: SpeechInput, options: SpeechOption & SpeechControl = {}): Promise<SpeechResult> {
-      const {signal, onEvent, ...params} = options;
+    async synthesize(modelConfigId: string, input: SpeechInput, options: SpeechOption & SpeechControl & {expectedModel?: {providerId:string; modelId:string}} = {}): Promise<SpeechResult> {
+      const {signal, onEvent, expectedModel, ...params} = options;
       const option = speechOption.parse(params);
       const config = models.require(modelConfigId);
+      if (expectedModel && (config.providerId !== expectedModel.providerId || config.modelId !== expectedModel.modelId))
+        throw new AppError('MODEL_CAPABILITY_UNSUPPORTED');
       const model = resolve(config.providerId, config.modelId);
       if (!model) throw new AppError('MODEL_CAPABILITY_UNSUPPORTED');
       const generate = model.configure(speechInput.parse(input), option);

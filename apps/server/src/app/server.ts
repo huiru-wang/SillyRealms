@@ -19,6 +19,7 @@ export type ServerOptions = Partial<Pick<AppOptions, 'events' | 'canAccessSessio
   bundledDataRoot?: string;
   wrapHttpListener?: (api: RequestListener) => RequestListener;
   credentialStore?: CredentialStore;
+  openCredentialStore?:()=>Promise<CredentialStore>;
 };
 
 export async function startServer({
@@ -27,15 +28,15 @@ export async function startServer({
   databasePath, bundledDataRoot, wrapHttpListener,
   events = new EventHub(),
   canAccessSession,
-  credentialStore,
+  credentialStore, openCredentialStore,
   webOrigin, stageOrigin, debug,
 }: ServerOptions = {}) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid SERVER_PORT');
   if (!dataRoot.trim()) throw new Error('Invalid SERVER_DATA_ROOT');
   const root = resolve(dataRoot);
-  const database = openDatabase(databasePath ?? join(root, 'database.sqlite'));
+  const database = openDatabase(databasePath ?? join(root, 'database.sqlite'), root);
   try {
-    const services = createServices(database, root, credentialStore,
+    const services = createServices(database, root, openCredentialStore ? await openCredentialStore() : credentialStore,
       loadInitialData(bundledDataRoot && join(bundledDataRoot, 'initial')));
     const usecases = createUsecases({ services, transaction: bindTransaction(database), events });
     services.sessions.recoverInterruptedRuns();

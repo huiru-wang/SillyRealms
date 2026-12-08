@@ -6,7 +6,7 @@ export type PreviewEntry={id:string;entry:string;title:string;surface?:'dialog'}
 export function presentationPreview(presentation:Presentation|null|undefined,id:string,title:string,surface?:'dialog'):PreviewEntry|null {
   return presentation?.type==='component'?{id,entry:presentation.component,title,...(surface?{surface}:{})}:null;
 }
-export type PreviewModules={code:Record<string,string>;errors:Record<string,string>};
+export type PreviewModules=import('@sillyrealms/ui-compiler').CompiledComponents;
 export const PREVIEW_LIMIT=10;
 
 export function previewContentIdentity(world:Pick<WorldDetail,'id'|'components'|'publication'|'contentKey'>):string {
@@ -24,11 +24,11 @@ export function retainPreview(entries:readonly PreviewEntry[],active:PreviewEntr
 }
 
 /** One detail-page lifetime; individual frames never own the shared request. */
-export function createPreviewSourceCache(load:(signal:AbortSignal)=>Promise<PreviewModules>) {
-  let current:Promise<PreviewModules>|undefined;
+export function createPreviewSourceCache<T>(load:(signal:AbortSignal)=>Promise<T>) {
+  let current:Promise<T>|undefined;
   const controllers=new Set<AbortController>();
   return {
-    read(refresh=false):Promise<PreviewModules> {
+    read(refresh=false):Promise<T> {
       if(current&&!refresh)return current;
       const controller=new AbortController();controllers.add(controller);
       const result=Promise.resolve().then(()=>{
@@ -39,7 +39,7 @@ export function createPreviewSourceCache(load:(signal:AbortSignal)=>Promise<Prev
       const forget=()=>{if(current===result)current=undefined;};
       void result.then(value=>{
         controllers.delete(controller);
-        if(Object.keys(value.errors).length)forget();
+        if(value && typeof value==='object' && 'errors' in value && Object.keys(value.errors ?? {}).length)forget();
       },()=>{controllers.delete(controller);forget();});
       return result;
     },

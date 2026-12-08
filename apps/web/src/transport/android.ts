@@ -36,3 +36,7 @@ export async function hostFetch(path: string, init: RequestInit = {}) {
 export async function saveAndroidWorld(id: string, kind: 'export' | 'original') {
   await request('saveWorld', {world: id, kind});
 }
+
+export async function openAndroidLink(url: string) {
+  await request('openLink', {url});
+}

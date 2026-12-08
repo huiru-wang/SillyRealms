@@ -1,14 +1,12 @@
 # 05 世界与资源
 
-`useSRWorld(): WorldView` 在详情预览与会话舞台都可用。它提供当前加载的世界信息、显式全局读取和资源地址解析。
+`useSRWorld(): WorldView` 在详情预览与会话舞台都可用。它提供当前加载的世界信息和资源地址解析。
 
 | 成员 | 类型与行为 |
 | --- | --- |
 | `id`、`name` | 世界 ID、名称，均为 string |
 | `characters` | 只读角色数组，每项为 `{ id: string, name: string, avatar?: string }` |
-| `resources` | 会话舞台按序提供 `{type,items:[{id,asset}]}`。世界详情的组件预览收到空数组。 |
-| `stateRoots` | `Readonly<Record<Scope, readonly string[]>>`，按作用域列出根名。根名本身不包含值 |
-| `queryGlobal(paths, options?)` | `Promise<readonly Field[]>`。显式给出路径，最多 100 条，每条至多 2048 个 UTF-16 码元；格式无效时以 INVALID_STATE_PATH 拒绝。支持 AbortSignal |
+| `resources` | 会话舞台和世界详情按序提供 `{type,items:[{id,asset}]}`。 |
 | `assetUrl(ref, source?)` | `string \| null`，同步解析资源引用。这个方法只计算地址，资源是否存在要等浏览器加载 |
 
 ## 解析资源
@@ -31,7 +29,5 @@ export default function Cast() {
   })}</ul>;
 }
 ```
-
-若只展示一个全局字段，可直接用 `useSRState('声望', { scope: 'global' })` 取得加载和失败状态。需要同时读取多个值时可用 `await world.queryGlobal(['声望', '季节'], { signal })`，按每一行的 path 和 value 消费结果。
 
 下一章：[06 文档、正文与消息组件](06-rendering.md)

@@ -1,7 +1,4 @@
 .sr-rich { color: inherit; }
-.sr-rp-instruction-panel { margin-top: 18px; color: var(--sr-story-muted,var(--reading-muted)); white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9em; }
-.sr-rp-instruction-panel > span { display: block; margin-bottom: 5px; font-size: 11px; font-weight: 550; }
-.sr-rp-instruction-panel p { margin: 0; }
 
 /* Embedded components keep their stage typography when the reader changes styles. */
 .sr-markdown [data-sr-slot] { font: var(--sr-story-font-size,16px)/1.85 system-ui,sans-serif; color:var(--reading-text,CanvasText); letter-spacing:normal; word-spacing:normal; text-align:start; text-indent:0; text-transform:none; white-space:normal; overflow-wrap:anywhere; word-break:normal; tab-size:8; list-style:initial; }

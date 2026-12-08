@@ -259,7 +259,7 @@ export class PluginService {
   components() {
     return this.registered
       .filter((p) => p.enabled)
-      .map((p) => ({ packageId: p.manifest.id, instance:p.instance, official: p.official, items: p.components, extensions:p.manifest.specVersion === 2 ? p.manifest.ui?.stage_extensions ?? [] : [] }));
+      .map((p) => ({ packageId: p.manifest.id, instance:p.instance, official: p.official, items: p.components, exports: (p.manifest.components ?? []).map(item => item.id), extensions:p.manifest.ui?.stage_extensions ?? [] }));
   }
   enable(id: string, enabled: boolean) {
     const p = this.requirePlugin(id);
@@ -286,6 +286,9 @@ export class PluginService {
   }
   runRecord(id: string, sessionId: string, runId: string) {
     return this.repository.record(id, sessionId, runId);
+  }
+  deleteValue(id: string, key: string) {
+    this.repository.deleteValue(id, key);
   }
   listValues(id: string, pattern: string) {
     return this.repository.listValues(id, pattern);

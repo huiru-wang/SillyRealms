@@ -2,9 +2,9 @@ import {ApiError} from '../api.ts';
 import {hostFetch} from '../transport/android.ts';
 
 /** Audio travels only on the requesting document's port. Pulls limit unread audio to one chunk. */
-export async function deliverSpeech(sessionId: string, request: unknown, control: AbortController,
+export async function deliverSpeech(request: unknown, control: AbortController,
   respond: (result: object, transfer?: Transferable[]) => void) {
-  const response = await hostFetch('/api/v1/sessions/' + encodeURIComponent(sessionId) + '/capabilities/tts/synthesize', {
+  const response = await hostFetch('/api/v1/capabilities/tts/synthesize', {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(request), signal: control.signal,
   });
   if (!response.ok) {

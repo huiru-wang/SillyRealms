@@ -190,7 +190,7 @@ class MainActivity : Activity() {
                 val uri = request.url
                 return if (request.isForMainFrame) !management(uri)
                     else !(uri.scheme == "http" && uri.encodedAuthority == "127.0.0.1:45761" &&
-                        uri.encodedPath in setOf("/frame.html", "/world-component.html"))
+                        uri.encodedPath == "/frame.html")
             }
             override fun onPageStarted(v: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                 if (web === v) speech.cancel()
@@ -235,6 +235,18 @@ class MainActivity : Activity() {
                 val id = data.optLong("id")
                 when (data.optString("action")) {
                     "session" -> reply.postMessage(JSONObject().put("id", id).put("value", token).toString())
+                    "openLink" -> {
+                        val uri = Uri.parse(data.optString("url"))
+                        val result = JSONObject().put("id", id)
+                        try {
+                            require(uri.scheme in setOf("https", "http", "mailto"))
+                            if (uri.scheme != "mailto") require(!uri.host.isNullOrEmpty() && uri.userInfo == null)
+                            startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+                        } catch (_: Exception) {
+                            result.put("error", "无法打开此链接")
+                        }
+                        reply.postMessage(result.toString())
+                    }
                     "saveWorld" -> prepareExport(data, reply, session)
                 }
             }

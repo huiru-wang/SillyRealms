@@ -16,6 +16,7 @@ import type { Page } from '../../platform/http/pagination.js';
 import { errorHandler, type SuccessResponse } from '../../platform/http/response.js';
 import { createServices } from '../../app/services.js';
 import { narrativePreset } from '../../testing/fixtures.js';
+import {projectStage} from './projection.js';
 import { createWorldRoutes } from './routes.js';
 import { createSessionUsecase } from '../sessions/index.js';
 import { createImportWorld } from './operations/import-world.js';
@@ -41,19 +42,19 @@ let root: string;
 let services: ReturnType<typeof createServices>;
 let app: Hono;
 const base = '/api/v1/worlds';
-const content = () => ({ id: 'world-one', name: '雾港', specVersion: '0.5', publication: worldPublication(), characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
+const content = () => ({ id: 'world-one', name: '雾港', specVersion: '0.7', publication: worldPublication(), characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
 
 it('projects the world view and rendering settings without transmitting the author card', async () => {
   const world = services.worlds.create({...content(), characters:[{id:'traveler',name:'Traveler',user_selectable:true,prompt:'private'}],
-    stateDefinition:{run:[{id:'weather',type:'string',description:'private state',value:'sunny'}]}, components:[{id:'Stage',component:'private source'}],
+    stateDefinition:{run:[{id:'weather',type:'string',description:'private state',value:'sunny'}]}, components:[{id:'Stage',path:'sr-asset://components/Stage.tsx'}],
     resources:[{type:'sprite',items:[{id:'traveler:default',asset:'sr-asset://assets/default.png',prompt:'private'}]}],
   });
   const response = await app.request(base + '/' + world.id + '/stage');
-  expect(response.status).toBe(200);
-  const {data:{item}} = await response.json();
+  expect(response.status).toBe(404);
+  const item = projectStage(world,services.worlds.contentKey(world.id));
   expect(item.info).toEqual({id:world.id,name:world.name,characters:[{id:'traveler',name:'Traveler'}],
-    stateRoots:{global:[],session:[],run:['weather']},resources:[{type:'sprite',items:[{id:'traveler:default',asset:'sr-asset://assets/default.png'}]}]});
-  expect(item.components).toEqual([{id:'Stage'}]);
+    resources:[{type:'sprite',items:[{id:'traveler:default',asset:'sr-asset://assets/default.png'}]}]});
+  expect(item.components).toEqual(world.components);
   for (const field of ['openings','lorebook','publication','stateDefinition','presentation']) expect(item).not.toHaveProperty(field);
 });
 
@@ -239,12 +240,12 @@ describe('world routes', () => {
       openings: [{ ...content().openings[0], presentation }],
       stateDefinition: definition, state: { coins: 7 },
       defaultPresetId: presetId, defaultApiModelConfigId: apiModelConfigId,
-      components: [{ id: 'intro', component: 'export default () => null' }], stageComponent: 'intro',
+      components: [{ id: 'intro', path: 'sr-asset://components/intro.tsx' }], stageComponent: 'intro',
       extensions: { custom_key: 1 },
     });
     const response = await data<{ item: WorldDetail }>(await app.request(base + '/' + world.id));
     expect(response).toMatchObject({ item: {
-      id: world.id, specVersion: '0.5', publication: worldPublication(), revision: 1, defaultPresetId: presetId, defaultApiModelConfigId: apiModelConfigId,
+      id: world.id, specVersion: '0.7', publication: worldPublication(), revision: 1, defaultPresetId: presetId, defaultApiModelConfigId: apiModelConfigId,
       presentation, stateDefinition: definition, stageComponent: 'intro',
       characters: [{ ...content().characters[0], prompt: 'Only model facts', presentation: { type: 'markdown', text: 'Public role introduction' } }],
       openings: [{ ...content().openings[0], presentation }], extensions: { custom_key: 1 },
@@ -460,11 +461,14 @@ describe('world routes', () => {
 
   it.each([false, true])('imports a stage referencing an absent plugin and opens its session (legacy declaration: %s)', async legacy => {
     const fixture = worldCardFixture();
-    const components = [{id:'MyStage',component:"import Panel from 'acme/weather/Panel'; export default Panel"}];
-    const card = {...fixture, data:{...fixture.data,components,stage_component:'MyStage',...(legacy && {required_plugins:['acme/weather']})}};
+    const components = [{id:'MyStage',path:'sr-asset://components/MyStage.tsx'}];
+    const card = {...fixture, data:{...fixture.data,components,ui:{stage_component:'MyStage'},...(legacy && {required_plugins:['acme/weather']})}};
     const form = new FormData();
-    form.set('file', new File([JSON.stringify(card)], 'world.json'));
-    const {item} = await data<{item:WorldDetail}>(await app.request(base+'/import', {method:'POST', body:form}), 201);
+    const archive=await zipBytes([{name:'world.json',data:JSON.stringify(card)},{name:'components/MyStage.tsx',data:"import Panel from 'acme/weather/Panel'; export default Panel"}]);
+    form.set('file',new File([new Uint8Array(archive)],'world.zip'));
+    const response=await app.request(base+'/import',{method:'POST',body:form});
+    if (legacy) { expect(response.status).toBe(422); return; }
+    const {item}=await data<{item:WorldDetail}>(response,201);
     expect(item).not.toHaveProperty('requiredPlugins');
     expect(item).not.toHaveProperty('missingPlugins');
     expect(item.components).toEqual(components);
@@ -578,7 +582,7 @@ describe('world routes', () => {
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     const exported = await unzipBytes(new Uint8Array(await response.arrayBuffer()));
     const card = JSON.parse(exported['world.json']!.toString());
-    expect(card).toMatchObject({ spec_version: '0.5', data: { name: '新 名称', tags: ['现在'] } });
+    expect(card).toMatchObject({ spec_version: '0.7', data: { name: '新 名称', tags: ['现在'] } });
     expect(card).not.toHaveProperty('spec');
     expect(card.data.resources).toEqual(sprites);
     const source = await app.request(base + '/' + imported.item.id + '/original');

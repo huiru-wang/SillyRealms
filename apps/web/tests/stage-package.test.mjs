@@ -1,39 +1,19 @@
-import { readFileSync } from 'node:fs';
+import {readActionPackage} from '../../../plugins/tests/inn-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import ts from 'typescript';
-import {inspectModule} from '@sillyrealms/ui-compiler/modules';
-import {stageExports, stagePackage} from '@sillyrealms/ui-compiler/stage-package';
+import {compileGraph,inspectModule} from '@sillyrealms/ui-compiler/modules';
 import {createModuleLoader} from '../../../packages/sr-ui-compiler/src/loader.ts';
 
-test('a legacy qualified import binds the SDK reader independently of world-owned modules', () => {
-  const reference=stagePackage+'/WorldStory';
-  const sdkReader=()=>null;
-  const code={Custom:'module.exports.default = require("'+reference+'").default',WorldStory:'module.exports.default=()=>null'};
-  const load=createModuleLoader(code,{}, {[reference]:{default:sdkReader,__esModule:true}},
-    (source,module,require)=>Function('module','exports','require',source)(module,module.exports,require));
-  assert.equal(load('Custom'),sdkReader);
-  assert.notEqual(load('WorldStory'),sdkReader);
-  assert.throws(() => inspectModule("import X from 'sillyrealms/stage-components/StatePanel';export default X"));
-  assert.throws(() => inspectModule("import X from 'sillyrealms/stage-components/VisualNovel';export default X"),
-    /不支持的依赖：sillyrealms\/stage-components\/VisualNovel/);
+for(const name of ['Stage','WorldStory','ReadingPane','CharacterSprites','ActionSuggestions']) test('rejects retired '+name+' in component and npm resolution',()=>{
+ const source="import Item from 'sillyrealms/stage-components/"+name+"';export default Item";
+ assert.throws(()=>inspectModule(source,new Set(),new Set()),/不支持的依赖/);
 });
-
-for (const name of ['CharacterSprites', 'ActionSuggestions']) test('an installed stage with retired ' + name + ' still renders its other children', () => {
-  const path = stagePackage + '/' + name;
-  const source = `import React from 'react';import Slot from '${path}';export default function Stage(){return <main><p>Story</p><Slot/></main>}`;
-  assert.ok(!stageExports.includes(name));
-  assert.deepEqual(inspectModule(source), []);
-  const code = ts.transpileModule(source, {fileName:'Stage.tsx', compilerOptions:{
-    jsx:ts.JsxEmit.React, module:ts.ModuleKind.CommonJS, esModuleInterop:true,
-  }}).outputText;
-  const stage = createModuleLoader({Stage:code}, {}, {react:React}, (source,module,require) =>
-    Function('module','exports','require',source)(module,module.exports,require))('Stage')();
-  const [body, slot] = React.Children.toArray(stage.props.children);
-  assert.equal(body.props.children, 'Story');
-  assert.equal(slot.type, React.Fragment);
-  assert.equal(React.Children.count(slot.props.children), 0);
+test('reserves the platform SDK and qualified plugin paths from npm aliases', () => {
+  for (const id of ['npm:@sillyrealms/sdk', 'npm:@sillyrealms/sdk/stage', 'npm:acme/weather/Panel']) {
+    assert.throws(() => inspectModule("import Panel from '" + id + "'; export default Panel", new Set(), new Set()), /不支持的依赖/);
+  }
 });
 
 test('a world resolves a qualified plugin import at module load and reports the missing component path', () => {
@@ -55,40 +35,40 @@ test('plugin packages keep transitive TSX dependencies private and reject path t
     'cards/ActionList.tsx':"import Item from '../items/Item'; export default function List(){return <Item/>}",
     'items/Item.tsx':'export default function Item(){return null}',
   };
-  const modules=pluginComponents(['cards/ActionList.tsx'],file=>files[file]);
+  const modules=pluginComponents([{id:'ActionList',path:'cards/ActionList.tsx'}],file=>files[file]);
   assert.equal(modules.length,2);
   assert.deepEqual(modules.filter(m=>!m.id.startsWith('$private')).map(m=>m.id),['ActionList']);
   assert.throws(()=>inspectModule("import Item from 'acme/demo/$private1';export default Item"));
-  assert.throws(()=>pluginComponents(['A.tsx'],()=>"import X from '../B'; export default X"));
+  assert.throws(()=>pluginComponents([{id:'A',path:'A.tsx'}],()=>"import X from '../B'; export default X"));
 });
 
 test('settings permit package-local UI and exclude host and stage imports in nested components', async () => {
   const {pluginComponents} = await import('@sillyrealms/ui-compiler/modules');
   const files = { 'Setting.tsx': "import Form from './Form'; export default Form" };
-  const compile = () => pluginComponents(['Setting.tsx'], path => files[path], 'setting');
+  const compile = () => pluginComponents([{id:'Setting',path:'Setting.tsx'}], path => files[path]);
   files['Form.tsx'] = 'export default function Form(){return <input className="sr-input"/>}';
   assert.equal(compile().length, 2);
-  for (const dependency of ['react-dom/client', 'components/ui/Button', 'sillyrealms/stage-components/WorldStory', 'acme/weather/Details']) {
-    files['Form.tsx'] = 'import Item from ' + JSON.stringify(dependency) + '; export default Item';
-    assert.throws(compile, /插件设置不支持此依赖/);
-  }
+  files['Form.tsx']="import Item from 'acme/weather/Details'; export default Item";
+  assert.equal(compile().length,2);
+  files['Form.tsx']="import Item from 'sillyrealms/stage-components/WorldStory'; export default Item";
+  assert.throws(compile,/不支持的依赖/);
 });
 
 test('the action settings render one ordered input per slot using the saved KV example', async () => {
   const {pluginComponents} = await import('@sillyrealms/ui-compiler/modules');
   const {renderToStaticMarkup} = await import('react-dom/server');
-  const root = new URL('../../../plugins/sillyrealms/action-suggestions/', import.meta.url);
-  const modules = pluginComponents(['ui/setting/Setting.tsx'], file => readFileSync(new URL(file, root), 'utf8'), 'setting');
+  const files=await readActionPackage();
+  const modules=pluginComponents([{id:'Setting',path:'components/Setting.tsx'}],path=>files[path].toString());
   const code = Object.fromEntries(modules.map(({id, component}) => [id, ts.transpileModule(component, {
     fileName: id + '.tsx',
     compilerOptions: {jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS, esModuleInterop: true},
   }).outputText]));
   let count = 1;
-  const sdk = {usePluginKV(key) {
+  const sdk = {useSRPlugin:()=>({kv:{use(key) {
     if (key === 'maxItems') return [count, () => {}];
     assert.equal(key, 'formatExample.' + Math.min(count,4));
     return [['一条已保存的行动'], () => {}];
-  }};
+  }}})};
   const Setting = createModuleLoader(code, {}, {react: React, '@sillyrealms/sdk': sdk},
     (source, module, require) => Function('module', 'exports', 'require', source)(module, module.exports, require))('Setting');
   for (count = 1; count <= 5; count++) {
@@ -117,4 +97,21 @@ test('SDK ownership follows each module including private imports, independent o
   assert.equal(load('acme/other/Panel')().id, 'acme/other');
   const preview = createModuleLoader(code, {}, {'@sillyrealms/sdk':unbound}, evaluate);
   assert.equal(preview('acme/other/Panel')(), unbound);
+});
+
+test('preview and stage traverse only their own module graph',async()=>{
+  const sources=[
+    {id:'Intro',component:"import Caption from './Caption';export default Caption"},
+    {id:'Caption',component:'export default ()=>null'},
+    {id:'Stage',component:"import Gauge from 'acme/meter/Gauge';export default Gauge"},
+    {id:'Broken',component:'export default ('}
+  ];
+  const build=entries=>compileGraph(sources,entries,true,async source=>source);
+  const intro=await build(['Intro']);
+  assert.deepEqual(Object.keys(intro.code).sort(),['Caption','Intro']);
+  assert.deepEqual(intro.imports,[]);
+  assert.deepEqual(Object.keys(intro.errors),[]);
+  const stage=await build(['Stage','Broken']);
+  assert.deepEqual(stage.imports,['acme/meter/Gauge']);
+  assert.deepEqual(Object.keys(stage.errors),['Broken']);
 });

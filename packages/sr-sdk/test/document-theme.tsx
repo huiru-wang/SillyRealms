@@ -1,84 +1,68 @@
-import {setReadingStyle} from '../src/markdown/reading-style-dom';
-import React from 'react';
 import {createRoot} from 'react-dom/client';
+import {setReadingStyle} from '../src/markdown/reading-style-dom';
 import {WorldDocumentRenderer} from '../src/world-document/WorldDocumentRenderer';
+import {WorldDocumentRenderer as StageDocument} from '../src/stage/document';
 import {SRAssetProvider} from '../src/asset-context';
-import {WorldDocumentRenderer as WorldDocumentContent} from '../src/stage/document';
-const checks:Array<{name:string;pass:boolean}>=[];
-const wait=()=>new Promise(resolve=>setTimeout(resolve,250));
-const root=createRoot(document.querySelector('#root')!);
-const filtered='<!doctype html><html><head><style>.card{color:red;background-image:url(https://evil.test/a);position:fixed}@import url(https://evil.test/a)</style></head><body><div class="card" style="color:green">内容</div></body></html>';
-const assetBaseUrl='http://127.0.0.1:5189/api/v1/worlds/card-one/resources/';
-root.render(<><div className="plain"><WorldDocumentRenderer title="plain" content={'旁白：“你好”。 "Hello."'}/></div><div className="card"><WorldDocumentRenderer title="card" content="开局文本"/></div><div id="warning-default"><WorldDocumentRenderer title="default-warning" content={filtered}/></div><div id="warning-hidden"><WorldDocumentRenderer title="hidden-warning" content={filtered} showStyleWarning={false}/></div><SRAssetProvider baseUrl={assetBaseUrl}><WorldDocumentRenderer title="assets" content={'![港口](sr-asset://assets/images/harbor.webp)'}/><div id="component-prose"><WorldDocumentContent content={'<img src="sr-asset://assets/images/harbor.webp">'}/></div></SRAssetProvider></>);
-async function run(){
+import '../src/markdown/default.css';
+
+const root = createRoot(document.querySelector('#root')!);
+const wait = () => new Promise(resolve => setTimeout(resolve,100));
+const checks: {name:string;pass:boolean}[] = [];
+function check(name:string, value:unknown) { checks.push({name,pass:!!value}); }
+const source = '<!doctype html><style>.note{color:red;position:fixed}</style><p class="note" style="color:green">正文</p><script>bad()</script>';
+const base = 'http://127.0.0.1:9/api/v1/worlds/test/resources/';
+
+async function run() {
+  document.documentElement.dataset.theme = 'light';
+  root.render(<>
+    <div id="notice"><WorldDocumentRenderer content={source}/></div>
+    <section id="document" style={{color:'var(--text)'}}><WorldDocumentRenderer content={source} showStyleWarning={false}/></section>
+    <aside><WorldDocumentRenderer content={'<q>你好</q>'}/></aside>
+    <SRAssetProvider baseUrl={base}>
+      <WorldDocumentRenderer content={'![图](sr-asset://assets/harbor.png)'}/>
+      <StageDocument content={'![图](sr-asset://assets/harbor.png)'}/>
+    </SRAssetProvider>
+  </>);
   await wait();
-  checks.push({name:'filtered-style notice can be hidden without changing the default',pass:!!document.querySelector('#warning-default [role=status]')&&!document.querySelector('#warning-hidden [role=status]')});
-  const hidden=document.querySelector<HTMLIFrameElement>('iframe[title="hidden-warning"]');
-  checks.push({name:'hidden notice still keeps dangerous styles filtered and the iframe scriptless',pass:!!hidden&&!hidden.srcdoc.includes('position:fixed')&&!hidden.sandbox.contains('allow-scripts')});
-  const assets=document.querySelector<HTMLIFrameElement>('iframe[title="assets"]');
-  checks.push({name:'isolated documents resolve local images and allow only the configured resource origin',pass:!!assets&&assets.srcdoc.includes("img-src https: http://127.0.0.1:5189;")&&!assets.sandbox.contains('allow-scripts')&&assets.contentDocument?.querySelector('img')?.getAttribute('src')===assetBaseUrl+'assets/images/harbor.webp'});
-  checks.push({name:'readonly component prose inherits the same resource context',pass:document.querySelector('#component-prose img')?.getAttribute('src')===assetBaseUrl+'assets/images/harbor.webp'});
-  const read=(title:string)=>{const doc=document.querySelector<HTMLIFrameElement>(`iframe[title=${title}]`)?.contentDocument;return doc?.body?{color:getComputedStyle(doc.body).color,bg:getComputedStyle(doc.body).backgroundColor}:null};
-  function dialogueColorMatches(color: string) {
-    const doc = document.querySelector<HTMLIFrameElement>('iframe[title=plain]')!.contentDocument!;
-    const parts = Array.from(doc.querySelectorAll('[data-md-part^="quote-"]'));
-    return parts.length === 6 && getComputedStyle(doc.querySelector('p')!).color !== color &&
-      parts.every(part => getComputedStyle(part).color === color && getComputedStyle(part).backgroundColor === 'rgba(0, 0, 0, 0)');
-  }
-  checks.push({name:'light dialogue and both delimiters use only golden text',pass:dialogueColorMatches('rgb(128, 96, 0)')});
-  let plain=read('plain'),card=read('card');
-  checks.push({name:'light theme matches surrounding page and card',pass:plain?.bg==='rgb(247, 248, 251)'&&card?.bg==='rgb(255, 255, 255)'&&plain.color==='rgb(32, 36, 52)'});
-  document.documentElement.dataset.theme='dark';await wait();
-  plain=read('plain');card=read('card');
-  checks.push({name:'dark dialogue and both delimiters use only yellow text',pass:dialogueColorMatches('rgb(244, 213, 99)')});
-  checks.push({name:'dark theme updates readable text and both backgrounds',pass:plain?.bg==='rgb(21, 24, 32)'&&card?.bg==='rgb(32, 36, 46)'&&plain.color==='rgb(238, 240, 246)'});
-  document.documentElement.dataset.theme='light';await wait();
-  plain=read('plain');card=read('card');
-  checks.push({name:'switching back restores light theme',pass:plain?.bg==='rgb(247, 248, 251)'&&card?.bg==='rgb(255, 255, 255)'&&plain.color==='rgb(32, 36, 52)'});
+  const article = document.querySelector('#document')!;
+  const note = article.querySelector<HTMLElement>('.note')!;
+  const quote = document.querySelector('aside q')!;
+  check('document roots render in place with no nested frame',!document.querySelector('iframe') && note);
+  check('filters scripts and unsafe style while preserving author text',!article.querySelector('script') && getComputedStyle(note).position !== 'fixed' && note.textContent === '正文');
+  check('the owner controls filtered-style notices',document.querySelector('#notice [role=alert]') && !article.querySelector('[role=alert]'));
+  const images = [...document.querySelectorAll('img')];
+  check('document and stage share resource resolution',images.length === 2 && images.every(image => image.src === base+'assets/harbor.png'));
+  check('light dialogue uses the light reading color',getComputedStyle(quote).color === 'rgb(128, 96, 0)');
+  document.documentElement.dataset.theme = 'dark';
   document.documentElement.style.setProperty('--text','#f3eef7');
-  document.documentElement.dataset.theme='dark';await wait();
-  plain=read('plain');
-  checks.push({name:'Web text token keeps isolated prose readable',pass:plain?.color==='rgb(243, 238, 247)'});
-  const frame=document.querySelector<HTMLIFrameElement>('iframe[title=plain]')!;
-  const original=frame.contentDocument!;
-  setReadingStyle('@media(prefers-color-scheme:dark){p{color:rgb(178, 230, 215)}}');
-  checks.push({name:'reading CSS updates the active dark iframe in place',pass:frame.contentDocument===original&&getComputedStyle(original.querySelector('p')!).color==='rgb(178, 230, 215)'});
+  check('dark theme updates mounted text',getComputedStyle(quote).color === 'rgb(244, 213, 99)' && getComputedStyle(article).color === 'rgb(243, 238, 247)');
+  const range = document.createRange();
+  range.selectNodeContents(note);
+  const selection = document.getSelection()!;
+  selection.removeAllRanges(); selection.addRange(range);
+  setReadingStyle('p {color:rgb(54,65,76)}');
+  check('reading style overrides author styling without remount',getComputedStyle(note).color === 'rgb(54, 65, 76)' && article.querySelector('.note') === note);
+  check('reading style preserves selection',selection.toString() === '正文' && selection.getRangeAt(0) === range);
   setReadingStyle('');
-  checks.push({name:'default reading style restored in place',pass:frame.contentDocument===original&&getComputedStyle(original.querySelector('p')!).color===plain?.color});
-  const styled=hidden!.contentDocument!.querySelector('.card')!;
-  const authorColor=getComputedStyle(styled).color;
-  const selected=styled.ownerDocument.getSelection()!;
-  const range=styled.ownerDocument.createRange();
-  range.selectNodeContents(styled);
-  selected.removeAllRanges();
-  selected.addRange(range);
-  setReadingStyle('div {color:rgb(54, 65, 76)}');
-  checks.push({name:'reading style change preserves selected text and its range',pass:selected.toString()==='内容'&&selected.getRangeAt(0)===range});
-  checks.push({name:'reader overrides sanitized inline and embedded author CSS',pass:authorColor==='rgb(0, 128, 0)'&&getComputedStyle(styled).color==='rgb(54, 65, 76)'});
-  setReadingStyle('');
-  checks.push({name:'switching back preserves author inline precedence and node identity',pass:hidden!.contentDocument!.querySelector('.card')===styled&&getComputedStyle(styled).color===authorColor});
-  const prose='“这豆腐得多煮一会儿，入味了才好吃。”李鱼儿在一旁指点江山。';
-  root.render(<div style={{width:600}} id="reader-width"><WorldDocumentRenderer title="long-opening" content={Array(60).fill(prose.repeat(3)).join('\n\n')}/></div>);
+  check('removing reader style restores author inline color',getComputedStyle(note).color === 'rgb(0, 128, 0)');
+  root.render(<div id="measure" style={{width:600,display:'flow-root'}}><WorldDocumentRenderer content={Array(60).fill('长文会随可用宽度换行。'.repeat(6)).join('\n\n')}/></div>);
   await wait();
-  const reader=document.querySelector<HTMLIFrameElement>('iframe[title="long-opening"]')!;
-  const article=reader.contentDocument!;
-  const fits=()=>article.documentElement.scrollHeight===article.documentElement.clientHeight &&
-    article.querySelector('main')!.getBoundingClientRect().bottom<=reader.clientHeight;
-  const wide=reader.clientHeight;
-  let collapsed=false;
-  const changes=new MutationObserver(records=>{
-    if(records.some(record=>/(?:^|;)\s*height:\s*0px/.test(record.oldValue??'')))collapsed=true;
-  });
-  changes.observe(reader,{attributes:true,attributeFilter:['style'],attributeOldValue:true});
-  reader.parentElement!.style.width='300px';await wait();
-  checks.push({name:'opening reflows to narrow width with no internal vertical scroll',pass:reader.clientHeight>wide&&fits()});
-  const narrow=reader.clientHeight;
-  setReadingStyle('.sr-markdown {margin-block:11.5px;line-height:3}');await wait();
-  checks.push({name:'reader includes style margins and larger line height',pass:reader.clientHeight>narrow&&fits()});
+  const reader = document.querySelector<HTMLElement>('#measure')!;
+  const wide = reader.getBoundingClientRect().height;
+  reader.style.width = '300px';
+  const narrow = reader.getBoundingClientRect().height;
+  check('long content grows with narrower width',narrow > wide && wide > 0);
+  setReadingStyle('.sr-markdown {margin-block:11.5px;line-height:3}');
+  check('reader margins and line height contribute to natural height',reader.getBoundingClientRect().height > narrow);
   setReadingStyle('');
-  reader.parentElement!.style.width='600px';await wait();
-  checks.push({name:'iframe shrinks to the original content height without collapsing or remounting',pass:reader.contentDocument===article&&reader.clientHeight===wide&&!collapsed&&fits()});
-  changes.disconnect();
-  root.unmount();document.querySelector('#results')!.textContent=JSON.stringify(checks,null,2);document.title=checks.every(c=>c.pass)?'PASS':'FAIL';
+  reader.style.width = '600px';
+  check('text shrinks without replacing the root',reader.getBoundingClientRect().height === wide);
+  root.unmount();
+  const standalone = document.getElementById('results');
+  (standalone ?? document.getElementById('result'))!.textContent = JSON.stringify(checks);
+  document.title = checks.every(c=>c.pass) ? (standalone ? 'PASS' : 'passed') : 'FAIL';
 }
-void run();
+void run().catch(error => {
+  (document.getElementById('results') ?? document.getElementById('result'))!.textContent = String(error);
+  document.title = 'FAIL';
+});

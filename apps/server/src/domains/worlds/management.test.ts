@@ -100,11 +100,11 @@ describe('world management functions',()=>{
   expect(services.worlds.listPage().items).toEqual([]);
  });
  it('returns component-specific file errors without an inline fallback or absolute paths',async()=>{
-  const world=services.worlds.create({...content(),components:[{id:'inline',component:'export default ()=>null'},{id:'file',path:'sr-asset://components/file.tsx'},{id:'missing',path:'sr-asset://components/missing.tsx',component:'must not fall back'}]});
+  const world=services.worlds.create({...content(),components:[{id:'file',path:'sr-asset://components/file.tsx'},{id:'missing',path:'sr-asset://components/missing.tsx'}]});
   const directory=join(services.worlds.paths(world.id).package,'components');await mkdir(directory,{recursive:true});
   await writeFile(join(directory,'file.tsx'),'export default ()=>"file"');
   const result=await services.worlds.getComponents(world.id);
-  expect(result.items.map(item=>item.id)).toEqual(['inline','file']);expect(result.errors.missing).toBeTruthy();
+  expect(result.items.map(item=>item.id)).toEqual(['file']);expect(result.errors.missing).toBeTruthy();
   expect(JSON.stringify(result.errors)).not.toContain(root);
  });
 });

@@ -24,7 +24,6 @@ createRoot(document.getElementById('root')!).render(
   </React.StrictMode>
 );
 
-import './features/sessions/composer/roleplay-composer.css';
 import './styles/business.css';
 
 import './styles/components.css';

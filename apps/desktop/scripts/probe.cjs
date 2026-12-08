@@ -31,7 +31,7 @@ if (!process.versions.electron) {
       for (const group of ['worlds', 'presets']) {
         for (const { file } of manifest[group]) await readFile(join(resources, group, file));
       }
-      for (const file of ['dist/index.html', 'dist-preview/frame.html', 'dist-preview/world-component.html']) {
+      for (const file of ['dist/index.html', 'dist-preview/frame.html']) {
         await readFile(join(content, file));
       }
       console.log('Electron utility process verified', { arch: process.arch, node: process.versions.node, models: count });

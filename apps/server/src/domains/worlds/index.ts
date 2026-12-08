@@ -4,3 +4,4 @@ export { createImportWorld, createInstallInitialWorld } from './operations/impor
 export { createManualWorldImport } from './operations/manual-world-import.js';
 export { WorldService, inspectWorldSource, narrativeResourceVariables, prepareWorldSourcePackage, worldImportLimits } from './service.js';
 export type { PreparedWorldImport, ReleaseIndexSnapshot, World, WorldCard, WorldImportInput, WorldPublication, WorldReader, WorldSourceInspection } from './service.js';
+export { projectStage } from './projection.js';

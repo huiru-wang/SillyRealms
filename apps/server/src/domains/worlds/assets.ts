@@ -57,7 +57,6 @@ function resourceReferences(card:WorldCard):ResourceReference[] {
 }
 
 async function readComponent(component:Components[number], resolve:FileResolver):Promise<string> {
-  if(component.path===undefined)return component.component!;
   const relative=parseSRAssetUri(component.path,'components');
   const file=await resolve(relative);
   if(file.stat.size>COMPONENT_LIMIT)throw new Error('组件源码超过 1 MiB');

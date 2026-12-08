@@ -1,6 +1,6 @@
 # Windows 与 macOS 桌面客户端
 
-桌面版使用 SQLite v29。首次打开结构匹配的 v25 至 v28 工作区时会升级，保留会话、消息和状态快照。
+工作区使用 SQLite v34。首次运行请选择空目录；新版可重开自身工作区。
 
 桌面版随安装包交付 SR 的 Web 主站、隔离舞台、Node 服务端、Pi 模型目录和清单中的内置世界。玩家安装后打开 SillyRealms，在模型页面配置自己的供应商和密钥，再进入世界创建会话。世界 ZIP 使用世界库的导入和导出按钮。
 
@@ -53,3 +53,5 @@ Web 管理页和舞台继续通过同一套 HTTP/SSE、SDK 与 React 源码迭�
 ## 舞台语音输入
 
 macOS 通过系统 Speech 和 AVFoundation 识别，首次使用需要麦克风与语音识别许可。Windows 使用 .NET Framework 的 System.Speech 和已安装的相应语言识别器。桌面构建分别使用 Xcode 命令行工具或 .NET Framework 4.8 targeting pack 编译随包的识别程序。主进程把每次听写绑定到当前管理主文档，舞台和作者预览继续沿用原有媒体权限限制。
+
+管理主文档可携带运行凭据访问 SR API。子框架导航仅接受隔离来源的 /frame.html。静态文档外链先由管理页展示，HTTP(S) 目标仍由 Electron 的系统浏览器确认流程处理。

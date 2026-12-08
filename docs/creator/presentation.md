@@ -8,13 +8,13 @@
 
 | 位置 | 注册方式 | 可以做什么 |
 | --- | --- | --- |
-| 世界详情介绍 | `data.presentation` 的组件分支 | 展示作品介绍、包内素材，按需只读 global |
-| 角色介绍 | `characters[].presentation` 的组件分支 | 展示玩家可读的角色资料，按需只读 global |
-| 开局预览 | `openings[].presentation` 的组件分支 | 展示这一开局的气氛和玩法说明，按需只读 global |
+| 世界详情介绍 | `data.presentation` 的组件分支 | 展示作品介绍、包内素材，按需读写 global |
+| 角色介绍 | `characters[].presentation` 的组件分支 | 展示玩家可读的角色资料，按需读写 global |
+| 开局预览 | `openings[].presentation` 的组件分支 | 展示这一开局的气氛和玩法说明，按需读写 global |
 | 会话舞台 Stage | `data.ui.stage_component` | 读取会话/历史/状态，组合官方正文，自定义交互 |
 | 消息中的局部组件 | `message_render.rules` 匹配文本 | 把标记显示为图片、卡片或行内提示 |
 
-仅登记到 `components` 不会让组件自动出现；必须有上述挂载引用。详情预览没有会话身份，不能在那里读取玩家银币、写状态、发送消息或创建会话。
+仅登记到 `components` 不会让组件自动出现；必须有上述挂载引用。详情预览绑定当前世界，可持久化更新 global；会话与轮次操作需要已绑定的会话。
 
 世界、角色、开局的 presentation 都支持简单文字和组件两种形式：
 

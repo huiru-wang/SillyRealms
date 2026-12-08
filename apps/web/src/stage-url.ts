@@ -12,10 +12,3 @@ export function stageURL(config:unknown,host:string,nonce:string):URL {
   url.searchParams.set('hostOrigin',parent.origin);url.hash=nonce;
   return url;
 }
-
-/** Same isolated asset origin, separate readonly runtime and Host bridge. */
-export function worldComponentURL(config:unknown,host:string,nonce:string):URL {
-  const url=stageURL(config,host,nonce);
-  url.pathname='/world-component.html';
-  return url;
-}

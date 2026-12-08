@@ -11,7 +11,7 @@ export async function deploymentOptions(env = process.env) {
     webOrigin: env.SERVER_WEB_ORIGIN,
     stageOrigin: env.SERVER_STAGE_ORIGIN,
     debug: env.SERVER_DEBUG === 'true',
-    credentialStore: await createEncryptedCredentialStore({
+    openCredentialStore: () => createEncryptedCredentialStore({
       directory: join(dataRoot, 'credentials'),
       keyFile: env.SERVER_CREDENTIAL_KEY_FILE,
     }),

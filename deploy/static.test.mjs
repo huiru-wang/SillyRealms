@@ -20,7 +20,6 @@ async function fixture(t) {
   await writeFile(join(web, 'index.html'), '<html>web-v1</html>');
   await writeFile(join(web, 'assets/app.js'), 'web app');
   await writeFile(join(stage, 'frame.html'), '<html>stage</html>');
-  await writeFile(join(stage, 'world-component.html'), '<html>preview</html>');
   await writeFile(join(stage, 'assets/frame.js'), 'stage app');
   await writeFile(join(dataRoot, 'do-not-touch.txt'), 'existing user data');
   return {
@@ -43,6 +42,13 @@ test('identical static builds reuse one release while preserving source data and
   assert.equal((await stat(first)).mode & 0o777, 0o755);
   assert.equal((await stat(join(first, 'web/index.html'))).mode & 0o777, 0o644);
   await assert.rejects(lstat(join(first, 'data')), { code: 'ENOENT' });
+});
+
+test('rejects a build containing the retired renderer entry', async t => {
+  const {projectDir, staticRoot, stage} = await fixture(t);
+  await writeFile(join(stage, 'world-component.html'), '<html></html>');
+  await assert.rejects(publishStatic(projectDir, staticRoot), /未声明的 HTML 入口/);
+  assert.deepEqual(await readdir(join(staticRoot, 'releases')), []);
 });
 
 test('changed build gets a distinct release and current can be switched and restored', async t => {

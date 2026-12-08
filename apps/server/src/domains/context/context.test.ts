@@ -11,7 +11,7 @@ import { createServices, type Services } from '../../app/services.js';
 import { narrativePreset } from '../../testing/fixtures.js';
 import { restoreContextHistory, projectContextMessages, historyBoundaries } from './stages/history/index.js';
 import { sourceHash } from './stages/compact/saved-summary.js';
-import { summaryNarrative } from './stages/compact/summary-request.js';
+import { summaryRequest } from './stages/compact/summary-request.js';
 import { compactHistory as compactCandidateHistory, type Summarize } from './stages/compact/index.js';
 import { renderContext } from './stages/render/index.js';
 import { captureContextSources, type ContextSnapshot } from './stages/capture/index.js';
@@ -27,7 +27,7 @@ beforeEach(() => {
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'ref' });
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
-    id: 'world', specVersion: '0.5', publication: worldPublication(), name: 'World',
+    id: 'world', specVersion: '0.7', publication: worldPublication(), name: 'World',
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, prompt: 'Traveler prompt' }],
     openings: [{ id: 'start', name: 'Start', content: 'Opening stays unused' }], state: { day: 2 },
   });
@@ -570,9 +570,10 @@ describe('context selection policies', () => {
     expect(compiled.messages.map(message => message.content)).toEqual(['Old story', 'Current input']);
   });
 
-  it('excludes user instruction ranges from summary source but preserves visible story text', () => {
-    expect(summaryNarrative('Story\n<sr_instruction>\nhidden instruction\n</sr_instruction>\nContinued', 'user')).not.toContain('hidden instruction');
-    expect(summaryNarrative('Story\n<sr_instruction>\nhidden instruction\n</sr_instruction>\nContinued', 'user')).toContain('Continued');
+  it('passes the complete message text to rolling summaries', () => {
+    const text = 'Story\n<sr_instruction>\n船长\n</sr_instruction>\nContinued\n';
+    const request = summaryRequest(model, 'Summarize', '', [{ id: 'past', role: 'user', text, timestamp: 0 }]);
+    expect(JSON.parse(request.messages[1]!.content).messages).toEqual([{ role: 'user', content: text }]);
   });
 });
 

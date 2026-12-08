@@ -8,31 +8,21 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { statePathParts } from '../state-validation.ts';
 import { resolveSRAssetUrl } from '../asset-url.ts';
 import type { ReadStatus, SessionView, Target, Value, WorldView } from '../stage-contract.ts';
 import type { SessionRuntime } from './runtime.ts';
 
 export const RuntimeContext = createContext<SessionRuntime | null>(null);
 export const WorldContext = createContext<WorldView | null>(null);
-export type WorldInfo = Pick<WorldView, 'id' | 'name' | 'characters' | 'stateRoots' | 'resources'>;
+export const StateContext = createContext<SessionRuntime['state'] | null>(null);
+export type WorldInfo = Omit<WorldView, 'assetUrl'>;
 export function worldView(
   info: WorldInfo,
   worldBase: string | null,
-  stageBase: string | null,
-  queryGlobal: WorldView['queryGlobal']
+  stageBase: string | null
 ): WorldView {
   return {
     ...info,
-    async queryGlobal(paths, options) {
-      if (
-        !Array.isArray(paths) ||
-        paths.length > 100 ||
-        paths.some((path) => typeof path !== 'string' || path.length > 2048 || !statePathParts(path))
-      )
-        throw Error('INVALID_STATE_PATH');
-      return queryGlobal(paths, options);
-    },
     assetUrl: (ref, source) => resolveSRAssetUrl(ref, source === 'stage' ? stageBase : worldBase),
   };
 }
@@ -55,19 +45,25 @@ export function useSRSession(): SessionView {
     [r, status, latestRunId]
   );
 }
+export const CapabilitiesContext = createContext<ReturnType<typeof import('./capabilities').createCapabilities> | null>(null);
 export function useSRCapabilities() {
-  return useRuntime().capabilities;
+  const capabilities = useContext(CapabilitiesContext);
+  if (!capabilities) throw Error('CAPABILITIES_UNAVAILABLE');
+  return capabilities;
 }
 export function useSRStateAPI() {
-  return useRuntime().state;
+  const runtime = useContext(RuntimeContext);
+  const standalone = useContext(StateContext);
+  const state = runtime?.state ?? standalone;
+  if (!state) throw Error('WORLD_UNAVAILABLE');
+  return state;
 }
 const noWatch = () => () => {};
 export function useSRState(path: string, target: Target = { scope: 'run' }) {
   const runtime = useContext(RuntimeContext),
-    world = useSRWorld();
+    state = useSRStateAPI();
   const { scope } = target,
     runId = target.scope === 'run' ? target.runId : undefined;
-  if (!runtime && scope !== 'global') throw Error('STATE_SCOPE_NOT_ALLOWED');
   const identity = useSyncExternalStore(runtime?.watch ?? noWatch, () =>
     runtime
       ? JSON.stringify([
@@ -90,14 +86,12 @@ export function useSRState(path: string, target: Target = { scope: 'run' }) {
     pending.current = read;
     setView((v) => ({ ...v, loading: true, error: null }));
     try {
-      const rows = runtime
-        ? await runtime.state.query(owner, [path], read)
-        : await world.queryGlobal([path], read);
+      const rows = await state.query(owner, [path], read);
       if (!read.signal.aborted) setView({ value: rows[0]?.value, error: null, loading: false });
     } catch (reason) {
       if (!read.signal.aborted) setView({ value: undefined, error: reason as Error, loading: false });
     }
-  }, [runtime, world, owner, path]);
+  }, [state, owner, path]);
   useEffect(() => {
     const off = runtime?.events.subscribe(['state.changed'], (e) => {
       if (
@@ -120,6 +114,10 @@ export function useSRState(path: string, target: Target = { scope: 'run' }) {
   return {
     ...view,
     refresh,
-    ...(runtime ? { set: async (value: Value) => (await runtime.state.update(owner, [{ path, value }]))[0] } : {}),
+    set: async (value:Value) => {
+      const [result] = await state.update(owner,[{path,value}]);
+      if (!runtime && result?.success) await refresh();
+      return result;
+    },
   };
 }

@@ -38,9 +38,10 @@ export class ModelRepository {
     return new Map(rows.map(row => [String(row.id), String(row.name)]));
   }
 
-  list({ limit, offset }: { limit: number; offset: number }): StoredModelConfig[] {
-    return this.db.prepare('SELECT * FROM api_model_configs ORDER BY name,id LIMIT ? OFFSET ?')
-      .all(limit, offset).map(decode);
+  list({ limit, offset, task }: { limit: number; offset: number; task?: ModelTaskTag }): StoredModelConfig[] {
+    const filter = task ? 'WHERE EXISTS (SELECT 1 FROM json_each(task_tags_json) WHERE value=?)' : '';
+    return this.db.prepare(`SELECT * FROM api_model_configs ${filter} ORDER BY name,id LIMIT ? OFFSET ?`)
+      .all(...(task ? [task] : []), limit, offset).map(decode);
   }
 
   create(id: string, value: ModelValue): void {

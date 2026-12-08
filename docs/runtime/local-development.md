@@ -23,7 +23,7 @@ pnpm dev
 | --- | --- | --- |
 | Web 主站 | 5176 | 管理页面和会话宿主，将 `/api` 转发到 Server |
 | Server API | 3001 | 处理业务请求、SSE 和持久化 |
-| 隔离舞台 | 5177 | 提供会话的 `frame.html` 和世界详情的 `world-component.html`。作者组件在单独的浏览器来源运行 |
+| 隔离舞台 | 5177 | 提供组件、文档和会话舞台共用的 `frame.html`。作者组件在单独的浏览器来源运行 |
 
 ## 运行与调试
 
@@ -71,7 +71,7 @@ Server 在监听前读取仓库的 [初始化资源清单](../../data/initial/ma
 ## 配置与检查
 
 - 默认数据根目录是仓库的 `data/`。SQLite 位于 `data/database.sqlite`，导入的世界卡原件与解包资源位于 `data/worlds/<worldId>/`。从插件页导入第三方 ZIP，安装到同级的 `plugins/<publisher>/<name>/`。备份时应一并保存数据库、世界卡和本地插件目录。
-- 新工作区初始化 SQLite v29、世界卡 0.5 和预设 v5。精确匹配的 v25 至 v28 数据库在启动时事务升级至 v29。
+- 新工作区使用 SQLite v34、世界卡 0.7 和预设 v5。通过 SERVER_DATA_ROOT 选择空目录，新版启动会拒绝旧库。
 - 可通过 `SERVER_DATA_ROOT` 指定自定义绝对路径。已有部署若继续使用原目录，可将此变量指向该目录。迁移到新目录前先停止后端并整体移动数据；模型密钥按目录关联到 macOS Keychain，已有模型配置需在新目录下重新保存密钥。
 - `SERVER_PORT` 设置 API 监听端口，Web 的默认代理随之调整。显式设置 `SR_WEB_SERVER_URL` 可覆盖代理目标。
 - 外部部署时主站和舞台各用一个来源。前端来源变量在构建时生效，服务端在启动时读取配置。来源配对与 CSP 配置见 [Web 部署说明](web-management.md#作者内容预览与部署)。

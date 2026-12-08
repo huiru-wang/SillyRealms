@@ -12,32 +12,7 @@ import { sessionGroupPosition } from './service.js';
 import type { World, WorldCard, WorldService } from '../worlds/index.js';
 import type { CreateSession, CreateSessionInput } from './operations/create.js';
 
-export type SessionSummary = Pick<Session, 'id' | 'worldId' | 'runtimeConfig' | 'title' | 'updatedAt'>
-  & { worldName: string; cover: string | null };
-export type SessionView = SessionSummary & Pick<Session, 'userCharacterId' | 'tipEntryId' | 'createdAt'>;
-
-function projectSessions(items: readonly Session[], worlds: Pick<WorldService, 'require'>): SessionSummary[] {
-  const cache = new Map<string, Pick<SessionSummary, 'worldName' | 'cover'>>();
-  return items.map(item => {
-    let world = cache.get(item.worldId);
-    if (!world) {
-      const current = worlds.require(item.worldId);
-      world = { worldName: current.name, cover: current.cover };
-      cache.set(item.worldId, world);
-    }
-    return {
-      id: item.id, worldId: item.worldId, runtimeConfig: item.runtimeConfig,
-      title: item.title, updatedAt: item.updatedAt, ...world,
-    };
-  });
-}
-
-function projectSession(item: Session, worlds: Pick<WorldService, 'require'>): SessionView {
-  return {
-    ...projectSessions([item], worlds)[0]!,
-    userCharacterId: item.userCharacterId, tipEntryId: item.tipEntryId, createdAt: item.createdAt,
-  };
-}
+import { projectSession, projectSessions } from './projection.js';
 
 function projectContextActivation(ids: ContextActivation, world: World) {
   // The worlds domain stores these validated author records using their portable keys.
@@ -158,13 +133,14 @@ export function createSessionRoutes({ events, sessions, worlds, createSession, a
     const input = await readJson<CreateSessionInput>(c);
     assertAccepting(shutdownSignal);
     const result = createSession(input);
-    return success(c, { item: projectSession(result.item, worlds), opening: result.opening }, 201);
+    return success(c, { item: projectSession(result.item, worlds.require(result.item.worldId)), opening: result.opening }, 201);
   });
 
   routes.get('/:id', async c => {
     const id = c.req.param('id');
     await access(id, c.req.raw);
-    return success(c, { item: projectSession(sessions.require(id), worlds) });
+    const item = sessions.require(id);
+    return success(c, { item: projectSession(item, worlds.require(item.worldId)) });
   });
 
   routes.patch('/:id', async c => {
@@ -172,8 +148,9 @@ export function createSessionRoutes({ events, sessions, worlds, createSession, a
     await access(id, c.req.raw);
     const patch = await readJson<UpdateSessionInput>(c);
     assertAccepting(shutdownSignal);
-    const item = projectSession(sessions.update(id, patch), worlds);
-    if (patch.title !== undefined || patch.runtimeConfig?.narrativePresetId !== undefined || patch.runtimeConfig?.tts !== undefined) {
+    const updated = sessions.update(id, patch);
+    const item = projectSession(updated, worlds.require(updated.worldId));
+    if (patch.title !== undefined || patch.runtimeConfig?.narrativePresetId !== undefined) {
       events.publish(id, { event: 'session.configuration.updated', data: { sessionId: id } });
     }
     return success(c, { item });

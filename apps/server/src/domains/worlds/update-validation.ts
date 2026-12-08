@@ -21,7 +21,7 @@ export function assertWorldReplacementCompatible(
   const fail = (detail: string): never => { throw new AppError('WORLD_UPDATE_INCOMPATIBLE', detail); };
   const identityMatches = match === 'name' ? current.name.trim() === next.name.trim()
     : current.id === next.id;
-  if (!['0.5','0.6'].includes(next.specVersion) ||
+  if (next.specVersion !== '0.7' ||
     !identityMatches) fail('data.id 或卡片协议不匹配');
   const selectableCharacterIds = new Set(validateCharacters(next.characters).filter(character => character.user_selectable === true).map(character => character.id));
   for (const id of userCharacterIds) if (!selectableCharacterIds.has(id)) fail('会话玩家角色不可用：' + id);

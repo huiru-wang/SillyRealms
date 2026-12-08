@@ -20,7 +20,7 @@ function put(id: string, name: string, manifestId = id, locales?: Record<string,
   const directory = join(root, 'plugins', id);
   mkdirSync(directory, {recursive: true});
   writeFileSync(join(directory, 'manifest.json'), JSON.stringify({
-    specVersion: 1, id: manifestId, name, version: '1.0.0', locales,
+    specVersion: 3, id: manifestId, name, version: '1.0.0', locales,
     main: 'main.js',
   }));
   writeFileSync(join(directory, 'main.js'), 'export default {}');
@@ -75,7 +75,7 @@ it('seeds a plugin once, upgrades newer ZIPs atomically, and skips equal and old
   const catalog = testPluginDistribution();
   function release(version: string, zipVersion = version, zipId = thirdParty) {
     const readBytes = vi.fn(() => zipPluginFiles({
-      'manifest.json':JSON.stringify({id:zipId, version:zipVersion, name:'Weather', specVersion:1, main:'main.js'}),
+      'manifest.json':JSON.stringify({id:zipId, version:zipVersion, name:'Weather', specVersion:3, main:'main.js'}),
       'main.js':"export default {'plugin:installed':{async handle(api){await api.kv.set('units','metric')}}}",
     }));
     const plugins = createServices(db, root, undefined, {...catalog, plugins:[
@@ -131,7 +131,7 @@ it('finishes installation only after its scoped KV is ready, then preserves edit
   const dir = join(root, 'plugins', thirdParty);
   mkdirSync(join(dir, 'config'), {recursive: true});
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify({
-    specVersion: 1, id: thirdParty, name: 'Weather', version: '1.0.0', main: 'main.js',
+    specVersion: 3, id: thirdParty, name: 'Weather', version: '1.0.0', main: 'main.js',
   }));
   writeFileSync(join(dir, 'config/defaults.json'), '{"units":"metric"}');
   const source = `import defaults from './config/defaults.json';

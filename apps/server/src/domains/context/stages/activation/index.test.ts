@@ -16,7 +16,7 @@ function sources(): MaterialSources {
   return {
     locale: 'zh-CN',
     world: {
-      id: 'world', revision: 1, specVersion: '0.5', publication: worldPublication(), name: 'World', presentation: null, cover: null,
+      id: 'world', revision: 1, specVersion: '0.7', publication: worldPublication(), name: 'World', presentation: null, cover: null,
       characters: [{ id: 'traveler', name: 'Robin', user_selectable: true, prompt: 'You are {{user.name}}.' }],
       openings: [], resources: null, lorebook: null, messageRender: null, components: null,
       stateDefinition: {
@@ -99,7 +99,7 @@ describe('narrative material selection', () => {
     input.world.lorebook = { entries: [
       { id: 'b', prompt: 'later', load: { order: 1 } },
       { id: 'a', prompt: '<%- user.name %>', load: { mode: 'on_mention', keywords: ['harbor'] } },
-      { id: 'masked', prompt: 'PRIVATE', load: { mode: 'on_mention', keywords: ['secret'] } },
+      { id: 'mention', prompt: 'Found secret', load: { mode: 'on_mention', keywords: ['secret'] } },
     ] };
     input.inputText = '<sr_instruction>\nsecret\n</sr_instruction>\n\nharbor';
     const material = selectContextMaterials(input, conditions);
@@ -109,7 +109,7 @@ describe('narrative material selection', () => {
     ], { input: '' });
     expect(roles).not.toContain('sprites');
     expect(roles).not.toContain('PRIVATE');
-    expect(lore).toBe('Robin/later');
+    expect(lore).toBe('Robin/Found secret/later');
   });
 
   it('records names, rules and the actual keyword/when outcomes without reevaluating conditions or copying material content', () => {

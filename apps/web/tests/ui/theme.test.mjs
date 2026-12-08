@@ -48,12 +48,12 @@ test('failed themes and incomplete appearance messages cannot partially update D
  }finally{globalThis.document=previous;}
 });
 
-test('file themes resolve and persisted legacy and custom choices restore',()=>{
+test('file themes resolve and current stored and custom choices restore',()=>{
  const writes=new Map(),dataset={};
  const root={dataset,style:{setProperty:(k,v)=>writes.set(k,v)},dispatchEvent(){}};
  const previous=globalThis.document,storage=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
  const values=new Map();
- const definitionKey='sr-studio-theme-definition';
+ const definitionKey='sr.v34.theme';
  globalThis.document={documentElement:root};
  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)}});
  try{
@@ -68,26 +68,10 @@ test('file themes resolve and persisted legacy and custom choices restore',()=>{
    assert.equal(writes.get('--reading-bg'),scheme.colors.canvas);
    assert.equal(writes.get('--action-primary-bg'),scheme.colors.accent);
   }
-  for(const [id,name,expected] of [
-   ['graphite','石墨灰','neutral-gray'],['slate','夜岩蓝','neutral-gray'],['umber','烟褐','neutral-gray'],
-   ['parchment','砂纸','warm-white'],['mist','雾银','warm-white'],['porcelain','瓷白','warm-white'],
-   ['deep-sea','深海','neutral-gray'],['pine','松针','neutral-gray'],['linen','亚麻','warm-white'],
-   ['glacier','冰川','warm-white'],['mauve','藕灰','warm-white'],
-  ]){
-   const mode=expected==='neutral-gray'?'dark':'light';
-   const scheme=schemes.find(item=>item.id===expected)??builtinTheme(mode);
-   values.set('sr-studio-theme',mode);
-   values.set(definitionKey,JSON.stringify({version:1,id,name,baseMode:scheme.baseMode,colors:{}}));
-   initializeTheme();
-   assert.equal(dataset.themeId,scheme.id);
-   assert.equal(writes.get('--canvas'),scheme.colors.canvas);
-   values.set(definitionKey,JSON.stringify(id));
-   initializeTheme();assert.equal(dataset.themeId,scheme.id);
-  }
-  values.set(definitionKey,JSON.stringify({version:1,id:'light',name:'浅色',baseMode:'light'}));
-  initializeTheme();assert.equal(dataset.themeId,'warm-white');
-  values.set(definitionKey,JSON.stringify('removed')); values.set('sr-studio-theme','light');
-  initializeTheme();assert.equal(dataset.themeId,'warm-white');
+  values.delete(definitionKey);
+  values.set('sr-studio-theme-definition',JSON.stringify('warm-white'));
+  values.set('sr-studio-theme','light');
+  initializeTheme();assert.equal(dataset.themeId,'neutral-gray');
   setTheme({version:1,id:'mine',name:'My light',baseMode:'light',colors:{canvas:'#fafafa'}});
   initializeTheme();assert.equal(dataset.themeId,'mine');assert.equal(writes.get('--canvas'),'#fafafa');
  }finally{globalThis.document=previous;if(storage)Object.defineProperty(globalThis,'localStorage',storage);else delete globalThis.localStorage;}
@@ -143,12 +127,12 @@ test('independent light and dark themes restore by ID and scope and clear their 
    t.after(()=>previous?Object.defineProperty(globalThis,key,previous):delete globalThis[key]);
  }
  for(const {definition} of [dark,light]){
-   values.set('sr-studio-theme-definition',JSON.stringify('cream-wild-pixel'));
+   values.set('sr.v34.theme',JSON.stringify(definition.id));
    values.set('sr-studio-theme',definition.baseMode);
    catalog.initializeTheme();
    assert.equal(host.doc.documentElement.dataset.themeId,definition.id);
    catalog.setTheme(definition);
-   assert.equal(values.get('sr-studio-theme-definition'),JSON.stringify(definition.id));
+   assert.equal(values.get('sr.v34.theme'),JSON.stringify(definition.id));
    values.set('sr-studio-theme',definition.baseMode==='light'?'dark':'light');
    catalog.initializeTheme();
    assert.equal(host.doc.documentElement.dataset.theme,definition.baseMode);
@@ -172,7 +156,7 @@ test('independent light and dark themes restore by ID and scope and clear their 
  }
  catalog.forgetTheme(light.definition.id);
  assert.equal(host.doc.documentElement.dataset.themeId,'warm-white');
- assert.equal(values.get('sr-studio-theme-definition'),JSON.stringify('warm-white'));
+ assert.equal(values.get('sr.v34.theme'),JSON.stringify('warm-white'));
  assert.equal(catalog.getThemeOptions().length,3);
  assert.ok(catalog.getThemeOptions().includes(dark));
  catalog.initializeTheme();

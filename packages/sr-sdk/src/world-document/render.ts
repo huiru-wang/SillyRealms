@@ -64,7 +64,7 @@ function markCode(root: ParentNode) {
   }
 }
 
-export function renderWorldDocument(source:string,options:{profile:Profile;slots?:ReadonlySet<string>;assetBaseUrl?:string|null}):{html:string;head:string;css:string;full:boolean;removedStyles:boolean;assetErrors:string[]} {
+export function renderWorldDocument(source:string,options:{profile:Profile;slots?:ReadonlySet<string>;assetBaseUrl?:string|null}):{html:string;css:string;full:boolean;removedStyles:boolean;assetErrors:string[]} {
   const full=/^\s*(?:<!doctype\s+html\b|<html(?:\s|>))/i.test(source);
   const parsed=full?source:String(markdown.parse(source,{async:false,breaks:true}));
   if (options.profile === 'releaseNotes') {
@@ -82,7 +82,7 @@ export function renderWorldDocument(source:string,options:{profile:Profile;slots
     markCode(fragment);
     markQuoteParts(fragment);
     container.append(fragment);
-    return {html:container.innerHTML, head:'', css:'', full:false, removedStyles:false, assetErrors:[]};
+    return {html:container.innerHTML, css:'', full:false, removedStyles:false, assetErrors:[]};
   }
   // Keep style only long enough to parse it with CSSOM. Author metadata and executable content never survive.
   const purified=DOMPurify.sanitize(parsed,{WHOLE_DOCUMENT:full,ADD_TAGS:options.profile==='document'?['style']:[],FORBID_TAGS:options.profile==='document'?forbidden:[...forbidden,'style'],FORBID_ATTR:['srcdoc','srcset'],ALLOWED_URI_REGEXP:allowedURI});
@@ -168,9 +168,7 @@ export function renderWorldDocument(source:string,options:{profile:Profile;slots
   }
   doc.querySelectorAll('style').forEach(el=>el.remove());
   const css = (authorCSS ? '@layer sr-prose-author{'+authorCSS+'}' : '') + inlineCSS;
-  // Only the static iframe embeds CSS as HTML. React attaches the same CSS as text.
-  const head = css ? '<style>'+css.replaceAll('<','\\3c ')+'</style>' : '';
-  return {html:doc.body.innerHTML,head,css,full,removedStyles,assetErrors};
+  return {html:doc.body.innerHTML,css,full,removedStyles,assetErrors};
 }
 
 

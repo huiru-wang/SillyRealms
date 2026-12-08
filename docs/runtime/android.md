@@ -1,6 +1,6 @@
 # Android 独立客户端
 
-新安装使用 SQLite v29，已有的 v25 至 v28 工作区在启动时升级。
+应用只打开 SQLite v34 工作区。首次使用需要空数据目录。
 
 Android APK 自带 SR Server、Pi、独立舞台和初始世界。安装后可以配置自己的模型服务。手机访问供应商时需要网络。SQLite 与世界存储在应用私有 files/sr/data，和电脑工作区独立。覆盖安装保留用户数据，清除应用数据或卸载会删除工作区。密钥按引用由 Android Keystore 加密保存。
 
@@ -71,3 +71,5 @@ cd apps/android
 ## 舞台语音输入
 
 首次听写由 Activity 请求录音权限，通过系统 SpeechRecognizer 获取临时和最终文字。设备须安装支持所选语言的识别服务。切入后台、替换 WebView 或离开会话时释放识别器。SRSpeech 只处理当前可信管理主文档的请求。
+
+WebView 子框架导航只接受组件来源的 /frame.html。静态正文外链在管理页显示目标，点击后由当前管理主文档请求 Android 打开 HTTP(S) 或 mailto 地址。普通 iframe 无原生外链或认证桥。

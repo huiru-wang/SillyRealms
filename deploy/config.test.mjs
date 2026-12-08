@@ -157,13 +157,12 @@ test('Nginx keeps Web, API streaming and isolated Stage routes separate', async 
   assert.match(stage, /location = \/api \{\s*return 404;/);
   assert.match(stage, /location \^~ \/api\/ \{\s*return 404;/);
   assert.match(stage, /location = \/ \{\s*return 404;/);
-  for (const entry of ['frame.html', 'world-component.html']) {
-    assert.ok(stage.includes('location = /' + entry + ' {'));
-  }
-  assert.equal((stage.match(/frame-ancestors http:\/\/203\.0\.113\.10/g) ?? []).length, 2);
+  assert.ok(stage.includes('location = /frame.html {'));
+  assert.ok(!stage.includes('location = /world-component.html {'));
+  assert.equal((stage.match(/frame-ancestors http:\/\/203\.0\.113\.10/g) ?? []).length, 1);
   assert.doesNotMatch(text, /X-Frame-Options|ssl_certificate|listen \d+ ssl/);
   assert.equal((text.match(/max-age=31536000, immutable/g) ?? []).length, 2);
-  assert.equal((text.match(/Cache-Control "no-cache" always/g) ?? []).length, 3);
+  assert.equal((text.match(/Cache-Control "no-cache" always/g) ?? []).length, 2);
 });
 
 test('TLS rendering and explicit IPv6 listen sockets match configured origins', async () => {

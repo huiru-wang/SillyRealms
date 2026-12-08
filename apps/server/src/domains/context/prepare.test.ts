@@ -39,7 +39,7 @@ beforeEach(() => {
   services.presets.create({ ...preset, id: 'preset' });
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'original-reference' });
   services.worlds.create({
-    id: 'world', name: 'World', specVersion: '0.5', publication: worldPublication(),
+    id: 'world', name: 'World', specVersion: '0.7', publication: worldPublication(),
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, prompt: 'Original persona' }],
     openings: [{ id: 'start', name: 'Start', content: 'Opening' }],
   });

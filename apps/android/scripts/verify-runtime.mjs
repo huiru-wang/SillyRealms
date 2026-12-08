@@ -36,6 +36,7 @@ try {
   assert.equal((await fetch(webOrigin + '/api/v1/runtime/config')).status, 403);
   assert.equal((await fetch(stageOrigin + '/api/v1/runtime/config')).status, 404);
   assert.equal((await fetch(stageOrigin + '/frame.html')).status, 200);
+  assert.equal((await fetch(stageOrigin + '/world-component.html')).status, 404);
   assert.equal((await api('runtime/config')).stage.origin, stageOrigin);
   const worlds = await api('worlds');
   assert.equal(worlds.items.length, manifest.worlds.length);

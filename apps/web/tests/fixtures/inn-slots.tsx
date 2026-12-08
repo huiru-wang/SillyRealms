@@ -6,9 +6,9 @@ import { SessionRuntime } from '../../../../packages/sr-sdk/src/stage/runtime';
 import { UIContext, UIState } from '../../../../packages/sr-sdk/src/stage/ui-state';
 import type { StageSlot } from '../../../../packages/sr-sdk/src/stage-ui';
 import { StageFrame } from '../../src/frame/StageFrame';
-import card from '../../../../data/initial/worlds/xiaofanguan/world.json';
-import InnHeader from '../../../../data/initial/worlds/xiaofanguan/components/InnHeader';
-import InnLedger from '../../../../data/initial/worlds/xiaofanguan/components/InnLedger';
+import card from 'inn-fixture/world.json';
+import InnHeader from 'inn-fixture/InnHeader';
+import InnLedger from 'inn-fixture/InnLedger';
 
 declare const EXPECT_SHEET: boolean;
 const state = new UIState();

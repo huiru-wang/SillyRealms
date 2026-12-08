@@ -62,6 +62,7 @@ deploy() (
   source "$work/settings"
 
   [[ ! -L $CONFIG_DIR ]] || die "配置目录不能是符号链接：$CONFIG_DIR"
+  node --experimental-strip-types --input-type=module -e 'import {assertWorkspace} from "./apps/server/src/infrastructure/database/workspace.ts"; import {join} from "node:path"; const root=process.argv[1]; assertWorkspace(join(root,"database.sqlite"),root)' "$SERVER_DATA_ROOT"
   mkdir -p -- "$CONFIG_DIR" "$SERVER_DATA_ROOT"
   chmod 0700 "$CONFIG_DIR"
   provision_key "$CONFIG_DIR/credential.key" "$SERVER_DATA_ROOT/credentials"
@@ -96,7 +97,7 @@ deploy() (
       const config = JSON.parse(require("fs").readFileSync(0));
       if (config.data?.stage?.origin !== process.argv[1]) process.exit(1);' "$STAGE_ORIGIN" &&
       probe "$WEB_ORIGIN" / --fail > /dev/null && probe "$STAGE_ORIGIN" /frame.html --fail > /dev/null &&
-      probe "$STAGE_ORIGIN" /world-component.html --fail > /dev/null; then break; fi
+      [[ $(probe "$STAGE_ORIGIN" /world-component.html -o /dev/null -w '%{http_code}') == 404 ]]; then break; fi
     [[ $attempt != 10 ]] || die '主站或舞台检查失败，请检查 Nginx 配置及服务日志'
     sleep 1
   done

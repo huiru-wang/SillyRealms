@@ -95,9 +95,6 @@ test(
         assert.equal(result.success, true, JSON.stringify(result));
         return result.data;
       }
-      const detail = await request('v1/worlds/'+worldId+'/stage');
-      assert.deepEqual(detail.item.stageExtensions.map(entry=>[entry.slot,entry.component]),
-        [['header','InnHeader'],['sidebar','InnLedger']]);
       const catalog = await request('v1/plugins/stage-components');
       assert.ok(Array.isArray(catalog.plugins));
       const { item, opening } = await request('v1/sessions', {
@@ -109,6 +106,9 @@ test(
           runtimeConfig: { narrativePresetId: 'test-preset', apiModelConfigId: 'test-model' },
         }),
       });
+      const detail = await request('v1/sessions/'+item.id+'/narrative/stage');
+      assert.deepEqual(detail.world.stageExtensions.map(entry=>[entry.slot,entry.component]),
+        [['header','InnHeader'],['sidebar','InnLedger']]);
       const { item: configured } = await request('v1/sessions/' + item.id, {
         method: 'PATCH',
         body: JSON.stringify({

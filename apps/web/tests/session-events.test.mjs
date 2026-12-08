@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readSessionEvents} from '../src/transport/session-events.ts';
+import {readSessionEvents, SessionChannel} from '../src/transport/session-events.ts';
 
 test('SSE preserves arbitrary names, nested fields, tools, multiline JSON and split UTF-8',async()=>{
   const data={future:{text:'雾港',tools:[{index:0,arguments:'{'}]}};
@@ -19,4 +19,31 @@ test('large final snapshots survive CR-only framing and independent stream chunk
     controller.close();
   }}), event => received.push(event));
   assert.deepEqual(received, [{event:'run.delta', data}]);
+});
+
+test('host and a late frame share calibration until a new Run event',async t=>{
+  const channel=new SessionChannel('calibrate');
+  let reads=0, stream;
+  t.mock.method(globalThis,'fetch',async path=>{
+    if(path.endsWith('/events')) return new Response(new ReadableStream({start(controller){stream=controller;}}),
+      {headers:{'content-type':'text/event-stream'}});
+    assert.ok(path.endsWith('/narrative/runs?limit=1'));
+    return Response.json({success:true,errorCode:null,errorMessage:'',data:{items:[],tipEntryId:String(++reads)}});
+  });
+  const ready=Promise.withResolvers();
+  channel.watch(()=>{if(channel.connected)ready.resolve()});
+  const closed=channel.open();
+  try {
+    await ready.promise;
+    const first=channel.calibrate();
+    assert.equal(first,channel.calibrate());
+    await first;
+    assert.equal(await channel.calibrate(),await first);
+    const received=Promise.withResolvers();
+    channel.subscribe(received.resolve);
+    stream.enqueue(new TextEncoder().encode('event: run.created\ndata: {}\n\n'));
+    await received.promise;
+    assert.equal((await channel.calibrate()).tipEntryId,'2');
+    assert.equal(reads,2);
+  } finally { channel.close();stream?.close();await closed; }
 });

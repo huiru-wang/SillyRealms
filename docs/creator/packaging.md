@@ -1,6 +1,6 @@
 # 打包与分享
 
-一份可分享的作品需要让接收者取得同样的内容、组件和素材。最小文字世界可以只交付 JSON；包含外置组件或包内资源的作品使用 ZIP。需要正式作者署名、发行版本和在线更新时，按[作者发行指南](world-publishing.md)使用 0.5 publication 与 `pnpm world:release`。
+一份可分享的作品需要让接收者取得同样的内容、组件和素材。最小文字世界可以只交付 JSON；包含外置组件或包内资源的作品使用 ZIP。需要正式作者署名、发行版本和在线更新时，按[作者发行指南](world-publishing.md)使用 0.7 publication 与 `pnpm world:release`。
 
 ## 包内布局
 
@@ -44,7 +44,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 `world:check` 检查目录时尝试构建依赖。执行 `world:pack` 或 `world:release` 会把已安装的依赖及其传递依赖编译到 ZIP 的 `assets/sr-stage-npm.cjs`。该路径由打包器生成。玩家使用 ZIP 即可，游玩时无需连接 npm。默认导入、具名导入、命名空间导入和副作用导入均可使用。遇到与 SR 插件引用同形的子路径，可用 `npm:包名/子路径` 明确选择 npm。
 
-依赖需能打成供浏览器使用的 JavaScript。使用独立模型、纹理、解码器等文件的库，可将资源放入 `assets/`，通过 `useSRWorld().assetUrl('sr-asset://assets/car.glb')` 传递给加载器。会话舞台内的网络请求遵循浏览器的 CORS 和混合内容规则。
+依赖需能打成供浏览器使用的 JavaScript。使用独立模型、纹理、解码器等文件的库，可将资源放入 `assets/`，通过 `useSRWorld().assetUrl('sr-asset://assets/car.glb')` 传递给加载器。设置、预览与会话组件都可主动联网。第三方网络请求遵循浏览器的 CORS 和混合内容规则。
 
 ## 检查和构建
 

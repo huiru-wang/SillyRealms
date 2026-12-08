@@ -1,5 +1,0 @@
-@import "../../styles/tokens.css";
-@import "../../styles/components.css";
-
-body { margin: 0; }
-#root { display: flow-root; }

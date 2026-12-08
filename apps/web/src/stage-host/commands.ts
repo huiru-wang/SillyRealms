@@ -1,3 +1,4 @@
+import type {ModelConfig, ModelCatalog} from '../features/models/types';
 import { api } from '../api.ts';
 import { statePathParts } from '@sillyrealms/sdk/state-validation';
 
@@ -35,13 +36,14 @@ function id(input: unknown) {
   return input;
 }
 export function sessionOperations(
-  sessionId: string,
-  worldId: string,
+  sessionId: string | null,
+  worldId: string | null,
   request = api,
   pluginIds: ReadonlySet<string> = new Set(),
 ) {
-  const base = 'v1/sessions/' + encodeURIComponent(id(sessionId));
+  const base = 'v1/sessions/' + (sessionId ? encodeURIComponent(id(sessionId)) : '');
   const runs = base + '/narrative/runs';
+  let catalog: ModelCatalog | undefined;
   let assistId: string | null = null;
   function pluginPath(value: unknown) {
     const pluginId = id(value);
@@ -53,11 +55,36 @@ export function sessionOperations(
       const data = object(input);
       const post = (path: string, body: object) =>
         request(path, { method: 'POST', body: encodeBody(body), signal });
+      if (method === 'models.list') {
+        fields(data, ['task', 'cursor', 'limit']);
+        const query = new URLSearchParams();
+        for (const key of ['task', 'cursor']) {
+          if (data[key] === undefined) continue;
+          if (typeof data[key] !== 'string' || !data[key]) throw Error('INVALID_REQUEST');
+          query.set(key, data[key]);
+        }
+        if (data.limit !== undefined) {
+          if (!Number.isSafeInteger(data.limit) || Number(data.limit) < 1 || Number(data.limit) > 1000) throw Error('INVALID_LIMIT');
+          query.set('limit', String(data.limit));
+        }
+        const page = await request<{items: ModelConfig[]; nextCursor: string | null; hasMore: boolean}>(
+          'v1/api-model-configs?' + query, {signal});
+        if (data.task === 'text-to-speech' && page.items.length && !catalog)
+          catalog = await request<ModelCatalog>('v1/providers/models', {signal});
+        return {nextCursor: page.nextCursor, hasMore: page.hasMore, items: page.items.map(({id,name,providerId,modelId,taskTags}) => {
+          const tts = data.task === 'text-to-speech' && catalog?.items.find(group => group.providerId === providerId)
+            ?.models.find(model => model.modelId === modelId)?.tts;
+          return {id, name, providerId, modelId, taskTags, ...(tts && {tts})};
+        })};
+      }
+      if (!sessionId && !(typeof method === 'string' && (method.startsWith('plugin.kv.') || method.startsWith('state.'))))
+        throw Error('SESSION_UNAVAILABLE');
       switch (method) {
         case 'plugin.runData.getRecord': {
           fields(data, ['pluginId', 'runId']);
           return post(pluginPath(data.pluginId) + '/run-data/query', { sessionId, runId: id(data.runId) });
         }
+        case 'plugin.kv.delete':
         case 'plugin.kv.get':
         case 'plugin.kv.list':
         case 'plugin.kv.set': {
@@ -67,10 +94,10 @@ export function sessionOperations(
           const path = pluginPath(data.pluginId) + '/kv';
           const key = data[field];
           if (typeof key !== 'string' || !key.length || key.length > 256) throw Error('INVALID_REQUEST');
-          const query = new URLSearchParams({sessionId});
+          const query = new URLSearchParams(sessionId ? {sessionId} : {});
           if (writing) return request(path + '?' + query, {method: 'PUT', body: encodeBody({key, value: data.value}), signal});
           query.set(field, key);
-          return request(path + '?' + query, {signal, cache: 'no-store'});
+          return request(path + '?' + query, {method: method === 'plugin.kv.delete' ? 'DELETE' : undefined, signal, cache: 'no-store'});
         }
         case 'runs.query': {
           fields(data, ['limit', 'cursor']);
@@ -131,12 +158,15 @@ export function sessionOperations(
           let owner: object;
           switch (target.scope) {
             case 'global':
+              if (!worldId) throw Error('WORLD_UNAVAILABLE');
               owner = { scope: 'global', worldId };
               break;
             case 'session':
+              if (!sessionId) throw Error('SESSION_UNAVAILABLE');
               owner = { scope: 'session', sessionId };
               break;
             case 'run':
+              if (!sessionId) throw Error('SESSION_UNAVAILABLE');
               owner = { scope: 'run', sessionId, ...(target.runId === undefined ? {} : { runId: id(target.runId) }) };
               break;
             default:

@@ -24,12 +24,13 @@ export function createPluginKV(remote: Omit<PluginView['kv'], 'use'>): PluginVie
     entry.value = value;
     for (const listener of entry.listeners) listener();
   }
-  function set(key: string, value: Value) {
+  function write(key: string, value?: Value) {
     const entry = entryFor(key);
     const version = ++entry.version;
     publish(entry, value);
     const write = entry.queue.then(async () => {
-      await remote.set(key, value);
+      if (value === undefined) await remote.delete(key);
+      else await remote.set(key, value);
       entry.saved = value;
     });
     entry.queue = write.catch(() => {
@@ -40,7 +41,8 @@ export function createPluginKV(remote: Omit<PluginView['kv'], 'use'>): PluginVie
   return {
     get: async key => { await entries.get(key)?.queue; return remote.get(key); },
     list: remote.list,
-    set,
+    set: write,
+    delete: key => write(key),
     use<T>(key: string, fallback: T) {
       const entry = entryFor(key);
       const value = useSyncExternalStore(
@@ -56,7 +58,7 @@ export function createPluginKV(remote: Omit<PluginView['kv'], 'use'>): PluginVie
           if (entry.version === version) publish(entry, entry.saved);
         }).catch(() => { entry.started = false; });
       }, [entry, key]);
-      return [value === undefined ? fallback : value as T, next => { void set(key, next as Value).catch(() => {}); }];
+      return [value === undefined ? fallback : value as T, next => { void write(key, next as Value).catch(() => {}); }];
     },
   };
 }

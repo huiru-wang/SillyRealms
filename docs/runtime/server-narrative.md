@@ -70,7 +70,7 @@ run.completed 要求模型正常 done、finishReason=stop、无工具请求、�
 
 ## 消息与计量
 
-SQLite v29 使用 runs 和 entries。每次发送先预留 assistantEntryId。Run 保存执行状态、终止原因、分页键、时间和请求指标。Run 保存完整轮次状态。entry 维护轮次归属、父链和正文。用户与开场消息完整性为 complete，助手可为 complete 或 partial，摘要的 status 为 null。
+SQLite v34 使用 runs 和 entries。每次发送先预留 assistantEntryId。Run 保存执行状态、终止原因、分页键、时间和请求指标。Run 保存完整轮次状态。entry 维护轮次归属、父链和正文。用户与开场消息完整性为 complete，助手可为 complete 或 partial，摘要的 status 为 null。
 
 开场 Run 直接完成。正常发送的写入顺序为用户、可选摘要、可选助手。助手可以只有公开思考或工具片段。中断且没有公开内容时，预留的助手 ID 仍属于本次执行，详情只显示用户。
 
@@ -82,7 +82,7 @@ SQLite v29 使用 runs 和 entries。每次发送先预留 assistantEntryId。Ru
 
 只接受合法的 user/assistant 历史消息，payload.message 的角色须与 entry.role 一致，content 为文本、timestamp 为有效非负数。兼容原来的纯正文 payload；reasoning/tool_calls 不进入正文投影、材料关键词扫描或模型提示词。历史恢复读取前驱链上最近已发布的 checkpoint 和其中明确引用的摘要，按原始顺序补齐之后的实际消息。没有 Run 或 Run 快照为空时，run 视图为空；叙事提交不重复初始化 opening，新会话已由创建用例保存首条消息及状态。
 
-角色与世界书保留 load.mode、keywords、keyword_logic、exclude_keywords、when 及 order 语义。角色通过 load.mode=never 禁用；世界书条目还支持 enabled=false。角色卡协议没有角色 enabled 字段，导入不会保留该字段。匹配区分大小写，扫描本次保留的历史叙事、有效摘要与当前输入；主叙事在历史恢复后只执行一次激活，命中条件可以来自稍后被裁去的正文。用户系统指令块不用于触发关键词。when 通过 StateService 对已捕获的 global/session/run 视图进行受限 AST 求值，不执行任意 JavaScript，也不写状态。
+角色与世界书保留 load.mode、keywords、keyword_logic、exclude_keywords、when 及 order 语义。角色通过 load.mode=never 禁用；世界书条目还支持 enabled=false。角色卡协议没有角色 enabled 字段，导入不会保留该字段。匹配区分大小写，扫描本次保留的历史叙事、有效摘要与当前输入；主叙事在历史恢复后只执行一次激活，命中条件可以来自稍后被裁去的正文。关键词扫描使用所选消息的完整正文。when 通过 StateService 对已捕获的 global/session/run 视图进行受限 AST 求值，不执行任意 JavaScript，也不写状态。
 
 预设按节点顺序编译。两类预设遍历到唯一的 context 节点时先插入采用的摘要（system），再按时间正序插入原角色消息。空窗口不生成消息。叙事将待回应的尾部普通 user 移至 user.input，尾部 compaction 不影响这项判定。尾部为 assistant 或会话为空时跳过 userInput 节点。帮答保留已提交用户消息并独立发送草稿任务。
 
@@ -125,7 +125,7 @@ narrative/index.ts 先排入执行微任务，再同步调用 prepareContext；�
 按 entries.runId 划分完整轮次，首条开场 assistant 和只有用户的失败轮次均正常计数。优化阶段接收全部有效 entries。若最新普通消息为 user，则保护其整个 run（包括该 run 更早的条目），不允许滑窗裁剪或摘要覆盖；不依赖调用方提供“当前输入”。最新普通消息为 assistant 或会话为空时，不虚构待回复输入。仅有 reasoning/tool_calls 的记录不成为模型正文，但仍参与完整轮次边界；交错 runId 不允许被拆开。
 
 - sliding_window：从最旧完整 run 开始移除模型输入中的历史，选择符合软目标的最长连续后缀；达不到软目标则使用符合硬预算的最长候选。允许移除全部旧历史，不删除或改写数据库条目，不生成摘要，也不复用旧摘要替代原文。
-- rolling_summary：复用有效旧摘要及未覆盖原文，保护最近 5 个历史 run，末尾受保护的用户 run 另计；选择更早的完整前缀，必要时与旧摘要合并生成一份摘要。摘要输入排除玩家指令区段，不携带 reasoning/tool_calls。每次构建最多一次摘要，不为单独重写旧摘要发起调用；无可压缩前缀且超限时报 summary_capacity_exceeded。
+- rolling_summary：复用有效旧摘要及未覆盖原文，保护最近 5 个历史 run，末尾受保护的用户 run 另计；选择更早的完整前缀，必要时与旧摘要合并生成一份摘要。摘要输入保留所选消息的完整正文，不携带 reasoning/tool_calls。每次构建最多一次摘要，不为单独重写旧摘要发起调用；无可压缩前缀且超限时报 summary_capacity_exceeded。
 - 滑窗在渲染后先移出已恢复的摘要，再按剩余全量输入判定。切回滚动摘要时，从上一轮留下的原文继续；已经滑出的正文及废弃的摘要不会自动恢复。
 - 摘要和正文共用本轮模型与凭据。摘要只接受正常 stop、非空正文且无工具请求的最终快照；允许最终快照修正之前增量。摘要失败/截断/中断不保存任何摘要记录及指标，不生成空 compaction。
 - 估算达到硬上限即超限。真实摘要替换后按整份消息复算；仍超限时返回 summary_capacity_exceeded。成功产生的摘要与计量保留为收据，只有通过最终校验的构建才发布 checkpoint。
@@ -141,7 +141,7 @@ narrative/index.ts 先排入执行微任务，再同步调用 prepareContext；�
 }
 ```
 
-sourceHash 是本次新增覆盖段内普通消息的 id、seq、runId、role、content 规范化 JSON 的 SHA-256。合并旧摘要时记录 previousSummaryEntryId。摘要模型只接收有效旧摘要与新增覆盖的剧情正文，玩家指令排除。主叙事直接恢复 checkpoint 上采用的摘要，独立帮答可按来源链校验摘要是否覆盖其所读的原始前缀。
+sourceHash 是本次新增覆盖段内普通消息的 id、seq、runId、role、content 规范化 JSON 的 SHA-256。合并旧摘要时记录 previousSummaryEntryId。摘要模型只接收有效旧摘要与新增覆盖的消息正文。主叙事直接恢复 checkpoint 上采用的摘要，独立帮答可按来源链校验摘要是否覆盖其所读的原始前缀。
 
 成功摘要与 runs.metrics_json.summaries[摘要 ID] 同事务提交。失败或取消的摘要调用没有持久回执。主请求写入 main，即使只保存了用户消息也可记录本次用量。
 

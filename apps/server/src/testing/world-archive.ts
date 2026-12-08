@@ -3,7 +3,7 @@ import { ZipFile } from 'yazl';
 import { fromBuffer, type Entry, type ZipFile as InputZip } from 'yauzl';
 
 export const worldCardFixture = () => ({
-  spec_version: '0.5',
+  spec_version: '0.7',
   data: {
     id: '8da0e392-2ea6-4ac1-a93a-b94abf6828a1', publication: worldPublication(),
     name: '雾港',

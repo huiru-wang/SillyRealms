@@ -19,7 +19,7 @@
 
 常见错误及处理：
 
-- `INVALID_WORLD_CARD`：看 `$.data...` 指出的字段。必须有 `spec_version: "0.5"`、完整 publication、非空名称、至少一个可扮演角色和一个有效开局。旧字段不会自动转换。
+- `INVALID_WORLD_CARD`：看 `$.data...` 指出的字段。必须有 `spec_version: "0.7"`、完整 publication、非空名称、至少一个可扮演角色和一个有效开局。旧字段不会自动转换。
 - 组件找不到：世界/角色/开局 presentation、stage_component 或消息规则引用的 ID 必须存在于 components。路径文件存在不等于组件已登记。
 - `state` 无效：只能覆盖已声明的 run 根，值要符合对应定义。不要加 scope 外壳或未声明字段。
 - JSON 不能读包内资源：使用 components.path 或 sr-asset 资源后改用 ZIP。

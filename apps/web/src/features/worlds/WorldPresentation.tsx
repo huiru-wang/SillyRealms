@@ -1,5 +1,5 @@
 import type {Presentation} from '@sillyrealms/sdk/presentation';
-import {WorldDocumentRenderer} from '@sillyrealms/sdk/world-document';
+import {WorldDocument} from './WorldDocument';
 import {resolvePresentation} from './presentation';
 
 /** Component presentations are mounted by the detail's persistent preview pool. */
@@ -8,5 +8,5 @@ export function WorldPresentation({presentation,title,emptyText,fallbackText}:{
 }) {
   const value=resolvePresentation(presentation,fallbackText);
   if(!value)return emptyText?<p>{emptyText}</p>:null;
-  return value.type==='markdown'?<WorldDocumentRenderer showStyleWarning={false} title={title} content={value.text}/>:null;
+  return value.type==='markdown'?<WorldDocument title={title} content={value.text}/>:null;
 }

@@ -93,8 +93,6 @@ export type WorldView = {
   id: string;
   name: string;
   characters: readonly { id: string; name: string; avatar?: string }[];
-  stateRoots: Readonly<Record<Scope, readonly string[]>>;
-  queryGlobal(paths: readonly string[], options?: ReadOptions): Promise<readonly Field[]>;
   assetUrl(ref: string | null | undefined, source?: AssetSource): string | null;
 };
 
@@ -103,6 +101,7 @@ export type PluginView = {
   readonly kv: {
     get(key: string): Promise<Value | undefined>;
     list(pattern: string): Promise<{ items: { key: string; value: Value }[]; nextCursor: string | null }>;
+    delete(key: string): Promise<void>;
     set(key: string, value: Value): Promise<void>;
     use<T>(key: string, fallback: T): [T, (next: T) => void];
   };

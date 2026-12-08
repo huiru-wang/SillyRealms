@@ -1,0 +1,13 @@
+{
+  "specVersion": 3,
+  "id": "sillyrealms/tts",
+  "version": "1.0.1",
+  "name": "语音与音色",
+  "description": "管理朗读音色、试听台词，并在世界组件中使用语音播放器。",
+  "locales": {"en": "locales/en.json", "ja": "locales/ja.json"},
+  "ui": {"setting": "sr-asset://components/Settings.tsx"},
+  "components": [
+    {"id": "VoiceProfiles", "path": "sr-asset://components/VoiceProfiles.tsx"},
+    {"id": "SpeechPlayer", "path": "sr-asset://components/SpeechPlayer.tsx"}
+  ]
+}

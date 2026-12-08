@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Presentation } from '@sillyrealms/sdk/presentation';
-import { mkdtemp, open, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
@@ -89,7 +89,7 @@ describe('export world use case', () => {
     expect(Object.keys(entries).sort()).toEqual(['assets/scene.txt', 'world.json']);
     expect(entries['assets/scene.txt']!.toString()).toBe('current resource');
     const card = JSON.parse(entries['world.json']!.toString());
-    expect(card).toMatchObject({ spec_version: '0.5', data: {
+    expect(card).toMatchObject({ spec_version: '0.7', data: {
       name: '新的世界', tags: ['当前标签'], state: raw.data.state, extensions: { author_key: 'current' },
     } });
     expect(card).not.toHaveProperty('spec');
@@ -151,10 +151,13 @@ describe('export world use case', () => {
       presentation,
       characters: [{ ...source.data.characters[0]!, prompt: 'Model facts {{user.name}}', presentation }],
       openings: [{ ...source.data.openings[0]!, presentation }],
-      components: [{ id: 'Intro', component: 'export default () => null;' }],
+      components: [{ id: 'Intro', path: 'sr-asset://components/Intro.tsx' }],
       messageRender: { rules: [{ id: 'render', roles: ['assistant'], pattern: 'START',
         replacement: { type: 'html', text: '<p>Start</p>' } }] },
     };
+    const folder=join(services.worlds.paths(world.id).package,'components');
+    await mkdir(folder,{recursive:true});
+    await writeFile(join(folder,'Intro.tsx'),'export default ()=>null');
     services.worlds.update(world.id, fields);
     const updated = await exportWorld(world.id);
     const bytes = new Uint8Array(await new Response(updated.body).arrayBuffer());
@@ -168,9 +171,8 @@ describe('export world use case', () => {
     expect(card.data.characters[0]).not.toHaveProperty('description');
     expect(card.data.openings[0]).not.toHaveProperty('type');
     expect(card.data.openings[0]).not.toHaveProperty('component');
-    for (const input of [{ format: 'zip' as const, bytes }, { format: 'json' as const, bytes: next['world.json']! }]) {
-      expect(await importWorld(input, randomUUID())).toMatchObject(fields);
-    }
+    expect(await importWorld({format:'zip',bytes},randomUUID())).toMatchObject(fields);
+    await expect(importWorld({format:'json',bytes:next['world.json']!},randomUUID())).rejects.toThrow();
     await expect(exportWorld('missing')).rejects.toThrow('WORLD_NOT_FOUND');
   });
 

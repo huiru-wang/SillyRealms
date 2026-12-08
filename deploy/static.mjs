@@ -79,12 +79,14 @@ export async function publishStatic(projectDir, staticRoot) {
     for (const [source, surface] of [['dist', 'web'], ['dist-preview', 'stage']]) {
       const sourceRoot = join(projectDir, 'apps/web', source);
       for (const file of await filesIn(sourceRoot)) {
+        if (file.endsWith('.html') && file !== (surface === 'web' ? 'index.html' : 'frame.html'))
+          throw new Error('静态产物包含未声明的 HTML 入口：' + file);
         const destination = join(temporary, surface, file);
         await mkdir(dirname(destination), { recursive: true, mode: 0o755 });
         await copyFile(join(sourceRoot, file), destination);
       }
     }
-    for (const file of ['web/index.html', 'stage/frame.html', 'stage/world-component.html']) {
+    for (const file of ['web/index.html', 'stage/frame.html']) {
       await access(join(temporary, file));
     }
     await publicPermissions(temporary);

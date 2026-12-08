@@ -126,19 +126,6 @@ const renderRule=z.object({
 const messageRender=z.object({
   rules:z.array(renderRule).max(100).superRefine(unique).optional(),
 }).strict();
-const componentPath=z.string().superRefine((value,ctx)=>{
-  try {parseSRAssetUri(value,'components');} catch {ctx.addIssue({code:'custom',message:'Expected an sr-asset://components/ package path'});}
-});
-const componentSource=z.object({
-  id:componentId,
-  path:componentPath.optional(),
-  component:boundedBytes(1024*1024).optional(),
-}).strict().superRefine((value,ctx)=>{
-  if(value.path===undefined && !value.component?.trim())ctx.addIssue({code:'custom',message:'Expected path or nonempty component'});
-});
-const components=z.array(componentSource).max(100).superRefine(unique).superRefine((value,ctx)=>{
-  if(value.reduce((total,item)=>total+Buffer.byteLength(item.component??'','utf8'),0)>2*1024*1024)ctx.addIssue({code:'custom',message:'Components exceed 2 MiB'});
-});
 const extensions = z.custom<Record<string, unknown>>(
   value => value !== null && typeof value === 'object' && !Array.isArray(value), 'Expected extension object',
 ).superRefine((value, ctx) => {
@@ -174,15 +161,10 @@ const worldData=z.object({
   characters,
   openings:z.array(openingSchema).min(1).superRefine(unique),state:atomicStateSchema.optional(),
   resources:resourceGroups.optional(),
-  lorebook:z.object({entries:z.array(lore).superRefine(unique)}).strict().optional(),message_render:messageRender.optional(),components:components.optional(),stage_component:componentId.optional(),extensions:extensions.optional()
+  lorebook:z.object({entries:z.array(lore).superRefine(unique)}).strict().optional(),message_render:messageRender.optional(),components:componentEntries.optional(),ui:z.object({stage_component:componentId.optional(),stage_extensions:extensionList.optional()}).strict().optional(),extensions:extensions.optional()
 }).strict();
-const schema = z.object({ spec_version: z.literal('0.5'), data: worldData }).strict();
-const current = z.object({ spec_version: z.literal('0.6'), data: worldData.omit({stage_component:true}).extend({
-  components: componentEntries.optional(),
-  ui: z.object({stage_component:componentId.optional(),stage_extensions:extensionList.optional()}).strict().optional()
-}) }).strict();
-
-export type WorldCard = { spec_version: '0.5' | '0.6'; data: z.infer<typeof worldData> & {ui?: z.infer<typeof current>['data']['ui']} };
+const schema = z.object({ spec_version: z.literal('0.7'), data: worldData }).strict();
+export type WorldCard = z.infer<typeof schema>;
 
 export class CardError extends AppError {
   constructor(readonly path: string, readonly reason: string) {
@@ -221,7 +203,7 @@ export function validateCard(raw: unknown): WorldCard {
   depth(raw, 0);
   const rawState = (raw as { data?: { state?: unknown } } | null)?.data?.state;
   if (rawState !== undefined) validateWorldStateDefinition(rawState);
-  const parsed = (raw as {spec_version?:unknown} | null)?.spec_version === '0.6' ? current.safeParse(raw) : schema.safeParse(raw);
+  const parsed = schema.safeParse(raw);
   if (!parsed.success) {
     const issue = parsed.error.issues[0]!;
     throw new CardError(location(issue.path), issue.message);
@@ -240,7 +222,6 @@ export function validateCard(raw: unknown): WorldCard {
   });
   reference(card.data.ui?.stage_component, '$.data.ui.stage_component');
   card.data.ui?.stage_extensions?.forEach((item,i) => reference(item.component, '$.data.ui.stage_extensions['+i+'].component'));
-  reference(card.data.stage_component, '$.data.stage_component');
   const selectableIds = new Set(card.data.characters.filter(character => character.user_selectable).map(character => character.id));
   card.data.openings.forEach((opening, index) => {
     const path = '$.data.openings[' + index + ']';
@@ -279,29 +260,15 @@ export function validateCharacters(value: unknown): WorldCard['data']['character
   return result.data;
 }
 
-// Older installations and released files may include the former group field.
-export function withoutLegacyResourceMedia(value: unknown): unknown {
-  if (!Array.isArray(value)) return value;
-  return value.map(group => {
-    if (!group || typeof group.type !== 'string' || !Array.isArray(group.items) ||
-        (group.media !== 'image' && group.media !== 'audio')) return group;
-    const builtin = builtinResourceMedia(group.type);
-    if (builtin && builtin !== group.media) return group;
-    const current = { ...group };
-    delete current.media;
-    return current;
-  });
-}
-
 export function parseStoredResources(value: unknown) {
   if (value === null) return null;
-  const result = resourceGroups.safeParse(withoutLegacyResourceMedia(value));
+  const result = resourceGroups.safeParse(value);
   if (result.success) return result.data;
   const issue = result.error.issues[0]!;
   throw new CardError(location(['data', 'resources', ...issue.path]), issue.message);
 }
 
-export function validateComponents(value: unknown) { return components.parse(value); }
+export function validateComponents(value: unknown) { return componentEntries.parse(value); }
 
 export function validateWorldPublication(value: unknown): WorldPublication {
   const result = publicationSchema.safeParse(value);

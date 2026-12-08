@@ -7,7 +7,6 @@ import {MessageContent} from '../src/message-content';
 import {StoryContext,type MessageComponent,type StoryConfiguration} from '../src/story-context';
 import {WorldDocumentRenderer} from '../src/world-document/WorldDocumentRenderer';
 import {WorldDocumentRenderer as StageDocument} from '../src/stage/document';
-import {serializeRoleplay} from '@sillyrealms/roleplay';
 
 const results:Array<{name:string;pass:boolean}>=[];
 const check=(name:string,pass:unknown)=>results.push({name,pass:!!pass});
@@ -19,38 +18,29 @@ const config:StoryConfiguration={rules:[rule,replace],components:{Dice},match:as
 const root=createRoot(document.querySelector('#root')!);
 const show=(text:string,role:'user'|'assistant'='user',styleByRole=false)=>root.render(<StoryContext.Provider value={config}><div className="sr-story"><article className="sr-message"><MessageContent styleByRole={styleByRole} message={{id:'m',role,content:text}} runId="r"/></article></div></StoryContext.Provider>);
 async function run(){
-  const text='动作 “你好”\n\n> 安静一点\n\n<div data-sr-markdown="true">**HTML 档案**\n\n<div data-sr-markdown="true">**嵌套档案**</div>\n\n“HTML 中的引号”</div>\n\n<blockquote>普通引用</blockquote>\n\n`“代码”` DICE 作者\n\n<sr_instruction>\nDICE 放慢节奏\n</sr_instruction>\n\n<sr_instruction>\n继续保持第三人称\n</sr_instruction>';
+  const text='动作 “你好”\n\n> 安静一点\n\n<div data-sr-markdown="true">**HTML 档案**\n\n<div data-sr-markdown="true">**嵌套档案**</div>\n\n“HTML 中的引号”</div>\n\n<blockquote>普通引用</blockquote>\n\n`“代码”` DICE 作者';
   show(text);await wait();
-  check('user instruction blocks move to the bottom in source order',document.querySelectorAll('.sr-rp-instruction-panel p').length===2&&document.querySelector('.sr-rp-instruction-panel')?.textContent?.includes('DICE 放慢节奏')&&document.querySelector('.sr-rp-instruction-panel')?.textContent?.includes('继续保持第三人称')&&!document.querySelector('.sr-rich > div:first-child')?.textContent?.includes('放慢节奏'));
   check('nested data-sr-markdown renders while HTML stays outside RP decoration',Array.from(document.querySelectorAll('.sr-rich strong')).some(el=>el.textContent==='HTML 档案')&&Array.from(document.querySelectorAll('.sr-rich strong')).some(el=>el.textContent==='嵌套档案')&&!Array.from(document.querySelectorAll('.sr-rich .sr-rp-speech')).some(el=>el.textContent?.includes('HTML 中的引号')));
   check('dialogue stays ordinary text',document.querySelector('.sr-markdown p')?.textContent==='动作 “你好”'&&!document.querySelector('.sr-rp-speech'));
   check('Markdown and HTML quotes use blockquote',document.querySelectorAll('blockquote').length===2&&!document.querySelector('.sr-rp-thought'));
   check('author replacement remains untouched',document.querySelector('em')?.textContent==='“作者替换”'&&!document.querySelector('em .sr-rp-speech'));
   const button=document.querySelector<HTMLButtonElement>('#dice');const slot=button?.closest('[data-sr-slot]');button?.click();await wait();show(text+'\n\n后续');await wait();
   check('portal survives streamed updates',!!slot&&document.querySelector('#dice')?.closest('[data-sr-slot]')===slot&&document.querySelector('#dice')?.textContent==='count:1');
-  show(serializeRoleplay([{id:'speech',kind:'speech',text:'第一行\n第二行'}]));await wait();
-  check('multi-line speech preserves both quotes and the line break',!!document.querySelector('.sr-markdown br')&&document.querySelector('.sr-markdown')?.textContent?.replace(/\s/g,'')==='“第一行第二行”');
-  show('“第一行\nDICE 第二行”');await wait();
-  check('author component prevents overlapping multiline speech styling',!!document.querySelector('#dice')&&!document.querySelector('.sr-rp-speech'));
-  const serialized=serializeRoleplay([{id:'a',kind:'action',text:'她点头说：“明天见。”\n\n路径 C:\\manor'}]);
-  show(serialized);await wait();
-  check('inline user dialogue and literal paths survive action serialization',document.querySelector('.sr-markdown')?.textContent?.includes('她点头说：“明天见。”')&&document.querySelector('.sr-markdown')?.textContent?.includes('路径 C:\\manor'));
-  show(serializeRoleplay([{id:'a',kind:'action',text:'字面\\“引号\\”和“对白”'}]));await wait();
-  check('explicit user escapes stay literal',document.querySelector('.sr-markdown p')?.textContent==='字面\\“引号\\”和“对白”');
-  show(serializeRoleplay([{id:'s',kind:'speech',text:'我说过“明天见”。'}]));await wait();
-  check('inner quotes preserve the complete speech block',document.querySelector('.sr-markdown p')?.textContent==='“我说过“明天见”。”');
-  show(serializeRoleplay([{id:'a',kind:'action',text:'字面“引号” DICE'}]));await wait();
-  check('source offset matching survives display escape decoding',!!document.querySelector('#dice')&&!!document.querySelector('#root')?.textContent?.includes('字面“引号”'));
-  show('`\\“代码\\”`\n\n<div>\\“HTML\\”</div>', 'user');await wait();
-  check('code and HTML protected from RP escape decoding',!!document.querySelector('code')?.textContent?.includes('\\“代码\\”')&&!!document.querySelector('#root')?.textContent?.includes('\\“HTML\\”'));
-  show('普通文字\n\n<sr_instruction>\nDICE 只作为指令\n</sr_instruction>', 'user');await wait();
-  check('author match cannot consume instruction range',!document.querySelector('#dice')&&!!document.querySelector('.sr-rp-instruction-panel')?.textContent?.includes('DICE 只作为指令'));
-  show('```html\n<sr_instruction>\n代码\n</sr_instruction>\n```', 'user');await wait();
-  check('code-fenced instruction remains visible code',!!document.querySelector('code')?.textContent?.includes('<sr_instruction>')&&!document.querySelector('.sr-rp-instruction-panel'));
-  show('<sr_instruction>\n未闭合', 'user');await wait();
-  check('unclosed instruction preserved literally',!!document.querySelector('#root')?.textContent?.includes('<sr_instruction>')&&!document.querySelector('.sr-rp-instruction-panel'));
-  show('<sr_instruction>\n助手文字\n</sr_instruction>','assistant');await wait();
-  check('assistant tags are literal and never become an instruction panel',!!document.querySelector('#root')?.textContent?.includes('<sr_instruction>')&&!!document.querySelector('#root')?.textContent?.includes('</sr_instruction>')&&!document.querySelector('.sr-rp-instruction-panel'));
+  show('“第一行\n第二行”');await wait();
+  check('multi-line quotes preserve both lines',!!document.querySelector('.sr-markdown br')&&document.querySelector('.sr-markdown')?.textContent?.replace(/\s/g,'')==='“第一行第二行”');
+  show('字面\\“引号\\”和路径 C:\\manor DICE');await wait();
+  check('backslashes survive matching on the original text',!!document.querySelector('#dice')&&!!document.querySelector('.sr-markdown')?.textContent?.includes('字面\\“引号\\”和路径 C:\\manor'));
+  for (const role of ['user', 'assistant'] as const) {
+    const bodyText = (tag: string) => '之前\n\n<' + tag + '>\nDICE 中间\n</' + tag + '>\n\n之后';
+    show(bodyText('custom_tag'), role);await wait();
+    const ordinary = document.querySelector('.sr-message-markdown')!.innerHTML;
+    show(bodyText('sr_instruction'), role);await wait();
+    const body = document.querySelector('.sr-message-markdown')!;
+    check(role + ' uses ordinary HTML rendering and preserves source order',
+      body.innerHTML === ordinary && /之前[\s\S]*DICE 中间[\s\S]*之后/.test(body.textContent ?? ''));
+    show('<sr_instruction>\n\nDICE 中间\n\n</sr_instruction>', role);await wait();
+    check(role + ' allows world replacements in the Markdown paragraph', !!body.querySelector('#dice'));
+  }
   show('“我会继续。”\n\n> 我不想让他知道。','assistant');await wait();
   check('assistant uses standard quotation markup',document.querySelector('.sr-markdown p')?.textContent==='“我会继续。”'&&!!document.querySelector('blockquote p'));
   show('# 一级标题\n\n## 二级标题\n\n### 三级标题\n\n#### 四级标题\n\n##### 五级标题\n\n###### 六级标题\n\n> 引用中的“对白”\n\n1. 有序列表\n2. 第二项\n\n- 无序列表\n  - 嵌套列表\n\n- [x] 已完成\n- [ ] 待完成\n\n**粗体** *斜体* ~~删除~~ [链接](https://example.com)\n\n![图片“说明”](https://example.com/image.png "图片标题")\n\n| 列一 | 列二 |\n| --- | --- |\n| “单元格” | `"代码"` |\n\n---\n\n```js\nconst speech = "code";\n```','assistant');await wait();
@@ -87,8 +77,8 @@ async function run(){
   const label=document.querySelector('.component-label')!;
   check('nested SDK document uses general styles while its neighboring component is excluded',getComputedStyle(nested).color==='rgb(44, 55, 66)'&&getComputedStyle(label).color!=='rgb(44, 55, 66)'&&getComputedStyle(label).color!=='rgb(12, 66, 90)');
   setReadingStyle('');
-  root.render(<WorldDocumentRenderer title="静态" presentation="inline" content={'“普通对白”\n\n> 普通引用'}/>);await wait();
-  check('general renderer has no roleplay decorations',!document.querySelector('.sr-rp-speech,.sr-rp-thought,.sr-rp-instruction-panel'));
+  root.render(<WorldDocumentRenderer title="静态" content={'“普通对白”\n\n> 普通引用'}/>);await wait();
+  check('general renderer preserves plain quotes and blockquotes',document.querySelector('.sr-markdown p')?.textContent==='“普通对白”'&&document.querySelector('blockquote')?.textContent?.trim()==='普通引用');
   root.unmount();document.querySelector('#results')!.textContent=JSON.stringify(results);document.title=results.every(item=>item.pass)?'PASS':'FAIL';
 }
 void run().catch(error=>{document.title='FAIL';document.querySelector('#results')!.textContent=String(error)});

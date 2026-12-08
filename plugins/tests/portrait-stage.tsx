@@ -40,8 +40,8 @@ const loader = createModuleLoader({[moduleId]:PORTRAIT_MODULE,[buttonId]:BUTTON_
   new Function('module','exports','require',source)(module,module.exports,require),
   {owners:{[moduleId]:id,[buttonId]:id},sdkForPlugin:()=>({...SDK,useSRPlugin:()=>view,
     useSRUIState:<T,>(key:string,initial:T)=>useBoundState(state,key,initial)})});
-const worldView = {...INN_WORLD, id:'inn', name:'小饭馆',stateRoots:{run:[],global:[],session:[]},
-  queryGlobal:async()=>[],assetUrl:(ref:string|null|undefined)=>ref ? INN_ASSETS[ref] ?? 'about:blank' : null};
+const worldView = {...INN_WORLD, id:'inn', name:'小饭馆',
+  assetUrl:(ref:string|null|undefined)=>ref ? INN_ASSETS[ref] ?? 'about:blank' : null};
 const worldButton = {id:'show-portraits',slot:'composer.button' as const,component:'Dice',module:'Dice',owner:'world'};
 const extensions = [worldButton, ...manifest.ui.stage_extensions.map(entry=>({...entry, slot:entry.slot as StageSlot,owner:id,module:id+'/'+entry.component}))];
 const paint = () => act(() => root.render(<WorldContext.Provider value={worldView}><RuntimeContext.Provider value={runtime}>

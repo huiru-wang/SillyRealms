@@ -51,3 +51,11 @@ export class DrawerDrag {
     while (this.samples.length > 1 && this.samples[0].time < time - 100) this.samples.shift();
   }
 }
+
+export function ownsGesture(target: Element, boundary: Element) {
+  if (target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="slider"],[role="separator"],[draggable="true"],[data-node-drag-handle],[data-library-tag]')) return true;
+  for (let node: Element | null = target; node && node !== boundary; node = node.parentElement) {
+    if (node.scrollWidth > node.clientWidth + 1 && /^(auto|scroll|overlay)$/.test(getComputedStyle(node).overflowX)) return true;
+  }
+  return false;
+}

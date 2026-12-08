@@ -28,10 +28,10 @@ test('only SPA documents and isolated stage entries may navigate', () => {
     assert.equal(managementPage(new URL(path, webOrigin)), false);
   }
   assert.equal(managementPage(new URL(stageOrigin)), false);
-  assert.equal(stagePage(new URL('/world-component.html', stageOrigin)), true);
+  assert.equal(stagePage(new URL('/world-component.html', stageOrigin)), false);
   assert.equal(stagePage(new URL('/frame.html', webOrigin)), false);
-  assert.match(stagePolicy([webOrigin], '/world-component.html'), /connect-src 'none'/);
-  assert.match(stagePolicy([webOrigin], '/frame.html'), /connect-src 'self' http: https: ws: wss:/);
+  assert.equal(stagePage(new URL('/frame.html', stageOrigin)), true);
+  assert.match(stagePolicy([webOrigin]), /connect-src 'self' http: https: ws: wss:/);
 });
 
 test('business API requires the desktop secret, stage has no API; public assets are read-only', async () => {
@@ -62,7 +62,7 @@ test('credential bridge preserves missing, update, failure and delete outcomes',
     async decryptStringAsync(bytes) { return { result: Buffer.from(bytes).reverse().toString() }; },
   });
   const bridge = remoteVault(call => { void vault(call).then(bridge.receive); });
-  const ref = 'v2:' + 'a'.repeat(24) + ':test';
+  const ref = 'v34:' + 'a'.repeat(24) + ':test';
   assert.equal(await bridge.store.has(ref), false);
   assert.equal(await bridge.store.get(ref), null);
   await bridge.store.set(ref, 'example');

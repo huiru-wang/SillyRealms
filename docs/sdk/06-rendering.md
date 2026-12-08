@@ -16,7 +16,7 @@
 
 ## SR.MessageBody
 
-会话内自定义阅读器可直接渲染已查询的消息，也可以传入本次执行累计的流式正文。必填 props 为 `message: Pick<Message, 'id' | 'role' | 'content'>` 和所属轮次的 `runId: string`。组件按角色处理正文、Markdown、用户指令和世界卡声明的消息规则。思考文本可由外层单独呈现。
+会话内自定义阅读器可直接渲染已查询的消息，也可以传入本次执行累计的流式正文。必填 props 为 `message: Pick<Message, 'id' | 'role' | 'content'>` 和所属轮次的 `runId: string`。组件按角色应用世界卡声明的消息规则，并以 Markdown 渲染正文。思考文本可由外层单独呈现。
 
 ```tsx
 import React from 'react';
@@ -61,7 +61,7 @@ Place.srDisplay = 'inline' as const;
 
 ## 阅读样式
 
-官方 Markdown 入口共用 GFM 解析和默认排版。中英文引号照原文显示，行首 `>` 渲染为引用，支持嵌套列表、标题和引用。会话中的世界卡替换规则、用户指令与组件插槽由 SR.MessageBody 处理。
+官方 Markdown 入口共用 GFM 解析和默认排版。中英文引号照原文显示，行首 `>` 渲染为引用，支持嵌套列表、标题和引用。会话中的世界卡替换规则与组件插槽由 SR.MessageBody 处理。
 
 样式文件使用 UTF-8 CSS，最大 256 KiB。在设置中导入，或将普通 CSS 文件放入可写数据目录的 `styles/markdown/`。单独导入后立即启用。主题 ZIP 可携带同目录的 `reading.css`，导入后与主题一同启用。服务端将这份 CSS 保存为 `styles/markdown/theme-<主题 ID>.css`，此后它与其他阅读样式一样可以独立选择和删除。文件名用作显示名称。重开设置可发现手工添加的文件。默认排版位于 [default.css](../../packages/sr-sdk/src/markdown/default.css)。
 
@@ -99,3 +99,5 @@ blockquote { border-inline-start: 3px solid var(--accent); }
 ```
 
 内置阅读样式只有默认样式。需要自定义时，可在设置中导入自己的 CSS 文件。
+
+世界详情中的 Markdown 和世界书正文在统一 iframe 的文档根清洗后渲染。它通过端口接收主题和阅读样式，正文重排后报告高度。页内链接在文档内定位，外部链接先展示目标，由用户在宿主中打开。

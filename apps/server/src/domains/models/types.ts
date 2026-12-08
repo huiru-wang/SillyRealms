@@ -9,7 +9,7 @@ export type ModelValue = {
 };
 export type CreateModelInput = Omit<ModelValue, 'taskTags'> & { id?: string; taskTags?: ModelTaskTag[] };
 export type UpdateModelInput = Partial<ModelValue>;
-export type ModelListOptions = { limit?: number; offset?: number };
+export type ModelListOptions = { limit?: number; offset?: number; task?: ModelTaskTag };
 export type ModelConfig = ModelValue & {
   id: string;
   createdAt: number;

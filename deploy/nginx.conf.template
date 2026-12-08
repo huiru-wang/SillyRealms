@@ -85,12 +85,6 @@ server {
         add_header Content-Security-Policy "frame-ancestors @@WEB_ORIGIN@@" always;
     }
 
-    location = /world-component.html {
-        try_files $uri =404;
-        add_header Cache-Control "no-cache" always;
-        add_header Content-Security-Policy "frame-ancestors @@WEB_ORIGIN@@" always;
-    }
-
     location ^~ /assets/ {
         try_files $uri =404;
         add_header Cache-Control "public, max-age=31536000, immutable";

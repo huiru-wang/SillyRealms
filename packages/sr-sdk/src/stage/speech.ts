@@ -2,6 +2,7 @@ import type {Command, Value} from '../stage-contract';
 
 export type SpeechInput = string | {kind: string; value: Value};
 export type SpeechOption = {
+  expectedModel?: {providerId: string; modelId: string};
   mode?: 'sync' | 'stream'; voiceId?: string; language?: string; speed?: number;
   output?: {format?: string; sampleRateHz?: number; channels?: number; bitrateBps?: number};
   extensions?: Record<string, Value>; signal?: AbortSignal;
@@ -11,8 +12,8 @@ export type SpeechResult = Metadata & ({mode: 'sync'; audio: Blob} | {mode: 'str
 type Reply = Metadata & ({mode: 'sync'; audio: Blob} | {mode: 'stream'; port: MessagePort});
 
 export function stageSpeech(command: Command) {
-  return {async synthesize(input: SpeechInput, {signal, ...option}: SpeechOption = {}): Promise<SpeechResult> {
-    const reply = await command<Reply>('tts.synthesize', {input, option}, signal);
+  return {async synthesize(modelConfigId: string, input: SpeechInput, {signal, expectedModel, ...option}: SpeechOption = {}): Promise<SpeechResult> {
+    const reply = await command<Reply>('tts.synthesize', {modelConfigId, input, option, expectedModel}, signal);
     if (reply.mode === 'sync') return reply;
     const {port, ...metadata} = reply;
     let cleanup: () => void;

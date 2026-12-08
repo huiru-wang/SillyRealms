@@ -1,8 +1,8 @@
 # 世界卡格式参考
 
-本页对应当前仓库的导入器。世界卡支持 `spec_version: "0.6"` 及 0.5，两种版本各自校验字段，状态定义跟随世界卡版本，公开版本目录使用 `schema_version: 1`。这些版本与作者的 `publication.release.version` 各自独立。
+本页对应当前仓库的导入器。世界卡使用 `spec_version: "0.7"`，状态定义跟随世界卡版本，公开版本目录使用 `schema_version: 1`。这些版本与作者的 `publication.release.version` 各自独立。
 
-先做作品请读[第一张世界卡](../creator/first-world.md)；正式发行字段见 [0.5 示例](../world-card.json)，内置作品见[小饭馆](../../data/initial/worlds/xiaofanguan/world.json)。字段校验以[世界卡校验器](../../apps/server/src/domains/worlds/validation.ts)、[状态校验器](../../packages/sr-sdk/src/state-validation.ts)为准；通过 `pnpm world:check` 使用实际契约检查。
+先做作品请读[第一张世界卡](../creator/first-world.md)；正式发行字段见 [0.7 示例](../world-card.json)，内置作品见[小饭馆](../../data/initial/worlds/xiaofanguan/world.json)。字段校验以[世界卡校验器](../../apps/server/src/domains/worlds/validation.ts)、[状态校验器](../../packages/sr-sdk/src/state-validation.ts)为准；通过 `pnpm world:check` 使用实际契约检查。
 
 ## 目录
 
@@ -24,7 +24,7 @@
 
 ~~~json
 {
-  "spec_version": "0.5",
+  "spec_version": "0.7",
   "data": {
     "id": "my-world",
     "name": "我的世界",
@@ -46,7 +46,7 @@
 }
 ~~~
 
-这是 0.5 正式卡的结构最小值，示例 id 应替换为自己作品首次生成并长期保留的值。实际作品应补充角色 prompt 和世界资料，让模型知道应该怎样继续故事。每张卡都必须声明 publication；不配置 update_url 即可作为离线作品使用。
+这是 0.7 正式卡的结构最小值，示例 id 应替换为自己作品首次生成并长期保留的值。实际作品应补充角色 prompt 和世界资料，让模型知道应该怎样继续故事。每张卡都必须声明 publication；不配置 update_url 即可作为离线作品使用。
 
 | 字段（位于 data） | 必填 | 类型 / 约束 |
 | --- | --- | --- |
@@ -62,7 +62,7 @@
 | `lorebook` | 否 | `{entries: [...世界书条目]}` |
 | `state` | 否 | 状态定义与运行时 定义 |
 | `components` | 否 | 组件声明数组，最多 100 项 |
-| `ui.stage_component` | 否 | 0.6 的舞台根组件 ID，引用本卡登记的组件。0.5 使用 `data.stage_component` |
+| `ui.stage_component` | 否 | 0.7 的舞台根组件 ID，引用本卡登记的组件 |
 | `message_render` | 否 | `{rules: [...显示规则]}` |
 | `extensions` | 否 | 扩展元数据对象；平台识别已约定的保留键，其余作者元数据原样保留 |
 
@@ -176,7 +176,7 @@ publication、authors 各项及 release 均拒绝未知键；其他作者扩展�
 | `state` | 否 | message 开局覆盖数组，每项为 {id,value} |
 | `presentation` | 否 | 开局预览展示对象；省略时展示公开的 content |
 
-省略 `user_character_ids` 时可扮演角色按角色表顺序列出。单项数组表示专属开局。旧版 0.5 客户端会拒绝含此字段的世界卡，发行时请标明需要支持开局选角的客户端。
+省略 `user_character_ids` 时可扮演角色按角色表顺序列出。单项数组表示专属开局。
 
 content 在创建会话时作为第一条助手消息保存，精确 `{{user.name}}` 替换一次；创建会话不生成模型开场。开局 state 数组只能覆盖已声明的 run 根，按整根替换并校验值；没覆盖的根使用定义初值。
 
@@ -220,7 +220,7 @@ when 仅允许安全子集：字符串、数字、布尔、null、`! + -` 一元
 
 ## 世界资源目录
 
-世界卡 0.5 和 0.6 共用一个可选的有序分组数组。type 在卡内唯一，items 中的 id 跨组唯一。资源组不声明 media。内置 sprite、background 接受图片，music、sound 接受音频。自定义 type 可以包含图片或音频，需要非空白的分类 prompt。内置组的 prompt 可省略。每一项都需要 id、asset 和非空白的 prompt。资源说明以原文提供。
+世界卡 0.7 使用一个可选的有序分组数组。type 在卡内唯一，items 中的 id 跨组唯一。资源组不声明 media。内置 sprite、background 接受图片，music、sound 接受音频。自定义 type 可以包含图片或音频，需要非空白的分类 prompt。内置组的 prompt 可省略。每一项都需要 id、asset 和非空白的 prompt。资源说明以原文提供。
 
 ```json
 {"resources":[{"type":"evidence","prompt":"调查时可展示的证物。","items":[{"id":"receipt","asset":"sr-asset://assets/receipt.webp","prompt":"柜台上的收据。"}]}]}
@@ -278,22 +278,22 @@ state 可包含 global、session、run 三个数组。域内按 id 唯一，省�
 {"id": "HarborStage", "path": "sr-asset://components/HarborStage.tsx"}
 ~~~
 
-0.6 要求每个组件提供 id 和包内 TSX path，ID 匹配 `^[A-Za-z][A-Za-z0-9_]*$`。0.5 也可使用 `component` 字符串存放内联 TSX。至少提供 path 或非空 component；同时提供时 path 优先，读取失败不回退。组件 ID 满足 `^[A-Za-z_$][A-Za-z0-9_$-]*$`，数组内唯一。
+每个组件声明唯一 id 和包内 TSX path。ID 匹配 `^[A-Za-z][A-Za-z0-9_]*$`，路径采用 `sr-asset://components/…tsx`。
 
 | 挂载位置 | 引用 |
 | --- | --- |
 | 世界介绍 | `data.presentation: {type:"component", component:"Introduction"}` |
 | 角色介绍 | `characters[].presentation: {type:"component", component:"CharacterIntroduction"}` |
 | 开局预览 | `openings[].presentation: {type:"component", component:"OpeningPreview"}` |
-| 会话舞台 | 0.6 为 `data.ui.stage_component`，0.5 为 `data.stage_component` |
-| 舞台扩展 | 0.6 使用 `data.ui.stage_extensions: [{id, slot, component}]`，其中 `composer.button` 引用输入框上排的同包组件，全部位置见[舞台组件与插槽](../sdk/07-components.md) |
+| 会话舞台 | `data.ui.stage_component` |
+| 舞台扩展 | 0.7 使用 `data.ui.stage_extensions: [{id, slot, component}]`，其中 `composer.button` 引用输入框上排的同包组件，全部位置见[舞台组件与插槽](../sdk/07-components.md) |
 | 消息片段 | 显示规则的 replacement.component |
 
 所有显式组件引用都必须存在；stage_component 也不例外。不指定 stage_component 才使用官方舞台。仅登记组件不会自动挂载。
 
 每个模块必须默认导出；内部依赖通过 `./组件ID` 默认静态导入。内置模块包括 react、react-dom/client、react/jsx-runtime 和 @sillyrealms/sdk。世界卡会话舞台还支持静态导入由作者打进 ZIP 的浏览器 npm 包和子路径。组件源码不支持 SDK 子路径、动态 import、require、转发导出或循环依赖。[npm 依赖打包](../creator/packaging.md#会话舞台使用-npm) · [编译规则](../../packages/sr-ui-compiler/src/modules.ts)
 
-世界介绍、角色介绍和开局预览只有受限只读 global API，舞台才有会话/历史/状态操作。两个环境不是同一权限集。具体接口见[SDK 手册](../sdk/README.md)。
+世界详情绑定当前世界并支持 global 状态读写，会话舞台另有 session 与 run 上下文。具体接口见[SDK 手册](../sdk/README.md)。
 
 ## 消息显示规则
 
@@ -339,4 +339,4 @@ world:check 使用当前导入和模块检查能力，但不执行组件、调�
 
 参考来源：[解析/导出](../../apps/server/src/domains/worlds/parser.ts) · [资源校验](../../apps/server/src/domains/worlds/assets.ts) · [ZIP 处理](../../apps/server/src/domains/worlds/archive.ts) · [资源路径](../../packages/sr-sdk/src/asset-url.ts)。
 
-世界舞台 TSX 可以按包限定名称导入插件公开的组件，例如 `import ActionList from "sillyrealms/action-suggestions/ActionList"`。世界卡只需像通常一样登记自己的舞台组件。导入世界和创建会话均可在插件安装前完成。舞台实际加载该模块时，从已启用插件的公开组件中解析；缺失时报告具体的组件路径。历史卡中的 `data.required_plugins` 在导入时忽略，重新导出的世界卡省略此字段。
+世界舞台 TSX 可以按包限定名称导入插件公开的组件，例如 `import ActionList from "sillyrealms/action-suggestions/ActionList"`。世界卡只需像通常一样登记自己的舞台组件。导入世界和创建会话均可在插件安装前完成。舞台实际加载该模块时，从已启用插件的公开组件中解析；缺失时报告具体的组件路径。导入时拒绝 `data.required_plugins`。

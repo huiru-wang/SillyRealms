@@ -14,7 +14,7 @@ let worlds: WorldService;
 let services: ReturnType<typeof createServices>;
 let dataRoot: string;
 const content = () => ({
-  specVersion: '0.5', publication: worldPublication(), name: '雾港',
+  specVersion: '0.7', publication: worldPublication(), name: '雾港',
   characters: [{ id: 'traveler', name: '旅人', user_selectable: true }],
   openings: [{ id: 'start', name: '抵达', content: '船靠岸了。' }],
 });
@@ -62,7 +62,7 @@ describe('world definitions and tags', () => {
     const world = worlds.create({ ...content(), characters: [...content().characters, { id: 'alice', name: 'Alice' }], resources: [group] });
     expect(worlds.update(world.id, { characters: content().characters })?.resources).toEqual([group]);
     db.prepare('UPDATE worlds SET resources_json = ? WHERE id = ?').run(JSON.stringify([{ ...group, media: 'image' }]), world.id);
-    expect(worlds.require(world.id).resources).toEqual([group]);
+    expect(() => worlds.require(world.id)).toThrow('$.data.resources[0]');
     db.prepare('UPDATE worlds SET resources_json = ? WHERE id = ?').run(JSON.stringify(group.items), world.id);
     expect(() => worlds.require(world.id)).toThrow('$.data.resources[0]');
     expect(worlds.listPage({}).items.map(item => item.id)).toContain(world.id);
@@ -89,12 +89,12 @@ describe('world definitions and tags', () => {
   });
 
   it('persists component and Markdown presentations with no legacy string fallback', () => {
-    const component = { type: 'component' as const, component: 'world-introduction' };
+    const component = { type: 'component' as const, component: 'WorldIntroduction' };
     const world = worlds.create({
       ...content(), id: 'presentation', presentation: component,
       characters: [{ id: 'traveler', name: '旅人', user_selectable: true, prompt: 'Model-only character facts',
         presentation: { type: 'markdown', text: 'Public character introduction' } }],
-      components: [{ id: 'world-introduction', component: 'export default function Intro(){ return null; }' }],
+      components: [{ id: 'WorldIntroduction', path: 'sr-asset://components/WorldIntroduction.tsx' }],
       openings: [{ id: 'start', name: '抵达', content: 'Begin', presentation: component }],
     });
     expect(world.presentation).toEqual(component);
@@ -116,7 +116,7 @@ describe('world definitions and tags', () => {
   });
 
   it('validates every presentation reference and changed opening before committing a world patch', () => {
-    const world = worlds.create({ ...content(), components: [{ id: 'intro', component: 'export default ()=>null' }],
+    const world = worlds.create({ ...content(), components: [{ id: 'intro', path: 'sr-asset://components/intro.tsx' }],
       presentation: { type: 'component', component: 'intro' } });
     for (const patch of [
       { presentation: { type: 'component', component: 'missing' } },

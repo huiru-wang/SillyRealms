@@ -1,13 +1,14 @@
-import {isStageImport, isRetiredStageImport} from './stage-package.ts';
+import {isStageImport} from './stage-package.ts';
 import {parse} from '@babel/parser';
 export type ComponentSource={id:string;component:string};
 export const externalModules=new Set(['react','react-dom/client','react/jsx-runtime','@sillyrealms/sdk']);
 
 export function npmSpecifier(name: string): string | undefined {
   const specifier = name.startsWith('npm:') ? name.slice(4) : name;
+  if (externalModules.has(specifier) || isStageImport(specifier)) return;
   if (!/^(?:@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*(?:\/[\w@.+~-]+)*$/i.test(specifier)
     || specifier.split('/').some(part => part === '.' || part === '..')
-    || specifier.startsWith('@sillyrealms/sdk/') || specifier.startsWith('sillyrealms/stage-components/')) return;
+    || specifier === 'sillyrealms/stage-components' || specifier.startsWith('@sillyrealms/sdk/') || specifier.startsWith('sillyrealms/stage-components/')) return;
   return specifier;
 }
 
@@ -23,18 +24,17 @@ export function inspectModule(source:string, ids:ReadonlySet<string>=new Set(), 
       if(name==='@sillyrealms/sdk') {
         for(const specifier of node.specifiers) {
           if(specifier.type==='ImportSpecifier' && specifier.imported.type==='Identifier' &&
-            ['useSRJumpToLatest','useSRComposerButtons'].includes(specifier.imported.name))
+            ['useSRJumpToLatest','useSRComposerButtons','usePluginState','usePluginKV'].includes(specifier.imported.name))
             throw Error(specifier.imported.name+' 已移除，请改用舞台扩展或内置 WorldStory');
         }
       }
       if(externalModules.has(name))continue;
-      if (npm && !isStageImport(name) && !isRetiredStageImport(name) && npmSpecifier(name)) {
+      if (npm && !isStageImport(name) && npmSpecifier(name)) {
         if (node.importKind !== 'type' && !(node.specifiers.length && node.specifiers.every(s => s.type === 'ImportSpecifier' && s.importKind === 'type'))) npm.add(name);
         continue;
       }
-      if(!isRetiredStageImport(name) && !isStageImport(name) && (!name.startsWith('./')||name.slice(2).includes('/')||!ids.has(name.slice(2))))throw Error('不支持的依赖：'+name);
+      if(!isStageImport(name) && (!name.startsWith('./')||name.slice(2).includes('/')||!ids.has(name.slice(2))))throw Error('不支持的依赖：'+name);
       if(node.specifiers.length!==1||node.specifiers[0]?.type!=='ImportDefaultSpecifier')throw Error('内部组件只支持默认导入：'+name);
-      if(isRetiredStageImport(name))continue;
       dependencies.push(isStageImport(name) ? name : name.slice(2));
     }
   }
@@ -68,13 +68,11 @@ export function moduleGraph(sources:ComponentSource[], npm?:Set<string>) {
 
 /** Rewrite declared package-local files to flat private IDs understood by the isolated compiler. */
 export function pluginComponents(
-  entries: readonly (string | {id:string;path:string})[], read: (path: string)=>string, surface: 'component' | 'setting' = 'component',
+  entries: readonly {id:string;path:string}[], read: (path: string)=>string,
 ) {
   const sources = new Map<string,string>();
   const ids = new Map<string,string>();
-  for (const entry of entries) {
-    const path = typeof entry === 'string' ? entry : entry.path;
-    const name = typeof entry === 'object' ? entry.id : path.split('/').at(-1)!.replace(/\.tsx$/,'');
+  for (const {path,id:name} of entries) {
     if (ids.has(path) || !/^[A-Za-z][\w]*$/.test(name) || [...ids.values()].includes(name)) throw Error('无效或重复的组件名：'+name);
     ids.set(path,name);
   }
@@ -88,11 +86,7 @@ export function pluginComponents(
     for (const node of [...ast.program.body].reverse()) {
       if (node.type !== 'ImportDeclaration') continue;
       const dependency = node.source.value;
-      if (!dependency.startsWith('.')) {
-        if (surface === 'setting' && !['react', 'react/jsx-runtime', '@sillyrealms/sdk'].includes(dependency))
-          throw Error('插件设置不支持此依赖：' + dependency);
-        continue;
-      }
+      if (!dependency.startsWith('.')) continue;
       const parts = path.split('/').slice(0,-1);
       for (const part of node.source.value.split('/')) {
         if (part==='.') continue;
@@ -116,8 +110,41 @@ export function pluginComponents(
     sources.set(path,source);
     visiting.delete(path);
   }
-  for (const entry of entries) visit(typeof entry === 'string' ? entry : entry.path);
+  for (const entry of entries) visit(entry.path);
   const result=Array.from(sources,([path, component])=>({id:ids.get(path)!,component}));
   moduleGraph(result);
   return result;
+}
+
+export async function compileGraph(sources:ComponentSource[],entries:readonly string[]|undefined,worldStage:boolean,transform:(source:string)=>Promise<string>) {
+  const ids = new Set(sources.map(item => item.id));
+  if (ids.size !== sources.length) throw Error('组件 ID 重复');
+  const code:Record<string,string> = Object.create(null), errors:Record<string,string> = Object.create(null);
+  const graph:Record<string,string[]>=Object.create(null);
+  const imports = new Set<string>();
+  const npmUsers:string[] = [];
+  const byId = new Map(sources.map(item => [item.id,item]));
+  const active = new Set<string>();
+  async function visit(id:string) {
+    if (active.has(id)) throw Error('组件循环依赖：'+[...active,id].join(' → '));
+    if (Object.hasOwn(code,id) || Object.hasOwn(errors,id)) return;
+    const item = byId.get(id);
+    if (!item) { errors[id] = '组件不存在：'+id; return; }
+    active.add(id);
+    try {
+      const npm = worldStage ? new Set<string>() : undefined;
+      const dependencies = inspectModule(item.component,ids,npm);
+      graph[id]=dependencies;
+      for (const dependency of dependencies) {
+        if (isStageImport(dependency)) imports.add(dependency);
+        else await visit(dependency);
+      }
+      code[item.id] = await transform(item.component);
+      if (npm?.size) npmUsers.push(item.id);
+    } catch (error) {
+      errors[item.id] = error instanceof Error ? error.message : '组件编译失败';
+    } finally { active.delete(id); }
+  }
+  for (const entry of entries ?? ids) await visit(entry);
+  return {code, errors, dependencies:graph, imports: [...imports], ...(npmUsers.length ? { npmUsers } : {})};
 }

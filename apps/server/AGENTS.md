@@ -1,5 +1,7 @@
 # Server
 
+- 通用 TTS 通过 capabilities 域按连接 ID 解析凭据与精确型号。模型列表按 task 先筛选再分页，游标绑定条件。插件音色配置使用本包 KV，合成只向当前请求返回音频。
+
 - 两类预设在 EJS 中用 user.id 和 user.name 读取可扮演角色身份。开局正文、状态说明及规则值沿用精确的 {{user.name}} 替换。
 - infrastructure/template-runtime 负责 EJS 静态语法检查、工作线程内隔离执行及按节点收集输出。保存和导入只检查语法。两种预设每个候选共享顶层声明，每条角色或世界书正文有独立作用域，首次读取后缓存至候选结束。输入数据只读；加载条件由既有 when 求值器处理。错误中止准备，保留来源。历史、摘要、用户输入及模板输出均按数据处理。
 
@@ -15,7 +17,7 @@
 - 叙事校验后立即保存 user，模型准备或生成失败不回滚。assistant 的 content/reasoning_content/tool_calls 完整或部分公开快照独立保存，只有推理或工具请求也保留；完全没有公开内容不造空助手。历史仅投影可见正文，不把推理/工具参数用于提示词或材料激活。用户与 running Run 原子受理，助手、计量与终态原子结算，seq/tip 随所属事务推进，迟到输出丢弃，正常关机先结算再关库。
 - 跨域写入及跨域事务边界归属主域的编排流程；本域必要的多条 SQL 原子操作留在 Repository，例如世界内容+标签、entry追加+tip推进。database 负责 DDL/结构事务，显式维护 updated_at，不新增触发器。
 - infrastructure/database/transaction.ts 的回调必须同步，不接受 Promise。事务中不做文件/网络/模型调用；文件与 DB 用暂存、发布、清理/补偿协调，不宣称强原子性。代表提交成功的事件在成功提交后发布。
-- openDatabase 只建立或检查结构。每次启动从仓库 data/initial/manifest.json 读取发行资源，预设文件、HTTP 与 SQLite 共用 config.schemaVersion=5 的配置结构，GET /presets/default 读取清单指定的模板。initialize 在单个同步事务中按固定 ID 补齐预设与设置，保留用户已有修改及显式 null，再按序 await 缺失的世界 ZIP 导入，最后监听 HTTP。官方舞台由组件目录提供，启动时将随应用发行的组件同步到所配置数据根的 components/sillyrealms/stage-components。内置世界按清单 ID 或去除首尾空白的名称检查数据库，任一匹配时跳过；记录缺失时从已校验的 ZIP 安装，整体覆盖同 ID 的残留目录，写库失败时恢复原目录。首次手动导入使用 data.id，选择继续导入才生成 UUID，确认覆盖则保留目标 ID。启动失败保留已提交项，重试补齐；清单中已删除的用户副本在重启时重新安装。
+- openDatabase 只建立或检查结构。每次启动从仓库 data/initial/manifest.json 读取发行资源，预设文件、HTTP 与 SQLite 共用 config.schemaVersion=5 的配置结构，GET /presets/default 读取清单指定的模板。initialize 在单个同步事务中按固定 ID 补齐预设与设置，保留用户已有修改及显式 null，再按序 await 缺失的世界 ZIP 导入，最后监听 HTTP。默认舞台使用 SDK 的 SR.WorldStory。内置世界按清单 ID 或去除首尾空白的名称检查数据库，任一匹配时跳过；记录缺失时从已校验的 ZIP 安装，整体覆盖同 ID 的残留目录，写库失败时恢复原目录。首次手动导入使用 data.id，选择继续导入才生成 UUID，确认覆盖则保留目标 ID。启动失败保留已提交项，重试补齐；清单中已删除的用户副本在重启时重新安装。
 - 本期只支持线性叙事存储：受控 entry 写入只能接当前 tip，显式 parent 不匹配时报错；追加、seq 分配与 tip 推进原子完成。不提供 setTip；内部 getHistory 只读取当前线性历史供 context 使用。GET /sessions/:id/history 已删除，HTTP 消息历史只使用 narrative/runs。写入只校验当前 tip，模型上下文按 seq 范围一次读取，轮次状态由同会话 page_key 定位，直接读取该轮快照。
 - 消息写入统一校验 payload.message 的 role、content、timestamp 与可选助手字段。正文、父链属于 entry，轮次状态与计量属于 Run，禁止整行覆盖。state HTTP 由 POST /api/v1/state/query、POST /api/v1/state/update 接收正文中的 scope 和目标 ID。query 省略 paths 返回所有根，传 paths 按序返回含 path 的字段行，保留原生 JSON 值，仅缺失行省略 value。Run 的 SQL NULL 和空数组均表示空快照。update 接收 updates:[{path,value}]，按输入顺序独立处理：只替换已存在的根、点分属性或以 [n] 定位的数组元素。缺失路径成功忽略。改变数组长度时替换整个数组。沿用共享 state-validation 的定义与值校验，不检查 rules 覆盖，只检查受影响根，不校验整个 scope。缺失路径及未变化值均不写库；手动更新仅修改指定 Run 的快照。StateWriteResult 逐项返回 success/errorCode/errorMessage 与可选字段诊断。
 - 仅开放已实现校验的预设类型，类型与配置统一在 PresetService 校验；引用通过 Reader.require 和数据库外键保证，不恢复 assertNarrativePreset。默认模板与导入导出协议属于 presets 内部领域知识；凭据字节不进入模型配置表。
@@ -29,12 +31,12 @@
 - 普通 HTTP 统一 `{ success, errorCode, errorMessage, data }`，错误集中 errors.ts 映射并保留正确状态码；未知异常不泄漏 SQL、路径或堆栈。SSE/文件下载保留原始正文，传输开始前错误仍用 JSON 失败包络。
 - routes 使用 http/response.ts，HTTP 正文/query/游标处理留在传输层，业务校验留在 Service。跨模块列表/详情展示投影由 route 调公开 Service 组合。接口契约见 `../../docs/runtime/server-http.md`。
 - 主叙事只将最终候选命中的世界书、角色 ID 随主结算写入 sessions.context_activation_json。准备失败及补偿结算保留前次结果。解锁后通过 session.context_activation.updated 通知平台，查询时按当前会话所属世界卡投影。
-- 新工作区初始化 SQLite v33、世界卡 0.5/0.6 和预设 v5。精确匹配的 v25 至 v32 数据库在启动时事务升级至 v33。v33 使用 world_tag_order 保存工作区标签顺序。v32 保留已安装主键与会话，并迁移在线更新来源。跨越 v31 时一次性重建空的 plugin_run_data 和 plugin_hook_audit。按会话、Run 和插件绑定结果，写入前在事务内检查来源 executionId。输出 Hook 在成功结算解锁后投递。
+- 新工作区初始化 SQLite v34、世界卡 0.7 和预设 v5。worlds.spec_version 为 TEXT NOT NULL，版本准入由世界域校验。按会话、Run 和插件绑定结果，写入前在事务内检查来源 executionId。输出 Hook 在成功结算解锁后投递。
 - 本轮仅做函数级测试、typecheck、lint，不启动真实服务或执行 HTTP/浏览器链路验证。函数测试使用内存或临时库、临时文件以及最小凭据替身，不访问真实 Keychain；架构测试检查入口/层级/SQL属主，类型测试检查 Reader 不具有写方法。关闭 HTTP/SSE 后再关库。
 
 ## 世界卡发行与 OTA
 
-- 世界卡支持 0.5 和 0.6，data.publication / WorldPublication / publication_json 必填。旧字段和旧格式明确拒绝，不作兼容。publication 是声明式发行信息，不包含运行状态和检查缓存，也不注入模型提示词。公开协议与作者流程见 ../../docs/reference/world-updates.md、../../docs/creator/world-publishing.md。
+- 世界卡支持 0.7，data.publication / WorldPublication / publication_json 必填。旧字段和旧格式明确拒绝，不作兼容。publication 是声明式发行信息，不包含运行状态和检查缓存，也不注入模型提示词。公开协议与作者流程见 ../../docs/reference/world-updates.md、../../docs/creator/world-publishing.md。
 - domains/world-updates/index.ts 是唯一公开入口；一个 createWorldUpdates 实例由 app/usecases.ts 创建并供路由、启动、删除与关闭共用。监听后仅自动检查一轮，用户显式刷新可再次请求；普通 GET 和新导入不触发网络。目录、最近尝试和检查任务不进入 RuntimeCache；只有成功原始目录写入 worlds/<worldId>/releases.json，失败保留原文与 mtime。
 - 用例只经 WorldService 读写目录和应用已验证暂存包，文件路径与按世界串行仍归 worlds/files。保存前在同一队列内复核来源和任务有效性；删除事务提交后同步 cancelForWorld 再清文件。app.shutdown 取消网络并等待所有检查及应用/补偿结束。
 - apply-version 下载和验证在锁外，最终替换持有按对象身份验证的 WorldUpdatePermit。只替换 source/package，保留根部 releases 文件、本地 name/tags/mosaic/defaults、worldId/createdAt 及三 scope 状态；当前绑定的 update_url 不随回退改变。state 根/类型、数值范围及已有玩家引用不兼容时拒绝应用。Repository CAS 提交成功且释放占用后，向既有会话发送 world.updated。
@@ -106,4 +108,4 @@
 
 - 世界卡导入逐项校验开局 user_character_ids 引用本卡可扮演角色。会话创建事务在准备状态前检查开局与角色组合，非法组合返回 INVALID_SESSION_CHARACTER。
 
-- 0.6 从 data.ui 解析舞台和扩展，插件 v2 从清单根的 components 和 ui.stage_extensions 解析。设置页入口仍相对于 ui/setting/。
+- 0.7 从 data.ui 解析舞台和扩展，插件 v3 从清单根的 components 和 ui.stage_extensions 解析。设置页入口使用 sr-asset://components/ 下的 TSX URI。

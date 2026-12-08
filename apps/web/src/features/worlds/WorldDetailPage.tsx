@@ -9,6 +9,7 @@ import {WorldComponentCache} from './WorldComponentCache';
 import {memo,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Link,useParams,useSearchParams} from 'react-router-dom';
 import {ChevronLeft,ChevronRight} from 'lucide-react';
+import {WorldFrameProvider} from './WorldDocument';
 import {WorldPresentation} from './WorldPresentation';
 import {presentationPreview} from './preview-cache';
 import {useSRAssetBaseUrl} from '../../../../../packages/sr-sdk/src/asset-context';
@@ -85,7 +86,7 @@ const WorldDetailContent=memo(function WorldDetailContent(props:DetailContentPro
     :section==='openings'&&opening?presentationPreview(opening.presentation,'opening:'+opening.id,opening.name):null;
   return <div>
     <SectionContent key={section+worldReleaseIdentity(world)} {...props} roles={roles} character={character} onChoose={setChosen} openingIndex={openingIndex} moveOpening={moveOpening}/>
-    <WorldComponentCache world={world} active={active}/>
+    <WorldComponentCache onSaved={props.onSaved} world={world} active={active}/>
   </div>;
 });
 function SectionContent({section,world,roles,character,onChoose,onInspect,inspectedCharacter,onSaved,openingIndex,moveOpening}:DetailContentProps&{roles:Character[];character?:Character;onChoose:(id:string)=>void;openingIndex:number;moveOpening:(step:-1|1)=>void}){
@@ -191,7 +192,7 @@ function WorldDetailView({world,onSaved,onSummary}:{world:WorldDetail;onSaved:(w
    <nav className={styles.tabs} aria-label={t('worldSections')}>{sections.map(name=><Button variant="tab" key={name} data-world-section={name} aria-current={section===name?'page':undefined}
     onClick={()=>{const next=new URLSearchParams(query);next.set('tab',name);setQuery(next,{replace:true});}}>{t('worlds:tab.'+name)}</Button>)}</nav>
    <article className={styles.content} data-world-content tabIndex={0} ref={content} aria-label={t('worlds:sectionDetails',{name:t('worlds:tab.'+section)})}>
-    <div className={styles.contentInner}><WorldDetailContent section={section} world={world} onSaved={onSaved} inspectedCharacter={inspectedCharacter} onInspect={setInspected}/></div>
+    <div className={styles.contentInner}><WorldFrameProvider key={worldReleaseIdentity(world)} worldId={world.id}><WorldDetailContent section={section} world={world} onSaved={onSaved} inspectedCharacter={inspectedCharacter} onInspect={setInspected}/></WorldFrameProvider></div>
    </article>
   </div>;
 }

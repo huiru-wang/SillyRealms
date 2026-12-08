@@ -37,7 +37,7 @@ internal class CredentialVault(context: Context) {
         val result = JSONObject().put("type", "result").put("id", request.getLong("id"))
         return try {
             val ref = request.getString("ref")
-            require(ref.matches(Regex("v2:[a-f0-9]{24}:[a-zA-Z0-9_-]+")))
+            require(ref.matches(Regex("v34:[a-f0-9]{24}:[a-zA-Z0-9_-]+")))
             when (request.getString("method")) {
                 "get" -> result.put("value", read(ref) ?: JSONObject.NULL)
                 "has" -> result.put("value", read(ref) != null)

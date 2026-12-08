@@ -3,10 +3,10 @@ import test from 'node:test';
 import {once} from 'node:events';
 import {listenForFrame, offerFramePort} from '../src/frame/isolated-frame-channel.ts';
 
-function frameTest(t, surface = 'world-preview') {
+function frameTest(t) {
   const browser = new EventTarget();
   const child = {};
-  const url = new URL('https://stage.test/world-component.html#attempt');
+  const url = new URL('https://stage.test/frame.html#attempt');
   const frame = {src: url.href, contentWindow: child};
   const controller = new AbortController();
   const accepted = [];
@@ -21,7 +21,7 @@ function frameTest(t, surface = 'world-preview') {
     else globalThis.window = original;
   });
   const onLoad = listenForFrame({
-    surface, url, source: () => child, signal: controller.signal,
+    url, source: () => child, signal: controller.signal,
     onConnect: port => accepted.push(port),
     onNavigate: () => navigations.push(true),
   });
@@ -30,13 +30,19 @@ function frameTest(t, surface = 'world-preview') {
     peers.push(channel.port1, channel.port2);
     const fields = {
       origin: url.origin, source: child, ports: [channel.port2],
-      data: {type: 'frame-ready', surface, nonce: 'attempt'}, ...overrides,
+      data: {type: 'sr-frame-ready', version: 1, nonce: 'attempt'}, ...overrides,
     };
     browser.dispatchEvent(Object.assign(new Event('message'), fields));
     return channel.port1;
   }
   return {browser, accepted, navigations, announce, controller, url, frame, onLoad};
 }
+
+test('refuses the previous frame protocol',t=>{
+  const {announce,accepted}=frameTest(t);
+  announce({data:{type:'component-frame-ready',surface:'world-preview',nonce:'attempt'}});
+  assert.equal(accepted.length,0);
+});
 
 for (const first of ['load', 'ready']) {
   test('first ' + first + ' allows exactly one connection and init', async t => {
@@ -57,11 +63,11 @@ for (const first of ['load', 'ready']) {
   });
 }
 
-test('host checks source, origin, surface, nonce and the one transferred port', t => {
-  const {accepted, announce} = frameTest(t, 'plugin-setting');
-  const data = {type: 'frame-ready', surface: 'plugin-setting', nonce: 'attempt'};
+test('host checks source, origin, version, nonce and the one transferred port', t => {
+  const {accepted, announce} = frameTest(t);
+  const data = {type: 'sr-frame-ready', version: 1, nonce: 'attempt'};
   for (const bad of [{source: {}}, {origin: 'https://other.test'}, {data: {...data, type: 'ready'}},
-    {data: {...data, surface: 'session-stage'}}, {data: {...data, nonce: 'old'}}, {ports: []}]) {
+    {data: {...data, version: 2}}, {data: {...data, nonce: 'old'}}, {ports: []}]) {
     announce(bad);
     assert.equal(accepted.length, 0);
   }
@@ -83,7 +89,7 @@ test('retired loads and aborted handshakes cannot affect the replacement', t => 
 });
 
 test('child installs its handler before offering its port and revokes it on pagehide', async t => {
-  const {browser, controller, accepted, navigations, frame, onLoad} = frameTest(t, 'session-stage');
+  const {browser, controller, accepted, navigations, frame, onLoad} = frameTest(t);
   const child = frame.contentWindow;
   browser.parent = {
     postMessage(data, origin, ports) {
@@ -94,7 +100,7 @@ test('child installs its handler before offering its port and revokes it on page
   };
   let bind;
   const initialized = new Promise(resolve => { bind = resolve; });
-  offerFramePort('session-stage', 'https://host.test', 'attempt', port => {
+  offerFramePort('https://host.test', 'attempt', port => {
     port.onmessage = ({data}) => bind(data);
   });
   assert.deepEqual(await initialized, {type: 'init'});
@@ -119,7 +125,7 @@ test('retry discards a queued mounted from the previous document', async t => {
   try {
     url.hash = 'retry';
     listenForFrame({
-      surface: 'world-preview', url, source: () => frame.contentWindow, signal: replacement.signal,
+      url, source: () => frame.contentWindow, signal: replacement.signal,
       onConnect: port => {
         accepted.push(port);
         port.onmessage = ({data}) => displayed.push(data);
@@ -128,7 +134,7 @@ test('retry discards a queued mounted from the previous document', async t => {
     });
     announce();
     assert.equal(accepted.length, 1);
-    const peer = announce({data: {type: 'frame-ready', surface: 'world-preview', nonce: 'retry'}});
+    const peer = announce({data: {type: 'sr-frame-ready', version: 1, nonce: 'retry'}});
     const received = once(accepted[1], 'message');
     peer.postMessage('new mounted');
     await received;

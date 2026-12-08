@@ -50,7 +50,7 @@ function PluginDetailSections({ plugin, children }: { plugin: PluginItem; childr
         {t('pluginSettings')}
       </Button>}
     </nav>
-    {hasSettings && <section className={styles.detailBody} aria-label={t('pluginSettings')} hidden={!showSettings}>
+    {showSettings && <section className={styles.detailBody} aria-label={t('pluginSettings')}>
       <PluginSetting plugin={plugin}/>
     </section>}
     <section className={styles.detailBody} aria-label={t('pluginManagement')} hidden={showSettings}>

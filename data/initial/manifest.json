@@ -19,7 +19,7 @@
     },
     {
       "id": "sr-world-driving-lesson",
-      "file": "教妹妹开车-2.2.6.zip",
+      "file": "教妹妹开车-2.3.0.zip",
       "name": "教妹妹开车"
     }
   ],
@@ -38,6 +38,12 @@
       "id": "sillyrealms/character-sprite",
       "version": "1.5.1",
       "file": "character-sprite-1.5.1.zip",
+      "official": false
+    },
+    {
+      "id": "sillyrealms/tts",
+      "version": "1.0.1",
+      "file": "tts-1.0.1.zip",
       "official": false
     }
   ]
