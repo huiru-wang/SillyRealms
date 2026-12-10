@@ -149,7 +149,14 @@ def inventory(data):
                 scripts.append({"source": f"/extensions/tavern_helper/scripts/{i}",
                                 "name": script.get("name"), "type": script.get("type"),
                                 "enabled": script.get("enabled"), "fields": list(script)})
+    prompt_fields = {
+        "/" + key: len(data[key]) for key in (
+            "description", "personality", "scenario", "system_prompt",
+            "post_history_instructions", "mes_example")
+        if isinstance(data.get(key), str) and data[key]
+    }
     return {"name": data["name"], "card_version": data.get("character_version"),
+            "nonempty_prompt_lengths": prompt_fields,
             "fields": list(data), "extension_keys": list(extensions),
             "worldbook": lore, "openings": openings, "message_regex": regex,
             "helper_entries": scripts}
@@ -158,15 +165,18 @@ def inventory(data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("card", type=Path)
-    parser.add_argument("--read", metavar="POINTER", help="read original data at this JSON Pointer")
+    parser.add_argument("--read", action="append", metavar="POINTER",
+                        help="read original data; repeat to return a JSON object keyed by pointer")
     args = parser.parse_args()
     try:
         raw = args.card.read_bytes()
         data, metadata = load(raw)
         if args.read is None:
             result = {"sha256": hashlib.sha256(raw).hexdigest(), **metadata, **inventory(data)}
+        elif len(args.read) == 1:
+            result = pointer(data, args.read[0])
         else:
-            result = pointer(data, args.read)
+            result = {path: pointer(data, path) for path in args.read}
         print(result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, indent=2))
     except (OSError, ValueError, KeyError, IndexError, TypeError, struct.error, zlib.error) as exc:
         parser.exit(1, f"{args.card}: {exc}\n")
