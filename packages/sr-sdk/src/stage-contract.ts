@@ -113,7 +113,7 @@ export type PluginView = {
 export type SessionStatus = 'unknown' | 'idle' | 'generating';
 export type SetDraftResult =
   | { ok: true }
-  | { ok: false; reason: 'assist_active' | 'draft_too_long' | 'session_closed' };
+  | { ok: false; reason: 'draft_too_long' | 'session_closed' };
 export type SessionView = {
   readonly status: SessionStatus;
   readonly latestRunId: string | null;
@@ -153,7 +153,6 @@ type Output = {
   snapshot?: { role: 'assistant'; content: string; reasoning_content: string; tool_calls: readonly ToolCall[] };
 };
 type SourceMessage = { sessionId: string; runId: string; messageId: string };
-type Assist = { sessionId: string; requestId: string; timestamp: number };
 export type SessionEventData = {
   'plugin.runData.committed': {sessionId:string;runId:string;assistantEntryId:string;pluginId:string};
   'session.created': {
@@ -177,9 +176,6 @@ export type SessionEventData = {
   'run.stopped': Saved & { stop_reason: StopReason };
   'message.deleted': SourceMessage & { assistantEntryId: string; tipEntryId: string | null };
   'state.changed': { scope: Scope; path: string; value: Value };
-  'reply_assist.delta': Assist & { delta: { content: string } };
-  'reply_assist.completed': Assist & { snapshot: { content: string } };
-  'reply_assist.stopped': Assist & { snapshot: { content: string }; stop_reason: string };
 };
 export type StageEvent<K extends string = keyof SessionEventData> = K extends keyof SessionEventData
   ? { event: K; data: SessionEventData[K] }

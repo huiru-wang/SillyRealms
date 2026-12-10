@@ -76,7 +76,7 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 
 `send(text)` 要求会话为 `idle`，文本去除两端空白后非空，原字符串长度最多 100,000 个 UTF-16 码元。Promise 成功表示提交已受理；最终结果通过事件或 Run 查询读取。状态、输入或服务端校验失败时捕获异常。直接发送不会修改现有草稿。
 
-`setDraft(text)` 只替换本 frame 的草稿，允许空串。调用者可等待结果：成功为 `{ ok: true }`，失败为 `{ ok: false, reason }`。`assist_active` 表示当前输入框正由 AI 帮答写入，`draft_too_long` 表示长度超过 100,000 或运行时传入非字符串，`session_closed` 表示 frame 会话运行时已关闭。
+`setDraft(text)` 只替换本 frame 的草稿，允许空串。调用者可等待结果：成功为 `{ ok: true }`，失败为 `{ ok: false, reason }`。`draft_too_long` 表示长度超过 100,000 或运行时传入非字符串，`session_closed` 表示 frame 会话运行时已关闭。
 
 [会话类型](../../packages/sr-sdk/src/stage-contract.ts) · [运行时实现](../../packages/sr-sdk/src/stage/runtime.ts) · 下一章：[03 事件与流式输出](03-events.md)
 

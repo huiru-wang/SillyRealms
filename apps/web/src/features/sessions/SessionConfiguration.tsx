@@ -20,7 +20,6 @@ export function SessionConfiguration(props:Props){
   const {session}=props,{modelsRevision,refreshSessions}=useManagement(),presets=usePresetStore();
   const models=usePagedResource<ModelConfig>('v1/api-model-configs?limit=100',modelsRevision,true);
   const config=session.runtimeConfig;
-  const [replyPreset,setReplyPreset]=useState(config.replyAssistPresetId);
   const [goal,setGoal]=useState(config.replyAssistGoal);
   const [title,setTitle]=useState(session.title??''),[preset,setPreset]=useState(config.narrativePresetId),[model,setModel]=useState(config.apiModelConfigId??'');
   const [font,setFont]=useState(config.fontSize),[saving,setSaving]=useState(false);
@@ -29,7 +28,6 @@ export function SessionConfiguration(props:Props){
     if(pending.current)return;
     const patch:SessionPatch={};
     const changes:Partial<Session['runtimeConfig']>={};
-    if(replyPreset!==config.replyAssistPresetId)changes.replyAssistPresetId=replyPreset;
     if(goal!==config.replyAssistGoal)changes.replyAssistGoal=goal;
     if((title.trim()||null)!==session.title)patch.title=title.trim()||null;
     if(preset!==config.narrativePresetId)changes.narrativePresetId=preset;
@@ -47,20 +45,13 @@ export function SessionConfiguration(props:Props){
   };
   const presetOptions=presets.presets.map(item=>({id:item.id,name:item.name}));
   if(!presetOptions.some(item=>item.id===config.narrativePresetId))presetOptions.unshift({id:config.narrativePresetId,name:i18n.t("sessions:currentPreset")});
-  const replyOptions=presets.replyPresets.map(item=>({id:item.id,name:item.name}));
-  if(config.replyAssistPresetId&&!replyOptions.some(item=>item.id===config.replyAssistPresetId)){
-    replyOptions.unshift({id:config.replyAssistPresetId,name:i18n.t("sessions:currentPreset")});
-  }
   const modelOptions=(models.page?.items??[]).filter(supportsTextBinding).map(item=>({id:item.id,name:item.name,modelId:item.modelId}));
   if(config.apiModelConfigId&&!models.page?.items.some(item=>item.id===config.apiModelConfigId))modelOptions.unshift({id:config.apiModelConfigId,name:i18n.t("sessions:currentModel"),modelId:''});
   return <>
     {presets.error&&<ErrorNotice message={presets.error}/>}
-    {presets.replyCatalog.error&&<ErrorNotice message={presets.replyCatalog.error}/>}
     {models.error&&<ErrorNotice message={models.error}/>}
     <SessionSettingsDialog goal={goal} onGoalChange={setGoal} title={title} preset={preset} model={model} presets={presetOptions} models={modelOptions}
     narrativeLabel={presetLabel('narrativePreset',presets.presets.find(item=>item.id===preset))}
-    replyLabel={presetLabel('assistPreset',presets.replyPresets.find(item=>item.id===(replyPreset??presets.replyDefaultId)))}
-    replyPreset={replyPreset} replyPresets={replyOptions} onReplyPresetChange={setReplyPreset}
     fontSize={font} saving={saving} disabled={saving||props.disabled} canSave={!saving&&!props.disabled&&!!preset}
     onTitleChange={setTitle} onPresetChange={setPreset} onModelChange={setModel}
     onFontSizeChange={setFont}

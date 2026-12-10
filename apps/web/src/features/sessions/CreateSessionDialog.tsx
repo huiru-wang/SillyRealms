@@ -27,7 +27,6 @@ export function CreateSessionDialog({onClose,world,worldContext}:{onClose:()=>vo
  const models=usePagedResource<ModelConfig>('v1/api-model-configs?limit=100',modelsRevision,true);
  const {opening,character}=initialSessionSelection(world,worldContext.characterId,worldContext.openingId);
  const [preset,setPreset]=useState(world.defaultPresetId??''),[model,setModel]=useState(world.defaultApiModelConfigId??'');
- const [replyPreset,setReplyPreset]=useState<string|null>(world.defaultReplyAssistPresetId);
  const title=worldContext.openingName,worldId=world.id;
  const [busy,setBusy]=useState(false),pending=useRef(false);
  const creationRequest=useRef<{key:string;id:string}|null>(null);
@@ -36,12 +35,11 @@ export function CreateSessionDialog({onClose,world,worldContext}:{onClose:()=>vo
  const lockedPairUnavailable=!selectedRole;
  const selectedPreset=presets.presets.find(item=>item.id===preset);
  const narrativeLabel=presetLabel('narrativePreset',selectedPreset);
- const replyLabel=presetLabel('assistPreset',presets.replyPresets.find(item=>item.id===(replyPreset??presets.replyDefaultId)));
  const missingModel=selectedPreset&&!model&&!selectedPreset.apiModelConfigId;
  const valid=!!selectedOpening&&!!selectedRole&&!!selectedPreset&&(model?!!models.page?.items.some(m=>m.id===model&&supportsTextBinding(m)):!!selectedPreset.apiModelConfigId);
  const submit=async()=>{
   if(!valid||pending.current)return;pending.current=true;setBusy(true);
-  const input={worldId,openingId:opening,userCharacterId:character,runtimeConfig:{narrativePresetId:preset,apiModelConfigId:model||null,replyAssistPresetId:replyPreset},...(title.trim()?{title:title.trim()}: {})};
+  const input={worldId,openingId:opening,userCharacterId:character,runtimeConfig:{narrativePresetId:preset,apiModelConfigId:model||null},...(title.trim()?{title:title.trim()}: {})};
   const key=JSON.stringify(input);
   if(creationRequest.current?.key!==key)creationRequest.current={key,id:randomId()};
   const body={...input,id:creationRequest.current.id};
@@ -51,7 +49,7 @@ export function CreateSessionDialog({onClose,world,worldContext}:{onClose:()=>vo
    catch(reason){
     if(!(reason instanceof ApiError)||!['SERVER_UNAVAILABLE','INVALID_RESPONSE','RESOURCE_CONFLICT'].includes(reason.errorCode))throw reason;
     const recovered=await api<{item:Session}>('v1/sessions/'+encodeURIComponent(body.id)).catch(()=>null);
-    if(!recovered||recovered.item.worldId!==body.worldId||recovered.item.userCharacterId!==body.userCharacterId||recovered.item.runtimeConfig.narrativePresetId!==preset||recovered.item.runtimeConfig.apiModelConfigId!==body.runtimeConfig.apiModelConfigId||recovered.item.runtimeConfig.replyAssistPresetId!==replyPreset||!recovered.item.tipEntryId)throw reason;
+    if(!recovered||recovered.item.worldId!==body.worldId||recovered.item.userCharacterId!==body.userCharacterId||recovered.item.runtimeConfig.narrativePresetId!==preset||recovered.item.runtimeConfig.apiModelConfigId!==body.runtimeConfig.apiModelConfigId||!recovered.item.tipEntryId)throw reason;
     result=recovered;
    }
    refreshSessions();onClose();navigate('/sessions/'+encodeURIComponent(result.item.id));
@@ -65,16 +63,10 @@ export function CreateSessionDialog({onClose,world,worldContext}:{onClose:()=>vo
   </dl><p role={lockedPairUnavailable?"alert":undefined}>{i18n.t(lockedPairUnavailable?"sessions:reselectOpeningRole":"sessions:openingConfirmation")}</p>
     <div className="editor-form">
    <SelectField label={narrativeLabel} value={preset} disabled={busy} onChange={e=>setPreset(e.target.value)}><option value="">{i18n.t("sessions:choosePreset")}</option>{presets.presets.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</SelectField>
-   <SelectField label={replyLabel} value={replyPreset??''} disabled={busy} onChange={e=>setReplyPreset(e.target.value||null)}>
-    <option value="">{i18n.t("sessions:followAppDefault")}</option>
-    {replyPreset&&!presets.replyPresets.some(p=>p.id===replyPreset)&&<option value={replyPreset}>{i18n.t('worlds:currentPresetListNotLoaded')}</option>}
-    {presets.replyPresets.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
-   </SelectField>
    <SelectField label={i18n.t("common:models")} clearLabel={i18n.t("sessions:clearSessionModel")} value={model} disabled={busy} onChange={e=>setModel(e.target.value)}><option value="">{i18n.t("sessions:followNarrativePreset")}</option>{models.page?.items.filter(supportsTextBinding).map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</SelectField>
   </div>
   {missingModel&&<ErrorNotice message="errors:codes.NARRATIVE_MODEL_NOT_CONFIGURED"/>}
   {(models.loading||presets.loading)&&<Loading/>}
-  {presets.replyCatalog.error&&<ErrorNotice message={presets.replyCatalog.error} onRetry={presets.replyCatalog.reload}/>}
   {models.error&&<ErrorNotice message={models.error} onRetry={models.reload}/>}{presets.error&&<ErrorNotice message={presets.error} onRetry={presets.reload}/>}
  </Modal>;
 }

@@ -12,8 +12,6 @@ const initial:State={savedById:{},draftById:{},conflicts:{}};
 function useStore(){
  const {settings,saveSettings,modelsRevision}=useManagement();
  const catalog=usePagedResource<PresetSummary>('v1/presets?type=narrative&limit=100',modelsRevision,true);
- const replies=usePagedResource<PresetSummary>('v1/presets?type=reply_assist&limit=100',modelsRevision,true);
- const catalogFor=(type:PresetType)=>type==='reply_assist'?replies:catalog;
  const [state,setState]=useState<State>(initial),[busy,setBusy]=useState(false);
  const [detailErrors,setDetailErrors]=useState<Record<string,Error|string>>({}),[detailsLoading,setDetailsLoading]=useState<Record<string,boolean>>({});
  const current=useRef(state),pending=useRef(false),requests=useRef(new Map<string,Promise<void>>());current.current=state;
@@ -33,9 +31,9 @@ function useStore(){
   if(pending.current)throw Error(i18n.t('presets:savingPleaseWait'));pending.current=true;setBusy(true);
   try{return await fn();}finally{pending.current=false;setBusy(false);}
  };
- const insert=(item:PresetDetail)=>{const p=fromServer(item);change(s=>({...s,savedById:{...s.savedById,[p.id]:p},draftById:{...s.draftById,[p.id]:clone(p)}}));catalogFor(p.type).reload();return p.id;};
+ const insert=(item:PresetDetail)=>{const p=fromServer(item);change(s=>({...s,savedById:{...s.savedById,[p.id]:p},draftById:{...s.draftById,[p.id]:clone(p)}}));catalog.reload();return p.id;};
  const availableName=(base:string,type:PresetType)=>{
-  const names=new Set([...(catalogFor(type).page?.items??[]).map(p=>p.name),...Object.values(current.current.savedById).filter(p=>p.type===type).map(p=>p.name)]);
+  const names=new Set([...(catalog.page?.items??[]).map(p=>p.name),...Object.values(current.current.savedById).filter(p=>p.type===type).map(p=>p.name)]);
   let name=base,index=1;while(names.has(name))name=base+' ('+(index++)+')';return name;
  };
  const createPreset=(type:PresetType)=>mutate(async()=>{
@@ -53,7 +51,7 @@ function useStore(){
    const {item}=await api<{item:PresetDetail}>('v1/presets/'+encodeURIComponent(id),{method:'PATCH',body:json({...presetInput(submitted),expectedRevision:submitted.revision})});
    const saved=fromServer(item);
    change(s=>({...s,savedById:{...s.savedById,[id]:saved},draftById:{...s.draftById,[id]:JSON.stringify(s.draftById[id])===JSON.stringify(submitted)?clone(saved):{...s.draftById[id],revision:saved.revision}},conflicts:{...s.conflicts,[id]:false}}));
-   catalogFor(saved.type).reload();return true;
+   catalog.reload();return true;
   }catch(error){if(error instanceof ApiError&&error.errorCode==='PRESET_REVISION_CONFLICT')change(s=>({...s,conflicts:{...s.conflicts,[id]:true}}));throw error;}
  });
  const duplicatePreset=(id:string)=>mutate(async()=>{
@@ -61,21 +59,20 @@ function useStore(){
   return insert((await api<{item:PresetDetail}>('v1/presets',{method:'POST',body:json({...presetInput(p),name:availableName(i18n.t('presets:copyName',{name:p.name}),p.type)})})).item);
  });
  const deletePreset=(id:string)=>mutate(async()=>{
-  const type=current.current.savedById[id].type;
-  await api('v1/presets/'+encodeURIComponent(id),{method:'DELETE'});
-  change(s=>{const saved={...s.savedById},draft={...s.draftById};delete saved[id];delete draft[id];return {...s,savedById:saved,draftById:draft};});catalogFor(type).reload();
+    await api('v1/presets/'+encodeURIComponent(id),{method:'DELETE'});
+  change(s=>{const saved={...s.savedById},draft={...s.draftById};delete saved[id];delete draft[id];return {...s,savedById:saved,draftById:draft};});catalog.reload();
  });
- const setDefaultPreset=(id:string)=>mutate(()=>saveSettings(current.current.savedById[id].type==='reply_assist'?{defaultReplyAssistPresetId:id}:{defaultPresetId:id}));
+ const setDefaultPreset=(id:string)=>mutate(()=>saveSettings({defaultPresetId:id}));
  const editPreset=(id:string,fn:(p:WebPreset)=>WebPreset)=>change(s=>({...s,draftById:{...s.draftById,[id]:fn(clone(s.draftById[id]))}}));
  const revertPreset=(id:string)=>change(s=>({...s,draftById:{...s.draftById,[id]:clone(s.savedById[id])}}));
  const isDirty=(id:string)=>JSON.stringify(state.draftById[id])!==JSON.stringify(state.savedById[id]);
  const dirty=Object.keys(state.draftById).some(isDirty);
  useEffect(()=>{if(!dirty)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[dirty]);
  const sortedPresets=useMemo(
-  ()=>presetsByLastUpdate(catalog.page?.items??[],replies.page?.items??[]),
-  [catalog.page,replies.page],
+  ()=>presetsByLastUpdate(catalog.page?.items??[]),
+  [catalog.page],
  );
- return {...state,sortedPresets,presets:catalog.page?.items??[],replyPresets:replies.page?.items??[],replyDefaultId:settings.value?.item.defaultReplyAssistPresetId??null,replyCatalog:replies,defaultPresetId:settings.value?.item.defaultPresetId??null,
+ return {...state,sortedPresets,presets:catalog.page?.items??[],defaultPresetId:settings.value?.item.defaultPresetId??null,
   loading:catalog.loading,error:catalog.error,busy,reload:catalog.reload,loadDetail,detailErrors,detailsLoading,
   getDefaultPrompt,importPreset,createPreset,savePreset,duplicatePreset,deletePreset,setDefaultPreset,editPreset,revertPreset,isDirty};
 }

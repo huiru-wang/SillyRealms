@@ -56,12 +56,16 @@ function installPresetYaml(vm) {
   })(__dumpJson, JSON.stringify)`, 'EJS').dispose();
 }
 
-function renderJob({ nodes, data, bodies }) {
+function renderJob({ nodes, data, bodies, materialOnly }) {
   const deadline = Date.now() + 1500;
   let total = 0;
   const cached = new Map();
   let materialFailure;
   const authorData = { user: { id: data.user.id, name: data.user.name }, state: data.state };
+  function renderBody(item) {
+    const value = item.prompt.includes('<%') ? render([item], authorData, false)[0] : item.prompt;
+    return value.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  }
   function render(segments, locals, withMaterials) {
     const vm = engine.newContext();
     try {
@@ -81,8 +85,7 @@ function renderJob({ nodes, data, bodies }) {
           if (!item) throw Error('无效素材');
           try {
             if (!cached.has(index)) {
-              const value = item.prompt.includes('<%') ? render([item], authorData, false)[0] : item.prompt;
-              cached.set(index, value.replaceAll('<', '&lt;').replaceAll('>', '&gt;'));
+              cached.set(index, renderBody(item));
             }
             return vm.newString(cached.get(index));
           } catch (error) { materialFailure = error; throw error; }
@@ -112,6 +115,11 @@ function renderJob({ nodes, data, bodies }) {
         } finally { value.dispose(); }
       });
     } catch (error) { throw materialFailure ?? error; } finally { vm.dispose(); }
+  }
+  if (materialOnly) {
+    const output = nodes.map(renderBody);
+    if (output.reduce((sum, text) => sum + Buffer.byteLength(text), 0) > maxOutputBytes) throw Error('模板输出过大');
+    return output;
   }
   return render(nodes, data, true);
 }

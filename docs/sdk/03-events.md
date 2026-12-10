@@ -13,7 +13,7 @@ subscribe<K extends string>(
 
 ## 事件索引
 
-下表中，“执行字段”指 `sessionId`、`runId`、`assistantEntryId`、`timestamp`、`provider`、`model`，后两项可以为 null。“消息字段”指 `sessionId`、`runId`、`messageId`。“帮答字段”指 `sessionId`、`requestId`、`timestamp`。
+下表中，“执行字段”指 `sessionId`、`runId`、`assistantEntryId`、`timestamp`、`provider`、`model`，后两项可以为 null。“消息字段”指 `sessionId`、`runId`、`messageId`。
 
 | event | data | 何时消费 |
 | --- | --- | --- |
@@ -29,11 +29,8 @@ subscribe<K extends string>(
 | `run.stopped` | 同 completed，另有 stop_reason（StopReason） | 中止或失败已结算，可读取已保留的消息 |
 | `message.deleted` | 消息字段、assistantEntryId、tipEntryId | 重新生成已移除旧消息。messageId 指向旧消息，assistantEntryId 指向新执行 |
 | `state.changed` | scope、path、value | 有效状态变化；空 path 表示整个作用域被替换 |
-| `reply_assist.delta` | 帮答字段、delta.content | 本次帮答的文本增量 |
-| `reply_assist.completed` | 帮答字段、snapshot.content | 帮答完成 |
-| `reply_assist.stopped` | 帮答字段、snapshot.content、stop_reason（string） | 帮答中止 |
 
-组件可只订阅自己消费的事件。例如阅读器可以只关心正文和轮次终态。帮答事件在会话中可见，只有发起帮答的平台输入框会将它们应用到本地草稿。
+组件可只订阅自己消费的事件。例如阅读器可以只关心正文和轮次终态。
 
 ## 消费正文与思考文本
 

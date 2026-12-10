@@ -30,25 +30,6 @@ export class SessionRuntime {
   canRegenerate = false;
   draft = '';
   draftRevision = 0;
-  assistId: string | null = null;
-  private assistOriginal = '';
-  private assistOutput = '';
-  async startAssist(requestId: string) {
-    if (this.closed || this.assistId) throw Error('ASSIST_UNAVAILABLE');
-    this.assistOriginal = this.draft;
-    this.assistOutput = '';
-    this.assistId = requestId;
-    this.changed();
-    try {
-      await this.command('assist.start', { requestId, draftText: this.assistOriginal });
-    } catch (error) {
-      if (this.assistId === requestId) {
-        this.assistId = null;
-        this.changed();
-      }
-      throw error;
-    }
-  }
   stateRevision = 0;
   readonly command: Command;
   readonly state: ReturnType<typeof stateAPI>;
@@ -100,10 +81,6 @@ export class SessionRuntime {
     this.executionRevision++;
     this.controller?.abort();
     clearTimeout(this.retry);
-    if (!connected && this.assistId) {
-      void this.command('assist.stop', { requestId: this.assistId }).catch(() => {});
-      this.assistId = null;
-    }
     this.changed();
     if (connected) void this.calibrate();
   }
@@ -173,23 +150,6 @@ export class SessionRuntime {
           this.changed();
         }
         break;
-      case 'reply_assist.delta':
-      case 'reply_assist.completed':
-      case 'reply_assist.stopped':
-        if (e.data.requestId === this.assistId) {
-          if (e.event === 'reply_assist.delta') {
-            this.assistOutput += e.data.delta.content;
-            this.edit(this.assistOutput);
-          } else {
-            this.assistId = null;
-            this.edit(
-              e.event === 'reply_assist.stopped' && !e.data.snapshot.content
-                ? this.assistOriginal
-                : e.data.snapshot.content
-            );
-          }
-        }
-        break;
     }
     for (const listener of this.listeners) {
       try {
@@ -220,7 +180,6 @@ export class SessionRuntime {
   };
   setDraft = async (text: string): Promise<SetDraftResult> => {
     if (this.closed) return { ok: false, reason: 'session_closed' };
-    if (this.assistId) return { ok: false, reason: 'assist_active' };
     if (typeof text !== 'string' || text.length > 100000) return { ok: false, reason: 'draft_too_long' };
     this.edit(text);
     return { ok: true };
@@ -231,7 +190,6 @@ export class SessionRuntime {
     clearTimeout(this.retry);
     this.listeners.clear();
     this.observers.clear();
-    this.assistId = null;
   }
 }
 export type { WorldView };

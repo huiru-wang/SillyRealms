@@ -1,7 +1,7 @@
 import { MODEL_STATE_TAG, type StateService } from '../state/index.js';
 import { AppError } from '../../platform/errors.js';
 import type { ModelFinishReason, ModelSnapshot } from '../../infrastructure/model/client.js';
-import type { ContextActivation, RequestMetrics } from '../sessions/index.js';
+import type { ContextActivation, LoadedMaterial, RequestMetrics } from '../sessions/index.js';
 import type { NarrativeEvent, NarrativeSettlement, NarrativeStopReason, RunEventFields } from './events.js';
 import type { NarrativeDependencies, NarrativeExecution } from './types.js';
 import { assertRunning, callModel, cancellationReason, copySnapshot, failureReason, hasPublicOutput } from './model-call.js';
@@ -14,6 +14,7 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
   let rawOutput: string | undefined;
   let writableRunRoots: readonly string[] = [];
   let stateBlocks: string[] | undefined;
+  let materials: LoadedMaterial[] = [];
   let activation: ContextActivation | undefined;
   let attempted = false, receivedTerminal = false, publishedDelta = false;
   let metrics: RequestMetrics | null = null;
@@ -43,6 +44,7 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
       const apiKey = await getApiKey(compiled.credentialRef);
       assertRunning(signal);
       writableRunRoots = context.writableRunRoots;
+      materials = context.loadedMaterials;
       const outputTags = new Set<string>();
       if (writableRunRoots.length) outputTags.add(MODEL_STATE_TAG);
       const result = await callModel(modelClient, selected, compiled.messages, {
@@ -93,7 +95,7 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
         writableRunRoots, stateBlocks,
       ) : undefined;
       const settlement = sessions.settleRun(sessionId, runId, assistantEntryId, stopReason ?? null, reply,
-        metrics, writePermit, activation, stateUpdate?.nextState);
+        metrics, writePermit, activation, stateUpdate?.nextState, snapshot.content.trim() ? materials : []);
       return { settlement, stateUpdate };
     });
     saved = committed.settlement;

@@ -11,13 +11,13 @@ export function narrativePreset(name = 'Story'): Extract<CreatePresetInput, { ty
     type: 'narrative', name, description: 'Narrative preset',
     config: {
       schemaVersion: 5,
-      nodes: [...(['main', 'characterInfo', 'worldInfo', 'worldState'] as const).map(id => ({
+      nodes: [...(['main', 'characterInfo', 'worldInfo', 'worldResources'] as const).map(id => ({
         id, name: id, kind: 'system' as const, enabled: true,
         role: 'system' as const,
         prompt: '',
       })),
       { id: 'context', kind: 'context' },
-      { id: 'userInput', name: 'userInput', kind: 'system', role: 'user', enabled: true, prompt: '<%- user.input %>' },
+      { id: 'worldState', name: 'worldState', kind: 'system', role: 'user', enabled: true, prompt: '' },
       ],
       contextStrategy: {
         strategy: 'rolling_summary', maxContextTokens: 30000,

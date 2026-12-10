@@ -1,3 +1,4 @@
+import type { LoadedMaterial } from './types.js';
 import { narrativeStopReasonSchema } from '../../shared/turn-outcome.js';
 import { requireNarrativeModelId } from '../../shared/narrative-model.js';
 import { randomUUID } from 'node:crypto';
@@ -34,6 +35,7 @@ function toSession(row: SessionRow): Session {
 function toSessionEntry(row: EntryRow): SessionEntry {
   const kind = row.type === 'message'
     ? { type: 'message' as const, role: row.role }
+    : row.type === 'material' ? { type: 'material' as const, role: row.role, materialId: row.materialId }
     : { type: 'compaction' as const, role: null };
   return {
     ...kind,
@@ -89,7 +91,6 @@ export class SessionService {
     const config = value.runtimeConfig;
     const preset = this.#dependencies.presets.require(config.narrativePresetId, 'narrative');
     this.#dependencies.models.require(requireNarrativeModelId(config.apiModelConfigId ?? preset.apiModelConfigId), 'text-generation');
-    if (config.replyAssistPresetId) this.#dependencies.presets.require(config.replyAssistPresetId, 'reply_assist');
     return toSession(this.#repository.create({ ...value, id: value.id ?? randomUUID() }));
   }
 
@@ -127,8 +128,8 @@ export class SessionService {
   }
 
 
-  listUsingPreset(presetId: string, type: 'narrative' | 'reply_assist' = 'narrative') {
-    return this.#repository.listUsingPreset(presetId, type);
+  listUsingPreset(presetId: string) {
+    return this.#repository.listUsingPreset(presetId);
   }
 
   listIdsByWorld(worldId: string): string[] {
@@ -146,7 +147,6 @@ export class SessionService {
   #validateConfigReferences(config: Partial<Session['runtimeConfig']>) {
     if (config.narrativePresetId) this.#dependencies.presets.require(config.narrativePresetId, 'narrative');
     if (config.apiModelConfigId) this.#dependencies.models.require(config.apiModelConfigId, 'text-generation');
-    if (config.replyAssistPresetId) this.#dependencies.presets.require(config.replyAssistPresetId, 'reply_assist');
   }
 
   delete(id: string): boolean {
@@ -181,10 +181,10 @@ export class SessionService {
 
   settleRun(sessionId: string, runId: string, assistantId: string, reason: NarrativeStopReason | null,
     reply: MessageInput | null, metrics: RequestMetrics | null, permit: RunWritePermit,
-    activation?: ContextActivation, nextState?: JsonValue[]) {
+    activation?: ContextActivation, nextState?: JsonValue[], materials?: readonly LoadedMaterial[]) {
     this.#assertRunWrite(sessionId, runId, permit);
     return this.#repository.finishRun(sessionId, runId, assistantId, narrativeStopReasonSchema.nullable().parse(reason),
-      reply, metrics, activation, nextState);
+      reply, metrics, activation, nextState, materials);
   }
 
   latestGenerationRunId(sessionId: string) {

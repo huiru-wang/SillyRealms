@@ -38,17 +38,12 @@ test('the host reports each failed execution once, including regeneration of the
   assert.match(errorMessage(notices[0].error), /调高当前预设的「最大输出长度」/);
 });
 
-test('reply assist has its own execution identity and unknown reasons use localized fallbacks', () => {
+test('unknown narrative stop reasons use localized fallbacks', () => {
   const keys = [];
   const receive = sessionStopNotices(({ error }) => keys.push(error));
-  const assist = (requestId, stop_reason) => ({ event: 'reply_assist.stopped', data: { requestId, stop_reason } });
-  receive(assist('1', 'cancelled'));
-  receive(assist('2', 'future_failure'));
-  receive(assist('2', 'future_failure'));
-  receive(assist('3', 'provider_error'));
   receive({ event: 'run.stopped', data: { assistantEntryId: '2', stop_reason: 'future_failure' } });
   receive({ event: 'run.stopped', data: { assistantEntryId: '3', stop_reason: 'summary_failed' } });
-  assert.deepEqual(keys, ['stage:notices.assistFailed', 'stage:notices.provider_error',
+  assert.deepEqual(keys, [
     'stage:notices.generationFailed', 'stage:notices.summary_failed']);
   for (const locale of Object.values(resources)) {
     for (const key of keys) assert.ok(locale.stage.notices[key.split('.')[1]]);
@@ -60,12 +55,11 @@ test('bound user commands report localized rejections and background operations 
   const report = (method, code) => notifySessionCommandError(method, code, notice => notices.push(notice.error));
   report('session.send', 'SESSION_WRITE_LOCKED');
   report('composer.regenerate', 'INVALID_REGENERATION_TARGET');
-  report('assist.start', 'REPLY_ASSIST_NOT_CONFIGURED');
   report('composer.stop', 'RUN_NOT_FOUND');
-  report('assist.stop', 'unrecognized diagnostic');
+  report('composer.stop', 'unrecognized diagnostic');
   for (const method of ['runs.query', 'state.query', 'state.update', 'runs.get', 'future.method']) {
     report(method, 'SERVER_UNAVAILABLE');
   }
   assert.deepEqual(notices, ['errors:codes.SESSION_WRITE_LOCKED', 'errors:codes.INVALID_REGENERATION_TARGET',
-    'errors:codes.REPLY_ASSIST_NOT_CONFIGURED', 'errors:codes.RUN_NOT_FOUND', 'errors:unexpected']);
+    'errors:codes.RUN_NOT_FOUND', 'errors:unexpected']);
 });

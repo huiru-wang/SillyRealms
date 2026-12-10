@@ -2,7 +2,7 @@ import type { RunWritePermit } from '../../infrastructure/cache/index.js';
 import type { ErrorCode } from '../../platform/errors.js';
 import type { ModelClient, ModelInfo, ModelMessage, ModelParameters } from '../../infrastructure/model/client.js';
 import type { ModelConfig } from '../models/index.js';
-import type { ContextActivation, RequestMetrics, SessionService } from '../sessions/index.js';
+import type { ContextActivation, LoadedMaterial, RequestMetrics, SessionService } from '../sessions/index.js';
 import type { ContextSources } from './stages/capture/index.js';
 import type { CompiledNarrativeContext } from './stages/assemble/index.js';
 import type { SummaryOutcome } from './stages/compact/index.js';
@@ -46,6 +46,6 @@ export type ContextFailure = {
 export type SummaryReceipt = { entryId: string; metrics: RequestMetrics | null };
 type ContextReceipt = { parentEntryId: string | null; summary?: SummaryReceipt };
 export type PreparedContext = ContextReceipt & (
-  | { ok: true; writableRunRoots: readonly string[]; request: ContextModelRequest; diagnostics: ContextDiagnostics; activation: ContextActivation }
+  | { ok: true; loadedMaterials: LoadedMaterial[]; writableRunRoots: readonly string[]; request: ContextModelRequest; diagnostics: ContextDiagnostics; activation: ContextActivation }
   | { ok: false; failure: ContextFailure }
 );

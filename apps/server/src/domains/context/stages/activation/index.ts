@@ -1,6 +1,6 @@
 import type { MaterialBody } from '../../../../infrastructure/template-runtime/index.js';
 import { languageNames, type AppLocale } from '@sillyrealms/sdk/locale';
-import type { StateService, StateViews } from '../../../state/index.js';
+import type { LoadedMaterial } from '../../../sessions/index.js';
 import { narrativeResourceVariables, type World, type WorldCard } from '../../../worlds/index.js';
 import type { NarrativeHistoryMessage } from '../history/index.js';
 import type { ContextMaterialDiagnostic } from '../../diagnostics.js';
@@ -19,15 +19,15 @@ export type ContextMaterials = ReturnType<typeof selectContextMaterials>;
 type Character = WorldCard['data']['characters'][number] & { enabled?: boolean };
 type LoreEntry = NonNullable<WorldCard['data']['lorebook']>['entries'][number];
 type LoadRule = NonNullable<Character['load']>;
-type Conditions = Pick<StateService, 'evaluateWhen'>;
+export type DynamicMaterial = Pick<LoadedMaterial, 'materialId' | 'role'> & { label: string; prompt: string; order: number };
 
-type LoadEvaluation = Pick<ContextMaterialDiagnostic, 'reason' | 'keywordMatch' | 'whenMatch'> & { active: boolean };
+type LoadEvaluation = Pick<ContextMaterialDiagnostic, 'reason' | 'keywordMatch'> & { active: boolean };
 
 /** Keep the established case-sensitive, per-message keyword semantics and reuse these checks in diagnostics. */
-export function evaluateLoad(rule: LoadRule, scan: readonly string[], views: StateViews, conditions: Conditions): LoadEvaluation {
+export function evaluateLoad(rule: LoadRule, scan: readonly string[]): LoadEvaluation {
   if (rule.mode === 'never') return { active: false, reason: 'never' };
   if (rule.mode !== undefined && !['always', 'on_mention'].includes(rule.mode)) return { active: false, reason: 'invalid_rule' };
-  const checks: Pick<LoadEvaluation, 'keywordMatch' | 'whenMatch'> = {};
+  const checks: Pick<LoadEvaluation, 'keywordMatch'> = {};
   if (rule.mode === 'on_mention') {
     if (!rule.keywords?.length || rule.keywords.some(keyword => !keyword)
       || (rule.keyword_logic !== undefined && !['any', 'all'].includes(rule.keyword_logic))) {
@@ -46,28 +46,22 @@ export function evaluateLoad(rule: LoadRule, scan: readonly string[], views: Sta
     if (excludedKeywords.length) return { active: false, reason: 'excluded', ...checks };
     if (!included) return { active: false, reason: 'keyword_unmatched', ...checks };
   }
-  if (rule.when !== undefined) {
-    try {
-      const result = conditions.evaluateWhen(rule.when, views);
-      checks.whenMatch = { result };
-      if (!result) return { active: false, reason: 'when_false', ...checks };
-    } catch { return { active: false, reason: 'when_evaluation_failed', ...checks, whenMatch: { result: null, error: 'evaluation_failed' } }; }
-  }
   return { active: true, reason: 'matched', ...checks };
 }
 
 /** Select material from captured author data; this function never reads or writes storage. */
-export function selectContextMaterials(input: MaterialSources, conditions: Conditions) {
+export function selectContextMaterials(input: MaterialSources) {
   const { world, state, userCharacterId, history, inputText } = input;
-  const { views, records, userName } = state;
-  const scan = [input.summary ?? '', ...history.map(item => item.text), inputText];
+  const { records, userName } = state;
+  const scan = history.slice(inputText ? -1 : -2).map(item => item.text);
+  if (inputText) scan.push(inputText);
   const diagnostics: { id: string; reason: string; path: string }[] = [];
   const selection: { characters: ContextMaterialDiagnostic[]; lore: ContextMaterialDiagnostic[] } = { characters: [], lore: [] };
   const active = (source: { id: string; enabled?: boolean; load?: LoadRule }, path: string,
     record: { target: ContextMaterialDiagnostic[]; name: string; role?: 'user' | 'character' }) => {
     const result: LoadEvaluation = source.enabled === false ? { active: false, reason: 'disabled' }
-      : evaluateLoad(source.load ?? {}, scan, views, conditions);
-    if (result.reason === 'invalid_rule' || result.reason === 'when_evaluation_failed') {
+      : evaluateLoad(source.load ?? {}, scan);
+    if (result.reason === 'invalid_rule') {
       diagnostics.push({ id: source.id, reason: result.reason, path });
     }
     const { active: matched, ...checks } = result;
@@ -82,26 +76,37 @@ export function selectContextMaterials(input: MaterialSources, conditions: Condi
     .filter(({ entry }) => active(entry, 'lorebook.' + entry.id, { target: selection.lore, name: entry.title?.trim() || entry.id }))
     .sort((a, b) => (a.entry.load?.order ?? 0) - (b.entry.load?.order ?? 0) || a.index - b.index);
   const bodies: MaterialBody[] = [];
-  const activeCharacters: string[] = [];
-  const roster = characters.map((character, index) => ({ character, index }))
-    .sort((a, b) => (a.character.order ?? 0) - (b.character.order ?? 0) || a.index - b.index)
-    .map(({ character, index }, position) => {
-      const { id, name, avatar, prompt } = character;
-      if (active(character, 'characters.' + id, { target: selection.characters, name, role: id === userCharacterId ? 'user' : 'character' })) {
-        activeCharacters.push(id);
-        if (prompt !== undefined) bodies.push({ group: 'characters', position, id: 'characters[' + index + '].prompt (id: ' + JSON.stringify(id) + ')', prompt });
-      }
-      return { id, name, ...(avatar === undefined ? {} : { avatar }) };
-    });
-  const entries = lore.map(({ entry, index }, position) => {
+  const dynamic: DynamicMaterial[] = [];
+  const entries = lore.flatMap(({ entry, index }) => {
+    if (entry.load?.mode === 'on_mention') {
+      dynamic.push({ role: 'lorebook', materialId: entry.id, label: entry.title?.trim() || entry.id,
+        prompt: entry.prompt, order: entry.load.order ?? 0 });
+      return [];
+    }
+    const position = bodies.length;
     bodies.push({ group: 'lore', position, id: 'lorebook.entries[' + index + '].prompt (id: ' + JSON.stringify(entry.id) + ')', prompt: entry.prompt });
-    return { id: entry.id, ...(entry.title === undefined ? {} : { title: entry.title }) };
+    return [{ id: entry.id, ...(entry.title === undefined ? {} : { title: entry.title }) }];
   });
+  const activeCharacters: string[] = [];
+  const roster: {id:string; name:string; avatar?:string}[] = [];
+  for (const { character, index } of characters.map((character,index) => ({character,index}))
+    .sort((a,b) => (a.character.order ?? 0) - (b.character.order ?? 0))) {
+    const { id, name, avatar, prompt } = character;
+    if (!active(character, 'characters.' + id, { target: selection.characters, name, role: id === userCharacterId ? 'user' : 'character' })) continue;
+    activeCharacters.push(id);
+    if (character.load?.mode === 'on_mention') {
+      if (prompt) dynamic.push({ role: 'character', materialId: id, label: name, prompt, order: character.order ?? 0 });
+    } else {
+      if (prompt !== undefined) bodies.push({ group: 'characters', position: roster.length, id: 'characters[' + index + '].prompt (id: ' + JSON.stringify(id) + ')', prompt });
+      roster.push({ id, name, ...(avatar === undefined ? {} : { avatar }) });
+    }
+  }
+  dynamic.sort((a,b) => a.order - b.order);
   return {
     data: { system: { language: languageNames[input.locale] }, user: { id: userCharacterId, name: userName },
       characters: roster, lorebook: { entries }, state: records },
     narrativeVariables: narrativeResourceVariables(world),
-    bodies, context: { history, summary: input.summary ?? '' }, diagnostics, selection,
-    activation: { lorebook: entries.map(entry => entry.id), characters: activeCharacters },
+    dynamic, bodies, context: { history, summary: input.summary ?? '' }, diagnostics, selection,
+    activation: { lorebook: lore.map(({entry}) => entry.id), characters: activeCharacters },
   };
 }

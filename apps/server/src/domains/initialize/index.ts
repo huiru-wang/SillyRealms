@@ -7,7 +7,7 @@ import type { WorldService } from '../worlds/index.js';
 import type { createInstallInitialWorld } from '../worlds/index.js';
 
 type Dependencies = {
-  presets: Pick<PresetService, 'ensureBuiltins' | 'defaultReplyAssistId'>;
+  presets: Pick<PresetService, 'ensureBuiltins'>;
   settings: Pick<SettingsService, 'ensure'>;
   worlds: Pick<WorldService, 'exists' | 'importCandidates'>;
   initializePlugins?: () => Promise<void>;
@@ -20,7 +20,7 @@ export function createInitialize({ presets, settings, worlds, initializePlugins,
   return async () => {
     await initializePlugins?.();
     const defaults = transaction(() => settings.ensure({
-      locale: DEFAULT_LOCALE, defaultPresetId: presets.ensureBuiltins(), defaultReplyAssistPresetId: presets.defaultReplyAssistId, defaultApiModelConfigId: null,
+      locale: DEFAULT_LOCALE, defaultPresetId: presets.ensureBuiltins(), defaultApiModelConfigId: null,
     }));
     for (const { id, name, file, readBytes } of initialWorlds) {
       if (name ? worlds.importCandidates(id, name).length : worlds.exists(id)) continue;

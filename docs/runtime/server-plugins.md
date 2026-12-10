@@ -20,7 +20,7 @@
 
 运行期签名为 `handle(payload, execution, api)`。payload 和 execution 在 Worker 中深度冻结。execution 包含 kind（narrative）、sessionId、executionId、latestRunId、mode（model）和原始 input（消息 ID 与文本，或 null）。latestRunId 在受理时固定。重生成沿用逻辑轮次并更换 executionId。输出 Hook 可声明非空且无重复的 sources，省略时仅订阅 narrative。plugin 为预留来源，当前没有此类投递。
 
-输出 Hook 自行解析全文。滚动摘要、帮答、取消、截断、失败及结算回滚均不会投递。成功尝试在进程内最多投递一次，进程退出可能丢失未完成通知。插件超时或失败可记录审计。流式正文 SSE、最终快照和存档继续隐藏所有保留块。单独的插件输出块无法创建空助手条目。旧 run:afterGenerate 和 match 声明在安装及加载时报告错误。
+输出 Hook 自行解析全文。滚动摘要、取消、截断、失败及结算回滚均不会投递。成功尝试在进程内最多投递一次，进程退出可能丢失未完成通知。插件超时或失败可记录审计。流式正文 SSE、最终快照和存档继续隐藏所有保留块。单独的插件输出块无法创建空助手条目。旧 run:afterGenerate 和 match 声明在安装及加载时报告错误。
 
 ## 名称和简介的翻译
 
@@ -77,8 +77,10 @@ SDK 声明位于 `@sillyrealms/plugin-sdk`。叙事 Hook 从 handle 的第三个
 
 ## 存储与审计
 
-SQLite v34 直接建立插件 KV、Run 记录与审计表。plugin_run_data 每个 (run_id,plugin_id) 一条记录，(session_id,run_id) 复合外键保证会话和 Run 配对，通过 (session_id,plugin_id) 索引查询。重生成事务清除旧结果，旧 executionId 的迟到写入会被拒绝。
+SQLite v35 直接建立插件 KV、Run 记录与审计表。plugin_run_data 每个 (run_id,plugin_id) 一条记录，(session_id,run_id) 复合外键保证会话和 Run 配对，通过 (session_id,plugin_id) 索引查询。重生成事务清除旧结果，旧 executionId 的迟到写入会被拒绝。
 
 插件审计由 settings_json.hookAuditEnabled 控制，默认关闭。上下文审计可记录编辑前后的消息。输出通知仅记录身份、耗时和处理状态。日志异步追加，允许在队列满、写入失败或进程退出时丢失。
 
 语音插件通过现有初始包机制安装并可停用。每份语音配置使用本包 KV 的 profile.<id> 键，支持单键删除。配置与叙事 Run 无关。
+
+内置立绘插件从主叙事的 characterInfo 文本读取角色 ID。使用标准预设时它只识别常驻角色。关键词命中的角色正文仍发送给模型。小饭馆的三名角色均为常驻，因此可使用原发行插件的立绘。

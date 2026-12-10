@@ -4,7 +4,6 @@ import { AppError } from '../../platform/errors.js';
 import type { SessionReader } from '../sessions/index.js';
 import type { WorldReader } from '../worlds/index.js';
 import { statePathParts, validateStateJson } from '@sillyrealms/sdk/state-validation';
-import { evaluateWhen, type StateViews } from './when.js';
 import { parseStatePath, prepareStatePatch, readSnapshotPath } from './patch.js';
 import { foldModelUpdates } from './model-updates.js';
 import { runValues, replaceRunValue } from './snapshot.js';
@@ -12,7 +11,7 @@ import { prepareInitialSnapshots } from './initial.js';
 import type { PreparedStatePatch, StateQueryRow, StateUpdate, StateEvent } from './types.js';
 
 export { MODEL_STATE_TAG, MODEL_STATE_PROMPT } from './model-updates.js';
-export type { StateViews } from './when.js';
+export type StateViews = Record<'global' | 'session' | 'run', JsonObject>;
 export type {
   PreparedStatePatch, StateQueryRow, StateUpdate, StateWriteResult, StateEvent,
 } from './types.js';
@@ -127,9 +126,4 @@ export class StateService {
     } catch { throw new AppError('INVALID_NARRATIVE_STATE'); }
   }
 
-  /** A bounded, read-only condition over the caller's captured views. */
-  evaluateWhen(expression: string, views: StateViews): boolean {
-    try { return evaluateWhen(expression, views); }
-    catch { throw new AppError('INVALID_NARRATIVE_STATE'); }
-  }
 }

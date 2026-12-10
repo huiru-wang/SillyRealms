@@ -167,13 +167,13 @@ describe('session HTTP operations', () => {
     services.worlds.update('world', {
       characters: [{ id: 'traveler', name: 'New name', user_selectable: true, avatar: 'sr-asset://assets/new.png' }],
       lorebook: { entries: [{ id: 'port', title: 'New title', prompt: 'Hidden prose', enabled: false,
-        load: { mode: 'on_mention', keywords: ['tide'], exclude_keywords: ['sleep'], when: 'true' } }] },
+        load: { mode: 'on_mention', keywords: ['tide'], exclude_keywords: ['sleep'] } }] },
     });
     const response = await request('GET', path);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(await data(response)).toEqual({ sessionId: 'one', contextActivation: {
       lorebook: [{ id: 'gone' }, { id: 'port', title: 'New title', condition: {
-        enabled: false, mode: 'on_mention', keywordLogic: 'any', keywords: ['tide'], excludeKeywords: ['sleep'], when: 'true',
+        enabled: false, mode: 'on_mention', keywordLogic: 'any', keywords: ['tide'], excludeKeywords: ['sleep'],
       } }],
       characters: [{ id: 'traveler', name: 'New name', avatar: 'sr-asset://assets/new.png' }, { id: 'gone' }],
     } });
@@ -256,9 +256,8 @@ describe('session HTTP operations', () => {
   });
 
   it('creates with a reply preset and merges later configuration edits without losing other fields', async () => {
-    const reply = services.presets.create(services.presets.getDefault('reply_assist'));
     const input = sessionInput('configured');
-    const runtimeConfig = { ...input.runtimeConfig, replyAssistPresetId: reply.id, replyAssistGoal: 'Explore' };
+    const runtimeConfig = { ...input.runtimeConfig, replyAssistGoal: 'Explore' };
     const { item } = await data<{ item: SessionView }>(await request('POST', '/sessions', {
       ...input, openingId: 'start', runtimeConfig,
     }), 201);
@@ -277,11 +276,11 @@ describe('session HTTP operations', () => {
     expect(saved.item.runtimeConfig).toEqual(changed.item.runtimeConfig);
     const row = db.prepare('SELECT runtime_config FROM sessions WHERE id=?').get(item.id);
     expect(JSON.parse(String(row?.runtime_config))).toEqual({
-      narrative_preset_id: 'preset', api_model_config_id: 'model', reply_assist_preset_id: reply.id,
+      narrative_preset_id: 'preset', api_model_config_id: 'model',
       reply_assist_goal: 'Explore', font_size: 19,
     });
     await failure(await request('POST', '/sessions', { ...input, id: 'bad-config', openingId: 'start',
-      runtimeConfig: { ...runtimeConfig, replyAssistPresetId: 'preset' } }), 'PRESET_TYPE_MISMATCH', 400);
+      runtimeConfig: { ...runtimeConfig, replyAssistPresetId: 'preset' } }), 'INVALID_REQUEST', 400);
     expect(services.sessions.get('bad-config')).toBeNull();
   });
 

@@ -4,7 +4,6 @@ import { mediaType } from '../../platform/media-type.js';
 import { z } from 'zod';
 import { isReleaseVersion } from '@sillyrealms/sdk/release-version';
 import type { WorldPublication } from './types.js';
-import { parseWhen } from '@sillyrealms/sdk/when-expression';
 import { parseSRAssetUri, resolveSRAssetUrl } from '@sillyrealms/sdk/assets';
 import {
   openingStateOverrides, validateStateItems, validateStateSchema,
@@ -30,12 +29,9 @@ const authorContent = z.string().superRefine(authorTemplate);
 const authorLoreContent = nonblank.superRefine(authorTemplate);
 const id=z.string().trim().min(1);
 
-const condition=z.string().superRefine((value,ctx)=>{
-  try {parseWhen(value);} catch {ctx.addIssue({code:'custom',message:'Unsupported when expression'});}
-});
 const rules={
   mode:z.enum(['always','on_mention','never']).optional(), keywords:z.array(nonblank).optional(),
-  keyword_logic:z.enum(['any','all']).optional(), exclude_keywords:z.array(nonblank).optional(), when:condition.optional(),
+  keyword_logic:z.enum(['any','all']).optional(), exclude_keywords:z.array(nonblank).optional(),
 };
 function keywords(rule:{mode?:string;keywords?:string[]},ctx:z.RefinementCtx) {
   if(rule.mode==='on_mention' && !rule.keywords?.length) ctx.addIssue({code:'custom',path:['keywords'],message:'Expected at least one keyword'});
@@ -209,6 +205,10 @@ export function validateCard(raw: unknown): WorldCard {
     throw new CardError(location(issue.path), issue.message);
   }
   const card: WorldCard = parsed.data;
+  const characterIds = new Set(card.data.characters.map(character => character.id));
+  card.data.lorebook?.entries.forEach((entry, i) => {
+    if (characterIds.has(entry.id)) throw new CardError('$.data.lorebook.entries[' + i + '].id', 'Duplicate material ID: ' + entry.id);
+  });
   const components = new Set(card.data.components?.map(component => component.id));
   const reference = (id: string | undefined, path: string) => {
     if (id !== undefined && !components.has(id)) throw new CardError(path, 'Component not found');

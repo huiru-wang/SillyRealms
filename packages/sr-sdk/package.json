@@ -12,7 +12,6 @@
     "./id-selector": "./src/id-selector.ts",
     "./state-reference": "./src/state-reference.ts",
     "./state-validation": "./src/state-validation.ts",
-    "./when-expression": "./src/when-expression.ts",
     "./world-document": "./src/world-document/WorldDocumentRenderer.tsx",
     "./theme-directory": "./src/theme-directory.ts",
     "./theme-style": "./src/theme-style.ts",

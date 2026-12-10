@@ -10,7 +10,7 @@ beforeEach(() => { db = openDatabase(':memory:'); presets = new PresetService(db
 afterEach(() => db.close());
 
 describe('portable preset documents', () => {
-  it.each(['narrative', 'reply_assist'] as const)('rejects malformed EJS on %s import and update', type => {
+  it.each(['narrative'] as const)('rejects malformed EJS on %s import and update', type => {
     const document = presets.toDocument(presets.getDefault(type));
     const saved = presets.create(presets.getDefault(type));
     for (const prompt of ['<% if ( %>', '<%- x..id %>']) {
@@ -21,29 +21,6 @@ describe('portable preset documents', () => {
     expect(presets.require(saved.id).revision).toBe(saved.revision);
   });
 
-  it('folds legacy goals into the main prompt on read and import, preserving authored templates', () => {
-    const standard = presets.getDefault('reply_assist');
-    const main = promptNode(standard.config.nodes, 'main');
-    const previousMain = '保留我的帮答提示。';
-    const expectedMain = previousMain + '<% if (session.reply.assist.goal.trim()) { %>\n\n当前目标：<%- session.reply.assist.goal %><% } %>';
-    main.prompt = previousMain;
-    const goal = { ...main, id: 'sessionGoal', name: '当前目标', prompt: '<%- session.reply.assist.goal %>' };
-    standard.config.nodes.splice(1, 0, goal);
-    const imported = presets.importDocument({ type: standard.type, name: standard.name, config: standard.config });
-    // Simulate a v5 workspace saved before the separate goal node was retired.
-    db.prepare('UPDATE presets SET config_json=? WHERE id=?').run(JSON.stringify(standard.config), imported.id);
-    const saved = presets.require(imported.id);
-    expect(saved.config).toEqual(imported.config);
-    expect(promptNode(saved.config.nodes, 'main').prompt).toBe(expectedMain);
-    expect(saved.config.nodes.some(node => node.id === goal.id)).toBe(false);
-
-    goal.enabled = false;
-    expect(promptNode(presets.create({ ...standard, name: 'Disabled goal' }).config.nodes, 'main').prompt).toBe(previousMain);
-    goal.prompt = 'My instructions: <%- session.reply.assist.goal %>';
-    const custom = presets.create({ ...standard, name: 'Customized goal' });
-    expect(custom.config.nodes[1]).toEqual({ ...goal, kind: 'custom' });
-    expect(presets.importDocument(presets.toDocument(custom)).config).toEqual(custom.config);
-  });
 
   it('imports a validated document and chooses the first available name suffix', () => {
     const document = presets.toDocument({ ...presets.getDefault(), name: 'Imported' });
@@ -82,7 +59,7 @@ describe('portable preset documents', () => {
   });
 });
 
-it.each(['narrative', 'reply_assist'] as const)('rejects retired character nodes and paths throughout %s documents', type => {
+it.each(['narrative'] as const)('rejects retired character nodes and paths throughout %s documents', type => {
   const doc = presets.toDocument(presets.getDefault(type));
   expect(() => presets.importDocument({ ...doc, config: { ...doc.config, schemaVersion: 4 } })).toThrow();
   const node = { id: 'personaInfo', kind: 'custom', role: 'system', enabled: false, name: 'custom', prompt: '' };

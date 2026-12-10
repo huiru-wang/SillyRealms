@@ -89,7 +89,6 @@ describe('read-only scope snapshots and inheritance', () => {
     append('child');
     const views = state.getViews({ worldId: 'world', sessionId: 'one', runId: 'child-run' });
     expect(views.run).toEqual({ coins: 3 });
-    expect(state.evaluateWhen('state.run["coins"].value === 3 && state.global["day"].value === 1', views)).toBe(true);
     views.run.coins = 99;
     expect(state.getViews({ worldId: 'world', sessionId: 'one', runId: 'child-run' }).run).toEqual({ coins: 3 });
     expect(sessions.getRunState('one', 'child-run')).toEqual(sessions.getRunState('one', 'root-run'));

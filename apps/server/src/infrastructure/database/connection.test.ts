@@ -54,7 +54,7 @@ describe('V2 database lifecycle and constraints', () => {
     finally { second.close(); }
   });
 
-  it.each(Array.from({ length: 33 }, (_, index) => index + 1))('rejects previous V%s databases without modifying their data', version => {
+  it.each(Array.from({ length: 34 }, (_, index) => index + 1))('rejects previous V%s databases without modifying their data', version => {
     const path = file();
     const previous = openDatabase(path);
     previous.prepare('INSERT INTO app_settings(id,created_at,updated_at) VALUES(1,123,456)').run();
@@ -136,7 +136,7 @@ describe('V2 database lifecycle and constraints', () => {
     db.prepare("INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at) VALUES('w','0.7','{}','World','[]','[]','{}',1,1)").run();
     db.prepare("INSERT INTO world_tags VALUES('w','adventure',0)").run();
     db.prepare("INSERT INTO sessions(id,world_id,runtime_config,user_character_id,state,created_at,updated_at) VALUES('s','w',?,'traveler','{}',1,1)").run(
-      JSON.stringify({ narrative_preset_id: 'p', api_model_config_id: 'm', reply_assist_preset_id: null, reply_assist_goal: '', font_size: 16 }));
+      JSON.stringify({ narrative_preset_id: 'p', api_model_config_id: 'm', reply_assist_goal: '', font_size: 16 }));
     expect(() => db.prepare("DELETE FROM worlds WHERE id='w'").run()).toThrow();
     expect(() => db.prepare("DELETE FROM presets WHERE id='p'").run()).toThrow();
     const insert = db.prepare("INSERT INTO entries(id,session_id,run_id,seq,type,role,timestamp,payload,created_at,updated_at,status) VALUES(?,?,?,?,?,?,?,?,?,?,'complete')");
@@ -144,6 +144,14 @@ describe('V2 database lifecycle and constraints', () => {
     expect(() => insert.run('e', 's', 'run', 1, 'message', null, 1, '{}', 1, 1)).toThrow();
     expect(() => insert.run('e', 's', 'run', 1, 'compaction', 'assistant', 1, '{}', 1, 1)).toThrow();
     insert.run('e', 's', 'run', 1, 'message', 'assistant', 1, '{}', 1, 1);
+    insert.run('user', 's', 'run', 2, 'message', 'user', 1, '{}', 1, 1);
+    expect(() => insert.run('duplicate', 's', 'run', 3, 'message', 'user', 1, '{}', 1, 1)).toThrow();
+    const material = db.prepare("INSERT INTO entries(id,session_id,run_id,seq,type,role,material_id,timestamp,payload,created_at,updated_at) VALUES('material','s','run',3,'material',?,?,1,'{}',1,1)");
+    for (const [role,id] of [[null,'tower'],['lorebook',null],['character','  '],['user','tower']] as const) {
+      expect(() => material.run(role,id)).toThrow();
+    }
+    material.run('lorebook','tower');
+    expect(db.prepare('PRAGMA table_xinfo(sessions)').all().map(c=>c.name)).not.toContain('reply_preset_ref');
     expect(() => insert.run('e2', 's', 'run', 1, 'compaction', null, 1, '{}', 1, 1)).toThrow();
     expect(db.prepare('PRAGMA table_info(entries)').all().map(column => column.name)).not.toContain('state');
     db.prepare("INSERT INTO runs(id,session_id,assistant_entry_id,status,created_at) VALUES('r','s','a','running',1)").run();

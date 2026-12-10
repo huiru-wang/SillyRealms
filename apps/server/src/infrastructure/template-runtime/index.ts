@@ -4,7 +4,7 @@ import { AppError } from '../../platform/errors.js';
 
 export type TextNode = { id: string; prompt: string };
 export type MaterialBody = TextNode & { group: 'characters' | 'lore'; position: number };
-type RenderInput = { nodes: TextNode[]; data: Record<string, unknown>; bodies: MaterialBody[] };
+type RenderInput = { nodes: TextNode[]; data: Record<string, unknown>; bodies: MaterialBody[]; materialOnly?: boolean };
 
 const workerURL = new URL('./worker.mjs', import.meta.url);
 const pending = new Set<() => void>();
@@ -88,7 +88,7 @@ async function dispatch(input: RenderInput, signal?: AbortSignal): Promise<strin
 
 export async function renderTemplates(input: RenderInput, signal?: AbortSignal): Promise<string[]> {
   if (signal?.aborted) throw new AppError('RUN_STOPPED');
-  if (input.nodes.every(node => !node.prompt.includes('<%'))) {
+  if (!input.materialOnly && input.nodes.every(node => !node.prompt.includes('<%'))) {
     const bytes = input.nodes.reduce((sum, node) => sum + Buffer.byteLength(node.prompt), 0);
     if (bytes > maxOutputBytes) throw new AppError('INVALID_NARRATIVE_TEMPLATE', '模板输出过大');
     return input.nodes.map(node => node.prompt);

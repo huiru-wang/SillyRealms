@@ -8,9 +8,8 @@ import {Range} from '../../components/ui/Range';
 
 type Option={id:string;name:string;modelId?:string};
 type Props={
-  replyPreset:string|null;replyPresets:Option[];onReplyPresetChange:(value:string|null)=>void;
   goal:string;onGoalChange:(value:string)=>void;
-  narrativeLabel:string;replyLabel:string;
+  narrativeLabel:string;
   title:string;preset:string;model:string;
   presets:Option[];models:Option[];
   fontSize:number;saving:boolean;disabled:boolean;canSave:boolean;
@@ -32,13 +31,6 @@ export function SessionSettingsDialog(props:Props){
         <legend>{i18n.t("sessions:groupNarrative")}</legend>
         <SelectField label={props.narrativeLabel} value={props.preset} onChange={event=>props.onPresetChange(event.target.value)} disabled={props.disabled}><option value="">{i18n.t("sessions:selectPreset")}</option>{props.presets.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}</SelectField>
         <SelectField label={i18n.t("sessions:apiModel")} clearLabel={i18n.t("sessions:clearSessionModel")} value={props.model} onChange={event=>props.onModelChange(event.target.value)} disabled={props.disabled}><option value="">{i18n.t("sessions:followNarrativePreset")}</option>{props.models.map(item=><option value={item.id} key={item.id}>{item.name}{item.modelId?' · '+item.modelId:''}</option>)}</SelectField>
-      </fieldset>
-      <fieldset className="host-settings-fields">
-        <legend>{i18n.t("sessions:assist")}</legend>
-        <SelectField label={props.replyLabel} value={props.replyPreset??''} disabled={props.disabled} onChange={event=>props.onReplyPresetChange(event.target.value||null)}>
-            <option value="">{i18n.t("sessions:followAppDefault")}</option>
-            {props.replyPresets.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}
-          </SelectField>
         <label>{i18n.t("sessions:assistGoal")}<Textarea value={props.goal} maxLength={2000} disabled={props.disabled} onChange={event=>props.onGoalChange(event.target.value)}/></label>
       </fieldset>
       <fieldset className="host-settings-fields">

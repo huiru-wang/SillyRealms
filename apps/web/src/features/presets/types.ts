@@ -11,7 +11,7 @@ export type PromptNode = {
   enabled: boolean;
 };
 export type PresetNode = PromptNode | { id: 'context'; kind: 'context' };
-export type PresetType = 'narrative' | 'reply_assist';
+export type PresetType = 'narrative';
 export type WebPreset = SamplingDraft & {
   id: string;
   type: PresetType;
@@ -19,7 +19,7 @@ export type WebPreset = SamplingDraft & {
   name: string;
   description: string;
   contextStrategy: ContextStrategy;
-  maxContextTokens?: number;
+  maxContextTokens: number;
   maxOutputTokens: number;
   thinkingEnabled: boolean;
   thinkingLevel?: PresetThinkingLevel;
@@ -33,6 +33,6 @@ export type PresetSummary=PresetMetadata & {apiModelConfigId:string|null;apiMode
 export type PresetInput={
   apiModelConfigId?:string|null;
   type:PresetType;name:string;description:string|null;
-  config:{schemaVersion:5;nodes:PresetNode[];contextStrategy:{strategy:ContextStrategy;maxContextTokens?:number;maxOutputTokens:number;summaryPrompt:string};modelParameters:Partial<Record<SamplingKey, number>> & {thinkingEnabled:boolean;thinkingLevel?:PresetThinkingLevel}};
+  config:{schemaVersion:5;nodes:PresetNode[];contextStrategy:{strategy:ContextStrategy;maxContextTokens:number;maxOutputTokens:number;summaryPrompt:string};modelParameters:Partial<Record<SamplingKey, number>> & {thinkingEnabled:boolean;thinkingLevel?:PresetThinkingLevel}};
 };
 export type PresetDetail=PresetMetadata & PresetInput;

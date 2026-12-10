@@ -17,7 +17,7 @@ import type {
 } from '../../infrastructure/model/client.js';
 import { createServices, type Services } from '../../app/services.js';
 import { memoryCredentials } from '../../testing/credentials.js';
-import { narrativePreset, promptNode } from '../../testing/fixtures.js';
+import { narrativePreset } from '../../testing/fixtures.js';
 import type { NarrativeEvent, NarrativeTerminalEvent } from './events.js';
 import { createNarrativeUsecases, type NarrativeUsecases, type SubmitInput } from './index.js';
 
@@ -1108,14 +1108,14 @@ describe('built-in narrative run state', () => {
   });
 
   it('keeps a plugin match from authorizing a platform write when the input protocol was omitted', async () => {
-    const preset = services.presets.require('preset', 'narrative');
-    promptNode(preset.config.nodes, 'userInput').prompt = '';
-    services.presets.update('preset', { config: preset.config });
     const freeze = services.plugins.freeze.bind(services.plugins);
     const matched: string[] = [];
     vi.spyOn(services.plugins, 'freeze').mockImplementation((...args) => {
       const attempt = freeze(...args);
-      return { ...attempt, notifyOutput(raw) {
+      return { ...attempt, hasContextListener: true, async afterRender(nodes, input) {
+        await attempt.afterRender(nodes, input);
+        nodes.get('userInput')!.messages[0]!.message.content = '';
+      }, notifyOutput(raw) {
         matched.push(raw);
         attempt.notifyOutput(raw);
       } };
@@ -1151,5 +1151,116 @@ describe('built-in narrative run state', () => {
     expect(seen.filter(event => String(event.event) === 'state.changed')).toHaveLength(0);
     expect(readLogs(accepted.runId).some(entry => entry.event === 'state_update.result')).toBe(false);
     if (kind === 'commit failure') expect(texts()).toEqual(['开门。', '玩家输入']);
+  });
+});
+
+describe('chronological material entries', () => {
+  function materials() {
+    const load = {mode:'on_mention', keywords:['灯塔']};
+    services.worlds.update('world', {
+      characters:[
+        {id:'traveler',name:'Traveler',user_selectable:true},
+        {id:'keeper',name:'守塔人',load,prompt:'守塔人替 <%- user.name %> 保管钥匙。'},
+      ],
+      lorebook:{entries:[
+        {id:'tower', title:'灯塔', load, prompt:'暗号是白帆。'},
+        {id:'blank', load, prompt:'<% /* empty */ %>'},
+        {id:'sail', load:{mode:'on_mention',keywords:['白帆']}, prompt:'港口资料'},
+      ]},
+    });
+  }
+  const rows = () => db.prepare('SELECT type,role,material_id FROM entries ORDER BY seq').all();
+  const loaded = () => rows().filter(row => row.type === 'material').map(row => row.material_id);
+  const request = () => stream.mock.calls.at(-1)![1].map(message => message.content);
+
+  it('replays in storage order, deduplicates retained IDs, and recomputes activation from dialogue', async () => {
+    materials();
+    const first = submit('去灯塔');
+    expect((await first.finished).event).toBe('run.completed');
+    expect(request()).toEqual(['去灯塔','【世界书 · 灯塔】\n暗号是白帆。','【角色 · 守塔人】\n守塔人替 Traveler 保管钥匙。']);
+    expect(rows().map(row=>row.role)).toEqual(['user','lorebook','character','assistant']);
+    expect(narrative.list('session').items[0]!.messages.map(m=>m.role)).toEqual(['user','assistant']);
+    expect(services.sessions.getContextActivation('session').ids).toEqual({characters:['traveler','keeper'],lorebook:['tower','blank']});
+
+    const end = terminal();
+    const retry = narrative.regenerate('session');
+    await end;
+    expect(retry.runId).toBe(first.accepted.runId);
+    expect(retry.userEntryId).toBe(first.accepted.userEntryId);
+    expect(retry.assistantEntryId).not.toBe(first.accepted.assistantEntryId);
+    expect(retry.deletedMessageIds).toEqual([first.accepted.assistantEntryId]);
+    expect(loaded()).toEqual(['tower','keeper']);
+
+    await submit('再去灯塔').finished;
+    expect(loaded()).toEqual(['tower','keeper']);
+    expect(request().filter(text=>text.startsWith('【世界书'))).toHaveLength(1);
+    expect(services.sessions.getContextActivation('session').ids?.lorebook).toEqual(['tower','blank']);
+    await submit('回家').finished;
+    expect(services.sessions.getContextActivation('session').ids).toEqual({characters:['traveler'],lorebook:[]});
+    expect(request()).toContain('【世界书 · 灯塔】\n暗号是白帆。');
+  });
+
+  it('reinstates a match when sliding removes its owning Run', async () => {
+    materials();
+    script([done('x'.repeat(2500))]);
+    await submit('去灯塔').finished;
+    const preset = services.presets.require('preset');
+    preset.config.contextStrategy.strategy='sliding_window';
+    preset.config.contextStrategy.maxContextTokens=300;
+    services.presets.update('preset',{config:preset.config});
+    script([done('到了')]);
+    const second = submit('再去灯塔');
+    await second.finished;
+    expect(request()).toEqual(['再去灯塔','【世界书 · 灯塔】\n暗号是白帆。','【角色 · 守塔人】\n守塔人替 Traveler 保管钥匙。']);
+    expect(loaded()).toEqual(['tower','keeper','tower','keeper']);
+  });
+
+  it('summarizes real dialogue, reloading identical matched material after its Run leaves the window', async () => {
+    materials();
+    script([done('x'.repeat(6000))]);
+    const old = submit('去灯塔');
+    await old.finished;
+    script([done('吃好了')]);
+    await submit('吃饭').finished;
+    await submit('喝茶').finished;
+    const preset = services.presets.require('preset');
+    preset.config.contextStrategy.maxContextTokens = 1500;
+    services.presets.update('preset', {config:preset.config});
+    script([done('摘要或回复')]);
+    const current = submit('再去灯塔');
+    expect((await current.finished).event).toBe('run.completed');
+    const source = JSON.parse(stream.mock.calls.at(-2)![1][1]!.content);
+    expect(source.messages).toEqual([{role:'user',content:'去灯塔'}, {role:'assistant',content:'x'.repeat(6000)}]);
+    expect(request()[0]).toBe('摘要或回复');
+    expect(request().slice(-3)).toEqual(['再去灯塔','【世界书 · 灯塔】\n暗号是白帆。','【角色 · 守塔人】\n守塔人替 Traveler 保管钥匙。']);
+    expect(loaded()).toEqual(['tower','keeper','tower','keeper']);
+    expect(history().find(e => e.type === 'compaction')?.extData.summary).toMatchObject({coveredThroughEntryId:old.accepted.assistantEntryId});
+  });
+
+  it('keeps the bundled sprite hook on the current user and its standard always-loaded roster', async () => {
+    materials();
+    await services.plugins.initialize();
+    services.plugins.enable('sillyrealms/action-suggestions',false);
+    const preset = services.presets.getDefault();
+    services.presets.update('preset',{config:preset.config});
+    services.worlds.update('world',{resources:[{type:'sprite',items:['keeper','traveler'].map(id=>({
+      id:id+':idle',asset:'sr-asset://assets/portrait.png',prompt:'Idle',
+    }))}]});
+    const run = submit('去灯塔');
+    expect((await run.finished).event).toBe('run.completed');
+    const messages = request();
+    expect(messages.find(text=>text.startsWith('去灯塔'))).toContain('sr_ext_character_sprite');
+    expect(messages.find(text=>text.includes('- name: Traveler'))).not.toContain('守塔人');
+    expect(messages).toContain('【角色 · 守塔人】\n守塔人替 Traveler 保管钥匙。');
+  });
+
+  it('saves material only alongside visible output, including partial output', async () => {
+    materials();
+    script([failure('provider_error')]);
+    await submit('灯塔').finished;
+    expect(loaded()).toEqual([]);
+    script([failure('provider_error','半句')]);
+    await submit('灯塔').finished;
+    expect(loaded()).toEqual(['tower','keeper']);
   });
 });

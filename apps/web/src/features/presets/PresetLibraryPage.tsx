@@ -9,7 +9,6 @@ import {useTranslation} from 'react-i18next';
 import {useManagement} from '../../app/ManagementData';
 import {usePagedResource} from '../../data';
 import {supportsTextBinding, type ModelConfig} from '../models/types';
-import type {PresetType} from './types';
 import { SamplingRow } from './SamplingRow';
 import { samplingFields } from './sampling';
 import {PageHeader} from '../../components/ui/PageHeader';
@@ -32,7 +31,7 @@ import styles from './Presets.module.css';
 
 // Primary: node order and prompt content. Save remains the single primary action.
 // Reuse Presets.module.css spacing, typography and Web theme tokens.
-type Dialog = { kind: 'createPreset' } | { kind: 'reloadPreset' } | { kind: 'summary' } | { kind: 'node'; node: PromptNode; isNew: boolean; insertAt?: number } | { kind: 'deletePreset' } | { kind: 'deleteNode'; node: PromptNode };
+type Dialog = { kind: 'reloadPreset' } | { kind: 'summary' } | { kind: 'node'; node: PromptNode; isNew: boolean; insertAt?: number } | { kind: 'deletePreset' } | { kind: 'deleteNode'; node: PromptNode };
 type DropTarget = { id: string; after: boolean };
 type Drag = { id: string; pointerId: number; startY: number; x: number; y: number; active: boolean; target: DropTarget | null; frame: number; handle: HTMLButtonElement; dispose: () => void };
 
@@ -55,14 +54,13 @@ export function PresetLibraryPage() {
   const { draftById, isDirty, editPreset, savePreset, revertPreset, createPreset, duplicatePreset, deletePreset, setDefaultPreset, getDefaultPrompt } = store;
   const { presetId } = useParams<{ presetId?: string }>();
   const presets = store.sortedPresets;
-  const loading = store.loading || store.replyCatalog.loading;
+  const loading = store.loading;
   const {modelsRevision}=useManagement();
   const models=usePagedResource<ModelConfig>('v1/api-model-configs?limit=100',modelsRevision,true);
-  const selectedId = presetId ?? store.defaultPresetId ?? store.replyDefaultId ?? presets[0]?.id;
+  const selectedId = presetId ?? store.defaultPresetId ?? presets[0]?.id;
   const preset = selectedId && Object.hasOwn(draftById, selectedId) ? draftById[selectedId] : undefined;
   const type = preset?.type ?? presets.find(item=>item.id===selectedId)?.type ?? 'narrative';
-  const reply = type === 'reply_assist';
-  const defaultPresetId = reply ? store.replyDefaultId : store.defaultPresetId;
+  const defaultPresetId = store.defaultPresetId;
   useEffect(()=>{if(selectedId)void store.loadDetail(selectedId);},[selectedId,store.loadDetail]);
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -112,8 +110,7 @@ export function PresetLibraryPage() {
     await perform(async()=>{await savePreset(preset.id);notify({key:'presets:presetSaved'});});
   }
   function select(id:string){navigate('/presets/'+encodeURIComponent(id));}
-  function create(){setDialog({kind:'createPreset'});}
-  function createForType(type:PresetType){void perform(async()=>{const id=await createPreset(type);setDialog(null);select(id);requestAnimationFrame(()=>nameRef.current?.select());});}
+  function create(){void perform(async()=>{const id=await createPreset('narrative');setDialog(null);select(id);requestAnimationFrame(()=>nameRef.current?.select());});}
   function changeNode(id: string, transform: (node: PromptNode) => PromptNode) {
     if (preset) editPreset(preset.id, current => ({ ...current, nodes: current.nodes.map(node => node.kind !== 'context' && node.id === id ? transform(node) : node) }));
   }
@@ -121,7 +118,7 @@ export function PresetLibraryPage() {
     if (!preset) return;
     const from = preset.nodes.findIndex(node => node.id === id);
     const to = from + offset;
-    if (from < 0 || to < 0 || to >= preset.nodes.length) return;
+    if (from < 0 || to < 0 || to >= preset.nodes.length - 1) return;
     const node = preset.nodes[from];
     if (node.kind !== 'custom') return;
     const next = [...preset.nodes];
@@ -146,7 +143,7 @@ export function PresetLibraryPage() {
     const rows = [...(groupRef.current?.querySelectorAll<HTMLElement>('[data-preset-node]') ?? [])].filter(row => row.dataset.presetNode !== id);
     if (!rows.length) return null;
     const before = rows.find(row => y < row.getBoundingClientRect().top + row.offsetHeight / 2);
-    return before ? { id: before.dataset.presetNode!, after: false } : { id: rows.at(-1)!.dataset.presetNode!, after: true };
+    return before ? { id: before.dataset.presetNode!, after: false } : { id: rows.at(-1)!.dataset.presetNode!, after: false };
   }
   function trackPointer(event: PointerEvent) {
     const current = drag.current;
@@ -217,7 +214,7 @@ export function PresetLibraryPage() {
     }
     setDragId(null); setDrop(null);
   }
-  function openCustom(insertAt = preset?.nodes.length ?? 0) {
+  function openCustom(insertAt = (preset?.nodes.length ?? 1) - 1) {
     setDialog({ kind: 'node', isNew: true, insertAt, node: {
       id: globalThis.crypto?.randomUUID?.() ?? 'node-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2),
       name: '', kind: 'custom', role: 'system', prompt: '', enabled: true,
@@ -226,7 +223,7 @@ export function PresetLibraryPage() {
   function nodeName(node: PresetNode) {
     if (node.kind === 'context') return t('context');
     if (node.kind === 'custom') return node.name;
-    return t('systemNodes.' + (node.id === 'currentState' ? 'worldState' : node.id));
+    return t('systemNodes.' + node.id);
   }
   function nodeRow(node: PresetNode, index: number) {
     const source = node.kind === 'context' || node.kind === 'system' ? 'builtin' : node.kind;
@@ -242,7 +239,7 @@ export function PresetLibraryPage() {
       <div className={styles.nodeMain}>{heading}<small title={t('contextInsertion')}>{t('contextInsertion')}</small></div>
       {badge}
     </div>;
-    const switchableSystem = node.kind === 'system' && systemNodeCanDisable(reply ? 'reply_assist' : 'narrative', node.id);
+    const switchableSystem = node.kind === 'system' && systemNodeCanDisable('narrative', node.id);
     const movable = node.kind === 'custom';
     const role = t(({system:'systemMessage',user:'userMessage',assistant:'assistantMessage'} as const)[node.role]);
     return <div className={styles.nodeRow} key={node.id} data-preset-node={node.id}
@@ -268,10 +265,10 @@ export function PresetLibraryPage() {
       <Menu context="node" label={t('presets:moreNodeActions',{name})} items={[
         ...(movable?[
           {label:t('moveUp'),icon:<ArrowUp size={14}/>,disabled:index===0,onSelect:()=>moveNode(node.id,-1)},
-          {label:t('moveDown'),icon:<ArrowDown size={14}/>,disabled:index===preset!.nodes.length-1,onSelect:()=>moveNode(node.id,1)}
+          {label:t('moveDown'),icon:<ArrowDown size={14}/>,disabled:index>=preset!.nodes.length-2,onSelect:()=>moveNode(node.id,1)}
         ]:[]),
         {label:t('insertAbove'),icon:<Plus size={14}/>,separatorBefore:movable,onSelect:()=>openCustom(index)},
-        {label:t('insertBelow'),icon:<Plus size={14}/>,onSelect:()=>openCustom(index+1)},
+        {disabled:node.id==='worldState',label:t('insertBelow'),icon:<Plus size={14}/>,onSelect:()=>openCustom(index+1)},
         ...(movable?[{label:t('deleteNode'),icon:<Trash2 size={14}/>,danger:true,separatorBefore:true,onSelect:()=>setDialog({kind:'deleteNode',node})}]:[])
       ]}/>
     </div>;
@@ -304,19 +301,18 @@ export function PresetLibraryPage() {
       <section className={styles.library} aria-label={t('presetLibrary')}>
         {loading&&<Loading text={t('loadingPresets')}/>}
         {store.error&&<ErrorNotice message={t('sessions:narrativePreset')+' · '+errorMessage(store.error)} onRetry={()=>store.reload()}/>}
-        {store.replyCatalog.error&&<ErrorNotice message={t('sessions:assistPreset')+' · '+errorMessage(store.replyCatalog.error)} onRetry={()=>store.replyCatalog.reload()}/>}
         <div className={styles.presetList} data-preset-list tabIndex={0} aria-label={t('presetList')}>
           {presets.map(item => <WorkspaceItem key={item.id} to={'/presets/'+encodeURIComponent(item.id)} selected={item.id===selectedId} data-preset-item={item.id}>
             <span className={styles.itemHeading}><strong data-preset-title title={item.name}>{item.name || t('untitledPreset')}</strong>
               {isDirty(item.id) && <span className={styles.dirtyDot} title={t('unsaved')} aria-label={t('unsaved')} />}
-              {item.id === (item.type === 'reply_assist' ? store.replyDefaultId : store.defaultPresetId) && <Badge className={styles.defaultState} data-status="default">{t('default')}</Badge>}
+              {item.id === store.defaultPresetId && <Badge className={styles.defaultState} data-status="default">{t('default')}</Badge>}
             </span>
             <span className={styles.itemMeta}>
               <span data-preset-description className={styles.itemDescription} title={item.description || undefined}>{item.description || t('noDescription')}</span>
-              <span className={styles.itemType}><Badge>{t(item.type === 'reply_assist' ? 'sessions:assistPreset' : 'sessions:narrativePreset')}</Badge></span>
+              <span className={styles.itemType}><Badge>{t('sessions:narrativePreset')}</Badge></span>
             </span>
           </WorkspaceItem>)}
-          {!loading && !store.error && !store.replyCatalog.error && !presets.length && <div className={styles.emptyList}><Layers3 size={24} /><p>{t('noPresetsYet')}</p>
+          {!loading && !store.error && !presets.length && <div className={styles.emptyList}><Layers3 size={24} /><p>{t('noPresetsYet')}</p>
             <Button data-action="create-preset" size="compact" variant="ghost" onClick={create}>{t('createYourFirstPreset')}</Button>
           </div>}
         </div>
@@ -377,7 +373,7 @@ export function PresetLibraryPage() {
           </section>
           <section className={styles.formSection} aria-labelledby={formId + '-context'} data-preset-section="context">
             <div className={styles.sectionHeading}><h3 id={formId + '-context'}>{t('context')}</h3></div>
-            {!reply && <fieldset className={styles.strategyField}><legend>{t('historyStrategy')}</legend>
+            <fieldset className={styles.strategyField}><legend>{t('historyStrategy')}</legend>
               <div className={styles.strategies}>{STRATEGIES.map(strategy => <label key={strategy.id} className={styles.strategyChoice}>
                 <input type="radio" name={'strategy-' + preset.id} value={strategy.id} checked={preset.contextStrategy === strategy.id} onChange={() => update({ contextStrategy: strategy.id })} />
                 <span className={styles.strategyBody}>
@@ -385,14 +381,14 @@ export function PresetLibraryPage() {
                   <small>{strategy.hint}</small>
                 </span>
               </label>)}</div>
-            </fieldset>}
+            </fieldset>
             <div className={styles.budgetRow}>
-              {!reply && <label className={styles.field}>{t('maximumInputContext')}<div className={styles.numberField}><Input aria-label={t('maximumInputContext')} type="number" required min={2} step={1} value={preset.maxContextTokens || ''} onChange={event => update({ maxContextTokens: Number(event.target.value) })} /><span>tokens</span></div></label>}
+              <label className={styles.field}>{t('maximumInputContext')}<div className={styles.numberField}><Input aria-label={t('maximumInputContext')} type="number" required min={2} step={1} value={preset.maxContextTokens || ''} onChange={event => update({ maxContextTokens: Number(event.target.value) })} /><span>tokens</span></div></label>
               <label className={styles.field}>{t('maximumOutputLength')}<div className={styles.numberField}><Input aria-label={t('maximumOutputLength')} type="number" required min={1} step={1} value={preset.maxOutputTokens || ''} onChange={event => update({ maxOutputTokens: Number(event.target.value) })} /><span>tokens</span></div></label>
             </div>
-            {!reply && <RowButton className={styles.summaryButton} onClick={() => setDialog({ kind: 'summary' })}>
+            <RowButton className={styles.summaryButton} onClick={() => setDialog({ kind: 'summary' })}>
               <FileText size={16} aria-hidden="true" /><span><strong>{t('summaryPrompt')}</strong><small>{preset.contextStrategy === 'sliding_window' ? t('slidingWindowsDoNotUseSummaries') : t('editThePromptUsedToSummarizeHistory')}</small></span><ChevronRight size={16} aria-hidden="true" />
-            </RowButton>}
+            </RowButton>
           </section>
           <section className={styles.formSection} aria-labelledby={formId + '-nodes'} data-preset-section="nodes">
             <div className={styles.sectionHeading}>
@@ -408,15 +404,7 @@ export function PresetLibraryPage() {
       </section>
     </div>
 
-    {dialog?.kind === 'createPreset' && <Modal title={t('newPreset')} onClose={()=>setDialog(null)} onBeforeClose={()=>!store.busy}
-      footer={<Button disabled={store.busy} onClick={()=>setDialog(null)}>{t('cancel')}</Button>}>
-      <div className={styles.presetTypeChoices} role="group" aria-label={t('sessions:presetType')}>
-        <Button disabled={store.busy} onClick={()=>createForType('narrative')}>{t('sessions:narrativePreset')}</Button>
-        <Button disabled={store.busy} onClick={()=>createForType('reply_assist')}>{t('sessions:assistPreset')}</Button>
-      </div>
-    </Modal>}
     {preset && dialog && (dialog.kind === 'summary' || dialog.kind === 'node') && <PromptEditorDialog
-      replyAssist={reply}
       key={dialog.kind === 'node' ? dialog.node.id : dialog.kind}
       title={dialog.kind === 'summary' ? t('summaryPrompt') : dialog.isNew ? t('addCustomNode') : nodeName(dialog.node)}
       metadata={dialog.kind === 'node' && dialog.node.kind !== 'system'}

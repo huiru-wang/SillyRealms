@@ -25,7 +25,6 @@ type ContentLoad = {
  keywords?: string[];
  keyword_logic?: 'any' | 'all';
  exclude_keywords?: string[];
- when?: string;
 };
 export type Character={id:string;name:string;presentation?:Presentation;prompt?:string;avatar?:string;user_selectable?:boolean;order?:number;load?:ContentLoad};
 export type Opening={user_character_ids?:string[];presentation?:Presentation;id:string;name:string;content:string;state?:Array<{id:string;value:unknown}>};
@@ -35,6 +34,6 @@ export type WorldDetail=WorldVersionSummary & {id:string;contentKey:string;revis
  resources:ResourceGroup[]|null;
  lorebook:{entries:LoreEntry[]}|null;stateDefinition:StateSchema|null;
  components:Array<{id:string;path:string}>|null;stageComponent:string|null;stageExtensions?:import('@sillyrealms/sdk/stage-ui').StageExtension[]|null;messageRender:unknown;extensions:unknown;
- defaultPresetId:string|null;defaultReplyAssistPresetId:string|null;defaultApiModelConfigId:string|null;createdAt:number;updatedAt:number};
-export type WorldPatch=Partial<Pick<WorldDetail,'name'|'tags'|'defaultPresetId'|'defaultReplyAssistPresetId'|'defaultApiModelConfigId'|'coverMosaicEnabled'>>;
+ defaultPresetId:string|null;defaultApiModelConfigId:string|null;createdAt:number;updatedAt:number};
+export type WorldPatch=Partial<Pick<WorldDetail,'name'|'tags'|'defaultPresetId'|'defaultApiModelConfigId'|'coverMosaicEnabled'>>;
 export type Session={id:string;worldId:string;title:string|null;updatedAt:number;cover:string|null};

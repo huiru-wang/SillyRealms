@@ -15,7 +15,6 @@ const pluginEntry = z.object({
 }).strict();
 const manifestSchema = z.object({
   defaultPresetId: id,
-  defaultReplyAssistPresetId: id.optional(),
   plugins: z.array(pluginEntry).optional(),
   interfaceThemes: z.array(id).optional(),
   presets: z.array(z.object({ id, file: filename.endsWith('.json') }).strict()).min(1),
@@ -27,7 +26,6 @@ export type InitialWorld = Entry & { name?: string; readBytes: () => Promise<Uin
 export type InitialPlugin = z.infer<typeof pluginEntry> & { readBytes: () => Promise<Uint8Array> };
 export type InitialData = {
   defaultPresetId: string;
-  defaultReplyAssistPresetId?: string;
   basicThemeColors?: BasicColors;
   plugins?: InitialPlugin[];
   presets: (Entry & { document: unknown })[];
@@ -52,10 +50,6 @@ export function loadInitialData(root = bundledRoot): InitialData {
     const manifest = manifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
     if (!manifest.presets.some(preset => preset.id === manifest.defaultPresetId)) {
       throw new Error('unknown defaultPresetId ' + manifest.defaultPresetId);
-    }
-
-    if (manifest.defaultReplyAssistPresetId && !manifest.presets.some(preset => preset.id === manifest.defaultReplyAssistPresetId)) {
-      throw new Error('unknown defaultReplyAssistPresetId ' + manifest.defaultReplyAssistPresetId);
     }
 
     function loadEntries<E extends Entry, T>(group: string, entries: readonly E[], load: (entry: E, path: string) => T): T[] {
@@ -86,7 +80,6 @@ export function loadInitialData(root = bundledRoot): InitialData {
       plugins: loadEntries('plugins', manifest.plugins ?? [], entry => ({
         ...entry, readBytes: async () => readFile(checkedFile(join(root, 'plugins'), entry.file)),
       })),
-      defaultReplyAssistPresetId: manifest.defaultReplyAssistPresetId,
       defaultPresetId: manifest.defaultPresetId,
       presets: loadEntries('presets', manifest.presets, (entry, path) => ({
         ...entry, document: JSON.parse(readFileSync(path, 'utf8')) as unknown,

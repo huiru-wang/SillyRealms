@@ -5,7 +5,6 @@ type WorldSelection = {
   characters: readonly PlayableCharacter[];
   openings: readonly OpeningChoice[];
   defaultPresetId: string|null;
-  defaultReplyAssistPresetId: string|null;
   defaultApiModelConfigId: string|null;
 };
 
@@ -32,7 +31,6 @@ export function initialSessionSelection(world:WorldSelection, characterId?:strin
     opening:opening?.id??'',
     character:character?.id??'',
     preset:world.defaultPresetId??'',
-    replyPreset:world.defaultReplyAssistPresetId??null,
     model:world.defaultApiModelConfigId??'',
   };
 }

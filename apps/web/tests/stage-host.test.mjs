@@ -129,29 +129,11 @@ test('latest Run follows calibration, live admission and regeneration across rec
   assert.deepEqual(snapshots.at(-1), ['idle', 'latest']);
   runtime.close();
 });
-test('reply assist reaches the server without a capability flag and preserves the draft on rejection', async()=>{
-  const calls=[];
-  const ops=sessionOperations('s','w',async(path,options)=>{
-    calls.push([path,JSON.parse(options.body)]);
-    throw Error('REPLY_ASSIST_NOT_CONFIGURED');
-  });
-  const runtime=new SessionRuntime((method,input)=>ops.dispatch(method,input,signal));
-  await runtime.setDraft('原稿');
-  await assert.rejects(runtime.startAssist('request-1'),/REPLY_ASSIST_NOT_CONFIGURED/);
-  assert.deepEqual(calls,[['v1/sessions/s/reply-assist',{requestId:'request-1',draftText:'原稿'}]]);
-  assert.equal(runtime.draft,'原稿');
-  assert.equal(runtime.assistId,null);
-  runtime.close();
-});
-test('wrong assist request cannot write draft and readonly history retains exact stopped reasons',async()=>{
+test('readonly history retains exact stopped reasons',async()=>{
   const run={id:'r',assistantEntryId:'a',status:'stopped',stopReason:'output_limit_reached',messages:[{id:'a',role:'assistant',status:'partial',reasoning_content:'想'}]};
   const runtime=new SessionRuntime(async(name)=>name==='runs.get'?run:{...page,items:[run]});
   assert.deepEqual((await runtime.runs.query({limit:1})).items[0],await runtime.runs.get('r'));
-  await runtime.setDraft('原稿');runtime.assistId='mine';
-  runtime.accept({event:'reply_assist.completed',data:{requestId:'other',snapshot:{content:'外部'}}});
-  assert.equal(runtime.draft,'原稿');assert.deepEqual(await runtime.setDraft('覆盖'),{ok:false,reason:'assist_active'});
-  runtime.accept({event:'reply_assist.completed',data:{requestId:'mine',snapshot:{content:'定稿'}}});
-  assert.equal(runtime.draft,'定稿');runtime.close();assert.deepEqual(await runtime.setDraft(''),{ok:false,reason:'session_closed'});
+  runtime.close();assert.deepEqual(await runtime.setDraft(''),{ok:false,reason:'session_closed'});
 });
 
 test('state writes preserve JSON values and reject values that HTTP would silently change', async()=>{

@@ -4,13 +4,13 @@ import { conditionLines, readContextActivation } from '../src/features/sessions/
 import { contextActivationEvent, SessionChannel } from '../src/transport/session-events.ts';
 
 test('keeps author conditions visible', () => {
-  assert.deepEqual(conditionLines({ mode: 'always', when: 'true' }, k => k, 'en'), [
-    { label: 'worlds:originalExpression', detail: 'true' },
+  assert.deepEqual(conditionLines({ mode: 'always' }, k => k, 'en'), [
+    { label: 'worlds:always' },
   ]);
-  assert.deepEqual(conditionLines({ mode: 'on_mention', enabled: false, keywords: ['port'], excludeKeywords: ['dream'], when: 'false' },
+  assert.deepEqual(conditionLines({ mode: 'on_mention', enabled: false, keywords: ['port'], excludeKeywords: ['dream'] },
     k => k, 'en'), [
     { label: 'worlds:disabled' }, { label: 'activationAny', detail: 'port' },
-    { label: 'activationExclude', detail: 'dream' }, { label: 'worlds:originalExpression', detail: 'false' },
+    { label: 'activationExclude', detail: 'dream' },
   ]);
 });
 

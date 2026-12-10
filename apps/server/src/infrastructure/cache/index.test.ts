@@ -58,18 +58,14 @@ describe('in-memory run write ownership', () => {
 });
 
 describe('world update admission', () => {
-  it('excludes runs and assists in either direction and preserves permit identity', () => {
+  it('excludes runs and world updates in either direction and preserves permit identity', () => {
     const cache = new RuntimeCache();
     const run = cache.acquireRun(owner);
     expect(() => cache.acquireWorldUpdate('world')).toThrow('WORLD_UPDATE_BUSY');
     cache.releaseRun(run);
-    const assist = cache.acquireReplyAssist('one', 'assist', 'world');
-    expect(() => cache.acquireWorldUpdate('world')).toThrow('WORLD_UPDATE_BUSY');
-    cache.releaseReplyAssist(assist);
     const permit = cache.acquireWorldUpdate('world');
     expect(() => cache.acquireWorldUpdate('world')).toThrow('WORLD_UPDATE_BUSY');
     expect(() => cache.acquireRun(owner)).toThrow('WORLD_UPDATE_IN_PROGRESS');
-    expect(() => cache.acquireReplyAssist('two', 'assist', 'world')).toThrow('WORLD_UPDATE_IN_PROGRESS');
     expect(() => cache.assertWorldWrite('world', { ...permit })).toThrow('WORLD_UPDATE_IN_PROGRESS');
     expect(() => cache.assertWorldWrite('world', permit)).not.toThrow();
     expect(() => cache.assertSessionWrite('idle', undefined, 'world')).toThrow('SESSION_WRITE_LOCKED');

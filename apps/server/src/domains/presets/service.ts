@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { AppError } from '../../platform/errors.js';
-import { builtinPresets, upgradeStandardMain } from './default.js';
+import { builtinPresets } from './default.js';
 import { loadInitialData, resourceError } from '../../infrastructure/initial-data/catalog.js';
 import { PresetRepository, type StoredPreset } from './repository.js';
 import { presetDocumentSchema, type PresetDocument, presetValueSchema } from './schema.js';
@@ -14,7 +14,7 @@ export type { NarrativePresetConfig, PresetNode } from './schema.js';
 export type { PresetDocument } from './schema.js';
 export type PresetReader = Pick<PresetService, 'get' | 'require' | 'list' | 'listPage' | 'getDefault'>;
 
-const presetType = z.enum(['narrative', 'reply_assist']);
+const presetType = z.literal('narrative');
 const patchSchema = z.object({
   type: presetType.optional(), name: z.string().optional(), description: z.string().nullable().optional(),
   config: z.unknown().optional(), apiModelConfigId: z.string().nullable().optional(),
@@ -47,18 +47,16 @@ export class PresetService {
   readonly #templates: ReturnType<typeof builtinPresets>;
   readonly #defaultId: string;
 
-  readonly defaultReplyAssistId: string | null;
   constructor(db: DatabaseSync, private readonly models: ModelReader, catalog = loadInitialData()) {
     this.#templates = builtinPresets(catalog);
     this.#defaultId = catalog.defaultPresetId;
-    this.defaultReplyAssistId = catalog.defaultReplyAssistPresetId ?? null;
     this.#repository = new PresetRepository(db);
   }
 
   getDefault(): Extract<CreatePresetInput, { type: 'narrative' }>;
   getDefault(type: Preset['type']): CreatePresetInput;
   getDefault(type: Preset['type'] = 'narrative'): CreatePresetInput {
-    const id = type === 'narrative' ? this.#defaultId : this.defaultReplyAssistId;
+    const id = this.#defaultId;
     const template = id && this.#templates.get(id);
     if (!template) throw new AppError('PRESET_NOT_FOUND');
     if (template.value.type !== type) throw new AppError('PRESET_TYPE_MISMATCH');
@@ -71,10 +69,7 @@ export class PresetService {
     if (legacy) throw new Error('预设 ' + legacy + ' 的配置版本不受支持，当前需要 schemaVersion 5。');
     for (const [id, { file, value }] of this.#templates) {
       try {
-        const installed = this.installDocument(value, id);
-        if (upgradeStandardMain(installed, value)) {
-          this.update(id, { config: installed.config }, installed.revision);
-        }
+        this.installDocument(value, id);
       } catch (error) {
         throw resourceError('presets/' + file + ' (' + id + ')', error);
       }

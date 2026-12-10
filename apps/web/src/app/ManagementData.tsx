@@ -6,7 +6,7 @@ import type {AppLocale} from '@sillyrealms/sdk/locale';
 import {ErrorNotice,Loading} from './ui';
 import {DEFAULT_MOSAIC_DENSITY,MIN_MOSAIC_DENSITY,MAX_MOSAIC_DENSITY} from '../features/worlds/cover-mosaic';
 
-export type AppSettings={defaultReplyAssistPresetId:string|null;defaultPresetId:string|null;defaultApiModelConfigId:string|null;locale:AppLocale;coverMosaicDensity:number};
+export type AppSettings={defaultPresetId:string|null;defaultApiModelConfigId:string|null;locale:AppLocale;coverMosaicDensity:number};
 function useData(){
   const settings=useResource<{item:AppSettings}>('v1/app-settings');
   const [modelsRevision,setModelsRevision]=useState(0),[sessionsRevision,setSessionsRevision]=useState(0);

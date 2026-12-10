@@ -81,13 +81,11 @@ export const metricsSchema = z.object({
 export const runtimeConfigSchema = z.object({
   narrativePresetId: identifier,
   apiModelConfigId: identifier.nullable(),
-  replyAssistPresetId: identifier.nullable(),
   replyAssistGoal: z.string().max(2000),
   fontSize: z.number().int().min(13).max(21),
 }).strict();
 const initialRuntimeConfig = runtimeConfigSchema.extend({
   apiModelConfigId: runtimeConfigSchema.shape.apiModelConfigId.default(null),
-  replyAssistPresetId: runtimeConfigSchema.shape.replyAssistPresetId.default(null),
   replyAssistGoal: runtimeConfigSchema.shape.replyAssistGoal.default(''),
   fontSize: runtimeConfigSchema.shape.fontSize.default(16),
 });

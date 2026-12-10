@@ -5,7 +5,7 @@ import type { Session, SessionService, SessionEntry } from '../../../sessions/in
 export type NarrativeHistoryMessage = { id: string; role: 'user' | 'assistant'; text: string; timestamp: number };
 
 export function narrativeMessage(entry: SessionEntry): NarrativeHistoryMessage | null {
-  if (entry.type === 'compaction') return null;
+  if (entry.type !== 'message') return null;
   const message = entry.payload.message;
   if (!message || typeof message !== 'object' || Array.isArray(message) || message.role !== entry.role ||
     typeof message.content !== 'string' || typeof message.timestamp !== 'number' ||

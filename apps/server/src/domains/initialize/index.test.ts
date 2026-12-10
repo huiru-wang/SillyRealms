@@ -1,4 +1,4 @@
-import { prepareContext, prepareReplyAssistContext, type ContextDependencies } from '../context/index.js';
+import { prepareContext, type ContextDependencies } from '../context/index.js';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,8 +47,6 @@ describe('application initialization', () => {
     const first = await initialize();
     expect(first.defaultPresetId).toBe('sr-default-preset');
     expect(first.defaultApiModelConfigId).toBeNull();
-    expect(first.defaultReplyAssistPresetId).toBe('sr-default-reply-assist-preset');
-    expect(services.presets.require(first.defaultReplyAssistPresetId!)).toMatchObject({type:'reply_assist',apiModelConfigId:null});
     const preset = services.presets.require(first.defaultPresetId!);
     expect(preset.config.nodes.length).toBeGreaterThan(0);
     clock.mockReturnValue(2000);
@@ -59,7 +57,7 @@ describe('application initialization', () => {
 
   it('rejects a stored built-in with invalid EJS syntax without rewriting it', async () => {
     const settings = await initialize();
-    const id = settings.defaultReplyAssistPresetId!;
+    const id = settings.defaultPresetId!;
     const config = services.presets.require(id).config;
     promptNode(config.nodes, 'main').prompt = '<% if ( %>';
     const source = JSON.stringify(config);
@@ -88,7 +86,7 @@ describe('application initialization', () => {
 
   it('restores missing initial data while preserving explicitly empty defaults', async () => {
     await initialize();
-    const settings = services.settings.update({ defaultPresetId: null, defaultApiModelConfigId: null, defaultReplyAssistPresetId: null });
+    const settings = services.settings.update({ defaultPresetId: null, defaultApiModelConfigId: null });
     services.presets.delete('sr-default-preset');
     expect(await initialize()).toEqual(settings);
     expect(services.presets.list().map(preset => preset.id)).toEqual(['sr-default-preset']);
@@ -184,7 +182,7 @@ describe('application initialization', () => {
     const read = vi.spyOn(entry, 'readBytes');
     await init();
     const world = services.worlds.require('sr-world-xiaofanguan');
-    expect(services.worlds.list().map(item => item.id).sort()).toEqual(['sr-world-driving-lesson', 'sr-world-xiaofanguan']);
+    expect(services.worlds.list().map(item => item.id).sort()).toEqual(['sr-world-xiaofanguan']);
     expect(world).toMatchObject({
       name: '小饭馆', tags: ['古风日常', '市井', '美食'], state: {}, cover: 'sr-asset://assets/cover.png',
       defaultPresetId: 'sr-default-preset', defaultApiModelConfigId: null,
@@ -225,7 +223,7 @@ describe('application initialization', () => {
 
   it('opens a session with the selectable role from the exported release ZIP', async () => {
     const usecases = createUsecases({ services, events: new EventHub(), transaction: bindTransaction(database) });
-    const { defaultPresetId, defaultReplyAssistPresetId } = await usecases.initialize();
+    const { defaultPresetId } = await usecases.initialize();
     const exported = await usecases.exportWorld('sr-world-xiaofanguan');
     const bytes = new Uint8Array(await new Response(exported.body).arrayBuffer());
     const files = await unzipBytes(bytes);
@@ -233,14 +231,9 @@ describe('application initialization', () => {
     expect(characters.map((item: { user_selectable: boolean }) => item.user_selectable)).toEqual([true, false, false]);
     const world = await createImportWorld(services)({ format: 'zip', bytes }, 'local-copy');
     const model = services.models.create({ name: 'Test', providerId: 'test', modelId: 'test', credentialRef: 'test' });
-    const driving=services.worlds.require('sr-world-driving-lesson');
-    const opening=driving.openings[0] as {id:string;user_character_ids?:string[]};
-    expect(usecases.createSession({worldId:driving.id,openingId:opening.id,userCharacterId:opening.user_character_ids?.[0] ?? 'brother',
-      runtimeConfig:{narrativePresetId:defaultPresetId!,apiModelConfigId:model.id}}).item.worldId).toBe(driving.id);
     const privateRoot = { id: '组件账本', type: 'number', value: 120, description: 'SESSION_ONLY_MARKER' };
     services.worlds.update(world.id, { stateDefinition: { ...definition, session: [privateRoot],
       global: [{ ...privateRoot, id: '全局记录', description: 'GLOBAL_ONLY_MARKER' }] } });
-    services.presets.update(defaultReplyAssistPresetId!, { apiModelConfigId: model.id });
     const session = usecases.createSession({ worldId: world.id, openingId: 'morning-service', userCharacterId: 'keeper',
       runtimeConfig: { narrativePresetId: defaultPresetId!, apiModelConfigId: model.id } });
     expect(session.opening.message.content).toBe(services.worlds.requireOpening(world.id, 'morning-service').content);
@@ -254,9 +247,7 @@ describe('application initialization', () => {
     const request = { sessionId: session.item.id, signal: new AbortController().signal };
     const narrative = await prepareContext(deps, request);
     if (!narrative.ok) throw new Error(narrative.failure.code);
-    const replyInput = { ...request, presetId: defaultReplyAssistPresetId!, draftText: '' };
-    const reply = (await prepareReplyAssistContext(deps, replyInput));
-    for (const messages of [narrative.request.messages, reply.messages]) {
+    for (const messages of [narrative.request.messages]) {
       const prompt = messages.map(message => message.content).join('\n');
       expect(prompt).toContain('- id: 时日与场景');
       expect(prompt).not.toMatch(/GLOBAL_ONLY_MARKER|SESSION_ONLY_MARKER/);
@@ -265,6 +256,21 @@ describe('application initialization', () => {
       const node = prepared.diagnostics.nodes.find(node => node.id === 'worldResources')!;
       return node.messageIndexes.map(index => prepared.request.messages[index]!.content);
     }
+    expect(narrative.activation.lorebook).toContain('daily-life');
+    expect(narrative.request.messages.at(-1)?.role).toBe('user');
+    const keywordRun = services.cache.acquireRun({sessionId:session.item.id,worldId:world.id,runId:'inn-turn'});
+    try {
+      services.sessions.beginRun(session.item.id,'inn-turn','inn-answer',{
+        id:'inn-question',parentId:session.opening.message.id,timestamp:1,
+        payload:{message:{role:'user',content:'有人听说过龙左剑吗？',timestamp:1}},
+      },keywordRun);
+      const turn = await prepareContext(deps,{...request,writePermit:keywordRun});
+      if (!turn.ok) throw Error(turn.failure.code);
+      expect(turn.loadedMaterials.map(item=>item.materialId)).toEqual(['sealed-past']);
+      expect(turn.request.messages.at(-2)?.content).toContain('【世界书 · 三十年纵横，五十载无敌】');
+      expect(turn.request.messages.at(-1)?.role).toBe('user');
+      services.sessions.settleRun(session.item.id,'inn-turn','inn-answer','cancelled',null,null,keywordRun);
+    } finally { services.cache.releaseRun(keywordRun); }
     const [directory] = resourceMessages(narrative);
     expect(world.resources!.map(group => [group.type, group.items.length])).toEqual([['人物立绘', 18], ['场景背景', 5]]);
     for (const item of world.resources![0]!.items) {
@@ -277,7 +283,6 @@ describe('application initialization', () => {
       ['【场景背景】', '按剧情发生的地点和时段选择场景背景。', '- hall-morning：清晨开门迎客，适合前堂早市和客人进店的场景。'],
     ]);
     expect(directory!.split('\n').filter(line => line.startsWith('- '))).toHaveLength(23);
-    expect(reply.messages.some(m => m.content.includes('keeper:default'))).toBe(false);
     services.worlds.update(world.id, { resources: [{ type: 'background', items: [] }] });
     const empty = await prepareContext(deps, request);
     if (!empty.ok) throw new Error(empty.failure.code);
@@ -303,10 +308,6 @@ describe('application initialization', () => {
     if (!disabled.ok) throw new Error(disabled.failure.code);
     expect(resourceMessages(disabled)).toEqual([]);
 
-    const replyConfig = services.presets.require(replyInput.presetId, 'reply_assist').config;
-    promptNode(replyConfig.nodes, 'currentState').prompt = "余额=<%- state.session.find(r => r.id === '组件账本').value %>,目录=<%= typeof resources %>";
-    services.presets.update(replyInput.presetId, { config: replyConfig });
-    expect((await prepareReplyAssistContext(deps, replyInput)).messages.some(message => message.content === '余额=120,目录=undefined')).toBe(true);
   });
 
   it('skips existing initial worlds without interpreting their saved resource declarations', async () => {

@@ -237,7 +237,7 @@ it('rejects session speech configuration on both create and edit', async () => {
   const {services,usecases,app} = env;
   const {defaultPresetId} = await usecases.initialize();
   const {id} = services.models.create({name:'Story',providerId:'test',modelId:'story',credentialRef:'unused'});
-  const input = {worldId:'sr-world-driving-lesson', openingId:'harbor', userCharacterId:'brother',
+  const input = {worldId:'sr-world-xiaofanguan', openingId:'morning-service', userCharacterId:'keeper',
     runtimeConfig:{narrativePresetId:defaultPresetId!,apiModelConfigId:id}};
   const session = usecases.createSession(input).item;
   const old = {tts:null};

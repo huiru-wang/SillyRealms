@@ -38,24 +38,16 @@
         "prompt": "<%- resources.filter(group => group.items.length).map(group => [\n  '【' + group.type + '】',\n  group.prompt,\n  ...group.items.map(item => '- ' + item.id + '：' + item.prompt)\n].filter(Boolean).join('\\n')).join('\\n\\n') %>"
       },
       {
-        "id": "worldState",
-        "name": "世界状态",
-        "kind": "system",
-        "role": "system",
-        "enabled": true,
-        "prompt": "这些是当前会话已知的状态。涉及时间、地点、物品和人物关系时，以当前值为准；人物的言行仍受各自知情范围限制。\n\n【轮次状态】\n<%- yaml(state.run) %>"
-      },
-      {
         "id": "context",
         "kind": "context"
       },
       {
-        "id": "userInput",
-        "name": "用户输入",
+        "id": "worldState",
+        "name": "世界状态",
         "kind": "system",
         "role": "user",
         "enabled": true,
-        "prompt": "<%- user.input %>"
+        "prompt": "这些是当前会话已知的状态。涉及时间、地点、物品和人物关系时，以当前值为准；人物的言行仍受各自知情范围限制。\n\n【轮次状态】\n<%- yaml(state.run) %>"
       }
     ],
     "contextStrategy": {

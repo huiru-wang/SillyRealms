@@ -1,16 +1,17 @@
 import { worldPublication } from '../../../../testing/fixtures.js';
-import { describe, expect, it, vi } from 'vitest';
-import { StateService } from '../../../state/index.js';
+import { describe, expect, it } from 'vitest';
 import { prepareStateMaterial } from '../capture/state-material.js';
 import type { StateViews } from '../../../state/index.js';
-import { renderMaterialNodes } from '../render/preset-prompts.js';
+import { renderTemplates } from '../../../../infrastructure/template-runtime/index.js';
+function renderMaterialNodes(materials: ReturnType<typeof select>, nodes: {id:string; prompt:string}[], user: {input:string}) {
+  return renderTemplates({nodes, data:{...materials.data, user:{...materials.data.user,...user}}, bodies:materials.bodies});
+}
 import { selectContextMaterials as select, type MaterialSources as PreparedSources } from './index.js';
 
-const conditions = { evaluateWhen: StateService.prototype.evaluateWhen };
 type MaterialSources = Omit<PreparedSources, 'state'> & { views: StateViews };
-function selectContextMaterials(input: MaterialSources, evaluator: typeof conditions) {
+function selectContextMaterials(input: MaterialSources) {
   const state = prepareStateMaterial(input.world, input.views, input.userCharacterId);
-  return { ...select({ ...input, state }, evaluator), state };
+  return { ...select({ ...input, state }), state };
 }
 function sources(): MaterialSources {
   return {
@@ -24,7 +25,7 @@ function sources(): MaterialSources {
         session: [{ id: 'unlocked', type: 'boolean', value: false, description: 'Flag' }],
         run: [{ id: 'coins', type: 'number', value: 0, description: 'Coins' }],
       },
-      stageComponent: null, extensions: null, coverMosaicEnabled: false, defaultPresetId: null, defaultReplyAssistPresetId: null, defaultApiModelConfigId: null,
+      stageComponent: null, extensions: null, coverMosaicEnabled: false, defaultPresetId: null, defaultApiModelConfigId: null,
       state: {}, tags: [], createdAt: 0, updatedAt: 0,
     },
     userCharacterId: 'traveler', inputText: 'Enter the harbor',
@@ -37,7 +38,7 @@ describe('narrative material selection', () => {
     const input = sources();
     const field = { type: 'json', value: { items: [] }, description: 'Inventory' };
     input.world.stateDefinition = { run: [{ id: "bag", ...field }, { id: "box", ...field, rules: {} }, { id: "pack", ...field, rules: { 'pack.items[]': 'Item' } }] };
-    const materials = selectContextMaterials(input, conditions);
+    const materials = selectContextMaterials(input);
     expect(materials.state.records.run.map(field => field.rules)).toEqual([undefined, {}, { 'pack.items[]': 'Item' }]);
     expect(materials.state.records.run[0]).not.toHaveProperty('value');
   });
@@ -56,7 +57,7 @@ describe('narrative material selection', () => {
       run: Object.entries(fields).map(([id, field]) => ({ id, ...field })),
     };
     for (const snapshot of Object.values(input.views)) Object.assign(snapshot, { coins: 0, open: false, box: null, note: '' });
-    const { data } = selectContextMaterials(input, conditions);
+    const { data } = selectContextMaterials(input);
     for (const scope of ['global', 'session', 'run'] as const) {
       const rows = data.state[scope];
       expect(rows.map(row => row.value)).toEqual([0, false, null, '']);
@@ -69,12 +70,9 @@ describe('narrative material selection', () => {
     const input = sources();
     input.views.run.orphan = 17;
     input.world.characters = [{ id: 'traveler', name: 'Robin', user_selectable: true, prompt: "Read=<%- state.run.find(r => r.id === 'orphan')?.value %>" }];
-    input.world.lorebook = { entries: [{ id: 'stale', prompt: 'Never matched',
-      load: { when: "state.run['orphan'].value === 17" } }] };
-    const materials = selectContextMaterials(input, conditions);
+    const materials = selectContextMaterials(input);
     expect(await renderMaterialNodes(materials, [{ id: 'role', prompt: '<%- characters[0].prompt %>' }], { input: '' })).toEqual(['Read=']);
-    expect(materials.activation.lorebook).not.toContain('stale');
-    expect(materials.state.views.run).toEqual({ coins: 5 });
+    expect(materials.state.records.run).toMatchObject([{id:'coins',value:5}]);
   });
 
   it('reports the scope, root and field for obsolete stored state definitions', () => {
@@ -86,7 +84,7 @@ describe('narrative material selection', () => {
   it('renders scope records consistently in author and preset templates', async () => {
     const input = sources();
     input.world.characters = [{ id: 'traveler', name: 'Robin', user_selectable: true, prompt: '<%- JSON.stringify(state.run) %>' }];
-    const rows = await renderMaterialNodes(selectContextMaterials(input, conditions), [
+    const rows = await renderMaterialNodes(selectContextMaterials(input), [
       { id: 'role', prompt: '<%- characters[0].prompt %>' }, { id: 'state', prompt: '<%- JSON.stringify(state.run) %>' },
     ], { input: '' });
     expect(rows[0]).toBe(rows[1]);
@@ -102,53 +100,17 @@ describe('narrative material selection', () => {
       { id: 'mention', prompt: 'Found secret', load: { mode: 'on_mention', keywords: ['secret'] } },
     ] };
     input.inputText = '<sr_instruction>\nsecret\n</sr_instruction>\n\nharbor';
-    const material = selectContextMaterials(input, conditions);
+    const material = selectContextMaterials(input);
     const [roles, lore] = await renderMaterialNodes(material, [
       { id: 'roles', prompt: '<%- JSON.stringify(characters) %>' },
       { id: 'lore', prompt: '<%- lorebook.entries.map(e => e.prompt).join("/") %>' },
     ], { input: '' });
     expect(roles).not.toContain('sprites');
     expect(roles).not.toContain('PRIVATE');
-    expect(lore).toBe('Robin/Found secret/later');
+    expect(material.dynamic.map(item => item.materialId)).toEqual(['a','mention']);
+    expect(lore).toBe('later');
   });
 
-  it('records names, rules and the actual keyword/when outcomes without reevaluating conditions or copying material content', () => {
-    const input = sources();
-    input.world.characters.push(
-      { id: 'visitor', name: 'Visitor', prompt: 'PRIVATE_CHARACTER_PROMPT', load: {
-        mode: 'on_mention', keywords: ['harbor', 'manor'], keyword_logic: 'all', when: 'state.run["coins"].value >= 5',
-      } },
-      { id: 'disabled', name: 'Disabled', enabled: false, prompt: 'PRIVATE_DISABLED_PROMPT', load: { when: 'state.run["coins"].value >= 5' } },
-    );
-    input.world.lorebook = { entries: [
-      { id: 'excluded', title: 'Excluded lore', prompt: 'PRIVATE_LORE', load: {
-        mode: 'on_mention', keywords: ['harbor'], exclude_keywords: ['manor'], when: 'state.run["coins"].value >= 5',
-      } },
-      { id: 'false', title: 'False lore', prompt: 'PRIVATE_FALSE_LORE', load: { when: 'state.run["coins"].value < 0' } },
-      { id: 'bad', prompt: 'PRIVATE_BAD_LORE', load: { when: 'state.run["missing"].value > 0' } },
-    ] };
-    const evaluateWhen = vi.fn(conditions.evaluateWhen);
-    const result = selectContextMaterials(input, { evaluateWhen });
-    expect(evaluateWhen).toHaveBeenCalledTimes(3);
-    expect(result.selection.characters).toMatchObject([
-      { id: 'traveler', name: 'Robin', role: 'user', matched: true, reason: 'matched' },
-      { id: 'visitor', name: 'Visitor', role: 'character', matched: true, reason: 'matched',
-        condition: { enabled: true, load: { mode: 'on_mention', when: 'state.run["coins"].value >= 5' } },
-        keywordMatch: { logic: 'all', matchedKeywords: ['harbor', 'manor'], excludedKeywords: [], result: true },
-        whenMatch: { result: true } },
-      { id: 'disabled', matched: false, reason: 'disabled' },
-    ]);
-    expect(result.selection.characters[2]).not.toHaveProperty('whenMatch');
-    expect(result.selection.lore).toMatchObject([
-      { id: 'excluded', name: 'Excluded lore', matched: false, reason: 'excluded',
-        keywordMatch: { matchedKeywords: ['harbor'], excludedKeywords: ['manor'], result: false } },
-      { id: 'false', name: 'False lore', matched: false, reason: 'when_false', whenMatch: { result: false } },
-      { id: 'bad', name: 'bad', matched: false, reason: 'when_evaluation_failed', whenMatch: { result: null, error: 'evaluation_failed' } },
-    ]);
-    expect(result.selection.lore[0]).not.toHaveProperty('whenMatch');
-    expect(JSON.stringify(result.selection)).not.toContain('PRIVATE_');
-    expect(JSON.stringify(result.selection)).not.toContain(input.inputText);
-  });
 
 });
 
@@ -156,7 +118,7 @@ it('makes only public model fields available when rendering whole records', asyn
   const input = sources();
   input.world.characters = [{ id: 'traveler', name: 'Robin', user_selectable: true,
     presentation: { type: 'markdown', text: 'DISPLAY_ONLY' }, prompt: '<%- user.name %>' }];
-  const [text] = await renderMaterialNodes(selectContextMaterials(input, conditions),
+  const [text] = await renderMaterialNodes(selectContextMaterials(input),
     [{ id: 'characters', prompt: '<%- JSON.stringify(characters) %>' }], { input: '' });
   expect(JSON.parse(text!)).toEqual([{ id: 'traveler', name: 'Robin', prompt: 'Robin' }]);
 });

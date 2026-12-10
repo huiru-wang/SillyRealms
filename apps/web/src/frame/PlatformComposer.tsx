@@ -3,7 +3,6 @@ import { ChevronDown, ChevronUp, Mic, Send, Square } from 'lucide-react';
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ComposerMoreMenu } from '../features/sessions/ComposerMoreMenu';
-import { randomId } from '../random-id';
 import type { SessionRuntime } from '../../../../packages/sr-sdk/src/stage/runtime';
 import styles from '../features/sessions/Sessions.module.css';
 
@@ -29,8 +28,8 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
   const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement|null>(null);
   const openMenuAnchor = useRef(menuAnchor);
   openMenuAnchor.current = menuAnchor;
-  const idle = r.connected && r.status === 'idle' && !r.assistId && !pending;
-  const showMic = expanded && !voice && !draft.trim() && !r.active && !r.assistId;
+  const idle = r.connected && r.status === 'idle' && !pending;
+  const showMic = expanded && !voice && !draft.trim() && !r.active;
   function cancelVoice() {
     if (!attempt.current) return;
     channel.postMessage({type:'voice-cancel', id:attempt.current.id});
@@ -46,7 +45,7 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
       if (data?.type !== 'voice' || typeof data.id !== 'string') return;
       if (data.phase === 'start') {
         const field = editor.current;
-        if (!field || (!mic.current && !openMenuAnchor.current) || !r.connected || r.status !== 'idle' || r.assistId || lock.current) {
+        if (!field || (!mic.current && !openMenuAnchor.current) || !r.connected || r.status !== 'idle' || lock.current) {
           channel.postMessage({type:'voice-cancel', id:data.id});
           return;
         }
@@ -60,7 +59,7 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
           const current = attempt.current;
           attempt.current = null;
           setVoice(null);
-          if (r.connected && r.status === 'idle' && !r.assistId && !lock.current &&
+          if (r.connected && r.status === 'idle' && !lock.current &&
               typeof data.textToSend === 'string' && data.textToSend.trim()) {
             const result = current.update(data.textToSend);
             if (result === 'ok') submit(r.draft);
@@ -123,22 +122,14 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
     }
   }
   function submit(text: string) {
-    if (attempt.current || r.status !== 'idle' || r.assistId || !text.trim() || text.length > 100000) return;
+    if (attempt.current || r.status !== 'idle' || !text.trim() || text.length > 100000) return;
     const revision = r.draftRevision;
     void act(async () => {
       await r.send(text);
       if (r.draftRevision === revision) r.edit('');
     });
   }
-  function assist() {
-    if (r.assistId) return report('errors:codes.REPLY_ASSIST_ALREADY_ACTIVE');
-    if (lock.current) return report('sessions:composerRequestPending');
-    if (!r.connected) return report('stage:bridge.notConnected');
-    const requestId = randomId();
-    void act(() => r.startAssist(requestId));
-  }
   function stop() {
-    if (r.assistId) return r.command('assist.stop', { requestId: r.assistId });
     return r.active ? r.command('composer.stop', r.active) : Promise.resolve();
   }
   return (
@@ -161,11 +152,10 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
         {expanded && (
           <>
             <ComposerMoreMenu
-              onAssist={() => { cancelVoice(); assist(); }}
               key={voice ? 'listening' : 'editing'}
               voiceAnchor={idle && !!draft.trim() && !voice ? setMenuAnchor : undefined}
               onFocusVoice={() => channel.postMessage({type:'voice-focus'})}
-              canRegenerate={!pending && r.status === 'idle' && !r.assistId && r.canRegenerate}
+              canRegenerate={!pending && r.status === 'idle' && r.canRegenerate}
               onRegenerate={() => { cancelVoice(); void act(r.regenerate); }}
             />
             <textarea
@@ -174,7 +164,6 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
               rows={1}
               aria-label={t('sessions:enterMessage')}
               placeholder={t('sessions:replyPlaceholder')}
-              disabled={!!r.assistId}
               value={draft}
               onChange={event => {
                 cancelVoice();
@@ -189,7 +178,7 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
               }}
             />
             {draft.length > 100000 && <ErrorNotification message="sessions:messageTooLong"/>}
-            {r.active || r.assistId ? (
+            {r.active ? (
               <button
                 className={styles.send}
                 aria-label="停止生成"

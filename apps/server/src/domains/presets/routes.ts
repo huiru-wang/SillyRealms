@@ -9,7 +9,7 @@ export function createPresetRoutes(presets: PresetService, deletePreset: (id: st
   const routes = new Hono();
 
   routes.get('/default', c => {
-    const type = z.enum(['narrative', 'reply_assist']).parse(c.req.query('type') ?? 'narrative');
+    const type = z.literal('narrative').parse(c.req.query('type') ?? 'narrative');
     return success(c, { item: presets.getDefault(type) });
   });
   routes.post('/import', async c => {

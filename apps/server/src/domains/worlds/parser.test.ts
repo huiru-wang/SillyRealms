@@ -3,6 +3,17 @@ import { cardToWorld, parseCard, parseCardBytes, worldToCard } from './parser.js
 import { worldCardFixture } from '../../testing/world-archive.js';
 
 describe('world card protocol', () => {
+  it('rejects cross-kind material ID collisions and any load.when field', () => {
+    const {data, ...card} = worldCardFixture();
+    const character = data.characters[0]!;
+    const lore = {id:'tower', prompt:'Tower'};
+    const parse = (c: unknown, e: unknown) => parseCard({...card,data:{...data,characters:[c],lorebook:{entries:[e]}}});
+    expect(()=>parse(character,{...lore,id:character.id})).toThrow('Duplicate material ID');
+    for (const when of ['', 'true']) {
+      expect(()=>parse({...character,load:{when}},lore)).toThrow('Unrecognized key: "when"');
+      expect(()=>parse(character,{...lore,load:{when}})).toThrow('Unrecognized key: "when"');
+    }
+  });
   it('accepts ordered current records and rejects ambiguous or obsolete state shapes', () => {
     const raw = worldCardFixture();
     const root = { id: '天气', type: 'json', value: { key: 0, initial: false }, description: '天气' };
@@ -175,7 +186,7 @@ describe('world card protocol', () => {
     })).toThrow('INVALID_WORLD_CARD');
     expect(() => parseCard({
       ...raw, data: { ...raw.data, characters: [{ ...raw.data.characters[0], load: { when: 'process.exit()' } }] },
-    })).toThrow('Unsupported when expression');
+    })).toThrow('Unrecognized key: "when"');
     const poisoned = JSON.parse(JSON.stringify(raw));
     poisoned.data.openings[0].initial_state = JSON.parse('{"__proto__":{"polluted":true}}');
     expect(() => parseCard(poisoned)).toThrow('INVALID_WORLD_CARD');

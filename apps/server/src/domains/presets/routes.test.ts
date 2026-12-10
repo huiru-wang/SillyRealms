@@ -84,23 +84,6 @@ describe('preset HTTP operations', () => {
     await expectFailure(await remove(), 404, 'PRESET_NOT_FOUND');
   });
 
-  it('reports world reply-assist references before allowing preset deletion', async () => {
-    const reply = services.presets.create({ ...services.presets.getDefault('reply_assist'), name: 'World reply' });
-    const world = services.worlds.create({
-      name: '小饭馆', specVersion: '0.7', publication: worldPublication(), defaultReplyAssistPresetId: reply.id,
-      characters: [{ id: 'traveler', name: '掌柜', user_selectable: true }],
-      openings: [{ id: 'opening', name: '开局', content: '开门' }],
-    });
-    const remove = () => app.request(base + '/' + reply.id, { method: 'DELETE' });
-    const blocked = await remove();
-    expect(blocked.status).toBe(409);
-    expect(await blocked.json()).toMatchObject({
-      errorCode: 'REFERENCE_CONFLICT', errorMessage: expect.stringContaining('世界卡“小饭馆”的帮答预设'),
-    });
-    expect(services.presets.require(reply.id).id).toBe(reply.id);
-    services.worlds.updateManagement(world.id, { defaultReplyAssistPresetId: null, expectedRevision: world.revision });
-    expect((await remove()).status).toBe(200);
-  });
 
   it('accepts Web create/edit payloads and projects the detail shape it consumes', async () => {
     const input = { ...webPreset(), id: 'story' };
@@ -208,7 +191,7 @@ describe('preset HTTP operations', () => {
       data: { item: { name: '标准叙事', config: { schemaVersion: 5 } } },
     });
     expect(body.data.item.config.nodes.map((node: { id: string }) => node.id)).toEqual([
-      'main', 'characterInfo', 'worldInfo', 'worldResources', 'worldState', 'context', 'userInput',
+      'main', 'characterInfo', 'worldInfo', 'worldResources', 'context', 'worldState',
     ]);
     expect(body.data.item).not.toHaveProperty('id');
     expect(services.presets.list()).toEqual([]);

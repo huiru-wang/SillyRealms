@@ -1,20 +1,13 @@
-export const narrativeSystemOrder: readonly string[] = ['main', 'characterInfo', 'worldInfo', 'worldResources', 'worldState', 'context', 'userInput'];
-export const replySystemOrder: readonly string[] = ['main', 'characterInfo', 'worldInfo', 'currentState', 'context'];
+export const narrativeSystemOrder: readonly string[] = ['main', 'characterInfo', 'worldInfo', 'worldResources', 'context', 'worldState'];
 
-export function systemNodeCanDisable(type: 'narrative' | 'reply_assist', id: string) {
-  return type === 'reply_assist' ? id !== 'main' && id !== 'context' : id === 'worldResources';
+export function systemNodeCanDisable(_type: 'narrative', id: string) {
+  return id === 'worldResources';
 }
 
-// A saved v4 preset may omit the optional world resources node.
-export function expectedSystemOrder(type: 'narrative' | 'reply_assist', nodes: readonly {id: string; kind: string}[]) {
-  if (type === 'reply_assist') return replySystemOrder;
-  return narrativeSystemOrder.filter(id => id !== 'worldResources' || nodes.some(n => n.kind === 'system' && n.id === id));
+export function expectedSystemOrder(_type: 'narrative', _nodes: readonly {id: string; kind: string}[]) {
+  return narrativeSystemOrder;
 }
 
-export function expectedPromptKind(type: 'narrative' | 'reply_assist', id: string, kind: string) {
-  // v4 authors could already use this ID for a custom node.
-  if (kind === 'custom' && id === 'worldResources') return 'custom';
-  if (type === 'reply_assist' && replySystemOrder.includes(id)) return 'system';
-  if (narrativeSystemOrder.includes(id)) return type === 'narrative' ? 'system' : undefined;
-  return 'custom';
+export function expectedPromptKind(_type: 'narrative', id: string, _kind: string) {
+  return narrativeSystemOrder.includes(id) ? 'system' : 'custom';
 }

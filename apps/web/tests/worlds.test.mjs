@@ -65,7 +65,7 @@ test('opening state previews preserve complete defaults and reject undeclared ov
 test('world detail keeps the selected playable role and explicit empty defaults',async()=>{
  const {initialSessionSelection}=await import('../src/features/sessions/creation.ts');
  const world={openings:[{id:'start'}],characters:[{id:'first',user_selectable:true},{id:'chosen',user_selectable:true},{id:'npc'}],defaultPresetId:null,defaultReplyAssistPresetId:null,defaultApiModelConfigId:null};
- assert.deepEqual(initialSessionSelection(world,'chosen'),{opening:'start',character:'chosen',preset:'',replyPreset:null,model:''});
+ assert.deepEqual(initialSessionSelection(world,'chosen'),{opening:'start',character:'chosen',preset:'',model:''});
  assert.equal(initialSessionSelection(world).character,'first');
  assert.equal(initialSessionSelection(world,'npc').character,'');
  assert.equal(initialSessionSelection(world,'missing').character,'');
@@ -118,11 +118,9 @@ test('creation requires an explicit choice for multiple openings and never subst
  const {initialSessionSelection}=await import('../src/features/sessions/creation.ts');
  const world={openings:[{id:'one'},{id:'two'}],characters:[{id:'traveler',user_selectable:true}],defaultPresetId:'preset',defaultReplyAssistPresetId:'reply',defaultApiModelConfigId:'model'};
  assert.equal(initialSessionSelection(world).opening,'');
- assert.deepEqual(initialSessionSelection(world,'traveler','two'),{opening:'two',character:'traveler',preset:'preset',replyPreset:'reply',model:'model'});
+ assert.deepEqual(initialSessionSelection(world,'traveler','two'),{opening:'two',character:'traveler',preset:'preset',model:'model'});
  assert.equal(initialSessionSelection(world,'traveler','missing').opening,'');
  assert.equal(initialSessionSelection({...world,openings:[]}).opening,'');
- assert.equal(initialSessionSelection({...world,defaultReplyAssistPresetId:null}).replyPreset,null);
- assert.equal(initialSessionSelection({...world,defaultReplyAssistPresetId:'different-reply'}).replyPreset,'different-reply');
 });
 
 test('both session entry points respect the current opening and locked role',async()=>{

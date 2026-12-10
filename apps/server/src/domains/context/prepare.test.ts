@@ -2,8 +2,6 @@ import { MODEL_STATE_PROMPT } from '../state/index.js';
 import * as activation from './stages/activation/index.js';
 import * as render from './stages/render/index.js';
 import * as assembly from './stages/assemble/index.js';
-import { sourceHash } from './stages/compact/saved-summary.js';
-import { prepareReplyAssistContext } from './prepare-reply-assist.js';
 import { seedMessage } from '../../testing/run-fixtures.js';
 import { promptNode, worldPublication } from '../../testing/fixtures.js';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -102,30 +100,6 @@ describe('public context preparation', () => {
     expect(summarize).toHaveBeenCalledOnce();
   });
 
-  it('sends the saved summary before retained turns and the unsent draft in the standard preset', async () => {
-    services.presets.ensureBuiltins();
-    const presetId = services.presets.defaultReplyAssistId!;
-    services.presets.update(presetId, { apiModelConfigId: 'model' });
-    const add = (runId: string, role: 'assistant' | 'user', content: string) =>
-      seedMessage(services, 'session', { type: 'message', runId, role, payload: { message: { role, content, timestamp: 1 } } });
-    const opening = add('opening', 'assistant', 'Covered opening');
-    const covered = services.sessions.getHistory('session');
-    add('turn', 'user', 'A retained question');
-    add('turn', 'assistant', 'A retained answer');
-    seedMessage(services, 'session', { type: 'compaction', role: null, runId: 'turn', payload: { summary: 'Earlier events' },
-      extData: { summary: { coveredThroughEntryId: opening.id, sourceHash: sourceHash(covered) } } });
-    const { messages } = (await prepareReplyAssistContext({ ...services, modelClient: dependencies.modelClient }, {
-      sessionId: 'session', presetId, draftText: 'An unsent draft', signal: new AbortController().signal,
-    }));
-    expect(messages.slice(-4)).toMatchObject([
-      { role: 'system', content: 'Earlier events' },
-      { role: 'user', content: 'A retained question' },
-      { role: 'assistant', content: 'A retained answer' },
-      { role: 'user', content: expect.stringContaining('An unsent draft') },
-    ]);
-    expect(messages.filter(item => item.content.includes('Earlier events'))).toHaveLength(1);
-    expect(messages.some(item => item.content.includes('Covered opening'))).toBe(false);
-  });
   it('renders author conditions from one captured state and switches on the next preparation only', async () => {
     const content = "<% if (state.run.find(r => r.id === 'affinity').value >= 60) { %>Trusted <%- user.name %>/<%- state.run.find(r => r.id === \"affinity\").value %><% } else { %>Guarded <%- user.name %>/<%- state.run.find(r => r.id === \"affinity\").value %><% } %>";
     services.worlds.update('world', {
@@ -188,7 +162,7 @@ describe('public context preparation', () => {
     const preset = services.presets.require('preset');
     // Narrative system nodes stay enabled; removing their variable reference is supported.
     promptNode(preset.config.nodes, builtinId).prompt = 'No author material in this node.';
-    preset.config.nodes.push({ id: 'optionalAuthorMaterial', name: 'Optional author material',
+    preset.config.nodes.splice(-1, 0, { id: 'optionalAuthorMaterial', name: 'Optional author material',
       kind: 'custom', role: 'system', enabled: false, prompt: 'Custom <%- ' + variable + ' %>' });
     services.presets.update('preset', { config: preset.config });
     const request = input();
@@ -210,14 +184,11 @@ describe('public context preparation', () => {
   });
 
   it('builds an empty session without saving a user or inventing an input turn', async () => {
-    const preset = services.presets.require('preset');
-    promptNode(preset.config.nodes, 'userInput').prompt = 'User says: <%- user.input %>';
-    services.presets.update('preset', { config: preset.config });
     const prepared = await prepareContext(dependencies, { sessionId: 'session', signal: new AbortController().signal });
     expect(prepared).toMatchObject({ ok: true, parentEntryId: null });
     if (!prepared.ok) throw new Error(prepared.failure.code);
     expect(prepared.request.messages.filter(message => message.role === 'user')).toEqual([]);
-    expect(prepared.diagnostics.nodes.find(node => node.id === 'userInput')).toMatchObject({ included: false });
+    expect(prepared.diagnostics.nodes.find(node => node.id === 'userInput')).toBeUndefined();
     expect(services.sessions.getHistory('session')).toEqual([]);
     expect(summarize).not.toHaveBeenCalled();
   });
@@ -228,15 +199,12 @@ describe('public context preparation', () => {
       id: 'answer', runId: 'current-run', type: 'message', role: 'assistant',
       payload: { message: { role: 'assistant', content, reasoning_content: 'Hidden reasoning', timestamp: 3 } },
     });
-    const preset = services.presets.require('preset');
-    promptNode(preset.config.nodes, 'userInput').prompt = 'User says: <%- user.input %>';
-    services.presets.update('preset', { config: preset.config });
-    const prepared = await prepareContext(dependencies, { sessionId: 'session', signal: new AbortController().signal });
+    const prepared = await prepareContext(dependencies, {sessionId:'session',signal:new AbortController().signal});
     expect(prepared).toMatchObject({ ok: true, parentEntryId: 'answer' });
     if (!prepared.ok) throw new Error(prepared.failure.code);
     expect(prepared.request.messages.filter(message => message.role !== 'system').map(message => [message.role, message.content]))
       .toEqual([['user', 'Current input'], ...(content ? [['assistant', content]] : [])]);
-    expect(prepared.diagnostics.nodes.find(node => node.id === 'userInput')).toMatchObject({ included: false });
+    expect(prepared.diagnostics.nodes.find(node => node.id === 'userInput')).toBeUndefined();
     expect(services.sessions.getHistory('session')).toHaveLength(2);
   });
 
@@ -304,7 +272,7 @@ describe('public context preparation', () => {
     expect(summaries[0]).toMatchObject({
       parentId: 'current', runId: 'current-run', status: null,
       payload: { summary: 's'.repeat(9000) },
-      extData: { summary: { coveredThroughEntryId: 'old-2', sourceHash: expect.any(String) } },
+      extData: { summary: { coveredThroughEntryId: 'old-5', sourceHash: expect.any(String) } },
     });
     expect(prepared.parentEntryId).toBe(summaries[0]!.id);
     expect(prepared.summary?.entryId).toBe(summaries[0]!.id);
@@ -342,7 +310,7 @@ describe('public context preparation', () => {
     seedCompaction();
     services.worlds.update('world', { lorebook: { entries: [
       { id: 'summary-topic', prompt: 'Selected by summary', load: { mode: 'on_mention', keywords: ['Short'] } },
-      { id: 'old-topic', title: 'Old topic', prompt: 'PRIVATE_LORE_CONTENT', load: { mode: 'on_mention', keywords: ['Old story'] } },
+      { id: 'old-topic', title: 'Old topic', prompt: 'PRIVATE_LORE_CONTENT', load: { mode: 'on_mention', keywords: ['Recent 7'] } },
     ] } });
     const select = vi.spyOn(activation, 'selectContextMaterials');
     const renderNodes = vi.spyOn(render, 'renderContext');
@@ -353,14 +321,14 @@ describe('public context preparation', () => {
     expect(select).toHaveBeenCalledOnce();
     expect(renderNodes).toHaveBeenCalledOnce();
     expect(prepared.diagnostics.compaction).toMatchObject({
-      removedRuns: 3, firstRunId: 'old-3-run', previousSummaryEntryId: null, adoptedSummaryEntryId: prepared.summary?.entryId,
+      removedRuns: 6, firstRunId: 'old-6-run', previousSummaryEntryId: null, adoptedSummaryEntryId: prepared.summary?.entryId,
     });
     expect(prepared.activation).toEqual({ lorebook: ['old-topic'], characters: ['traveler'] });
     expect(prepared.request).not.toHaveProperty('activation');
     expect(prepared.diagnostics.lore).toMatchObject([
       { id: 'summary-topic', matched: false, reason: 'keyword_unmatched' },
       { id: 'old-topic', name: 'Old topic', matched: true, reason: 'matched',
-        keywordMatch: { matchedKeywords: ['Old story'], excludedKeywords: [], result: true } },
+        keywordMatch: { matchedKeywords: ['Recent 7'], excludedKeywords: [], result: true } },
     ]);
     expect(prepared.diagnostics.messageCount).toBe(prepared.request.messages.length);
     expect(prepared.diagnostics.estimatedInputTokens).toBe(prepared.request.estimatedInputTokens);
@@ -405,9 +373,9 @@ describe('public context preparation', () => {
       parentId: 'old-7', runId: 'old-7-run', type: 'compaction',
     });
     if (!prepared.ok) throw new Error(prepared.failure.code);
-    expect(prepared.request.messages.filter(message => message.role === 'user').map(message => message.content)).toEqual(Array(5).fill('继续'));
+    expect(prepared.request.messages.filter(message => message.role === 'user').map(message => message.content)).toEqual(Array(2).fill('继续'));
     expect(prepared.request.messages.filter(message => message.role === 'assistant').map(message => message.content))
-      .toEqual(['Recent 3', 'Recent 4', 'Recent 5', 'Recent 6', 'Recent 7']);
+      .toEqual(['Recent 6', 'Recent 7']);
   });
 
   it('saves a new summary after an existing trailing compaction instead of trying to append to the user', async () => {
@@ -451,7 +419,7 @@ describe('native state protocol placement', () => {
   it('appends after hook edits to the current input, before budgeting, even with a later custom node', async () => {
     const preset = services.presets.require('preset', 'narrative');
     promptNode(preset.config.nodes, 'worldState').prompt = '';
-    preset.config.nodes.push({ id: 'tail', kind: 'custom', name: 'Tail', role: 'system', enabled: true, prompt: 'Tail' });
+    preset.config.nodes.splice(-1, 0, { id: 'tail', kind: 'custom', name: 'Tail', role: 'system', enabled: true, prompt: 'Tail' });
     services.presets.update('preset', { config: preset.config });
     const pending = input();
     const hooks: Pick<ContextDependencies, 'afterRender'> = { afterRender: async nodes => {
@@ -481,14 +449,9 @@ describe('native state protocol placement', () => {
   });
 
   it('skips empty rendered input and assistant tails even when a run root has a value', async () => {
-    const preset = services.presets.require('preset', 'narrative');
-    promptNode(preset.config.nodes, 'userInput').prompt = '';
-    services.presets.update('preset', { config: preset.config });
     const pending = input();
     services.sessions.setRunState('session', 'current-run', [{ id: 'present', value: null }]);
-    expect(await prepareContext(dependencies, pending)).toMatchObject({ ok: true, writableRunRoots: [] });
-    promptNode(preset.config.nodes, 'userInput').prompt = '<%- user.input %>';
-    services.presets.update('preset', { config: preset.config });
+    expect(await prepareContext({ ...dependencies, afterRender: async nodes => { nodes.get('userInput')!.messages[0]!.message.content = ''; } }, pending)).toMatchObject({ ok: true, writableRunRoots: [] });
     appendHistory('assistant-tail', 'Story');
     const next = await prepareContext(dependencies, pending);
     if (!next.ok) throw new Error(next.failure.code);

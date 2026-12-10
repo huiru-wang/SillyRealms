@@ -7,7 +7,6 @@ import { minimaxCnModels } from '../infrastructure/model/adapters/minimax-cn.js'
 import { novelAiModels } from '../infrastructure/model/adapters/novelai.js';
 import { createModelCatalog } from '../infrastructure/model/catalog.js';
 import type { ModelClient } from '../infrastructure/model/client.js';
-import { createReplyAssist } from '../domains/reply-assist/index.js';
 import { createNarrativeUsecases } from '../domains/narrative/index.js';
 import { speechModels } from '../infrastructure/model/adapters/speech/index.js';
 import { createTts } from '../domains/capabilities/index.js';
@@ -36,7 +35,6 @@ export function createUsecases({ services, transaction, events, modelClient: sup
   return {
     storageFailure: storageFailure.signal, worldUpdates,
     createSession: createSessionUsecase({ worlds, sessions, state: services.state, transaction, events }),
-    replyAssist: createReplyAssist({ ...services, modelClient, events }),
     narrative: createNarrativeUsecases({ ...services, events, modelClient, transaction, onStorageFailure: error => storageFailure.abort(error) }),
     capabilities: {tts},
     testModel: createTestModel({...services, modelClient, speech: {probe: speechModels.probe, synthesize: tts.synthesize}}),

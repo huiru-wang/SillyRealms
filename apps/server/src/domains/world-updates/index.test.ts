@@ -299,7 +299,6 @@ describe('world update orchestration', () => {
     expect(() => services.sessions.setState(session.id, {})).toThrow('STATE_WRITE_LOCKED');
     expect(() => services.sessions.create({ worldId: world.id, userCharacterId: 'traveler', runtimeConfig: session.runtimeConfig })).toThrow('WORLD_UPDATE_IN_PROGRESS');
     expect(() => services.cache.acquireRun({ worldId: world.id, sessionId: session.id, runId: 'race' })).toThrow('WORLD_UPDATE_IN_PROGRESS');
-    expect(() => services.cache.acquireReplyAssist(session.id, 'race', world.id)).toThrow('WORLD_UPDATE_IN_PROGRESS');
     await expect(services.worlds.openOriginal(world.id)).rejects.toThrow('WORLD_UPDATE_IN_PROGRESS');
     resume.resolve();
     await pending;

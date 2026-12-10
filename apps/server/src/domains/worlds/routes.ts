@@ -53,7 +53,7 @@ function worldDetail(world: World) {
     presentation: world.presentation, cover: world.cover, coverMosaicEnabled: world.coverMosaicEnabled, tags: world.tags, characters: world.characters,
     openings: world.openings, resources: world.resources, lorebook: world.lorebook, stateDefinition: world.stateDefinition,
     messageRender: world.messageRender, components: world.components, stageComponent: world.stageComponent, stageExtensions:world.stageExtensions,
-    extensions: world.extensions, defaultPresetId: world.defaultPresetId, defaultReplyAssistPresetId: world.defaultReplyAssistPresetId,
+    extensions: world.extensions, defaultPresetId: world.defaultPresetId,
     defaultApiModelConfigId: world.defaultApiModelConfigId, createdAt: world.createdAt, updatedAt: world.updatedAt,
   };
 }

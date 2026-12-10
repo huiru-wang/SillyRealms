@@ -30,7 +30,6 @@ function projectContextActivation(ids: ContextActivation, world: World) {
         mode, ...(entry.enabled === false && { enabled: false }),
         ...(mode === 'on_mention' && { keywords: rule?.keywords ?? [], keywordLogic: rule?.keyword_logic ?? 'any',
           excludeKeywords: rule?.exclude_keywords ?? [] }),
-        ...(rule?.when !== undefined && { when: rule.when }),
       } };
     }),
     characters: ids.characters.map(id => {

@@ -13,12 +13,10 @@ export type SettingsReader = Pick<SettingsService, 'get' | 'getOptional'>;
 const valueSchema = z.object({
   locale: z.enum(SUPPORTED_LOCALES),
   coverMosaicDensity: z.number().int().min(8).max(64),
-  defaultReplyAssistPresetId: z.string().trim().min(1).nullable(),
   defaultPresetId: z.string().trim().min(1).nullable(),
   defaultApiModelConfigId: z.string().trim().min(1).nullable(),
 }).strict();
 const defaultsSchema = valueSchema.extend({
-  defaultReplyAssistPresetId: valueSchema.shape.defaultReplyAssistPresetId.default(null),
   locale: valueSchema.shape.locale.default(DEFAULT_LOCALE),
   coverMosaicDensity: valueSchema.shape.coverMosaicDensity.default(24),
 });
@@ -29,7 +27,6 @@ function toAppSettings(record: StoredAppSettings): AppSettings {
     id: record.id,
     locale: record.locale,
     coverMosaicDensity: record.cover_mosaic_density,
-    defaultReplyAssistPresetId: record.default_reply_assist_preset_id,
     defaultPresetId: record.default_preset_id,
     defaultApiModelConfigId: record.default_api_model_config_id,
     createdAt: record.created_at,
@@ -56,7 +53,6 @@ export class SettingsService {
     if (current) return current;
     const value = defaultsSchema.parse(defaults);
     if (value.defaultPresetId !== null) this.#services.presets.require(value.defaultPresetId, 'narrative');
-    if (value.defaultReplyAssistPresetId) this.#services.presets.require(value.defaultReplyAssistPresetId, 'reply_assist');
     if (value.defaultApiModelConfigId !== null) this.#services.models.require(value.defaultApiModelConfigId, 'text-generation');
     return toAppSettings(this.#repository.ensure(value));
   }
@@ -73,9 +69,7 @@ export class SettingsService {
     const presetId = patch.defaultPresetId === undefined ? current.defaultPresetId : patch.defaultPresetId;
     const modelId = patch.defaultApiModelConfigId === undefined ? current.defaultApiModelConfigId : patch.defaultApiModelConfigId;
     if (presetId !== null) this.#services.presets.require(presetId, 'narrative');
-    const replyId = patch.defaultReplyAssistPresetId === undefined ? current.defaultReplyAssistPresetId : patch.defaultReplyAssistPresetId;
-    if (replyId) this.#services.presets.require(replyId, 'reply_assist');
     if (modelId !== null) this.#services.models.require(modelId, 'text-generation');
-    return toAppSettings(this.#repository.update({ locale, coverMosaicDensity, defaultReplyAssistPresetId: replyId, defaultPresetId: presetId, defaultApiModelConfigId: modelId }));
+    return toAppSettings(this.#repository.update({ locale, coverMosaicDensity, defaultPresetId: presetId, defaultApiModelConfigId: modelId }));
   }
 }

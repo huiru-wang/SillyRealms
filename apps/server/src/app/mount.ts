@@ -11,7 +11,6 @@ import { createThemeRoutes } from '../domains/themes/routes.js';
 import { createMarkdownStyleRoutes } from '../domains/markdown-styles/routes.js';
 import { createCapabilityRoutes } from '../domains/capabilities/routes.js';
 import { createModelRoutes, createProviderRoutes } from '../domains/models/routes.js';
-import { createReplyAssistRoutes } from '../domains/reply-assist/routes.js';
 import { createNarrativeRoutes } from '../domains/narrative/routes.js';
 import { createPresetRoutes } from '../domains/presets/routes.js';
 import { createSessionRoutes } from '../domains/sessions/routes.js';
@@ -47,7 +46,6 @@ export function mountRoutes(
     services.models, services.credentials, usecases.modelConfigs, usecases.testModel, shutdownSignal,
   ));
   app.route('/api/v1/providers', createProviderRoutes({ listProviders: usecases.listProviders }));
-  app.route('/api/v1/sessions', createReplyAssistRoutes({ replyAssist: usecases.replyAssist, access, shutdownSignal }));
   app.route('/api/v1/sessions', createNarrativeRoutes({
     narrative: usecases.narrative, access, shutdownSignal,
     stage(id, origin) {

@@ -10,16 +10,13 @@ export type ContextMaterialDiagnostic = {
       keywords?: string[];
       keyword_logic?: 'any' | 'all';
       exclude_keywords?: string[];
-      when?: string;
       order?: number;
     };
   };
   matched: boolean;
-  reason: 'matched' | 'disabled' | 'never' | 'invalid_rule' | 'excluded' | 'keyword_unmatched' | 'when_false' | 'when_evaluation_failed';
+  reason: 'matched' | 'disabled' | 'never' | 'invalid_rule' | 'excluded' | 'keyword_unmatched';
   /** Present only when keyword matching was actually evaluated. */
   keywordMatch?: { logic: 'any' | 'all'; matchedKeywords: string[]; excludedKeywords: string[]; result: boolean };
-  /** Present only when the condition evaluator was actually called. */
-  whenMatch?: { result: boolean | null; error?: 'evaluation_failed' };
 };
 export type ContextNodeDiagnostic = {
   id: string;

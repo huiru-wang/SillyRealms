@@ -46,7 +46,6 @@ CREATE TABLE worlds (
     update_source_id            TEXT,
     extensions_json             TEXT CHECK(extensions_json IS NULL OR json_valid(extensions_json)),
     default_preset_id           TEXT REFERENCES presets(id) ON DELETE RESTRICT,
-    default_reply_assist_preset_id TEXT REFERENCES presets(id) ON DELETE RESTRICT,
     default_api_model_config_id TEXT REFERENCES api_model_configs(id) ON DELETE RESTRICT,
     state                       TEXT NOT NULL CHECK(json_valid(state) AND json_type(state) = 'object'),
     created_at                  INTEGER NOT NULL,
@@ -65,7 +64,6 @@ CREATE TABLE sessions (
     world_id            TEXT NOT NULL REFERENCES worlds(id) ON DELETE RESTRICT,
     runtime_config      TEXT NOT NULL CHECK(json_valid(runtime_config) AND json_type(runtime_config) = 'object'),
     narrative_preset_ref TEXT GENERATED ALWAYS AS (json_extract(runtime_config,'$.narrative_preset_id')) VIRTUAL NOT NULL REFERENCES presets(id) ON DELETE RESTRICT,
-    reply_preset_ref     TEXT GENERATED ALWAYS AS (json_extract(runtime_config,'$.reply_assist_preset_id')) VIRTUAL REFERENCES presets(id) ON DELETE RESTRICT,
     model_ref            TEXT GENERATED ALWAYS AS (json_extract(runtime_config,'$.api_model_config_id')) VIRTUAL REFERENCES api_model_configs(id) ON DELETE RESTRICT,
     user_character_id   TEXT NOT NULL,
     context_activation_json TEXT CHECK(context_activation_json IS NULL OR (json_valid(context_activation_json) AND json_type(context_activation_json) = 'object')),
@@ -104,8 +102,9 @@ CREATE TABLE entries (
     parent_id    TEXT,
     run_id       TEXT NOT NULL,
     seq          INTEGER NOT NULL,
-    type         TEXT NOT NULL CHECK(type IN ('message', 'compaction')),
+    type         TEXT NOT NULL CHECK(type IN ('message', 'compaction', 'material')),
     role         TEXT,
+    material_id  TEXT,
     timestamp    INTEGER NOT NULL,
     payload      TEXT NOT NULL CHECK(json_valid(payload) AND json_type(payload) = 'object'),
     ext_data     TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(ext_data) AND json_type(ext_data) = 'object'),
@@ -114,8 +113,9 @@ CREATE TABLE entries (
     updated_at   INTEGER NOT NULL,
     UNIQUE(session_id, seq),
     CHECK (
-      (type = 'compaction' AND role IS NULL AND status IS NULL) OR
-      (type = 'message' AND role IS NOT NULL AND status IS NOT NULL AND (
+      (type = 'material' AND role IS NOT NULL AND role IN ('lorebook','character') AND material_id IS NOT NULL AND length(trim(material_id)) > 0 AND status IS NULL) OR
+      (type = 'compaction' AND role IS NULL AND material_id IS NULL AND status IS NULL) OR
+      (type = 'message' AND material_id IS NULL AND role IS NOT NULL AND status IS NOT NULL AND (
         (role = 'user' AND status = 'complete') OR
         (role = 'assistant' AND status IN ('complete','partial'))
       ))
@@ -127,7 +127,6 @@ CREATE TABLE app_settings (
     cover_mosaic_density        INTEGER NOT NULL DEFAULT 24 CHECK(typeof(cover_mosaic_density) = 'integer' AND cover_mosaic_density BETWEEN 8 AND 64),
     id                          INTEGER PRIMARY KEY CHECK(id = 1),
     default_preset_id           TEXT REFERENCES presets(id) ON DELETE RESTRICT,
-    default_reply_assist_preset_id TEXT REFERENCES presets(id) ON DELETE RESTRICT,
     default_api_model_config_id TEXT REFERENCES api_model_configs(id) ON DELETE RESTRICT,
     created_at                  INTEGER NOT NULL,
     updated_at                  INTEGER NOT NULL
@@ -142,14 +141,13 @@ CREATE INDEX idx_sessions_world_updated ON sessions(world_id, updated_at, id);
 CREATE INDEX idx_sessions_updated ON sessions(updated_at, id);
 CREATE INDEX idx_session_preset ON sessions(narrative_preset_ref);
 CREATE INDEX idx_session_model ON sessions(model_ref);
-CREATE INDEX idx_session_reply_preset ON sessions(reply_preset_ref);
 CREATE INDEX idx_entries_parent ON entries(session_id, parent_id);
+CREATE UNIQUE INDEX idx_entries_run_user ON entries(session_id,run_id) WHERE type='message' AND role='user';
 CREATE INDEX idx_entries_run ON entries(session_id, run_id, seq);
 CREATE INDEX idx_entries_role ON entries(session_id, role, seq);
 
 CREATE INDEX idx_worlds_created ON worlds(created_at, id);
 CREATE INDEX idx_presets_model ON presets(api_model_config_id);
-CREATE INDEX idx_world_reply_preset ON worlds(default_reply_assist_preset_id);
 
 CREATE TABLE plugins (
   id TEXT PRIMARY KEY NOT NULL,

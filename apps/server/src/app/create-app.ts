@@ -51,7 +51,7 @@ export function createApp(options: AppOptions) {
     stopping = true;
     shutdown.abort();
     // Keep SSE alive until every accepted run has saved its already received body and published its terminal event.
-    closing = Promise.all([usecases.narrative.shutdown(), usecases.replyAssist.shutdown(), usecases.worldUpdates.shutdown()]).then(() => {}).finally(() => streams.abort());
+    closing = Promise.all([usecases.narrative.shutdown(), usecases.worldUpdates.shutdown()]).then(() => {}).finally(() => streams.abort());
     return closing;
   } });
 }

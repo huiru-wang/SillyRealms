@@ -105,7 +105,7 @@ describe('summary execution and accounting', () => {
     const summary = summaries()[0]!;
     expect(savedWhenNotified).toBe(true);
     expect(summary).toMatchObject({ parentId: accepted.userEntryId, runId: accepted.runId, role: null,
-      payload: { summary: 'summary' }, extData: { summary: { coveredThroughEntryId: 'old-2', sourceHash: expect.any(String) } },
+      payload: { summary: 'summary' }, extData: { summary: { coveredThroughEntryId: 'old-5', sourceHash: expect.any(String) } },
       status: null,
     });
     expect(storedMetrics(db, accepted.runId).summaries[summary.id]).toMatchObject({ requests: [{ provider: 'provider', modelId: 'model', usage }] });
@@ -115,10 +115,10 @@ describe('summary execution and accounting', () => {
     expect(seen.every(event => !('phase' in event.data))).toBe(true);
     expect(stream).toHaveBeenCalledTimes(2);
     const summaryInput = JSON.parse(stream.mock.calls[0]![1][1]!.content);
-    expect(summaryInput.messages).toHaveLength(5);
+    expect(summaryInput.messages).toHaveLength(11);
     expect(JSON.stringify(summaryInput)).not.toContain('Current input');
     const generation = stream.mock.calls[1]![1].map(message => message.content);
-    expect(generation).toEqual(['summary', '继续', 'Recent 3', '继续', 'Recent 4', '继续', 'Recent 5', '继续', 'Recent 6', '继续', 'Recent 7', 'Current input']);
+    expect(generation).toEqual(['summary', '继续', 'Recent 6', '继续', 'Recent 7', 'Current input']);
     expect(total()).toMatchObject({ knownUsage: { totalTokens: 50 } });
     expect(services.sessions.recordedUsage('session')).toMatchObject({ recordedRequestCount: 2, knownUsage: { totalTokens: 50 } });
     expect(narrative.list('session', {}).items[0]?.messages.map(entry => entry.role)).toEqual(['user', 'assistant']);
@@ -298,11 +298,11 @@ describe('summary execution and accounting', () => {
     expect(history().summary?.id).toBe(summary.id);
     await second.finished;
     expect(history().summary).toBeNull();
-    expect(history().entries[0]?.runId).toBe('past-3');
+    expect(history().entries[0]?.runId).toBe('past-6');
     switchTo('rolling_summary');
     await submit().finished;
     expect(history().summary).toBeNull();
-    expect(history().entries[0]?.runId).toBe('past-3');
+    expect(history().entries[0]?.runId).toBe('past-6');
     expect(stream).toHaveBeenCalledTimes(4);
     for (const [, messages] of stream.mock.calls.slice(2)) {
       expect(messages.some(m => m.role === 'system' && m.content === summary.payload.summary)).toBe(false);
@@ -330,7 +330,7 @@ describe('summary execution and accounting', () => {
       db.prepare('UPDATE sessions SET tip_entry_id=? WHERE id=?').run(kept.accepted.assistantEntryId, 'session');
     });
     const restored = services.sessions.getContextHistory('session', services.sessions.require('session').tipEntryId!);
-    expect(restored.entries[0]?.runId).toBe('past-3');
+    expect(restored.entries[0]?.runId).toBe('past-6');
     expect(restored.entries.at(-1)?.id).toBe(kept.accepted.assistantEntryId);
     expect(restored.summary?.id).toBe(summary.id);
   });
@@ -349,7 +349,7 @@ describe('summary execution and accounting', () => {
     const failed = submit();
     expect(await failed.finished).toMatchObject({ event: 'run.stopped' });
     const summary = summaries()[0]!;
-    expect(checkpointAtRequest).toEqual(['past-3', summary.id]);
+    expect(checkpointAtRequest).toEqual(['past-6', summary.id]);
     expect(await submit().finished).toMatchObject({ event: 'run.completed' });
     const next = stream.mock.calls.at(-1)![1];
     expect(next.some(message => message.content === 'Adopted short summary')).toBe(true);
@@ -395,15 +395,14 @@ describe('summary execution and accounting', () => {
     const run = submit(); await run.finished;
     const input = JSON.parse(stream.mock.calls[2]![1][1]!.content);
     expect(input.previousSummary).toBe(first.payload.summary);
-    expect(input.messages.slice(0, 2).map((message: {content:string}) => message.content)).toEqual(['继续', 'Recent 3']);
+    expect(input.messages.slice(0, 2).map((message: {content:string}) => message.content)).toEqual(['继续', 'Recent 6']);
     expect(JSON.stringify(input)).not.toContain('Old story');
     const second = summaries()[1]!;
     expect(second.seq).toBeGreaterThan(first.seq);
-    expect(second.extData.summary).toMatchObject({ coveredThroughEntryId: 'new-1' });
+    expect(second.extData.summary).toMatchObject({ coveredThroughEntryId: 'new-4' });
     expect(services.sessions.getRun('session', run.accepted.runId).messages.map(entry => entry.id))
-      .toEqual([run.accepted.userEntryId]);
-    expect(services.sessions.getRun('session', run.accepted.runId))
-      .toMatchObject({ stopReason: 'summary_capacity_exceeded' });
+      .toEqual([run.accepted.userEntryId, run.accepted.assistantEntryId]);
+    expect(services.sessions.getRun('session', run.accepted.runId).status).toBe('completed');
   });
 
   it('protects summary creation and metadata from generic entry mutations', async () => {

@@ -16,7 +16,7 @@ const tables = {
 const businessTables = new Set(Object.values(tables).flat());
 const sourcePath = file => relative(sourceRoot, file).split(sep).join('/');
 const domainOwner = path => /^domains\/([^/]+)(?:\/|$)/.exec(path)?.[1] ?? null;
-const flowDomains = new Set(['narrative', 'reply-assist', 'context', 'capabilities', 'initialize', 'world-updates']);
+const flowDomains = new Set(['narrative', 'context', 'capabilities', 'initialize', 'world-updates']);
 const isOperation = path => flowDomains.has(domainOwner(path)) || /^domains\/[^/]+\/operations\//.test(path);
 const isRoutes = path => /^domains\/[^/]+\/routes\.ts$/.test(path);
 const isHttp = path => path.startsWith('platform/http/') || isRoutes(path) || path === 'domains/narrative/narrative-query.ts';
@@ -28,7 +28,7 @@ const readerTypes = new Set(['models:ModelReader', 'presets:PresetReader', 'sett
 const contextValues = new Set(['worlds:narrativeResourceVariables', 'state:MODEL_STATE_PROMPT']);
 const contextTypes = new Set([
   'models:ModelConfig', 'models:ModelService', 'presets:Preset', 'presets:PresetNode', 'presets:PresetService',
-  'sessions:ContextActivation', 'sessions:RequestMetrics', 'sessions:Session', 'sessions:SessionEntry', 'sessions:SessionService',
+  'sessions:LoadedMaterial', 'sessions:ContextActivation', 'sessions:RequestMetrics', 'sessions:Session', 'sessions:SessionEntry', 'sessions:SessionService',
   'settings:SettingsReader', 'state:StateService', 'state:StateViews', 'worlds:World', 'worlds:WorldCard', 'worlds:WorldService',
 ]);
 const composition = path => path.startsWith('app/');

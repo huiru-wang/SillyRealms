@@ -17,7 +17,6 @@
 .itemMeta{display:flex;align-items:center;gap:var(--space-2);min-width:0;width:100%}
 .itemDescription{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;line-height:18px;color:var(--text-muted)}
 .itemType{display:inline-flex;flex-shrink:0}
-.presetTypeChoices{display:grid;gap:var(--control-gap)}
 
 .dirtyDot{display:inline-block;flex-shrink:0;width:5px;height:5px;border-radius:50%;background:var(--accent)}
 .editor{display:flex;flex-direction:column;min-width:0;min-height:0}

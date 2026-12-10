@@ -6,7 +6,6 @@ export type ActivationCondition = {
   keywords?: string[];
   keywordLogic?: 'any' | 'all';
   excludeKeywords?: string[];
-  when?: string;
 };
 export type ActivationResult = {
   lorebook: { id: string; title?: string | null; condition?: ActivationCondition }[];
@@ -38,9 +37,8 @@ export function conditionLines(rule: ActivationCondition, t: (key: string) => st
     const label = t(rule.keywordLogic === 'all' ? 'activationAll' : 'activationAny');
     lines.push({ label, detail: format(rule.keywords ?? [], rule.keywordLogic === 'all') });
     if (rule.excludeKeywords?.length) lines.push({ label: t('activationExclude'), detail: format(rule.excludeKeywords) });
-  } else if (rule.mode === 'never' || !rule.when) {
+  } else {
     lines.push({ label: t(rule.mode === 'never' ? 'worlds:never' : 'worlds:always') });
   }
-  if (rule.when) lines.push({ label: t('worlds:originalExpression'), detail: rule.when });
-  return lines;
+    return lines;
 }

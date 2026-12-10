@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { validateStateItems } from '@sillyrealms/sdk/state-validation';
 import { transaction } from '../../infrastructure/database/transaction.js';
 import { contextActivationSchema, type ContextActivation } from './context-activation.js';
@@ -5,7 +6,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { identifier, metricsSchema, runtimeConfigSchema, validateMessagePayload } from './schema.js';
 import { AppError } from '../../platform/errors.js';
 import { encodeJson, type JsonObject, type JsonValue } from '../../infrastructure/database/connection.js';
-import type { CreateSessionInput, SessionRuntimeConfig, RequestMetrics, SessionGroupOptions, SessionListOptions, UpdateSessionInput, NarrativeStopReason } from './types.js';
+import type { EntryKind, LoadedMaterial, CreateSessionInput, SessionRuntimeConfig, RequestMetrics, SessionGroupOptions, SessionListOptions, UpdateSessionInput, NarrativeStopReason } from './types.js';
 import { runContextConfigSchema, checkpointSchema, type ContextCheckpoint, type RunContextConfig, aggregateUsage, decodeMetrics, decodeRun, type MessageInput, type RunOptions, type SummaryInput } from './run.js';
 
 function encodeRunState(value: JsonValue[] | null) {
@@ -23,12 +24,12 @@ export type EntryRow = {
   id: string; session_id: string; parent_id: string | null; run_id: string; seq: number;
   timestamp: number; payload: JsonObject; ext_data: JsonObject;
   status: 'complete' | 'partial' | null; created_at: number; updated_at: number;
-} & ({ type: 'message'; role: 'user' | 'assistant' } | { type: 'compaction'; role: null });
+} & EntryKind;
 
 function encodeConfig(config: SessionRuntimeConfig) {
   return encodeJson({
     narrative_preset_id: config.narrativePresetId, api_model_config_id: config.apiModelConfigId,
-    reply_assist_preset_id: config.replyAssistPresetId, reply_assist_goal: config.replyAssistGoal,
+    reply_assist_goal: config.replyAssistGoal,
     font_size: config.fontSize,
   }, 'object');
 }
@@ -39,7 +40,7 @@ function decodeSession(row: Record<string, unknown>): SessionRow {
     id: String(row.id), world_id: String(row.world_id), user_character_id: String(row.user_character_id),
     runtime_config: runtimeConfigSchema.parse({
       narrativePresetId: config.narrative_preset_id, apiModelConfigId: config.api_model_config_id,
-      replyAssistPresetId: config.reply_assist_preset_id, replyAssistGoal: config.reply_assist_goal,
+      replyAssistGoal: config.reply_assist_goal,
       fontSize: config.font_size,
     }),
     tip_entry_id: row.tip_entry_id === null ? null : String(row.tip_entry_id),
@@ -50,9 +51,11 @@ function decodeSession(row: Record<string, unknown>): SessionRow {
 }
 
 function decodeEntry(row: Record<string, unknown>): EntryRow {
-  const kind: { type: 'message'; role: 'user' | 'assistant' } | { type: 'compaction'; role: null } | null =
+  const kind: EntryKind | null =
     row.type === 'message' && (row.role === 'user' || row.role === 'assistant')
     ? { type: 'message' as const, role: row.role }
+    : row.type === 'material' && (row.role === 'lorebook' || row.role === 'character') && typeof row.material_id === 'string'
+      ? { type: 'material', role: row.role, materialId: row.material_id }
     : row.type === 'compaction' && row.role === null
       ? { type: 'compaction' as const, role: null }
       : null;
@@ -146,9 +149,8 @@ export class SessionRepository {
     });
   }
 
-  listUsingPreset(presetId: string, type: 'narrative' | 'reply_assist') {
-    const column = type === 'reply_assist' ? 'reply_preset_ref' : 'narrative_preset_ref';
-    return this.#db.prepare('SELECT id, title FROM sessions WHERE ' + column + ' = ? ORDER BY title, id')
+  listUsingPreset(presetId: string) {
+    return this.#db.prepare('SELECT id, title FROM sessions WHERE narrative_preset_ref = ? ORDER BY title, id')
       .all(presetId).map(row => ({ id: String(row.id), name: row.title === null ? null : String(row.title) }));
   }
 
@@ -194,7 +196,7 @@ export class SessionRepository {
 
   /** Check the expected predecessor and advance the tip with the insertion in one transaction. */
   #appendEntry(sessionId: string, value: MessageInput & { runId: string; extData?: JsonObject; status: EntryRow['status'] } &
-    ({ type: 'message'; role: 'user' | 'assistant' } | { type: 'compaction'; role: null })): EntryRow {
+    EntryKind): EntryRow {
     identifier.parse(value.id);
     const payload = encodeJson(value.payload, 'object'), ext = encodeJson(value.type === 'compaction' ? value.extData ?? {} : {}, 'object');
     if (value.type === 'message' && validateMessagePayload(JSON.parse(payload), value.role).timestamp !== value.timestamp) {
@@ -212,9 +214,9 @@ export class SessionRepository {
       const seq = Number(latest?.seq ?? 0) + 1;
       const now = Date.now();
       this.#db.prepare(
-        'INSERT INTO entries(id,session_id,parent_id,run_id,seq,type,role,timestamp,payload,ext_data,status,created_at,updated_at) ' +
-        'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      ).run(value.id, sessionId, parent, value.runId, seq, value.type, value.role, value.timestamp,
+        'INSERT INTO entries(id,session_id,parent_id,run_id,seq,type,role,material_id,timestamp,payload,ext_data,status,created_at,updated_at) ' +
+        'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      ).run(value.id, sessionId, parent, value.runId, seq, value.type, value.role, value.type === 'material' ? value.materialId : null, value.timestamp,
         payload, ext, value.status, now, now);
       this.#db.prepare('UPDATE sessions SET tip_entry_id=?,updated_at=? WHERE id=?').run(value.id, now, sessionId);
       return this.#requireEntry(sessionId, value.id);
@@ -255,7 +257,7 @@ export class SessionRepository {
       if (boundary?.seq == null) throw new AppError('INVALID_NARRATIVE_HISTORY');
       floor = Number(boundary.seq);
     }
-    const entries = this.#db.prepare("SELECT * FROM entries WHERE session_id=? AND seq BETWEEN ? AND ? AND type='message' ORDER BY seq")
+    const entries = this.#db.prepare("SELECT * FROM entries WHERE session_id=? AND seq BETWEEN ? AND ? AND type IN ('message','material') ORDER BY seq")
       .all(sessionId, floor, tip.seq).map(decodeEntry);
     const summary = checkpoint?.summaryEntryId ? this.#requireEntry(sessionId, checkpoint.summaryEntryId) : null;
     if (summary && (summary.type !== 'compaction' || typeof summary.payload.summary !== 'string' || summary.seq > tip.seq)) {
@@ -334,14 +336,21 @@ export class SessionRepository {
   }
 
   finishRun(sessionId: string, runId: string, assistantId: string, reason: NarrativeStopReason | null,
-    reply: MessageInput | null, main: RequestMetrics | null, activation?: ContextActivation, nextState?: JsonValue[]) {
+    reply: MessageInput | null, main: RequestMetrics | null, activation?: ContextActivation, nextState?: JsonValue[], materials: readonly LoadedMaterial[] = []) {
     return transaction(this.#db, () => {
       const run = this.requireRun(sessionId, runId);
       if (run.assistantEntryId !== assistantId || (run.status !== 'running' && run.status !== 'stopping')) throw new AppError('RUN_NOT_FOUND');
       if (!reason && !reply) throw new AppError('MESSAGE_PERSIST_FAILED');
       if (reply) {
         if (reply.id !== assistantId) throw new AppError('INVALID_REQUEST');
-        this.#appendEntry(sessionId, { ...reply, type: 'message', role: 'assistant', status: reason ? 'partial' : 'complete', runId });
+        let parentId = reply.parentId;
+        for (const material of materials) {
+          parentId = this.#appendEntry(sessionId, {
+            id: randomUUID(), parentId, runId, timestamp: reply.timestamp, type: 'material',
+            role: material.role, materialId: material.materialId, status: null, payload: { text: material.text },
+          }).id;
+        }
+        this.#appendEntry(sessionId, { ...reply, parentId, type: 'message', role: 'assistant', status: reason ? 'partial' : 'complete', runId });
       }
       run.metrics.main = main === null ? null : this.#validateMetrics(sessionId, runId, main);
       const usage = aggregateUsage([run.metrics]);
@@ -378,9 +387,9 @@ export class SessionRepository {
       if (assistantId === run.assistantEntryId || this.#db.prepare('SELECT 1 FROM entries WHERE id=?').get(assistantId)) {
         throw new AppError('INVALID_REGENERATION_TARGET');
       }
-      const user = this.#db.prepare("SELECT * FROM entries WHERE session_id=? AND run_id=? AND role='user'").get(sessionId, runId)!;
-      const outputs = this.#db.prepare("SELECT id,type FROM entries WHERE session_id=? AND run_id=? AND seq >= " +
-        "(SELECT MIN(seq) FROM entries WHERE session_id=? AND run_id=? AND role='assistant') AND role IS NOT 'user' ORDER BY seq")
+      const user = this.#db.prepare("SELECT * FROM entries WHERE session_id=? AND run_id=? AND type='message' AND role='user'").get(sessionId, runId)!;
+      const outputs = this.#db.prepare("SELECT id,type FROM entries WHERE session_id=? AND run_id=? AND (type='material' OR seq >= " +
+        "(SELECT MIN(seq) FROM entries WHERE session_id=? AND run_id=? AND role='assistant')) AND role IS NOT 'user' ORDER BY seq")
         .all(sessionId, runId, sessionId, runId);
       let tipEntryId = this.#requireSession(sessionId).tip_entry_id;
       const deletedMessageIds: string[] = [];
@@ -388,7 +397,7 @@ export class SessionRepository {
         const id = String(entry.id);
         tipEntryId = this.#deleteEntry(sessionId, id, tipEntryId);
         if (entry.type === 'message') deletedMessageIds.push(id);
-        else delete run.metrics.summaries[id];
+        else if (entry.type === 'compaction') delete run.metrics.summaries[id];
       }
       run.metrics.main = null;
       this.#db.prepare("UPDATE runs SET assistant_entry_id=?, status='running', stop_reason=NULL, finished_at=NULL, " +

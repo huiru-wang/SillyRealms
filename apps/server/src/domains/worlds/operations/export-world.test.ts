@@ -99,20 +99,20 @@ describe('export world use case', () => {
   });
 
   it('keeps local preset references out of portable cards and applies the receiving app defaults', async () => {
-    const appReply = services.presets.create({ ...services.presets.getDefault('reply_assist'), name: 'App reply' });
-    const worldReply = services.presets.create({ ...services.presets.getDefault('reply_assist'), name: 'World reply' });
-    services.settings.update({ defaultReplyAssistPresetId: appReply.id });
+    const appReply = services.presets.create({ ...services.presets.getDefault('narrative'), name: 'App reply' });
+    const worldReply = services.presets.create({ ...services.presets.getDefault('narrative'), name: 'World reply' });
+    services.settings.update({ defaultPresetId: appReply.id });
     const world = await importWorld(input());
-    services.worlds.updateManagement(world.id, { defaultReplyAssistPresetId: worldReply.id, expectedRevision: world.revision });
+    services.worlds.updateManagement(world.id, { defaultPresetId: worldReply.id, expectedRevision: world.revision });
     const download = await exportWorld(world.id);
     const bytes = new Uint8Array(await new Response(download.body).arrayBuffer());
     const entries = await unzipBytes(bytes), card = JSON.parse(entries['world.json']!.toString());
     expect(JSON.stringify(card)).not.toContain(worldReply.id);
-    expect(card.data).not.toHaveProperty('defaultReplyAssistPresetId');
-    expect(card.data).not.toHaveProperty('default_reply_assist_preset_id');
+    expect(card.data).not.toHaveProperty('defaultPresetId');
+    expect(card.data).not.toHaveProperty('default_preset_id');
     const imported = await importWorld({ format: 'zip', bytes }, randomUUID());
-    expect(imported.defaultReplyAssistPresetId).toBe(appReply.id);
-    expect(services.worlds.require(world.id).defaultReplyAssistPresetId).toBe(worldReply.id);
+    expect(imported.defaultPresetId).toBe(appReply.id);
+    expect(services.worlds.require(world.id).defaultPresetId).toBe(worldReply.id);
   });
 
   it.each([true, false])('round-trips the current cover mosaic flag (%s) through JSON and ZIP without changing the original', async enabled => {

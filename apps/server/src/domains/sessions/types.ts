@@ -11,11 +11,15 @@ export type Session = {
   userCharacterId: string; tipEntryId: string | null; title: string | null;
   state: JsonObject; createdAt: number; updatedAt: number;
 };
+export type LoadedMaterial = { role: 'lorebook' | 'character'; materialId: string; text: string };
+export type EntryKind = { type: 'message'; role: 'user' | 'assistant' }
+  | { type: 'compaction'; role: null }
+  | { type: 'material'; role: LoadedMaterial['role']; materialId: string };
 export type SessionEntry = {
   id: string; sessionId: string; parentId: string | null; runId: string; seq: number;
   timestamp: number; payload: JsonObject; extData: JsonObject;
   status: 'complete' | 'partial' | null; createdAt: number; updatedAt: number;
-} & ({ type: 'message'; role: 'user' | 'assistant' } | { type: 'compaction'; role: null });
+} & EntryKind;
 
 export type SessionGroupOptions = z.infer<typeof sessionGroupPageSchema>;
 export type WorldSessionGroup = {

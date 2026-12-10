@@ -217,8 +217,8 @@ describe('create a ready session', () => {
     expect(context.parentEntryId).toBe(user.id);
     expect(context.request.messages.filter(message => message.role === 'assistant'))
       .toEqual([{ role: 'assistant', timestamp: result.opening.message.timestamp, content: '掌柜，欢迎回来。掌柜！' }]);
-    const instructions = context.request.messages.at(-1)!.content;
-    const facts = context.request.messages.find(message => message.role === 'system' && message.content.includes('"value": 20'));
+    const instructions = context.request.messages.at(-2)!.content;
+    const facts = context.request.messages.find(message => message.role === 'user' && message.content.includes('"value": 20'));
     expect(facts?.content).toContain('"gold": 5');
     expect(facts?.content).toContain('Change with the story.');
     expect(instructions).not.toContain('Change with the story.');

@@ -15,7 +15,6 @@ type Props = {
   title: string;
   initialValue: PromptValue;
   metadata?: boolean;
-  replyAssist?: boolean;
   description: string;
   nodeId?: string;
   onRestore?: () => Promise<string>;
@@ -23,7 +22,7 @@ type Props = {
   onClose: () => void;
 };
 
-export function PromptEditorDialog({title, initialValue, metadata = false, replyAssist = false, description, nodeId, onRestore, onApply, onClose}: Props) {
+export function PromptEditorDialog({title, initialValue, metadata = false, description, nodeId, onRestore, onApply, onClose}: Props) {
   const {t} = useTranslation('presets');
   const notify=useNotify();
   const textVariables = [
@@ -47,13 +46,12 @@ export function PromptEditorDialog({title, initialValue, metadata = false, reply
   const dirty = JSON.stringify(value) !== JSON.stringify(initialValue);
   const variables: ReadonlyArray<readonly [string, string]> = [
     ...textVariables,
-    ...(replyAssist ? [['session.reply.assist.goal', t('sessions:assistGoal')] as const] : []),
-    ...(!replyAssist ? [['user.input', t('currentTurnInput')] as const,
+        ['user.input', t('currentTurnInput')] as const,
       [String.raw`resources.filter(group => group.items.length).map(group => [
   '【' + group.type + '】',
   group.prompt,
   ...group.items.map(item => '- ' + item.id + '：' + item.prompt)
-].filter(Boolean).join('\n')).join('\n\n')`, t('worldResources')] as const] : []),
+].filter(Boolean).join('\n')).join('\n\n')`, t('worldResources')] as const,
   ];
   useEffect(() => {alive.current = true; return () => {alive.current = false;};}, []);
   useEffect(() => {

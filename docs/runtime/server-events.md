@@ -195,15 +195,3 @@ data: {"assistantEntryId":"m-2","runId":"r-1","sessionId":"s-1","provider":"deep
 ## 查询配合
 
 事件连接位于 /api/v1/sessions/:id/events。SSE 没有回放。重新连接后读取最近一页 Run，以 activeRunId 定位正在执行的轮；终态后按 runId 精确读取已提交的消息与停止原因。未持久化的分片可由最终快照替换。
-
-## AI 帮答
-
-宿主订阅现有会话 SSE，以 sessionId、requestId 匹配本页请求。三个事件都包含毫秒 timestamp。
-
-| 事件 | 正文 |
-| --- | --- |
-| reply_assist.delta | delta.content 为新增正文 |
-| reply_assist.completed | snapshot.content 为完整草稿，整体替换缓冲 |
-| reply_assist.stopped | stop_reason 及 snapshot.content，保留可用的部分正文 |
-
-受理前的错误由 HTTP 返回。终态在会话锁释放后发布，断线后草稿没有历史回放。Host 完整转发这三个事件，只有发起 Composer 按 requestId 自动写入本地草稿。

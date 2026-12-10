@@ -1,9 +1,11 @@
+import type { ContextMaterials } from '../activation/index.js';
+import { renderTemplates } from '../../../../infrastructure/template-runtime/index.js';
 import { AppError } from '../../../../platform/errors.js';
 import type { ModelInfo, ModelMessage } from '../../../../infrastructure/model/client.js';
-import type { RequestMetrics } from '../../../sessions/index.js';
+import type { LoadedMaterial, RequestMetrics } from '../../../sessions/index.js';
 import type { ContextSnapshot } from '../capture/index.js';
 import { contextBudget, summaryBudget } from './budget.js';
-import { summaryBoundary } from './rolling-summary.js';
+import { summaryBoundaries } from './rolling-summary.js';
 import { estimateInputTokens, messageOverheadTokens, messageTokens } from './estimate.js';
 import { historyBoundaries, projectHistory } from '../history/index.js';
 import { summaryMessage, type RenderedContext } from '../render/index.js';
@@ -19,62 +21,108 @@ export type SummaryDraft = {
 type CompactResult = {
   initialInputTokens: number; fixedInputTokens: number; removedRuns: number;
   firstRunId: string | null; summaryEntryId: string | null; summaryDraft?: SummaryDraft;
+  loadedMaterials?: LoadedMaterial[];
   failure?: 'summary_failed' | 'summary_capacity_exceeded';
 };
 
-/** Change only the context node. Fixed nodes and activation are shared through final assembly. */
+/** Render a matched body only when its previous snapshot leaves the chosen window. */
+function materialLoader(snapshot: ContextSnapshot, materials: ContextMaterials, signal: AbortSignal) {
+  const last = new Map<string, number>();
+  snapshot.historyEntries.forEach((entry,index) => {
+    if (entry.type === 'material') last.set(entry.materialId,index);
+  });
+  const cache = new Map<string, LoadedMaterial | null>();
+  return async (cut: number) => {
+    const selected = snapshot.inputEntryId ? materials.dynamic.filter(m => (last.get(m.materialId) ?? -1) < cut) : [];
+    const fresh = selected.filter(m => !cache.has(m.materialId));
+    if (fresh.length) {
+      const texts = await renderTemplates({
+        materialOnly: true, data: {user: materials.data.user, state: materials.data.state}, bodies: [],
+        nodes: fresh.map(m => ({id: m.role + '.' + m.materialId, prompt: m.prompt})),
+      }, signal);
+      fresh.forEach((m,i) => {
+        const body = texts[i]!;
+        cache.set(m.materialId, body.trim() ? {role:m.role, materialId:m.materialId,
+          text:'【' + (m.role === 'character' ? '角色' : '世界书') + ' · ' + m.label + '】\n' + body} : null);
+      });
+    }
+    return selected.flatMap(m => cache.get(m.materialId) ?? []);
+  };
+}
+
 export async function compactHistory(snapshot: ContextSnapshot, rendered: RenderedContext,
+  materials: ContextMaterials,
   model: Pick<ModelInfo, 'contextWindow' | 'maxTokens'>, summarize: Summarize, signal: AbortSignal): Promise<CompactResult> {
   if (signal.aborted) throw new AppError('RUN_STOPPED');
+  const input = rendered.input;
   const policy = snapshot.preset.config.contextStrategy;
   const rolling = policy.strategy === 'rolling_summary';
   const { inputBudget, target } = contextBudget(snapshot.preset.config, model);
-  const node = rendered.nodes.get('context')!;
   const entries = snapshot.historyEntries;
-  const history = node.messages.filter(item => item.source === 'history');
-  const costs = new Map(history.map(item => [item.entryId!, messageTokens(item.message)]));
-  const prefix = [0];
-  for (const item of entries) prefix.push(prefix[prefix.length - 1]! + (costs.get(item.id) ?? 0));
-  const fixed = [...rendered.nodes.values()].filter(item => item !== node).flatMap(item => item.messages.map(row => row.message));
+  const node = rendered.nodes.get('context')!;
+  const history = node.messages.filter(m => m.source === 'history' || m.source === 'material');
+  const oldSummary = rolling ? node.messages.find(m => m.source === 'summary') : undefined;
+  const fixed = [...rendered.nodes.values()].filter(n => n !== node).flatMap(n => n.messages.map(m => m.message));
+  if (input?.message.content) fixed.push(input.message);
   const fixedInputTokens = estimateInputTokens(fixed);
-  const base = fixedInputTokens + prefix[entries.length]!;
-  const remaining = (cut: number) => base - prefix[cut]!;
-  const oldSummary = node.messages.find(item => item.source === 'summary');
-  const summaryTokens = oldSummary ? messageTokens(oldSummary.message) : 0;
-  const costsBeforeCut = { initialInputTokens: base + summaryTokens, fixedInputTokens, removedRuns: 0 };
-  const kept = { ...costsBeforeCut, firstRunId: entries[0]?.runId ?? null, summaryEntryId: rolling ? snapshot.summaryEntryId : null };
-  if (!rolling) node.messages = history;
-  if (base + (rolling ? summaryTokens : 0) < inputBudget) return kept;
-
-  const pending = entries.at(-1)?.role === 'user' ? entries.at(-1)?.runId : undefined;
-  const end = pending ? entries.findIndex(item => item.runId === pending) : entries.length;
-  const boundaries = historyBoundaries(entries).filter(count => count > 0 && count <= end);
-  let cut: number | undefined;
+  const costs = new Map(history.map(m => [m.entryId!,messageTokens(m.message)]));
+  const prefix = [0];
+  for (const entry of entries) prefix.push(prefix[prefix.length-1]! + (costs.get(entry.id) ?? 0));
+  const load = materialLoader(snapshot,materials,signal);
+  let cut = 0;
+  let loadedMaterials = await load(0);
+  const materialMessages = () => loadedMaterials.map(m => ({source:'material' as const,
+    message:{role:'user' as const, content:m.text, timestamp:0}}));
+  const materialCosts = new Map<string, number>();
+  const materialCost = (material: LoadedMaterial) => {
+    const known = materialCosts.get(material.materialId);
+    if (known !== undefined) return known;
+    const tokens = messageTokens({role: 'user', content: material.text, timestamp: 0});
+    materialCosts.set(material.materialId, tokens);
+    return tokens;
+  };
+  const remaining = () => fixedInputTokens + prefix[entries.length]! - prefix[cut]!
+    + loadedMaterials.reduce((sum, material) => sum + materialCost(material), 0);
+  const initialInputTokens = remaining() + (oldSummary ? messageTokens(oldSummary.message) : 0);
+  let summary = oldSummary;
   let draft: SummaryDraft | undefined;
-  if (rolling) {
-    cut = summaryBoundary(entries, boundaries, pending, remaining, messageOverheadTokens + summaryBudget(model).maxTokens, target);
-    const covered = entries.slice(0, cut);
-    const request = summaryRequest(model, policy.summaryPrompt, snapshot.summary, projectHistory(covered));
-    const result = await summarize(request);
-    if (signal.aborted) throw new AppError('RUN_STOPPED');
-    if (!result.ok || !result.text.trim()) return { ...kept, failure: 'summary_failed' };
-    draft = {
-      text: result.text, metrics: result.metrics, coveredThroughEntryId: covered.at(-1)!.id, sourceHash: sourceHash(covered),
-      ...(snapshot.summaryEntryId ? { previousSummaryEntryId: snapshot.summaryEntryId } : {}),
-    };
-  } else {
-    cut = boundaries.find(count => remaining(count) <= target)
-      ?? boundaries.find(count => remaining(count) < inputBudget);
-    if (cut === undefined) throw new AppError('CONTEXT_BUDGET_EXCEEDED');
+  if (initialInputTokens >= inputBudget) {
+    const pending = snapshot.inputEntryId ? snapshot.runId ?? undefined : undefined;
+    const limit = pending ? entries.findIndex(e => e.runId === pending) : entries.length;
+    let boundaries = historyBoundaries(entries).filter(count => count > 0 && count <= limit);
+    if (rolling) boundaries = summaryBoundaries(entries,boundaries,pending);
+    if (!boundaries.length) throw new AppError(rolling ? 'SUMMARY_CAPACITY_EXCEEDED' : 'CONTEXT_BUDGET_EXCEEDED');
+    const reserve = rolling ? messageOverheadTokens + summaryBudget(model).maxTokens : 0;
+    let fittingCut: number | undefined;
+    for (const boundary of boundaries) {
+      cut = boundary;
+      loadedMaterials = await load(cut);
+      const tokens = remaining();
+      if (tokens + reserve <= target) { fittingCut = cut; break; }
+      if (!rolling && tokens < inputBudget && fittingCut === undefined) fittingCut = cut;
+    }
+    if (!rolling) {
+      if (fittingCut === undefined) throw new AppError('CONTEXT_BUDGET_EXCEEDED');
+      cut = fittingCut;
+      loadedMaterials = await load(cut);
+    } else {
+      const covered = entries.slice(0,cut).filter(e => e.type === 'message');
+      const request = summaryRequest(model,policy.summaryPrompt,snapshot.summary,projectHistory(covered));
+      const result = await summarize(request);
+      if (signal.aborted) throw new AppError('RUN_STOPPED');
+      if (!result.ok || !result.text.trim()) return {initialInputTokens,fixedInputTokens,removedRuns:0,
+        firstRunId:entries[0]?.runId ?? null,summaryEntryId:snapshot.summaryEntryId,failure:'summary_failed'};
+      draft = { text:result.text,metrics:result.metrics,coveredThroughEntryId:covered.at(-1)!.id,sourceHash:sourceHash(covered),
+        ...(snapshot.summaryEntryId ? {previousSummaryEntryId:snapshot.summaryEntryId} : {}) };
+      summary = summaryMessage(result.text);
+    }
   }
-  const dropped = entries.slice(0, cut);
-  const removed = new Set(dropped.map(item => item.id));
-  const costsAfterCut = { ...costsBeforeCut, removedRuns: new Set(dropped.map(entry => entry.runId)).size };
-  node.messages = history.filter(item => !removed.has(item.entryId!));
-  if (draft) node.messages.unshift(summaryMessage(draft.text));
-  const firstRunId = entries[cut]?.runId ?? null;
-  if (draft && remaining(cut) + messageTokens(node.messages[0]!.message) >= inputBudget) {
-    return { ...costsAfterCut, firstRunId, summaryEntryId: null, summaryDraft: draft, failure: 'summary_capacity_exceeded' };
-  }
-  return { ...costsAfterCut, firstRunId, summaryEntryId: null, ...(draft ? { summaryDraft: draft } : {}) };
+  const dropped = entries.slice(0,cut);
+  const removed = new Set(dropped.map(e => e.id));
+  node.messages = [...(summary ? [summary] : []), ...history.filter(m => !removed.has(m.entryId!)),
+    ...(input?.message.content ? [input] : []), ...materialMessages()];
+  return {initialInputTokens, fixedInputTokens, removedRuns:new Set(dropped.map(e => e.runId)).size,
+    firstRunId:entries[cut]?.runId ?? null, summaryEntryId:rolling && !draft ? snapshot.summaryEntryId : null,
+    loadedMaterials, summaryDraft:draft,
+    ...(draft && summary && remaining() + messageTokens(summary.message) >= inputBudget ? {failure:'summary_capacity_exceeded' as const} : {})};
 }

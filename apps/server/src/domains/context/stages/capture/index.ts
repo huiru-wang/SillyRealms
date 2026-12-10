@@ -15,7 +15,7 @@ export type ContextSources = {
   worlds: Pick<WorldService, 'require'>;
   presets: Pick<PresetService, 'require'>;
   models: Pick<ModelService, 'require'>;
-  state: Pick<StateService, 'getViews' | 'evaluateWhen'>;
+  state: Pick<StateService, 'getViews'>;
 };
 export type ContextSnapshot = ReturnType<typeof captureContextSources> & ReturnType<typeof restoreContextHistory>;
 

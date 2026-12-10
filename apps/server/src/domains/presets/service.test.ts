@@ -32,7 +32,7 @@ describe('typed preset persistence', () => {
     expect(presets.list()).toEqual([]);
     const first = presets.require(presets.ensureBuiltins());
     expect(first.id).toBe('sr-default-preset');
-    for (const installed of [first, presets.require(presets.defaultReplyAssistId!)]) {
+    for (const installed of [first]) {
       for (const config of [installed.config, presets.getDefault(installed.type).config]) {
         const stateNode = installed.type === 'narrative' ? 'worldState' : 'currentState';
         expect(promptNode(config.nodes, stateNode).prompt).toContain('<%- yaml(state.run) %>');
@@ -311,7 +311,7 @@ describe('preset prompt validation', () => {
     expect(presets.importDocument(presets.toDocument(saved)).config.nodes).toEqual(saved.config.nodes);
   });
 
-  it.each(['narrative', 'reply_assist'] as const)('enforces the read-only context contract for %s documents', type => {
+  it.each(['narrative'] as const)('enforces the read-only context contract for %s documents', type => {
     const doc = presets.toDocument(presets.getDefault(type));
     const nodes = doc.config.nodes;
     const others = nodes.filter(n => n.kind !== 'context');

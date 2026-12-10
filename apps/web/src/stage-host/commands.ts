@@ -44,7 +44,6 @@ export function sessionOperations(
   const base = 'v1/sessions/' + (sessionId ? encodeURIComponent(id(sessionId)) : '');
   const runs = base + '/narrative/runs';
   let catalog: ModelCatalog | undefined;
-  let assistId: string | null = null;
   function pluginPath(value: unknown) {
     const pluginId = id(value);
     if (!pluginIds.has(pluginId)) throw Error('API_NOT_ALLOWED');
@@ -129,26 +128,6 @@ export function sessionOperations(
           return post(runs + '/' + encodeURIComponent(id(data.runId)) + '/stop', {
             assistantEntryId: id(data.assistantEntryId),
           });
-        case 'assist.start': {
-          fields(data, ['requestId', 'draftText']);
-          if (
-            typeof data.draftText !== 'string' ||
-            data.draftText.length > 100000
-          )
-            throw Error('INVALID_ASSIST_REQUEST');
-          const current = id(data.requestId);
-          assistId = current;
-          try {
-            return await post(base + '/reply-assist', data);
-          } catch (error) {
-            if (assistId === current) assistId = null;
-            throw error;
-          }
-        }
-        case 'assist.stop':
-          fields(data, ['requestId']);
-          if (assistId === null || assistId !== data.requestId) throw Error('REPLY_ASSIST_NOT_FOUND');
-          return post(base + '/reply-assist/' + encodeURIComponent(assistId) + '/stop', {});
         case 'state.query':
         case 'state.update': {
           const querying = method === 'state.query';

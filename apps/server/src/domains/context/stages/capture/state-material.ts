@@ -32,8 +32,5 @@ export function prepareStateMaterial(world: World, snapshots: StateViews, userCh
   const project = (scope: StateScope) => (definition?.[scope] ?? []).map(field =>
     stateRecord(field, snapshots[scope], user.name));
   const records = { global: project('global'), session: project('session'), run: project('run') };
-  const values = (scope: StateScope) => Object.fromEntries(records[scope]
-    .flatMap(row => row.value === undefined ? [] : [[row.id, row.value] as const]));
-  const views: StateViews = { global: values('global'), session: values('session'), run: values('run') };
-  return { userName: user.name, views, records };
+  return { userName: user.name, records };
 }
