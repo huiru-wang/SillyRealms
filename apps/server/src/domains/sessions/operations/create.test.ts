@@ -11,7 +11,7 @@ import { bindTransaction } from '../../../infrastructure/database/transaction.js
 import { EventHub, type SessionEvent } from '../../../infrastructure/events/event-hub.js';
 import { createServices, type Services } from '../../../app/services.js';
 import { createUsecases, type Usecases } from '../../../app/usecases.js';
-import { narrativePreset, promptNode } from '../../../testing/fixtures.js';
+import { narrativePreset } from '../../../testing/fixtures.js';
 import { prepareContext, type ContextDependencies } from '../../context/index.js';
 import type { ModelInfo } from '../../../infrastructure/model/client.js';
 import { createSessionUsecase, type CreateSessionInput } from './create.js';
@@ -31,7 +31,8 @@ beforeEach(() => {
   events = new EventHub();
   usecases = createUsecases({ services, events, transaction: bindTransaction(db) });
   const preset = narrativePreset();
-  promptNode(preset.config.nodes, 'worldState').prompt = '<%- JSON.stringify(state.run, null, 4) %>';
+  preset.config.nodes.push({id:'facts', name:'Facts', kind:'custom', role:'user', enabled:true,
+    prompt:'<%- JSON.stringify(state.run, null, 4) %>'});
   services.presets.create({ ...preset, id: 'preset' });
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'not-read-on-create' });
   services.worlds.create({

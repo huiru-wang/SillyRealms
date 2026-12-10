@@ -19,7 +19,7 @@ export const presetNodeSchema = z.union([
 ]);
 
 const configShape = z.object({
-  schemaVersion: z.literal(5),
+  schemaVersion: z.literal(6),
   nodes: z.array(presetNodeSchema),
   contextStrategy: narrativeContextStrategySchema,
   modelParameters: z.object({
@@ -45,8 +45,7 @@ export const narrativeConfigSchema = configShape.superRefine(({ nodes, contextSt
     if (node.kind === 'context') continue;
     if (node.kind === 'system' && !node.enabled && !systemNodeCanDisable('narrative', node.id)) invalid('必须启用系统节点：' + node.id);
     const expectedKind = expectedPromptKind('narrative', node.id, node.kind);
-    const expectedRole = node.id === 'worldState' ? 'user' : 'system';
-    if (expectedKind !== 'custom' && (node.kind !== expectedKind || node.role !== expectedRole))
+    if (expectedKind !== 'custom' && (node.kind !== expectedKind || node.role !== 'system'))
       invalid('系统节点的类型和消息角色不可改变：' + node.id, ['nodes', index]);
     if (expectedKind === 'custom' && node.kind !== 'custom')
       invalid('自定义节点必须使用 custom 类型及 system/user/assistant 消息角色', ['nodes', index]);
@@ -57,7 +56,6 @@ export const narrativeConfigSchema = configShape.superRefine(({ nodes, contextSt
     }
   }
 
-  if (nodes.at(-1)?.id !== 'worldState') invalid('世界状态必须是最后一个节点');
   const actual = nodes.filter(node => node.kind === 'system' || node.kind === 'context').map(node => node.id);
   if (JSON.stringify(actual) !== JSON.stringify(expectedSystemOrder('narrative', nodes)))
     invalid('系统节点必须保持既定相对顺序；自定义节点可以插入任意位置');

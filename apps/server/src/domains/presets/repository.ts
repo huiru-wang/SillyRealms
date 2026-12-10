@@ -31,8 +31,17 @@ function decode(row: Record<string, unknown>): StoredPreset {
 export class PresetRepository {
   constructor(private readonly db: DatabaseSync) {}
 
+  v5Ids(): string[] {
+    return this.db.prepare("SELECT id FROM presets WHERE json_extract(config_json, '$.schemaVersion') = 5")
+      .all().map(row => String(row.id));
+  }
+
+  nameTaken(name: string, exceptId: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM presets WHERE type='narrative' AND name=? AND id<>?").get(name, exceptId);
+  }
+
   firstLegacyPresetId(): string | undefined {
-    const row = this.db.prepare("SELECT id FROM presets WHERE json_extract(config_json, '$.schemaVersion') IS NOT 5 LIMIT 1").get();
+    const row = this.db.prepare("SELECT id FROM presets WHERE json_extract(config_json, '$.schemaVersion') IS NOT 6 LIMIT 1").get();
     return row ? String(row.id) : undefined;
   }
 

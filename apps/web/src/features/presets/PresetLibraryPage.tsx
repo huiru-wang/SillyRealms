@@ -118,7 +118,7 @@ export function PresetLibraryPage() {
     if (!preset) return;
     const from = preset.nodes.findIndex(node => node.id === id);
     const to = from + offset;
-    if (from < 0 || to < 0 || to >= preset.nodes.length - 1) return;
+    if (from < 0 || to < 0 || to >= preset.nodes.length) return;
     const node = preset.nodes[from];
     if (node.kind !== 'custom') return;
     const next = [...preset.nodes];
@@ -143,7 +143,7 @@ export function PresetLibraryPage() {
     const rows = [...(groupRef.current?.querySelectorAll<HTMLElement>('[data-preset-node]') ?? [])].filter(row => row.dataset.presetNode !== id);
     if (!rows.length) return null;
     const before = rows.find(row => y < row.getBoundingClientRect().top + row.offsetHeight / 2);
-    return before ? { id: before.dataset.presetNode!, after: false } : { id: rows.at(-1)!.dataset.presetNode!, after: false };
+    return before ? { id: before.dataset.presetNode!, after: false } : { id: rows.at(-1)!.dataset.presetNode!, after: true };
   }
   function trackPointer(event: PointerEvent) {
     const current = drag.current;
@@ -214,7 +214,7 @@ export function PresetLibraryPage() {
     }
     setDragId(null); setDrop(null);
   }
-  function openCustom(insertAt = (preset?.nodes.length ?? 1) - 1) {
+  function openCustom(insertAt = preset?.nodes.length ?? 0) {
     setDialog({ kind: 'node', isNew: true, insertAt, node: {
       id: globalThis.crypto?.randomUUID?.() ?? 'node-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2),
       name: '', kind: 'custom', role: 'system', prompt: '', enabled: true,
@@ -265,10 +265,10 @@ export function PresetLibraryPage() {
       <Menu context="node" label={t('presets:moreNodeActions',{name})} items={[
         ...(movable?[
           {label:t('moveUp'),icon:<ArrowUp size={14}/>,disabled:index===0,onSelect:()=>moveNode(node.id,-1)},
-          {label:t('moveDown'),icon:<ArrowDown size={14}/>,disabled:index>=preset!.nodes.length-2,onSelect:()=>moveNode(node.id,1)}
+          {label:t('moveDown'),icon:<ArrowDown size={14}/>,disabled:index>=preset!.nodes.length-1,onSelect:()=>moveNode(node.id,1)}
         ]:[]),
         {label:t('insertAbove'),icon:<Plus size={14}/>,separatorBefore:movable,onSelect:()=>openCustom(index)},
-        {disabled:node.id==='worldState',label:t('insertBelow'),icon:<Plus size={14}/>,onSelect:()=>openCustom(index+1)},
+        {label:t('insertBelow'),icon:<Plus size={14}/>,onSelect:()=>openCustom(index+1)},
         ...(movable?[{label:t('deleteNode'),icon:<Trash2 size={14}/>,danger:true,separatorBefore:true,onSelect:()=>setDialog({kind:'deleteNode',node})}]:[])
       ]}/>
     </div>;

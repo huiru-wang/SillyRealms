@@ -17,7 +17,7 @@
 - 叙事校验后立即保存 user，模型准备或生成失败不回滚。assistant 的 content/reasoning_content/tool_calls 完整或部分公开快照独立保存，只有推理或工具请求也保留；完全没有公开内容不造空助手。历史仅投影可见正文，不把推理/工具参数用于提示词或材料激活。用户与 running Run 原子受理，助手、计量与终态原子结算，seq/tip 随所属事务推进，迟到输出丢弃，正常关机先结算再关库。
 - 跨域写入及跨域事务边界归属主域的编排流程；本域必要的多条 SQL 原子操作留在 Repository，例如世界内容+标签、entry追加+tip推进。database 负责 DDL/结构事务，显式维护 updated_at，不新增触发器。
 - infrastructure/database/transaction.ts 的回调必须同步，不接受 Promise。事务中不做文件/网络/模型调用；文件与 DB 用暂存、发布、清理/补偿协调，不宣称强原子性。代表提交成功的事件在成功提交后发布。
-- openDatabase 只建立或检查结构。每次启动从仓库 data/initial/manifest.json 读取发行资源，预设文件、HTTP 与 SQLite 共用 config.schemaVersion=5 的配置结构，GET /presets/default 读取清单指定的模板。initialize 在单个同步事务中按固定 ID 补齐预设与设置，保留用户已有修改及显式 null，再按序 await 缺失的世界 ZIP 导入，最后监听 HTTP。默认舞台使用 SDK 的 SR.WorldStory。内置世界按清单 ID 或去除首尾空白的名称检查数据库，任一匹配时跳过；记录缺失时从已校验的 ZIP 安装，整体覆盖同 ID 的残留目录，写库失败时恢复原目录。首次手动导入使用 data.id，选择继续导入才生成 UUID，确认覆盖则保留目标 ID。启动失败保留已提交项，重试补齐；清单中已删除的用户副本在重启时重新安装。
+- openDatabase 只建立或检查结构。每次启动从仓库 data/initial/manifest.json 读取发行资源，预设文件、HTTP 与 SQLite 共用 config.schemaVersion=6 的配置结构，GET /presets/default 读取清单指定的模板。initialize 在单个同步事务中在同一事务清空 v5 预设、重建标准预设并重绑旧引用，按固定 ID 补齐预设与设置，保留 v6 修改及显式 null，再按序 await 缺失的世界 ZIP 导入，最后监听 HTTP。默认舞台使用 SDK 的 SR.WorldStory。内置世界按清单 ID 或去除首尾空白的名称检查数据库，任一匹配时跳过；记录缺失时从已校验的 ZIP 安装，整体覆盖同 ID 的残留目录，写库失败时恢复原目录。首次手动导入使用 data.id，选择继续导入才生成 UUID，确认覆盖则保留目标 ID。启动失败保留已提交项，重试补齐；清单中已删除的用户副本在重启时重新安装。
 - 本期只支持线性叙事存储：受控 entry 写入只能接当前 tip，显式 parent 不匹配时报错；追加、seq 分配与 tip 推进原子完成。不提供 setTip；内部 getHistory 只读取当前线性历史供 context 使用。GET /sessions/:id/history 已删除，HTTP 消息历史只使用 narrative/runs。写入只校验当前 tip，模型上下文按 seq 范围一次读取，轮次状态由同会话 page_key 定位，直接读取该轮快照。
 - 消息写入统一校验 payload.message 的 role、content、timestamp 与可选助手字段。正文、父链属于 entry，轮次状态与计量属于 Run，禁止整行覆盖。state HTTP 由 POST /api/v1/state/query、POST /api/v1/state/update 接收正文中的 scope 和目标 ID。query 省略 paths 返回所有根，传 paths 按序返回含 path 的字段行，保留原生 JSON 值，仅缺失行省略 value。Run 的 SQL NULL 和空数组均表示空快照。update 接收 updates:[{path,value}]，按输入顺序独立处理：只替换已存在的根、点分属性或以 [n] 定位的数组元素。缺失路径成功忽略。改变数组长度时替换整个数组。沿用共享 state-validation 的定义与值校验，不检查 rules 覆盖，只检查受影响根，不校验整个 scope。缺失路径及未变化值均不写库；手动更新仅修改指定 Run 的快照。StateWriteResult 逐项返回 success/errorCode/errorMessage 与可选字段诊断。
 - 仅开放已实现校验的预设类型，类型与配置统一在 PresetService 校验；引用通过 Reader.require 和数据库外键保证，不恢复 assertNarrativePreset。默认模板与导入导出协议属于 presets 内部领域知识；凭据字节不进入模型配置表。
@@ -31,7 +31,7 @@
 - 普通 HTTP 统一 `{ success, errorCode, errorMessage, data }`，错误集中 errors.ts 映射并保留正确状态码；未知异常不泄漏 SQL、路径或堆栈。SSE/文件下载保留原始正文，传输开始前错误仍用 JSON 失败包络。
 - routes 使用 http/response.ts，HTTP 正文/query/游标处理留在传输层，业务校验留在 Service。跨模块列表/详情展示投影由 route 调公开 Service 组合。接口契约见 `../../docs/runtime/server-http.md`。
 - 主叙事只将最终候选命中的世界书、角色 ID 随主结算写入 sessions.context_activation_json。准备失败及补偿结算保留前次结果。解锁后通过 session.context_activation.updated 通知平台，查询时按当前会话所属世界卡投影。
-- 新工作区初始化 SQLite v35、世界卡 0.7 和预设 v5。worlds.spec_version 为 TEXT NOT NULL，版本准入由世界域校验。按会话、Run 和插件绑定结果，写入前在事务内检查来源 executionId。
+- 新工作区初始化 SQLite v35、世界卡 0.7 和预设 v6。worlds.spec_version 为 TEXT NOT NULL，版本准入由世界域校验。按会话、Run 和插件绑定结果，写入前在事务内检查来源 executionId。
 - 本轮仅做函数级测试、typecheck、lint，不启动真实服务或执行 HTTP/浏览器链路验证。函数测试使用内存或临时库、临时文件以及最小凭据替身，不访问真实 Keychain；架构测试检查入口/层级/SQL属主，类型测试检查 Reader 不具有写方法。关闭 HTTP/SSE 后再关库。
 
 ## 世界卡发行与 OTA
@@ -76,7 +76,7 @@
 - 上下文独立于 narrative，外部只经 domains/context/index.ts 使用公开入口与类型。叙事 prepareContext 的业务输入只有 sessionId，signal/permit/progress 仅用于执行控制；不接收调用类型、runId、userEntryId、previousTipEntryId 或输入文本，也不保存用户消息。首次异步等待前同步捕获 session 的世界、预设、模型配置、前驱有效窗口、当前轮次状态及应用设置 locale；prepareContext 完成准备并返回最终请求、后续 parentEntryId、已保存摘要回执及准备失败信息。外层 narrative 保留用户保存、会话运行锁、主模型和最终结算。
 - context/prepare.ts 组合阶段并经公开 SessionService 保存成功摘要；stages/compact 完成纯计划、旧摘要复用、必要摘要调用与全量预算复核，不写库、不认识 EventHub/SSE 或 run 终态。摘要通过窄端口调用；上下文进度 summary_started/summary_saved 由外层映射到 run.summarizing/run.summarized。PreparedContext 使用 ok/request 或 ok/failure.code，均携带 parentEntryId（捕获的实际 tip 或新摘要 ID；空会话/捕获前失败为 null）及可选摘要回执；凭据字节只在本轮 narrative 闭包内复用，不进入返回值。模型流收集、取消和原始调用指标归 infrastructure/model/collect.ts，不能依赖业务模块或叙事输出分离。
 - 受理事务冻结 run 配置；capture/history 读取有效历史，activation 和 render 在每次构建中各执行一次。保留有序节点 Map；compact 合并预算和压缩，只替换 context 内历史。assemble 扁平化并复算，估算等于硬上限也算超限。通过最终校验后、正文调用前事务发布 checkpoint。
-- 主叙事硬预算为 min(preset.maxContextTokens, model.contextWindow-maxOutputTokens-1024)，软目标为 60%。按整 Run 滑窗或做一次滚动摘要，保护最近两个历史 Run 和本轮。扫描保留窗口末两条真实对白，含当前输入。常驻资料交预设 EJS，动态资料按共享 order 排序并以窗口 material_id 去重。context 展开采用的摘要、历史对白与资料、本轮输入和新增资料。worldState 使用 user 角色，固定在最后。裁剪移出的本轮命中资料须补回并纳入预算。
+- 主叙事硬预算为 min(preset.maxContextTokens, model.contextWindow-maxOutputTokens-1024)，软目标为 60%。按整 Run 滑窗或做一次滚动摘要，保护最近两个历史 Run 和本轮。扫描保留窗口末两条真实对白，含当前输入。常驻资料交预设 EJS，动态资料按共享 order 排序并以窗口 material_id 去重。context 展开采用的摘要、历史对白与资料、本轮输入和新增资料。状态仅在作者 EJS 显式输出时进入请求。裁剪移出的本轮命中资料须补回并纳入预算。
 - 仅摘要正常 stop、非空且无工具请求时产生摘要草稿；context 编排器在捕获的实际 tip 后追加 compaction，runId 从该 tip 派生；保存前复核 tip 与执行身份，无写许可时同时复核原文指纹，变化返回 TIP_CONFLICT，不提交过期摘要。普通发送时仍与 user/assistant 同 run，保存完整文本、覆盖边界、sourceHash，并在同一事务写入 Run 内该摘要的 metrics。最终候选超限或编译失败不能丢失成功摘要草稿；保存成功后回传父 entry 和计量回执，即使准备最终失败也保留摘要。失败/取消摘要不保存、不计量；成功摘要未知 usage 为 null。
 - run.summarized 只在实际保存成功后发布；失败、取消或保存失败不能伪造完成通知。仍超限 summary_capacity_exceeded 结束并保留用户、摘要和用量，不重试或继续裁剪。上下文不决定 run 终态；savedMessageIds 只列 message，tip 可指向 compaction。执行句柄 active Map 负责取消和等待；锁权限由同一 RuntimeCache 管理，覆盖用户保存到最终结算，取消与异常释放，在激活通知、usage 和终态前释放。
 - 主叙事恢复最近已发布的 Run checkpoint，并补齐其后的实际消息。滑窗先移出恢复的摘要；滚动摘要只合并有效旧摘要和新覆盖的剧情。重生成清空本轮旧 checkpoint，从前驱重建。历史只按尾部完整 Run 截断。HTTP 禁止伪造 compaction。

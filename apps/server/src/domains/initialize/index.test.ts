@@ -31,7 +31,7 @@ describe('application initialization', () => {
 
   function dependencies() {
     return {
-      presets: services.presets, settings: services.settings, worlds: services.worlds,
+      presets: services.presets, settings: services.settings, worlds: services.worlds, sessions: services.sessions,
       initialWorlds: [], installWorld: createInstallInitialWorld(services), transaction: bindTransaction(database),
     };
   }
@@ -53,6 +53,43 @@ describe('application initialization', () => {
     expect(await initialize()).toEqual(first);
     expect(services.presets.list()).toEqual([preset]);
     expect(services.models.list()).toEqual([]);
+  });
+
+  it('resets v5 presets atomically and rebinds old selections without dropping session history', async () => {
+    const standard = (await initialize()).defaultPresetId!;
+    services.presets.update(standard, {name:'Old edited default'});
+    const model = services.models.create({name:'Model',providerId:'test',modelId:'test',credentialRef:'ref'});
+    const custom = services.presets.create(narrativePreset('标准叙事'));
+    services.settings.update({defaultPresetId:custom.id});
+    const world = services.worlds.create({id:'world', name:'World', specVersion:'0.7', publication:worldPublication(),
+      defaultPresetId:custom.id, characters:[{id:'player',name:'Player',user_selectable:true}],
+      openings:[{id:'start',name:'Start',content:'Hello'}]});
+    const run = createUsecases({services,events:new EventHub(),transaction:bindTransaction(database)}).createSession({
+      worldId:world.id, userCharacterId:'player', openingId:'start',
+      runtimeConfig:{narrativePresetId:custom.id,apiModelConfigId:model.id,replyAssistGoal:'keep'},
+    });
+    const legacy = services.presets.require(custom.id).config;
+    database.prepare('UPDATE presets SET config_json=?').run(JSON.stringify({...legacy,schemaVersion:5,nodes:[
+      ...legacy.nodes,{id:'worldState',name:'Edited',kind:'system',role:'user',enabled:true,prompt:'obsolete'},
+    ]}));
+    database.exec("CREATE TRIGGER block_reset BEFORE DELETE ON presets BEGIN SELECT RAISE(ABORT,'reset failed'); END");
+    await expect(initialize()).rejects.toThrow('reset failed');
+    expect(services.sessions.require(run.item.id).runtimeConfig.narrativePresetId).toBe(custom.id);
+    expect(services.settings.get().defaultPresetId).toBe(custom.id);
+    expect(services.worlds.require(world.id).defaultPresetId).toBe(custom.id);
+    expect(database.prepare("SELECT count(*) AS n FROM presets WHERE json_extract(config_json,'$.schemaVersion')=5").get()?.n).toBe(2);
+    database.exec('DROP TRIGGER block_reset');
+    await initialize();
+    const [stored] = services.presets.list();
+    expect(services.presets.list()).toHaveLength(1);
+    expect(stored).toMatchObject({...services.presets.getDefault(),id:standard});
+    expect(services.sessions.require(run.item.id)).toMatchObject({tipEntryId:run.opening.message.id,
+      runtimeConfig:{narrativePresetId:standard,apiModelConfigId:model.id,replyAssistGoal:'keep'}});
+    expect(services.worlds.require(world.id).defaultPresetId).toBe(standard);
+    expect(services.settings.get().defaultPresetId).toBe(standard);
+    expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    expect((await initialize()).defaultPresetId).toBe(standard);
+    expect(services.presets.list()).toEqual([stored]);
   });
 
   it('rejects a stored built-in with invalid EJS syntax without rewriting it', async () => {
@@ -148,6 +185,7 @@ describe('application initialization', () => {
     const failing = createInitialize({
       ...dependencies(),
       settings: {
+        getOptional: () => services.settings.getOptional(), update: patch => services.settings.update(patch),
         ensure: defaults => {
           services.settings.ensure(defaults);
           throw new Error('settings step failed');
@@ -166,7 +204,7 @@ describe('application initialization', () => {
     const settings = services.settings.ensure({ defaultPresetId: custom.id, defaultApiModelConfigId: null });
     const failing = createInitialize({
       ...dependencies(),
-      settings: { ensure: () => { throw new Error('repair failed'); } },
+      settings: { getOptional: () => services.settings.getOptional(), update: patch => services.settings.update(patch), ensure: () => { throw new Error('repair failed'); } },
     });
     await expect(failing()).rejects.toThrow('repair failed');
     expect(services.presets.list()).toEqual([custom]);
@@ -249,7 +287,7 @@ describe('application initialization', () => {
     if (!narrative.ok) throw new Error(narrative.failure.code);
     for (const messages of [narrative.request.messages]) {
       const prompt = messages.map(message => message.content).join('\n');
-      expect(prompt).toContain('- id: 时日与场景');
+      expect(prompt).not.toContain('- id: 时日与场景');
       expect(prompt).not.toMatch(/GLOBAL_ONLY_MARKER|SESSION_ONLY_MARKER/);
     }
     function resourceMessages(prepared: typeof narrative & { ok: true }) {
@@ -257,7 +295,7 @@ describe('application initialization', () => {
       return node.messageIndexes.map(index => prepared.request.messages[index]!.content);
     }
     expect(narrative.activation.lorebook).toContain('daily-life');
-    expect(narrative.request.messages.at(-1)?.role).toBe('user');
+    expect(narrative.request.messages.at(-1)?.role).toBe('assistant');
     const keywordRun = services.cache.acquireRun({sessionId:session.item.id,worldId:world.id,runId:'inn-turn'});
     try {
       services.sessions.beginRun(session.item.id,'inn-turn','inn-answer',{
@@ -267,7 +305,7 @@ describe('application initialization', () => {
       const turn = await prepareContext(deps,{...request,writePermit:keywordRun});
       if (!turn.ok) throw Error(turn.failure.code);
       expect(turn.loadedMaterials.map(item=>item.materialId)).toEqual(['sealed-past']);
-      expect(turn.request.messages.at(-2)?.content).toContain('【世界书 · 三十年纵横，五十载无敌】');
+      expect(turn.request.messages.at(-1)?.content).toContain('【世界书 · 三十年纵横，五十载无敌】');
       expect(turn.request.messages.at(-1)?.role).toBe('user');
       services.sessions.settleRun(session.item.id,'inn-turn','inn-answer','cancelled',null,null,keywordRun);
     } finally { services.cache.releaseRun(keywordRun); }

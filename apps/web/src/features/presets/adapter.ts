@@ -48,15 +48,14 @@ export function getPresetValidationError(preset: WebPreset): string | null {
     if (['context', 'chatHistory', 'personaInfo', 'userInput'].includes(node.id) || !node.name?.trim() || typeof node.prompt !== 'string' || typeof node.enabled !== 'boolean') return i18n.t('presets:checkTheNodeNamePromptAndId');
     const kind = expectedPromptKind(preset.type, node.id, node.kind);
     if (kind === 'system') {
-      const role = node.id === 'worldState' ? 'user' : 'system';
-      if (node.kind !== kind || node.role !== role || (!systemNodeCanDisable(preset.type, node.id) && !node.enabled)) return i18n.t('presets:systemNodeRolesAndEnablementRulesCannot');
+      if (node.kind !== kind || node.role !== 'system' || (!systemNodeCanDisable(preset.type, node.id) && !node.enabled)) return i18n.t('presets:systemNodeRolesAndEnablementRulesCannot');
     } else if (kind !== 'custom' || node.kind !== kind || !['system', 'user', 'assistant'].includes(node.role)) {
       return i18n.t('presets:checkTheMessageRoleOfTheCustom');
     }
   }
   if (systemIds.some(id => !ids.has(id))) return i18n.t('presets:thePresetIsMissingRequiredSystemNodes');
   const builtinOrder = preset.nodes.filter(node => node.kind === 'system' || node.kind === 'context').map(node => node.id);
-  if (preset.nodes.at(-1)?.id !== 'worldState' || builtinOrder.join(',') !== systemIds.join(',')) return i18n.t('presets:keepSystemNodesInTheirRequiredOrder');
+  if (builtinOrder.join(',') !== systemIds.join(',')) return i18n.t('presets:keepSystemNodesInTheirRequiredOrder');
   return null;
 }
 
@@ -64,7 +63,7 @@ export function presetInput(preset: WebPreset):PresetInput {
   return {
     type:preset.type,apiModelConfigId:preset.apiModelConfigId??null,name:preset.name.trim(),description:preset.description,
     config:{
-      schemaVersion:5,nodes:structuredClone(preset.nodes),
+      schemaVersion:6,nodes:structuredClone(preset.nodes),
       contextStrategy:{strategy:preset.contextStrategy,maxContextTokens:preset.maxContextTokens,maxOutputTokens:preset.maxOutputTokens,summaryPrompt:preset.summaryPrompt},
       modelParameters:{...samplingValues(preset),thinkingEnabled:preset.thinkingEnabled,...(preset.thinkingLevel===undefined?{}:{thinkingLevel:preset.thinkingLevel})},
     },

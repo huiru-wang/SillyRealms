@@ -7,7 +7,7 @@ import { builtinPresets } from './default.js';
 import { loadInitialData, resourceError } from '../../infrastructure/initial-data/catalog.js';
 import { PresetRepository, type StoredPreset } from './repository.js';
 import { presetDocumentSchema, type PresetDocument, presetValueSchema } from './schema.js';
-import type { CreatePresetInput, Preset, PresetListOptions, PresetPage, PresetSummary, UpdatePresetInput } from './types.js';
+import type { CreatePresetInput, Preset, PresetListOptions, PresetPage, PresetSummary, PresetValue, UpdatePresetInput } from './types.js';
 
 export type { CreatePresetInput, Preset, PresetListOptions, PresetPage, PresetSummary, UpdatePresetInput } from './types.js';
 export type { NarrativePresetConfig, PresetNode } from './schema.js';
@@ -53,9 +53,7 @@ export class PresetService {
     this.#repository = new PresetRepository(db);
   }
 
-  getDefault(): Extract<CreatePresetInput, { type: 'narrative' }>;
-  getDefault(type: Preset['type']): CreatePresetInput;
-  getDefault(type: Preset['type'] = 'narrative'): CreatePresetInput {
+  getDefault(type: Preset['type'] = 'narrative'): PresetValue {
     const id = this.#defaultId;
     const template = id && this.#templates.get(id);
     if (!template) throw new AppError('PRESET_NOT_FOUND');
@@ -64,9 +62,32 @@ export class PresetService {
     return { ...value, apiModelConfigId: null };
   }
 
+  /** The initializer moves foreign keys and deletes obsolete rows in the same transaction. */
+  prepareV5Reset() {
+    const ids = this.#repository.v5Ids();
+    if (!ids.length) return null;
+    const template = this.getDefault();
+    const current = this.#repository.get(this.#defaultId);
+    const resetName = !current || ids.includes(this.#defaultId);
+    if (!current) this.installDocument(template, this.#defaultId);
+    else if (resetName) {
+      // Another obsolete row can own the template name until its references are moved.
+      if (!this.#repository.update(current.id, { ...template, name: current.name }, current.revision))
+        throw new AppError('PRESET_REVISION_CONFLICT');
+    }
+    return { defaultId: this.#defaultId, obsoleteIds: ids.filter(id => id !== this.#defaultId), resetName };
+  }
+
+  restoreDefaultName() {
+    const original = this.getDefault().name;
+    let name = original;
+    for (let suffix = 1; this.#repository.nameTaken(name, this.#defaultId); suffix++) name = original + '(' + suffix + ')';
+    if (this.require(this.#defaultId).name !== name) this.update(this.#defaultId, { name });
+  }
+
   ensureBuiltins(): string {
     const legacy = this.#repository.firstLegacyPresetId();
-    if (legacy) throw new Error('预设 ' + legacy + ' 的配置版本不受支持，当前需要 schemaVersion 5。');
+    if (legacy) throw new Error('预设 ' + legacy + ' 的配置版本不受支持，当前需要 schemaVersion 6。');
     for (const [id, { file, value }] of this.#templates) {
       try {
         this.installDocument(value, id);

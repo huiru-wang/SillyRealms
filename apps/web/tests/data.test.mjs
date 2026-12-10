@@ -5,8 +5,8 @@ import {fromServer,presetInput,getPresetValidationError,presetsByLastUpdate} fro
 
 const detail=()=>({
  id:'preset',revision:4,type:'narrative',name:'Story',description:'',createdAt:1,updatedAt:1,
- config:{schemaVersion:5,contextStrategy:{strategy:'sliding_window',maxContextTokens:100,maxOutputTokens:20,summaryPrompt:''},modelParameters:{thinkingEnabled:false},
- nodes:['main','characterInfo','worldInfo','worldResources','context','worldState'].map(id=>id==='context'?{id,kind:'context'}:({id,name:id,kind:'system',role:id==='worldState'?'user':'system',enabled:true,prompt:''}))},
+ config:{schemaVersion:6,contextStrategy:{strategy:'sliding_window',maxContextTokens:100,maxOutputTokens:20,summaryPrompt:''},modelParameters:{thinkingEnabled:false},
+ nodes:['main','characterInfo','worldInfo','worldResources','context'].map(id=>id==='context'?{id,kind:'context'}:({id,name:id,kind:'system',role:'system',enabled:true,prompt:''}))},
 });
 
 test('preset shortcuts follow saved updates with deterministic ties',()=>{
@@ -69,14 +69,11 @@ test('saving model defaults preserves the standard preset nodes',()=>{
  assert.deepEqual(presetInput(draft).config.nodes,saved.config.nodes);
 
 });
-test('the state facts node is required',()=>{
- const saved=detail();
- saved.config.nodes=standardPreset.config.nodes;
- const draft=fromServer(saved);
- const facts=draft.nodes.find(n=>n.id==='worldState');
- assert.deepEqual(presetInput(draft).config.nodes.find(n=>n.id==='worldState'),facts);
- facts.enabled=false;
- assert.ok(getPresetValidationError(draft));
+test('saves a custom user prompt after the context marker',()=>{
+ const draft=fromServer(detail());
+ draft.nodes.push({id:'facts',name:'Facts',kind:'custom',role:'user',enabled:true,prompt:'<%- yaml(state.run) %>'});
+ assert.equal(getPresetValidationError(draft),null);
+ assert.deepEqual(presetInput(draft).config.nodes.at(-1),draft.nodes.at(-1));
 });
 test('summary is required only for rolling summary and zero temperature is retained',()=>{
  const draft=fromServer(detail());assert.equal(getPresetValidationError(draft),null);

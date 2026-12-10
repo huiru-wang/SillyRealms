@@ -1,4 +1,4 @@
-export const narrativeSystemOrder: readonly string[] = ['main', 'characterInfo', 'worldInfo', 'worldResources', 'context', 'worldState'];
+export const narrativeSystemOrder: readonly string[] = ['main', 'characterInfo', 'worldInfo', 'worldResources', 'context'];
 
 export function systemNodeCanDisable(_type: 'narrative', id: string) {
   return id === 'worldResources';

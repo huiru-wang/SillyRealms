@@ -3,7 +3,7 @@
   "name": "标准叙事",
   "description": "基于会话绑定的预设构建上下文，默认使用滚动摘要。",
   "config": {
-    "schemaVersion": 5,
+    "schemaVersion": 6,
     "nodes": [
       {
         "id": "main",
@@ -40,14 +40,6 @@
       {
         "id": "context",
         "kind": "context"
-      },
-      {
-        "id": "worldState",
-        "name": "世界状态",
-        "kind": "system",
-        "role": "user",
-        "enabled": true,
-        "prompt": "这些是当前会话已知的状态。涉及时间、地点、物品和人物关系时，以当前值为准；人物的言行仍受各自知情范围限制。\n\n【轮次状态】\n<%- yaml(state.run) %>"
       }
     ],
     "contextStrategy": {

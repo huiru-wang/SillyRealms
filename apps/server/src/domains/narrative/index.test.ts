@@ -960,6 +960,29 @@ describe('chronological material entries', () => {
   const loaded = () => rows().filter(row => row.type === 'material').map(row => row.material_id);
   const request = () => stream.mock.calls.at(-1)![1].map(message => message.content);
 
+  it('stores always-loaded IDs first while appending dynamic lore and characters in shared order', async () => {
+    const mention = {mode:'on_mention', keywords:['灯塔']};
+    services.worlds.update('world', {
+      characters:[
+        {id:'keeper', name:'守塔人', order:-2, load:mention, prompt:'守夜。'},
+        {id:'traveler', name:'Traveler', order:10, user_selectable:true},
+        {id:'guide', name:'向导'},
+      ],
+      lorebook:{entries:[
+        {id:'tower', load:{...mention, order:-1}, prompt:'灯塔。'},
+        {id:'roster', load:{mode:'always', order:10}, prompt:'角色速览。'},
+        {id:'map', prompt:'地图。'},
+        {id:'coast', prompt:'海岸。'},
+        {id:'key', load:{...mention, order:-3}, prompt:'钥匙。'},
+      ]},
+    });
+    expect((await submit('去灯塔').finished).event).toBe('run.completed');
+    expect(services.sessions.getContextActivation('session').ids).toEqual({
+      lorebook:['map','coast','roster','key','tower'], characters:['guide','traveler','keeper'],
+    });
+    expect(loaded()).toEqual(['key','keeper','tower']);
+  });
+
   it('replays in storage order, deduplicates retained IDs, and recomputes activation from dialogue', async () => {
     materials();
     const first = submit('去灯塔');

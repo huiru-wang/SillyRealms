@@ -334,7 +334,7 @@ describe('core narrative compilation', () => {
     preset.config.nodes.splice(preset.config.nodes.findIndex(node => node.kind === 'context'), 0, {
       id: 'before', name: 'Before', kind: 'custom', role: 'system', enabled: true, prompt: 'Before',
     });
-    preset.config.nodes.splice(preset.config.nodes.findIndex(node => node.id === 'worldState'), 0, { id: 'custom', name: 'Custom', kind: 'custom', role: 'assistant', enabled: true, prompt: 'A custom example' });
+    preset.config.nodes.push({ id: 'custom', name: 'Custom', kind: 'custom', role: 'assistant', enabled: true, prompt: 'A custom example' });
     services.presets.update('preset', { config: preset.config });
     append('u0', 'user', 'Past input');
     append('a0', 'assistant', 'Past answer');
@@ -348,30 +348,30 @@ describe('core narrative compilation', () => {
       kind: 'context', included: true, messageIndexes: [2, 3, 4],
     });
     expect(compiled.diagnostics.nodes.find(node => node.id === 'custom')).toMatchObject({ name: 'Custom', messageIndexes: [5] });
-    expect(compiled.diagnostics.nodes.find(node => node.id === 'worldState')).toMatchObject({
-      source: 'preset', included: false, reason: 'empty', messageIndexes: [],
-    });
+    expect(compiled.diagnostics.nodes.some(node => node.id === 'worldState')).toBe(false);
     expect(compiled.diagnostics.messageCount).toBe(compiled.messages.length);
     expect(JSON.stringify(compiled.diagnostics)).not.toMatch(/Past input|Past answer|A custom example|Current input/);
 
   });
 
-  it('renders the state node for empty scopes and literal prompts', async () => {
+  it('renders explicitly selected empty state and literals in a custom node', async () => {
     const snapshot = capture();
-    const node = promptNode(snapshot.preset.config.nodes, 'worldState');
+    const node = {id:'facts', name:'Facts', kind:'custom' as const, role:'user' as const, enabled:true, prompt:''};
+    snapshot.preset.config.nodes.push(node);
     for (const [prompt, expected] of [['<%- JSON.stringify(state.run, null, 4) %>', '[]'], ['固定说明', '固定说明']] as const) {
       node.prompt = prompt;
       const candidate = await compileNarrativeContext(snapshot, model);
-      const index = candidate.diagnostics.nodes.find(item => item.id === 'worldState')!.messageIndexes[0]!;
+      const index = candidate.diagnostics.nodes.find(item => item.id === 'facts')!.messageIndexes[0]!;
       expect(candidate.messages[index]?.content).toBe(expected);
     }
   });
 
-  it('renders read-only scopes in the world state node and custom prompts without authorizing state updates', async () => {
+  it('renders read-only scopes in explicitly configured prompts without authorizing state updates', async () => {
     const field = (key: string) => ({ type: 'number', value: 0, description: key, rules: { [key]: 'Rule' } });
     services.worlds.update('world', { stateDefinition: { global: [{ id: "day", ...field('day') }], session: [{ id: "reputation", ...field('reputation') }] } });
     const config = services.presets.require('preset').config;
-    promptNode(config.nodes, 'worldState').prompt = '<%- JSON.stringify(state.global, null, 4) %> <%- JSON.stringify(state.session, null, 4) %>';
+    config.nodes.push({id:'facts', name:'Facts', kind:'custom', role:'user', enabled:true,
+      prompt:'<%- JSON.stringify(state.global, null, 4) %> <%- JSON.stringify(state.session, null, 4) %>'});
     config.nodes.splice(-1, 0, { id: 'custom', name: 'Profile', kind: 'custom', role: 'system', enabled: true,
       prompt: 'Profile <%- JSON.stringify(state.session, null, 4) %>' });
     services.presets.update('preset', { config });
@@ -383,9 +383,9 @@ describe('core narrative compilation', () => {
     expect(facts.content).toContain('"value": 3');
     expect(compiled.messages.at(-1)!.content).not.toContain('state_update');
     expect(compiled.messages.find(item => item.role === 'assistant')?.content).toBe('Past answer');
-    expect(compiled.diagnostics.nodes.find(node => node.id === 'worldState')?.included).toBe(true);
+    expect(compiled.diagnostics.nodes.find(node => node.id === 'facts')?.included).toBe(true);
 
-    promptNode(snapshot.preset.config.nodes, 'worldState').prompt = 'Global only <%- JSON.stringify(state.global, null, 4) %>';
+    promptNode(snapshot.preset.config.nodes, 'facts').prompt = 'Global only <%- JSON.stringify(state.global, null, 4) %>';
     const customized = (await compileNarrativeContext(snapshot, model)).messages.find(item => item.content.startsWith('Global only'))!.content;
     expect(customized).toContain('Global only');
     expect(customized).not.toContain('"value": 3');

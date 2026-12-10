@@ -23,6 +23,10 @@ export type DynamicMaterial = Pick<LoadedMaterial, 'materialId' | 'role'> & { la
 
 type LoadEvaluation = Pick<ContextMaterialDiagnostic, 'reason' | 'keywordMatch'> & { active: boolean };
 
+function activationGroup(source: { load?: LoadRule }): number {
+  return source.load?.mode === 'on_mention' ? 1 : 0;
+}
+
 /** Keep the established case-sensitive, per-message keyword semantics and reuse these checks in diagnostics. */
 export function evaluateLoad(rule: LoadRule, scan: readonly string[]): LoadEvaluation {
   if (rule.mode === 'never') return { active: false, reason: 'never' };
@@ -74,7 +78,8 @@ export function selectContextMaterials(input: MaterialSources) {
   const lorebook = world.lorebook as unknown as { entries: LoreEntry[] } | null;
   const lore = (lorebook?.entries ?? []).map((entry, index) => ({ entry, index }))
     .filter(({ entry }) => active(entry, 'lorebook.' + entry.id, { target: selection.lore, name: entry.title?.trim() || entry.id }))
-    .sort((a, b) => (a.entry.load?.order ?? 0) - (b.entry.load?.order ?? 0) || a.index - b.index);
+    .sort((a, b) => activationGroup(a.entry) - activationGroup(b.entry)
+      || (a.entry.load?.order ?? 0) - (b.entry.load?.order ?? 0) || a.index - b.index);
   const bodies: MaterialBody[] = [];
   const dynamic: DynamicMaterial[] = [];
   const entries = lore.flatMap(({ entry, index }) => {
@@ -90,7 +95,8 @@ export function selectContextMaterials(input: MaterialSources) {
   const activeCharacters: string[] = [];
   const roster: {id:string; name:string; avatar?:string}[] = [];
   for (const { character, index } of characters.map((character,index) => ({character,index}))
-    .sort((a,b) => (a.character.order ?? 0) - (b.character.order ?? 0))) {
+    .sort((a, b) => activationGroup(a.character) - activationGroup(b.character)
+      || (a.character.order ?? 0) - (b.character.order ?? 0) || a.index - b.index)) {
     const { id, name, avatar, prompt } = character;
     if (!active(character, 'characters.' + id, { target: selection.characters, name, role: id === userCharacterId ? 'user' : 'character' })) continue;
     activeCharacters.push(id);

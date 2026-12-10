@@ -243,7 +243,6 @@ export const managementZh = {
       "characterInfo": "角色信息",
       "worldInfo": "世界书",
       "worldResources": "世界资源",
-      "worldState": "世界状态",
       "userInput": "用户输入"
     },
     "editNode": "编辑节点：{{name}}",
@@ -767,7 +766,6 @@ export const managementEn = {
       "characterInfo": "Character Information",
       "worldInfo": "Lorebook",
       "worldResources": "World Resources",
-      "worldState": "World State",
       "userInput": "User Input"
     },
     "editNode": "Edit node: {{name}}",
@@ -1291,7 +1289,6 @@ export const managementJa = {
       "characterInfo": "キャラクター情報",
       "worldInfo": "ロアブック",
       "worldResources": "ワールドリソース",
-      "worldState": "ワールド状態",
       "userInput": "ユーザー入力"
     },
     "editNode": "ノードを編集：{{name}}",

@@ -410,8 +410,7 @@ describe('public context preparation', () => {
 it('keeps the current user input intact with declared run state and a custom trailing node', async () => {
   services.worlds.update('world', {stateDefinition:{run:[{id:'present', type:'number', description:'Balance', value:10}]}});
   const preset = services.presets.require('preset', 'narrative');
-  promptNode(preset.config.nodes, 'worldState').prompt = '<%= state.run[0].value %>';
-  preset.config.nodes.splice(-1,0,{id:'tail', kind:'custom', name:'Tail', role:'system', enabled:true, prompt:'Tail'});
+  preset.config.nodes.push({id:'tail', kind:'custom', name:'Tail', role:'system', enabled:true, prompt:'Balance <%= state.run[0].value %>'});
   services.presets.update('preset', {config:preset.config});
   const pending = input();
   services.sessions.setRunState('session', 'current-run', [{id:'present', value:12}]);
@@ -419,7 +418,7 @@ it('keeps the current user input intact with declared run state and a custom tra
   if (!prepared.ok) throw new Error(prepared.failure.code);
   expect(prepared.request.messages).toEqual(expect.arrayContaining([
     expect.objectContaining({role:'user',content:'Current input'}),
-    expect.objectContaining({content:'12'}),
+    expect.objectContaining({content:'Balance 12'}),
   ]));
-  expect(prepared.request.messages.slice(-2).map(m=>m.content)).toEqual(['Tail','12']);
+  expect(prepared.request.messages.slice(-2).map(m=>m.content)).toEqual(['Current input','Balance 12']);
 });

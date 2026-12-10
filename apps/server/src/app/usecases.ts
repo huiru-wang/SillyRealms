@@ -40,7 +40,7 @@ export function createUsecases({ services, transaction, events, modelClient: sup
     testModel: createTestModel({...services, modelClient, speech: {probe: speechModels.probe, synthesize: tts.synthesize}}),
     listProviders: catalog.listProviders,
     modelConfigs: createModelConfigUsecases({ ...services, catalog }),
-    initialize: createInitialize({ presets, settings, worlds, initializePlugins: () => services.plugins.initialize(), initialWorlds: services.initialWorlds, installWorld, transaction }),
+    initialize: createInitialize({ presets, settings, worlds, sessions, initializePlugins: () => services.plugins.initialize(), initialWorlds: services.initialWorlds, installWorld, transaction }),
     state: createStateUsecase({ worlds, sessions, state: services.state, transaction, events, cache: services.cache }),
     deleteWorld: createDeleteWorld({ worlds, sessions, transaction, onWorldDeleted: worldUpdates.cancelForWorld }),
     importTheme: createImportTheme(services),
