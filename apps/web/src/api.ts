@@ -27,13 +27,13 @@ function isApiEnvelope(value: unknown): value is ApiEnvelope<unknown> {
 
 /** Preserve business payloads, hiding only the four-field HTTP envelope. */
 export async function api<T = any>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers = new Headers(options.headers);
+  if (options.body && !(options.body instanceof FormData) && !headers.has('content-type')) {
+    headers.set('content-type', 'application/json');
+  }
   const response = await hostFetch('/api/' + path, {
     ...options,
-    headers: {
-      ...(options.body && !(options.body instanceof FormData)
-        ? {'content-type': 'application/json'} : {}),
-      ...options.headers,
-    },
+    headers,
   }).catch((error: unknown) => {
     if (options.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error;
     throw new ApiError('SERVER_UNAVAILABLE', '无法连接服务器，请确认服务已启动后重试');
