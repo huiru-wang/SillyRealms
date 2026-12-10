@@ -237,30 +237,17 @@ describe('read-only field preparation with state v2 definitions', () => {
   });
 });
 
-describe('model JSONL state updates', () => {
-  const definition: JsonValue = { run: [
-    { id: '收支账', type: 'number', description: '累计实收', value: 12, min: 0 },
-    { id: '账本', type: 'json', description: '账本', value: null },
-  ] };
-  const initial = [{ id: '收支账', value: 12 }, { id: '账本', value: null }];
-  const apply = (...blocks: string[]) => state.prepareModelUpdates(initial, definition, ['收支账', '账本'], blocks);
-
-  it('updates an existing restaurant dish in order and preserves siblings and the inherited snapshot', () => {
+describe('nested state paths', () => {
+  it('updates an existing restaurant dish without changing siblings or the inherited snapshot', () => {
     const id = '饭馆营业', path = '饭馆营业.客单[0].菜饭[1].待上';
     const value = { 客单: [{ 菜饭: [{ 待上: 2 }, { 待上: 1 }] }] };
-    const inherited = [{id, value}];
-    const blocks = [
-      {path, value: 0},
-      {path: '饭馆营业.客单[1]', value: {}},
-    ].map(row => JSON.stringify(row)).join('\n');
-    const result = state.prepareModelUpdates(inherited, {run: [{id, type:'json', value, description:'饭馆'}]}, [id], [blocks]);
-    expect(result.diagnostics).toEqual({status:'partial_success', accepted:1,
-      issues:[{block:1, line:2, code:'STATE_NOT_FOUND'}]});
+    const definition = {run: [{id, type:'json', value, description:'饭馆'}]};
+    const result = state.prepareRunPatch([{id, value}], definition, {path, value:0});
     const updated = { 客单: [{ 菜饭: [{ 待上: 2 }, { 待上: 0 }] }] };
-    expect(result.nextState).toEqual([{id, value:updated}]);
-    expect(state.selectPaths(result.nextState!, [path])).toEqual([{path, value:0}]);
-    expect(state.describeChange('session', {[id]:value}, {[id]:updated}, path)?.data)
-      .toEqual({scope:'session', path, value:0});
+    expect(result.snapshot).toEqual([{id, value:updated}]);
+    expect(state.selectPaths(result.snapshot, [path])).toEqual([{path, value:0}]);
+    expect(state.describeChange('run', {[id]:value}, {[id]:updated}, path)?.data)
+      .toEqual({scope:'run', path, value:0});
     expect(value.客单[0]!.菜饭[1]!.待上).toBe(1);
   });
 
@@ -271,46 +258,5 @@ describe('model JSONL state updates', () => {
     expect(patch('grid[0][0]').snapshot).toEqual({grid:[[0,3]]});
     expect(patch('grid[0][2]').changed).toBe(false);
     expect(state.selectPaths(snapshot, ['grid[0][0]', 'grid[1]'])).toEqual([{path:'grid[0][0]',value:null},{path:'grid[1]'}]);
-  });
-
-  it('keeps valid lines, their order and their block and line diagnostics', () => {
-    const first = '\r\n{"path":"收支账","value":20,"reason":"实收八文"}\r\n{"path":"收支账","value":-1}';
-    expect(apply(first)).toMatchObject({ diagnostics: { status: 'partial_success', accepted: 1,
-      issues: [{ block: 1, line: 3 }] }, change: { data: { value: { 收支账: 20, 账本: null } } } });
-    const result = apply(first, [
-      '{"path":"收支账","value":18}',
-      '{"path":"账本","value":{"余额":18,"明细":[]}}',
-      '{"path":"账本.明细","value":["支出"]}',
-      '{"path":"账本.明细.0","value":"无效"}',
-    ].join('\n'));
-    expect(result.diagnostics).toMatchObject({ status: 'partial_success', accepted: 4,
-      issues: [{ block: 1, line: 3 }, { block: 2, line: 4 }] });
-    expect(result.nextState).toEqual([{ id: '收支账', value: 18 }, { id: '账本', value: { 余额: 18, 明细: ['支出'] } }]);
-    expect(initial[1]?.value).toBeNull();
-  });
-
-  it('rejects each malformed, unauthorized or missing field independently', () => {
-    const bad = [
-      '[]', '{', String.raw`{"path":"账本","value":{"a":1,"\u0061":2}}`,
-      '{"path":"收支账","value":1,"extra":2}', '{"path":"收支账","value":2,"reason":null}',
-      '{"path":"收支账"}', '{"value":1}', '{"path":"other","value":2}',
-      '{"path":"账本.missing","value":2}', '{"path":"收支账","value":1e999}',
-    ];
-    const result = apply(bad.join('\n'));
-    expect(result.diagnostics.status).toBe('invalid_updates');
-    expect(result.diagnostics.issues.map(issue => issue.line)).toEqual(bad.map((_, i) => i + 1));
-    expect(result.nextState).toBeUndefined();
-    expect(result.change).toBeNull();
-    expect(apply(String.raw`{"path":"账本","value":"第一行\n\u003c第二行\u003e"}`).nextState?.[1])
-      .toEqual({ id: '账本', value: '第一行\n<第二行>' });
-  });
-
-  it('counts same-value writes and suppresses net-zero changes', () => {
-    for (const result of [apply(), apply('  \r\n')]) {
-      expect(result.diagnostics).toEqual({ status: 'no_updates', accepted: 0, issues: [] });
-      expect(result.nextState).toBeUndefined();
-    }
-    const result = apply(...[12, 20, 12].map(value => JSON.stringify({ path: '收支账', value })));
-    expect(result).toEqual({ diagnostics: { status: 'success', accepted: 3, issues: [] }, nextState: undefined, change: null });
   });
 });

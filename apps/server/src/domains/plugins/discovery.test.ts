@@ -86,7 +86,7 @@ it('seeds a plugin once, upgrades newer ZIPs atomically, and skips equal and old
   const first = release('1.9.0');
   await first.plugins.initialize();
   expect(first.plugins.requirePlugin(thirdParty).enabled).toBe(true);
-  expect(first.plugins.getValue(thirdParty, 'units')).toBe('metric');
+  expect(first.plugins.getValue(thirdParty, 'units')).toBeUndefined();
   first.plugins.setValue(thirdParty, 'units', 'imperial');
   first.plugins.enable(thirdParty, false);
 
@@ -126,7 +126,7 @@ it('isolates a mismatched manifest, retries the same directory, and skips linked
   expect(plugins.requirePlugin(thirdParty).enabled).toBe(false);
 });
 
-it('finishes installation only after its scoped KV is ready, then preserves edits across restarts', async () => {
+it('retries a pending installation without executing its hook, then preserves edits across restarts', async () => {
   db.prepare("INSERT INTO plugins(id,version,settings_json) VALUES(?,'1.0.0',json_object('installedHookPending',1))").run(thirdParty);
   const dir = join(root, 'plugins', thirdParty);
   mkdirSync(join(dir, 'config'), {recursive: true});
@@ -144,22 +144,13 @@ it('finishes installation only after its scoped KV is ready, then preserves edit
   writeFileSync(join(dir, 'main.js'), source.replace('FINISH', "throw Error('setup failed');"));
   const plugins = start();
   await plugins.initialize();
-  await expect(plugins.retry(thirdParty)).rejects.toThrow('setup failed');
-  expect(plugins.list()).toContainEqual(expect.objectContaining({id: thirdParty, error: expect.stringContaining('setup failed')}));
-  expect(() => plugins.requirePlugin(thirdParty)).toThrow();
-  expect(plugins.getValue(thirdParty, 'units')).toBeUndefined();
-  expect(db.prepare("SELECT json_extract(settings_json,'$.installedHookPending') AS pending FROM plugins WHERE id=?").get(thirdParty)?.pending).toBe(1);
-
-  writeFileSync(join(dir, 'main.js'), source.replace('FINISH', ''));
-  await plugins.initialize();
-  expect(plugins.getValue(thirdParty, 'units')).toBeUndefined();
   expect(() => plugins.requirePlugin(thirdParty)).toThrow();
   const retry = plugins.retry(thirdParty);
   await expect(plugins.retry(thirdParty)).rejects.toThrow('PLUGIN_INSTALL_CONFLICT');
   await retry;
   expect(plugins.requirePlugin(thirdParty).enabled).toBe(false);
-  expect(plugins.getValue(thirdParty, 'summary')).toBe('metric');
-  expect(db.prepare("SELECT revision FROM plugin_kv WHERE plugin_id=? AND key='units'").get(thirdParty)?.revision).toBe(1);
+  expect(plugins.getValue(thirdParty, 'summary')).toBeUndefined();
+  expect(db.prepare("SELECT revision FROM plugin_kv WHERE plugin_id=? AND key='units'").get(thirdParty)?.revision).toBeUndefined();
   plugins.setValue(thirdParty, 'units', 'imperial');
   plugins.enable(thirdParty, true);
   const reopened = start();

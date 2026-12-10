@@ -1,4 +1,3 @@
-import { MODEL_STATE_TAG, type StateService } from '../state/index.js';
 import { AppError } from '../../platform/errors.js';
 import type { ModelFinishReason, ModelSnapshot } from '../../infrastructure/model/client.js';
 import type { ContextActivation, LoadedMaterial, RequestMetrics } from '../sessions/index.js';
@@ -11,12 +10,9 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
   const { sessions, modelClient, events } = dependencies;
   const { sessionId, runId, userEntryId, assistantEntryId, userMessage, tipEntryId: acceptedTipEntryId, deletedMessageIds, provider, model, prepared, getApiKey, signal, log, writePermit } = execution;
   let snapshot: ModelSnapshot = { role: 'assistant', content: '', reasoning_content: '', tool_calls: [] };
-  let rawOutput: string | undefined;
-  let writableRunRoots: readonly string[] = [];
-  let stateBlocks: string[] | undefined;
   let materials: LoadedMaterial[] = [];
   let activation: ContextActivation | undefined;
-  let attempted = false, receivedTerminal = false, publishedDelta = false;
+  let attempted = false, receivedTerminal = false, receivedDelta = false;
   let metrics: RequestMetrics | null = null;
   let finishReason: ModelFinishReason | undefined, stopReason: NarrativeStopReason | undefined;
   let parentId = acceptedTipEntryId ?? userEntryId;
@@ -43,10 +39,7 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
       const compiled = context.request, selected = compiled.model;
       const apiKey = await getApiKey(compiled.credentialRef);
       assertRunning(signal);
-      writableRunRoots = context.writableRunRoots;
       materials = context.loadedMaterials;
-      const outputTags = new Set<string>();
-      if (writableRunRoots.length) outputTags.add(MODEL_STATE_TAG);
       const result = await callModel(modelClient, selected, compiled.messages, {
         apiKey, signal, maxTokens: compiled.maxTokens,
         ...compiled.modelParameters,
@@ -54,12 +47,8 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
           log('model.' + event.type, { purpose: 'narrative', provider: selected.providerId,
             model: selected.modelId, source: event.source, raw: event.data });
         },
-      }, { events, fields: fields(), messageId: assistantEntryId, outputTags });
-      ({ snapshot, attempted, metrics, finishReason, stopReason, receivedTerminal, publishedDelta } = result);
-      if (!stopReason && writableRunRoots.length && snapshot.content.trim()) {
-        stateBlocks = result.matches.filter(hit => hit.tag === MODEL_STATE_TAG).map(hit => hit.payload);
-      }
-      if (!stopReason) rawOutput = result.raw;
+      }, { events, fields: fields(), messageId: assistantEntryId });
+      ({ snapshot, attempted, metrics, finishReason, stopReason, receivedTerminal, receivedDelta } = result);
       if (!stopReason && !hasPublicOutput(snapshot)) stopReason = 'model_output_invalid';
       if (metrics && metrics.requests.length) {
         metrics = { ...metrics, context: { ...compiled.context, requestId: metrics.requests.at(-1)!.requestId } };
@@ -70,7 +59,7 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
   }
 
   if (signal.aborted) stopReason = cancellationReason(signal);
-  if (receivedTerminal || publishedDelta || hasPublicOutput(snapshot)) {
+  if (receivedTerminal || receivedDelta || hasPublicOutput(snapshot)) {
     publish({ event: 'run.delta', data: {
       ...fields(), messageId: assistantEntryId, messages: [{
         role: 'assistant', delta: {}, snapshot: copySnapshot(snapshot),
@@ -82,24 +71,16 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
   if (signal.aborted) stopReason = cancellationReason(signal);
 
   let saved;
-  let committedState: ReturnType<StateService['prepareModelUpdates']> | undefined;
   try {
-    const committed = dependencies.transaction(() => {
+    saved = dependencies.transaction(() => {
       if (sessions.require(sessionId).tipEntryId !== parentId) throw new AppError('TIP_CONFLICT');
       const timestamp = Date.now();
       const reply = hasPublicOutput(snapshot) ? {
         id: assistantEntryId, parentId, timestamp, payload: { message: { ...copySnapshot(snapshot), timestamp } },
       } : null;
-      const stateUpdate = !stopReason && stateBlocks?.length ? dependencies.state.prepareModelUpdates(
-        dependencies.state.requireRun(sessionId, runId), dependencies.worlds.require(writePermit.worldId).stateDefinition,
-        writableRunRoots, stateBlocks,
-      ) : undefined;
-      const settlement = sessions.settleRun(sessionId, runId, assistantEntryId, stopReason ?? null, reply,
-        metrics, writePermit, activation, stateUpdate?.nextState, snapshot.content.trim() ? materials : []);
-      return { settlement, stateUpdate };
+      return sessions.settleRun(sessionId, runId, assistantEntryId, stopReason ?? null, reply,
+        metrics, writePermit, activation, snapshot.content.trim() ? materials : []);
     });
-    saved = committed.settlement;
-    committedState = committed.stateUpdate;
   } catch (error) {
     if (error instanceof AppError && (error.code === 'RUN_NOT_FOUND' || error.code === 'SESSION_NOT_FOUND' || error.code === 'SESSION_WRITE_LOCKED')) {
       log('run.discarded', { stop_reason: error.code === 'SESSION_NOT_FOUND' ? 'session_deleted' : 'tip_conflict' });
@@ -112,16 +93,10 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
     saved = sessions.settleRun(sessionId, runId, assistantEntryId, stopReason, null, invalidMetrics ? null : metrics, writePermit);
   }
   const notifications: NarrativeSettlement['notifications'] = [];
-  if (committedState) {
-    log('state_update.result', committedState.diagnostics);
-    if (committedState.change) notifications.push(committedState.change);
-  }
-  if (!saved.stopReason && stateBlocks?.length === 0) log('state_update.result', { status: 'no_updates', accepted: 0, issues: [] });
   if (saved.activationSaved) notifications.push({ event: 'session.context_activation.updated', data: { sessionId, runId, assistantEntryId } });
   const usageEvent: NarrativeSettlement['usage'] = { event: 'run.usage', data: { ...fields(), usage: saved.usage } };
   const data = { ...fields(), savedMessageIds: saved.savedMessageIds, tipEntryId: saved.tipEntryId };
   return {
-    rawOutput: saved.stopReason === null ? rawOutput : undefined,
     notifications,
     usage: usageEvent,
     terminal: saved.stopReason === null

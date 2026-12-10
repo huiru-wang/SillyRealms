@@ -336,7 +336,7 @@ export class SessionRepository {
   }
 
   finishRun(sessionId: string, runId: string, assistantId: string, reason: NarrativeStopReason | null,
-    reply: MessageInput | null, main: RequestMetrics | null, activation?: ContextActivation, nextState?: JsonValue[], materials: readonly LoadedMaterial[] = []) {
+    reply: MessageInput | null, main: RequestMetrics | null, activation?: ContextActivation, materials: readonly LoadedMaterial[] = []) {
     return transaction(this.#db, () => {
       const run = this.requireRun(sessionId, runId);
       if (run.assistantEntryId !== assistantId || (run.status !== 'running' && run.status !== 'stopping')) throw new AppError('RUN_NOT_FOUND');
@@ -354,11 +354,9 @@ export class SessionRepository {
       }
       run.metrics.main = main === null ? null : this.#validateMetrics(sessionId, runId, main);
       const usage = aggregateUsage([run.metrics]);
-      const stateColumn = nextState === undefined ? '' : ', state=?';
-      const stateParams = nextState === undefined ? [] : [encodeRunState(nextState)];
-      const result = this.#db.prepare("UPDATE runs SET status=?, stop_reason=?, metrics_json=?, finished_at=?" + stateColumn + " " +
+      const result = this.#db.prepare("UPDATE runs SET status=?, stop_reason=?, metrics_json=?, finished_at=? " +
         "WHERE session_id=? AND id=? AND assistant_entry_id=? AND status IN ('running','stopping')")
-        .run(reason ? 'stopped' : 'completed', reason, encodeJson(run.metrics), Date.now(), ...stateParams, sessionId, runId, assistantId);
+        .run(reason ? 'stopped' : 'completed', reason, encodeJson(run.metrics), Date.now(), sessionId, runId, assistantId);
       if (result.changes !== 1) throw new AppError('RUN_NOT_FOUND');
       if (activation) {
         const json = encodeJson(contextActivationSchema.parse(activation), 'object');

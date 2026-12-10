@@ -43,23 +43,18 @@ function definitionFor(state: JsonValue | null, scope: StateScope, root: string)
 /** Prepare one replacement without creating paths or validating other state roots. */
 export function prepareStatePatch(
   snapshot: JsonObject, state: JsonValue | null, scope: StateScope, update: StateUpdate,
-  options: { requireExisting?: boolean } = {},
 ): PreparedStatePatch<JsonObject> {
   const [root, ...nested] = parseStatePath(update.path, scope);
   const unchanged = { snapshot, changed: false };
-  const missing = (): PreparedStatePatch<JsonObject> => {
-    if (options.requireExisting) throw new StateValidationError('STATE_NOT_FOUND', scope, update.path);
-    return unchanged;
-  };
-  if (!Object.hasOwn(snapshot, root)) return missing();
+  if (!Object.hasOwn(snapshot, root)) return unchanged;
 
   const current = readSnapshotPath(snapshot[root]!, nested, () => {
     throw new StateValidationError('INVALID_STATE_PATH', scope, update.path);
   });
-  if (current === undefined) return missing();
+  if (current === undefined) return unchanged;
 
   const definition = definitionFor(state, scope, root);
-  if (definition === undefined) return missing();
+  if (definition === undefined) return unchanged;
   validateStateDefinition(root, definition, scope, 'stored');
   validateStateJson(update.value, 0, scope, update.path);
   let replacement: JsonValue;

@@ -531,7 +531,7 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 
 ## 插件管理
 
-`POST /api/v1/plugins/install` 接收 multipart 文件字段 `file`（插件 ZIP）。首次安装和初始化完成后返回 201 和 `data.item`。同 ID 普通插件返回 409 `PLUGIN_OVERWRITE_CONFIRMATION`，其 `data` 包含 `id`、`name`、`currentVersion`、`incomingVersion`、`pending` 和 `token`。只有同 ID 目录而没有安装记录时也返回此确认响应，currentVersion 为 null。管理页提示覆盖旧文件，确认后首次安装成功返回 201。用户确认后，以同一文件和 multipart 文本字段 `confirmation=token` 重传。覆盖成功返回 200 和 `data.item`。文件、安装代次改变或服务重启后须重新确认。插件仍参与活动 Run 时返回 409 `PLUGIN_IN_USE`。发行保留 ID 或安装并发冲突返回 409 `PLUGIN_INSTALL_CONFLICT`。无效包或初始化失败返回 422，待完成安装可显式重试或重新导入。
+`POST /api/v1/plugins/install` 接收 multipart 文件字段 `file`（插件 ZIP）。首次安装和初始化完成后返回 201 和 `data.item`。同 ID 普通插件返回 409 `PLUGIN_OVERWRITE_CONFIRMATION`，其 `data` 包含 `id`、`name`、`currentVersion`、`incomingVersion`、`pending` 和 `token`。只有同 ID 目录而没有安装记录时也返回此确认响应，currentVersion 为 null。管理页提示覆盖旧文件，确认后首次安装成功返回 201。用户确认后，以同一文件和 multipart 文本字段 `confirmation=token` 重传。覆盖成功返回 200 和 `data.item`。文件、安装代次改变或服务重启后须重新确认。发行保留 ID 或安装并发冲突返回 409 `PLUGIN_INSTALL_CONFLICT`。无效包或初始化失败返回 422，待完成安装可显式重试或重新导入。
 
 `POST /api/v1/plugins/:publisher/:name/run-data/query` 接受 `{sessionId, runId}`。服务端验证会话访问权、插件启用状态、插件清单的舞台组件导出以及 Run 归属。所有世界均可引用已启用插件的公开组件。成功信封的 data 为 `{runId, dataVersion, data}` 或 null。无权访问的会话和跨会话 Run 返回 404；插件已停用或未导出舞台组件时返回 409 `PLUGIN_RUN_DATA_UNAVAILABLE`。
 

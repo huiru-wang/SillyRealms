@@ -12,6 +12,8 @@ SSE 握手前的错误仍用普通 HTTP JSON 包络；建立后返回原始 text
 
 客户端应先建立事件连接再提交叙事。事件可能早于提交请求的 202 响应，使用 runId/messageId 关联，不能依赖 HTTP 响应和事件先后顺序。
 
+`run.delta` 的正文增量保留模型原文。终态消息快照替换累积内容，标签样式的正文也按普通文本传输。
+
 ## 会话上下文激活
 
 主叙事在成功提交激活记录并释放执行许可后发布 `session.context_activation.updated`。data 为 `{sessionId, runId, assistantEntryId}`。顺序为激活通知、run.usage、终态。Web 收到后读取本会话的 context-activation 接口。事件留在平台 Host。

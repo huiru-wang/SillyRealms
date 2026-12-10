@@ -4,8 +4,6 @@ import type {
   ModelDelta, ModelFinishReason, ModelSnapshot,
 } from '../../infrastructure/model/client.js';
 
-import type { StateEvent } from '../state/index.js';
-
 export type RunEventFields = {
   runId: string;
   assistantEntryId: string;
@@ -45,10 +43,7 @@ export type NarrativeEvent =
 
 export type NarrativeTerminalEvent = Extract<NarrativeEvent, { event: 'run.completed' | 'run.stopped' }>;
 export type NarrativeSettlement = {
-  rawOutput?: string;
-  notifications: Array<StateEvent |
-    {event:'session.context_activation.updated'; data:{sessionId:string;runId:string;assistantEntryId:string}}
-  >;
+  notifications: Array<{ event: 'session.context_activation.updated'; data: { sessionId: string; runId: string; assistantEntryId: string } }>;
   usage: Extract<NarrativeEvent, { event: 'run.usage' }>;
   terminal: NarrativeTerminalEvent;
 };

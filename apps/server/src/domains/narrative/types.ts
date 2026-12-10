@@ -29,7 +29,7 @@ export type AcceptedNarrative = {
 };
 
 export type NarrativeDependencies = {
-  plugins?: Pick<PluginService, 'freeze' | 'reset' | 'clearOldLogs' | 'drainOutput'>;
+  plugins?: Pick<PluginService, 'reset' | 'clearOldLogs'>;
   settings: Pick<SettingsReader, 'getOptional'>;
   cache: RuntimeCache;
   sessions: ContextDependencies['sessions'] & Pick<SessionService,
@@ -38,7 +38,7 @@ export type NarrativeDependencies = {
   worlds: ContextDependencies['worlds'];
   presets: ContextDependencies['presets'];
   models: Pick<ModelService, 'get' | 'require'>;
-  state: ContextDependencies['state'] & Pick<StateService, 'describeChange' | 'getCurrentRun' | 'prepareModelUpdates' | 'requireRun'>;
+  state: ContextDependencies['state'] & Pick<StateService, 'describeChange' | 'getCurrentRun'>;
   credentials: Pick<CredentialService, 'get'>;
   modelClient: Pick<ModelClient, 'resolve' | 'assertMessageOrder' | 'stream'>;
   events: EventHub;

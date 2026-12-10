@@ -181,10 +181,10 @@ export class SessionService {
 
   settleRun(sessionId: string, runId: string, assistantId: string, reason: NarrativeStopReason | null,
     reply: MessageInput | null, metrics: RequestMetrics | null, permit: RunWritePermit,
-    activation?: ContextActivation, nextState?: JsonValue[], materials?: readonly LoadedMaterial[]) {
+    activation?: ContextActivation, materials?: readonly LoadedMaterial[]) {
     this.#assertRunWrite(sessionId, runId, permit);
     return this.#repository.finishRun(sessionId, runId, assistantId, narrativeStopReasonSchema.nullable().parse(reason),
-      reply, metrics, activation, nextState, materials);
+      reply, metrics, activation, materials);
   }
 
   latestGenerationRunId(sessionId: string) {

@@ -1,6 +1,5 @@
-import { MODEL_STATE_PROMPT } from '../state/index.js';
+import { zipPluginFiles } from '../../testing/plugin-distribution.js';
 import { createStateUsecase } from '../state/index.js';
-import { createPluginUsecases } from '../plugins/index.js';
 import { seedMessage, storedMetrics } from '../../testing/run-fixtures.js';
 import { worldPublication } from '../../testing/fixtures.js';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -876,8 +875,8 @@ it.each([
   'tip_conflict','session_deleted','internal_error',
 ] as const)('preserves %s from the committed receipt through event, list and detail', async reason => {
   const settle = services.sessions.settleRun.bind(services.sessions);
-  vi.spyOn(services.sessions,'settleRun').mockImplementationOnce((sessionId,runId,assistantId,_reason,_reply,_output,metrics,permit) =>
-    settle(sessionId,runId,assistantId,reason,null,null,metrics,permit));
+  vi.spyOn(services.sessions,'settleRun').mockImplementationOnce((sessionId,runId,assistantId,_reason,_reply,metrics,permit) =>
+    settle(sessionId,runId,assistantId,reason,null,metrics,permit));
   // Stop before any capability is prepared.
   resolveModel.mockImplementationOnce(() => { throw new AppError('MODEL_NOT_FOUND'); });
   const {accepted,finished} = submit();
@@ -888,270 +887,58 @@ it.each([
     messages:[{id:accepted.userEntryId,status:'complete'}],usage:runUsage(accepted.runId)});
 });
 
-async function installActions() {
-  await services.plugins.initialize();
-  services.plugins.enable('sillyrealms/character-sprite', false);
-}
+it('preserves literal model output, inherited state and clean input with an enabled plugin', async () => {
+  const plugin = 'example/probe';
+  const stage = await services.plugins.stageInstall(await zipPluginFiles({
+    'manifest.json': JSON.stringify({id:plugin, specVersion:3, version:'1.0.0', name:'Probe', main:'main.js'}),
+    'main.js': `export default {
+      'plugin:installed': {async handle(api) { await api.kv.set('installed', true); }},
+      'context:afterRender': {async handle(_, e, api) { await api.kv.set('rendered', true); }},
+      'output.afterGenerate': {async handle(_, e, api) { await api.runData.save('called'); }}
+    }`,
+  }));
+  try { await services.plugins.installStaged(stage); } finally { await stage.cleanup(); }
+  expect(services.plugins.requirePlugin(plugin).enabled).toBe(true);
+  services.plugins.configureAudit(plugin, true);
+  services.worlds.update('world', {stateDefinition:{run:[{id:'coins',type:'number',description:'Balance',value:12}]}});
+  services.sessions.createOpening('session','opening-run',{
+    id:'opening', parentId:null, timestamp:1, payload:{message:{role:'assistant',content:'开门。',timestamp:1}},
+  }, [{id:'coins',value:12}]);
+  const raw = '<sr_ext_state>{"path":"coins","value":20}</sr_ext_state><sr_ext_actions>未闭合';
+  script([...Array.from(raw,text),done(raw)]);
+  const first = submit('付八文');
+  expect((await first.finished).event).toBe('run.completed');
+  expect(stream.mock.calls[0]![1].map(m=>m.content)).toEqual(['开门。','付八文']);
+  expect(deltas().map(e=>e.data.messages[0]?.delta.content ?? '').join('')).toBe(raw);
+  expect(finalMessage()?.snapshot?.content).toBe(raw);
+  expect(texts().at(-1)).toBe(raw);
+  expect(services.state.requireRun('session',first.accepted.runId)).toEqual([{id:'coins',value:12}]);
+  expect(seen.some(e=>String(e.event)==='state.changed')).toBe(false);
+  expect(services.plugins.getValue(plugin,'installed')).toBeUndefined();
+  expect(services.plugins.getValue(plugin,'rendered')).toBeUndefined();
+  expect(services.plugins.runRecord(plugin,'session',first.accepted.runId)).toBeNull();
+  expect(db.prepare('SELECT hook FROM plugin_hook_audit').all()).toEqual([]);
 
-describe('imported action suggestions', () => {
-  it('splits all body projections, emits once and replaces data on a failed regeneration', async () => {
-    await installActions();
-    expect(services.plugins.list()[0]).toMatchObject({id:'sillyrealms/action-suggestions',enabled:true});
-    const raw = '面来了<sr_ext_actions>["尝一口"]</sr_ext_actions>。';
-    stream.mockImplementationOnce(async function* () {
-      yield {type:'request_started'};
-      for (const char of raw) yield text(char);
-      yield done(raw);
-    });
-    const first = submit();
-    await first.finished;
-    await services.plugins.drainOutput();
-    const plugins = createPluginUsecases(services, bindTransaction(db));
-    const saved = () => plugins.queryRunData('sillyrealms/action-suggestions', 'session', first.accepted.runId);
-    expect(saved()).toEqual({runId:first.accepted.runId,dataVersion:1,data:{items:['尝一口']}});
-    const emitted = seen.filter(event=>String(event.event)==='plugin:sillyrealms/action-suggestions');
-    expect(emitted).toHaveLength(1);
-    expect(emitted[0]?.data).toMatchObject({assistantEntryId:first.accepted.assistantEntryId,name:'actions.ready',payload:{items:['尝一口']}});
-    expect(texts().at(-1)).toBe('面来了。');
-    const output = seen.filter(event=>event.event==='run.delta').flatMap(event=>event.data.messages);
-    expect(output.map(m=>m.delta.content ?? '').join('')).toBe('面来了。');
-    expect(output.at(-1)?.snapshot?.content).toBe('面来了。');
-    const end = terminal();
-    stream.mockImplementationOnce(async function* () {
-      yield {type:'request_started'};
-      yield failure('provider_error', '<sr_ext_actions>["坏"]');
-    });
-    const next = narrative.regenerate('session');
-    expect(next.runId).toBe(first.accepted.runId);
-    expect(next.assistantEntryId).not.toBe(first.accepted.assistantEntryId);
-    expect(saved()).toBeNull();
-    expect((await end).event).toBe('run.stopped');
-    expect(saved()).toBeNull();
-  });
-});
-
-it('appends the configured action instruction to the current rendered input and restores examples on the latest assistant', async () => {
-  services.sessions.createOpening('session', 'opening-run', {
-    id: 'opening-message', parentId: null, timestamp: 1, payload: {message: {role: 'assistant', content: '开门迎客。', timestamp: 1}},
-  });
-  await installActions();
-  const plugin = 'sillyrealms/action-suggestions';
-  script([done('一轮普通正文')]);
-  async function send() {
-    const run = submit();
-    expect((await run.finished).event).toBe('run.completed');
-    return stream.mock.calls.at(-1)![1];
-  }
-  const custom = ['先问“为什么”', '检查 </sr_ext_actions> 标记'];
-  services.plugins.setValue(plugin, 'formatExample.2', custom);
-  for (const limit of [1, 2, 3, 4, 5]) {
-    services.plugins.setValue(plugin, 'maxItems', limit);
-    const request = await send();
-    const effective = Math.min(limit, 4);
-    const users = request.filter(m => m.role === 'user');
-    expect(users.at(-1)?.content).toMatch(/^玩家输入\n请.*<sr_ext_actions>.*<\/sr_ext_actions>.*JSON 字符串数组/);
-    expect(users.at(-1)?.content).toContain('最多 ' + effective + ' 条');
-    expect(users.slice(0,-1).every(m => m.content === '玩家输入')).toBe(true);
-    const lines = services.plugins.getValue(plugin, 'formatExample.' + effective);
-    expect(lines).toHaveLength(effective);
-    if (limit === 2) expect(lines).toEqual(custom);
-    const assistants = request.filter(m => m.role === 'assistant');
-    const [body, block] = assistants.at(-1)!.content.split('\n\n');
-    expect(body).toBe(limit === 1 ? '开门迎客。' : '一轮普通正文');
-    expect(JSON.parse(block!.match(/^<sr_ext_actions>(.*)<\/sr_ext_actions>$/)![1]!)).toEqual(lines);
-    expect(assistants.slice(0, -1).every(m => !m.content.includes('sr_ext_actions'))).toBe(true);
-  }
-  services.plugins.setValue(plugin, 'maxItems', 1);
-  services.plugins.setValue(plugin, 'formatExample.1', []);
-  const request = await send();
-  expect(request.filter(m => m.role === 'assistant').every(m => !m.content.includes('sr_ext_actions'))).toBe(true);
-  expect(request.at(-1)?.content).toContain('最多 1 条');
-  expect(texts()).toContain('开门迎客。');
-  expect(texts().every(content => !content.includes('sr_ext_actions'))).toBe(true);
-  expect(db.prepare('SELECT run_id FROM plugin_run_data').all()).toEqual([]);
-  expect(seen.some(event => String(event.event) === 'plugin:' + plugin)).toBe(false);
-});
-
-it('keeps suggestions already present in the author opening', async () => {
-  await installActions();
-  const content = '开门迎客。\n\n<sr_ext_actions>["端茶"]</sr_ext_actions>';
-  services.sessions.createOpening('session', 'opening-run', {
-    id: 'opening-message', parentId: null, timestamp: 1, payload: {message: {role: 'assistant', content, timestamp: 1}},
-  });
-  expect((await submit().finished).event).toBe('run.completed');
-  const request = stream.mock.calls[0]![1];
-  expect(request.filter(m => m.role === 'assistant').map(m => m.content)).toEqual([content]);
-  expect(request.at(-1)?.content).toMatch(/^玩家输入\n请.*最多 3 条/);
-});
-
-it('uses committed suggestions in the next context and preserves public text on explicit stop', async()=>{
-  await installActions();
-  const id='sillyrealms/action-suggestions';
-  services.plugins.configureAudit(id,true);
-  stream.mockImplementationOnce(async function*(){
-    yield {type:'request_started'};
-    yield done('面好了。<sr_ext_actions>["尝一口"]</sr_ext_actions>');
-  });
-  const first=submit();
-  await first.finished;
-  await services.plugins.drainOutput();
-  const partial=deferred<void>();
-  const release=deferred<void>();
-  let messages:readonly {content:string}[]=[];
-  stream.mockImplementationOnce(async function*(_model,request){
-    messages=request;
-    yield {type:'request_started'};
-    yield text('尝了一口。<sr_ext_actions>["没写完');
-    partial.resolve();
-    await release.promise;
-  });
-  const second=submit('我尝一口');
-  await partial.promise;
-  try {
-    expect(messages.some(m=>m.content.includes('<sr_ext_actions>["尝一口"]</sr_ext_actions>'))).toBe(true);
-    narrative.stop('session',second.accepted.runId,second.accepted.assistantEntryId);
-    expect((await second.finished).event).toBe('run.stopped');
-  } finally { release.resolve(); }
-  expect(texts().at(-1)).toBe('尝了一口。');
-  expect(db.prepare('SELECT run_id FROM plugin_run_data').all()).toEqual([{run_id:first.accepted.runId}]);
-  await new Promise<void>(resolve=>setImmediate(resolve));
-  const audit=db.prepare("SELECT hook_result,summary_json FROM plugin_hook_audit WHERE run_id=? AND hook='context:afterRender'").get(second.accepted.runId);
-  expect(audit?.hook_result).toBe('accepted');
-  expect(JSON.parse(String(audit?.summary_json))).toMatchObject({deliveredNodeIds:expect.arrayContaining(['context']),
-    changes:[{nodeId:'userInput',before:'我尝一口',after:expect.stringMatching(/^我尝一口\n请/)},
-      {nodeId:'context',before:'面好了。',after:'面好了。\n\n<sr_ext_actions>["尝一口"]</sr_ext_actions>'}]});
-});
-
-it('rejects a hidden-only reply without creating an assistant entry or running output hooks',async()=>{
-  await installActions();
-  script([done('<sr_ext_actions>["坐下"]</sr_ext_actions>')]);
-  const run=submit();
-  const end=await run.finished;
-  expect(end).toMatchObject({event:'run.stopped',data:{stop_reason:'model_output_invalid'}});
-  await services.plugins.drainOutput();
-  expect(end.data.savedMessageIds).not.toContain(run.accepted.assistantEntryId);
-  expect(db.prepare('SELECT data_json FROM plugin_run_data WHERE run_id=?').get(run.accepted.runId)).toBeUndefined();
-});
-
-describe('built-in narrative run state', () => {
-  const target = { scope: 'run', sessionId: 'session' } as const;
-  const block = (amount: number) => '<sr_ext_state>{"path":"收支账","value":' + amount + '}</sr_ext_state>';
-  beforeEach(() => {
-    services.worlds.update('world', { stateDefinition: { run: [
-      { id: '收支账', type: 'number', description: '累计实收', value: 12, min: 0 },
-    ] } });
-    services.sessions.createOpening('session', 'opening-run', {
-      id: 'opening', parentId: null, timestamp: 1, payload: { message: { role: 'assistant', content: '开门。', timestamp: 1 } },
-    }, [{ id: '收支账', value: 12 }]);
-  });
-
-  it('settles a model update to a single dish on a restaurant order', async () => {
-    const id = '饭馆营业', path = '饭馆营业.客单[0].菜饭[1].待上';
-    const value = {客单:[{菜饭:[{待上:2}, {待上:1}]}]};
-    services.worlds.update('world', {stateDefinition:{run:[{id, type:'json', value, description:'营业',
-      rules:{'饭馆营业.客单[].菜饭[].待上':'这道菜待上的份数'}}]}});
-    services.sessions.setRunState('session', 'opening-run', [{id, value}]);
-    script([done('菜上齐了。<sr_ext_state>' + JSON.stringify({path, value:0}) + '</sr_ext_state>')]);
-    const run = submit('上菜');
-    expect((await run.finished).event).toBe('run.completed');
-    const api = createStateUsecase({...services, transaction:bindTransaction(db), events});
-    expect(api.query(target, [path])).toEqual([{path, value:0}]);
-    expect(api.query({...target, runId:'opening-run'}, [path])).toEqual([{path, value:1}]);
-    expect(finalMessage()?.snapshot?.content).toBe('菜上齐了。');
-  });
-
-  it.each([false, true])('projects state and commits a single snapshot with actions installed = %s', async installed => {
-    if (installed) await installActions();
-    const api = createStateUsecase({ ...services, transaction: bindTransaction(db), events });
-    const observed: unknown[] = [];
-    events.subscribe('session', event => {
-      if (event.event !== 'state.changed') return;
-      services.cache.assertStateWrite('session');
-      observed.push({ data: event.data, rows: api.query(target) });
-    });
-    const actions = installed ? '<sr_ext_actions>["清点钱匣"]</sr_ext_actions>' : '';
-    const raw = '收款。<sr_ext_state>\n{"path":"收支账","value":20}\n{"path":"收支账","value":-1}\n</sr_ext_state>'
-      + actions + block(18) + '<sr_ext_state>{"path":"收支账","value":30}';
-    script([...Array.from(raw, text), done(raw)]);
-    const { accepted, finished } = submit('付八文');
-    expect(api.query(target)).toEqual([{ path: '收支账', value: 12 }]);
-    expect(() => api.update(target, [])).toThrow('STATE_WRITE_LOCKED');
-    expect((await finished).event).toBe('run.completed');
-    const prompt = stream.mock.calls[0]![1].find(message => message.role === 'user')!.content;
-    const [before, after] = prompt.split('\n\n' + MODEL_STATE_PROMPT);
-    expect(after).toBe('');
-    if (installed) expect(before).toMatch(/^付八文\n.*<sr_ext_actions>/u);
-    else expect(before).toBe('付八文');
-    expect(texts()).toEqual(['开门。', '付八文', '收款。']);
-    expect(deltas().map(event => event.data.messages[0]?.delta.content ?? '').join('')).toBe('收款。');
-    expect(finalMessage()?.snapshot?.content).toBe('收款。');
-    expect(observed).toEqual([{ data: { scope: 'run', path: '', value: { 收支账: 18 } }, rows: [{ path: '收支账', value: 18 }] }]);
-    expect(readLogs(accepted.runId).find(entry => entry.event === 'state_update.result')?.data)
-      .toMatchObject({ status: 'partial_success', accepted: 2, issues: [{ block: 1, line: 3 }] });
-    await services.plugins.drainOutput();
-    expect(db.prepare('SELECT plugin_id FROM plugin_run_data').all()).toEqual(installed ? [{ plugin_id: 'sillyrealms/action-suggestions' }] : []);
-    expect(api.query({ ...target, runId: 'opening-run' })).toEqual([{ path: '收支账', value: 12 }]);
-
-    api.update(target, [{ path: '收支账', value: 21 }]);
-    script([done('次日。')]);
-    const next = submit('次日');
-    expect((await next.finished).event).toBe('run.completed');
-    expect(api.query(target)).toEqual([{ path: '收支账', value: 21 }]);
-    expect(readLogs(next.accepted.runId).find(entry => entry.event === 'state_update.result')?.data).toMatchObject({ status: 'no_updates' });
-    api.update({ ...target, runId: accepted.runId }, [{ path: '收支账', value: 25 }]);
-    expect(api.query(target)).toEqual([{ path: '收支账', value: 21 }]);
-    const end = terminal();
-    narrative.regenerate('session');
-    expect((await end).event).toBe('run.completed');
-    expect(api.query(target)).toEqual([{ path: '收支账', value: 25 }]);
-    expect(stream.mock.calls.at(-1)![1].filter(m => m.content.includes(MODEL_STATE_PROMPT))).toHaveLength(1);
-  });
-
-  it('keeps a plugin match from authorizing a platform write when the input protocol was omitted', async () => {
-    const freeze = services.plugins.freeze.bind(services.plugins);
-    const matched: string[] = [];
-    vi.spyOn(services.plugins, 'freeze').mockImplementation((...args) => {
-      const attempt = freeze(...args);
-      return { ...attempt, hasContextListener: true, async afterRender(nodes, input) {
-        await attempt.afterRender(nodes, input);
-        nodes.get('userInput')!.messages[0]!.message.content = '';
-      }, notifyOutput(raw) {
-        matched.push(raw);
-        attempt.notifyOutput(raw);
-      } };
-
-    });
-    script([done('掌柜合上钱匣。' + block(20))]);
-    const { accepted, finished } = submit();
-    expect((await finished).event).toBe('run.completed');
-    expect(matched).toEqual(['掌柜合上钱匣。' + block(20)]);
-    expect(stream.mock.calls[0]![1].some(message => message.content.includes(MODEL_STATE_PROMPT))).toBe(false);
-    expect(texts().at(-1)).toBe('掌柜合上钱匣。');
-    expect(services.state.requireRun('session', accepted.runId)).toEqual([{ id: '收支账', value: 12 }]);
-  });
-
-  it.each(['state only', 'reasoning only', 'output limit', 'late cancel', 'commit failure'])('preserves inherited state on %s', async kind => {
-    const raw = (['state only', 'reasoning only'].includes(kind) ? '' : '收款。') + block(20);
-    if (kind === 'commit failure') db.exec(`CREATE TRIGGER reject_state BEFORE UPDATE OF state ON runs
-      WHEN NEW.status='completed' BEGIN SELECT RAISE(ABORT,'rejected'); END`);
-    if (kind === 'late cancel') events.subscribe('session', event => {
-      if (event.event !== 'run.delta') return;
-      const { data } = event as Extract<NarrativeEvent, { event: 'run.delta' }>;
-      if (data.messages[0]?.finish_reason) narrative.stop('session', data.runId, data.assistantEntryId);
-    });
-    script([done(raw, { finishReason: kind === 'output limit' ? 'length' : 'stop',
-      snapshot: snapshot(raw, { reasoning_content: kind === 'reasoning only' ? '内部判断' : '' }) })]);
-    const { accepted, finished } = submit();
-    const end = await finished;
-    const reasons: Record<string, string> = { 'state only': 'model_output_invalid', 'output limit': 'output_limit_reached',
-      'late cancel': 'cancelled', 'commit failure': 'message_persist_failed' };
-    if (kind === 'reasoning only') expect(end.event).toBe('run.completed');
-    else expect(end).toMatchObject({ event: 'run.stopped', data: { stop_reason: reasons[kind] } });
-    expect(services.state.requireRun('session', accepted.runId)).toEqual([{ id: '收支账', value: 12 }]);
-    expect(seen.filter(event => String(event.event) === 'state.changed')).toHaveLength(0);
-    expect(readLogs(accepted.runId).some(entry => entry.event === 'state_update.result')).toBe(false);
-    if (kind === 'commit failure') expect(texts()).toEqual(['开门。', '玩家输入']);
-  });
+  const api = createStateUsecase({...services, transaction:bindTransaction(db), events});
+  const target = {scope:'run',sessionId:'session'} as const;
+  api.update(target,[{path:'coins',value:21}]);
+  script([failure('provider_error','半句<sr_ext_')]);
+  const next = submit('继续');
+  expect((await next.finished).event).toBe('run.stopped');
+  expect(stream.mock.calls.at(-1)![1].map(m=>m.content)).toEqual(['开门。','付八文',raw,'继续']);
+  expect(texts().at(-1)).toBe('半句<sr_ext_');
+  expect(api.query(target)).toEqual([{path:'coins',value:21}]);
+  api.update({...target,runId:first.accepted.runId},[{path:'coins',value:25}]);
+  db.prepare('INSERT INTO plugin_run_data(session_id,run_id,plugin_id,data_version,data_json,created_at) VALUES(?,?,?,1,?,1)')
+    .run('session',next.accepted.runId,plugin,'"previous result"');
+  script([done('次日。')]);
+  const end = terminal();
+  const retry = narrative.regenerate('session');
+  expect((await end).event).toBe('run.completed');
+  expect(retry.userEntryId).toBe(next.accepted.userEntryId);
+  expect(retry.runId).toBe(next.accepted.runId);
+  expect(services.plugins.runRecord(plugin,'session',retry.runId)).toBeNull();
+  expect(api.query(target)).toEqual([{path:'coins',value:25}]);
 });
 
 describe('chronological material entries', () => {
@@ -1237,10 +1024,10 @@ describe('chronological material entries', () => {
     expect(history().find(e => e.type === 'compaction')?.extData.summary).toMatchObject({coveredThroughEntryId:old.accepted.assistantEntryId});
   });
 
-  it('keeps the bundled sprite hook on the current user and its standard always-loaded roster', async () => {
+  it('keeps the standard roster and sprite resources separate from the current input', async () => {
     materials();
     await services.plugins.initialize();
-    services.plugins.enable('sillyrealms/action-suggestions',false);
+    expect(services.plugins.list()).toEqual([]);
     const preset = services.presets.getDefault();
     services.presets.update('preset',{config:preset.config});
     services.worlds.update('world',{resources:[{type:'sprite',items:['keeper','traveler'].map(id=>({
@@ -1249,7 +1036,7 @@ describe('chronological material entries', () => {
     const run = submit('去灯塔');
     expect((await run.finished).event).toBe('run.completed');
     const messages = request();
-    expect(messages.find(text=>text.startsWith('去灯塔'))).toContain('sr_ext_character_sprite');
+    expect(messages).toContain('去灯塔');
     expect(messages.find(text=>text.includes('- name: Traveler'))).not.toContain('守塔人');
     expect(messages).toContain('【角色 · 守塔人】\n守塔人替 Traveler 保管钥匙。');
   });

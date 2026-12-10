@@ -25,13 +25,13 @@
 - worlds 内部按职责组织：parser 负责 JSON 解析、领域转换和初始值提取；validation 集中卡结构、引用、状态定义及角色/世界书正文条件的静态校验；assets 负责资源读取与完整性；archive 负责导入包和 ZIP 解压/构建；files 负责磁盘生命周期。parser/validation 不读文件，assets 不处理 ZIP，archive 复用解析与校验，不重复定义协议；这些实现仍只通过 worlds/index.ts 对外提供能力。
 - 包内文件 HTTP 入口为 `/api/v1/worlds/:id/resources/*`，相对于磁盘 package/ 根目录，保留 assets/、components/ 等目录前缀；不能将其缩减为仅素材读取。存储目录和路径安全规则独立于路由名称。
 - 世界管理删除由 delete-world 用例编排：有关联会话且未传 deleteSessions=true 时返回 WORLD_HAS_SESSIONS/409，并提示数量及删除后果；确认后在同一同步事务删除全部关联会话/消息与世界记录，复用会话运行写锁，任一步失败整体回滚。配置会话访问适配器时先授权全部关联会话，授权异步等待后在事务内拒绝任何未授权的新会话。提交后清理整个世界目录；文件失败报告 WORLD_FILES_DELETE_FAILED，重试允许清理 DB 已不存在的残留目录，不做 DB/文件强事务。原件写入/发布/删除按世界串行，路径校验拒绝不安全根目录和符号链接逃逸。
-- 事件连接独立于业务执行，只负责传输；不得查询数据库或判断终态。SSE data 均为 JSON：run.created/run.summarizing/run.summarized/run.delta/run.usage/run.completed/run.stopped；失败统一 stop_reason，不含 error 对象/errorCode/errorMessage、不发裸 [DONE]。每个 accepted run 保存结算后只发一次总 usage 再唯一终态；返回已知用量合计、记录数及未知用量请求数；失败/中断摘要不保存记录也不计量。delta 定稿 snapshot 明确 replace，模型 finish 不等于 run 保存成功；终态带 savedMessageIds/tipEntryId。system/tool result 只预留类型，不生产。state.changed 保持 state 模块公开的 {path,scope,value} 契约，由 state、主叙事结算或重新生成用例在实际变更成功提交后发布；字段更新逐项提交后通知，再处理下一项。global 经 SessionService 查询全部所属会话广播；session/run 仅发所属会话。run 仅发布当前轮次的有效变化；独立快照追加使用 path:"" 表示完整 scope 替换，{} 清空，null 是字段值而非删除。字段更新要求非空 path。读取、初始化、同值、缺失路径忽略、失败及回滚不通知。StateService 只计算变化，EventHub 不查库；新增改变状态的业务流程必须经用例编排提交后发布。叙事 null 状态追加不改变有效视图。SSE 传输入口仍属于 events 基建。
+- 事件连接独立于业务执行，只负责传输；不得查询数据库或判断终态。SSE data 均为 JSON：run.created/run.summarizing/run.summarized/run.delta/run.usage/run.completed/run.stopped；失败统一 stop_reason，不含 error 对象/errorCode/errorMessage、不发裸 [DONE]。每个 accepted run 保存结算后只发一次总 usage 再唯一终态；返回已知用量合计、记录数及未知用量请求数；失败/中断摘要不保存记录也不计量。delta 定稿 snapshot 明确 replace，模型 finish 不等于 run 保存成功；终态带 savedMessageIds/tipEntryId。system/tool result 只预留类型，不生产。state.changed 保持 state 模块公开的 {path,scope,value} 契约，由 state 或重新生成用例在实际变更成功提交后发布；字段更新逐项提交后通知，再处理下一项。global 经 SessionService 查询全部所属会话广播；session/run 仅发所属会话。run 仅发布当前轮次的有效变化；独立快照追加使用 path:"" 表示完整 scope 替换，{} 清空，null 是字段值而非删除。字段更新要求非空 path。读取、初始化、同值、缺失路径忽略、失败及回滚不通知。StateService 只计算变化，EventHub 不查库；新增改变状态的业务流程必须经用例编排提交后发布。叙事 null 状态追加不改变有效视图。SSE 传输入口仍属于 events 基建。
 - 会话终态不关闭 SSE；断开只取消订阅。事件不持久化或回放，仅 event/data，无 SSE id。传输用 pull 保序分块，控制器缓冲 256 KiB、总未读预算 8 MiB，超限只关闭慢订阅，不阻塞执行或其他连接。
 - 会话路由先经 SessionService 检查真实会话，再执行可选 canAccessSession；等待后先检查关闭信号，再确认会话仍存在。访问适配器不能代替会话存在性检查。
 - 普通 HTTP 统一 `{ success, errorCode, errorMessage, data }`，错误集中 errors.ts 映射并保留正确状态码；未知异常不泄漏 SQL、路径或堆栈。SSE/文件下载保留原始正文，传输开始前错误仍用 JSON 失败包络。
 - routes 使用 http/response.ts，HTTP 正文/query/游标处理留在传输层，业务校验留在 Service。跨模块列表/详情展示投影由 route 调公开 Service 组合。接口契约见 `../../docs/runtime/server-http.md`。
 - 主叙事只将最终候选命中的世界书、角色 ID 随主结算写入 sessions.context_activation_json。准备失败及补偿结算保留前次结果。解锁后通过 session.context_activation.updated 通知平台，查询时按当前会话所属世界卡投影。
-- 新工作区初始化 SQLite v35、世界卡 0.7 和预设 v5。worlds.spec_version 为 TEXT NOT NULL，版本准入由世界域校验。按会话、Run 和插件绑定结果，写入前在事务内检查来源 executionId。输出 Hook 在成功结算解锁后投递。
+- 新工作区初始化 SQLite v35、世界卡 0.7 和预设 v5。worlds.spec_version 为 TEXT NOT NULL，版本准入由世界域校验。按会话、Run 和插件绑定结果，写入前在事务内检查来源 executionId。
 - 本轮仅做函数级测试、typecheck、lint，不启动真实服务或执行 HTTP/浏览器链路验证。函数测试使用内存或临时库、临时文件以及最小凭据替身，不访问真实 Keychain；架构测试检查入口/层级/SQL属主，类型测试检查 Reader 不具有写方法。关闭 HTTP/SSE 后再关库。
 
 ## 世界卡发行与 OTA
@@ -83,8 +83,8 @@
 - ESLint 强制 context 唯一出口、公开类型出口及生产代码无其他 usecase/EventHub 反向依赖；内部阶段测试位于 context。不得为迁移放宽现有模块、SDK、SQL 或数据库属主规则。
 ## 叙事结算
 
-- 主叙事在插件 afterRender 与预算计算之间，把内置状态协议追加到本轮非空 userInput，只授权本次捕获的、有值的 run 根。最终主模型正文用共享分流器提取完整 sr_ext_state 块。按块与行的原文顺序校验并计算，坏行仅记诊断。
-- settleRun 在同一事务复核执行身份，保存可用的助手正文、主请求计量、激活记录和终态。仅成功且故事正文非空时提交状态净变化。释放锁后发布整域 state.changed、激活、用量及终态事件。
+- 主叙事只渲染预设与上下文，直接传输模型增量并保存定稿或部分输出。三个服务端 Hook 保留声明和包校验，安装与叙事均跳过处理函数。
+- settleRun 在同一事务复核执行身份，保存资料、助手回复、主请求计量、激活记录和终态。释放锁后发布激活、用量及终态事件。
 
 ## 运行日志
 

@@ -17,24 +17,5 @@
     "neutral-gray",
     "warm-white"
   ],
-  "plugins": [
-    {
-      "id": "sillyrealms/action-suggestions",
-      "version": "2.0.0",
-      "file": "action-suggestions-2.0.0.zip",
-      "official": false
-    },
-    {
-      "id": "sillyrealms/character-sprite",
-      "version": "1.5.1",
-      "file": "character-sprite-1.5.1.zip",
-      "official": false
-    },
-    {
-      "id": "sillyrealms/tts",
-      "version": "1.0.1",
-      "file": "tts-1.0.1.zip",
-      "official": false
-    }
-  ]
+  "plugins": []
 }

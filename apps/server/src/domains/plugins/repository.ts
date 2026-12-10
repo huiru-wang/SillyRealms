@@ -22,7 +22,7 @@ export class PluginRepository {
       return this.installation(id)!;
     });
   }
-  publishReplacement(id: string, version: string, revision: string, writes: ReadonlyMap<string, unknown>, registered: boolean, official: boolean) {
+  publishReplacement(id: string, version: string, revision: string, registered: boolean, official: boolean) {
     transaction(this.db, () => {
       if (registered) this.db.prepare(`
         UPDATE plugins SET version=?,enabled=max(enabled,?),
@@ -31,16 +31,10 @@ export class PluginRepository {
       `).run(version, Number(official), revision, Number(official), id);
       else this.db.prepare("INSERT INTO plugins(id,version,enabled,settings_json) VALUES(?,?,1,json_object('installRevision',?,'initialOfficial',?))")
         .run(id, version, revision, Number(official));
-      for (const [key, value] of writes) this.set(id, key, value);
     });
   }
-  completeInstallation(id: string, writes: ReadonlyMap<string, unknown>) {
-    transaction(this.db, () => {
-      const result = this.db.prepare(
-        "UPDATE plugins SET settings_json=json_remove(settings_json,'$.installedHookPending') WHERE id=? AND json_extract(settings_json,'$.installedHookPending')=1",
-      ).run(id);
-      if (result.changes) for (const [key, value] of writes) this.set(id, key, value);
-    });
+  completeInstallation(id: string) {
+    this.db.prepare("UPDATE plugins SET settings_json=json_remove(settings_json,'$.installedHookPending') WHERE id=?").run(id);
   }
   enable(id: string, enabled: boolean) {
     this.db.prepare('UPDATE plugins SET enabled=? WHERE id=?').run(Number(enabled), id);
@@ -50,15 +44,6 @@ export class PluginRepository {
   }
   clearOldLogs(runId: string, execution: string) {
     this.db.prepare('DELETE FROM plugin_hook_audit WHERE run_id=? AND execution_id<>?').run(runId, execution);
-  }
-  save(sessionId: string, runId: string, pluginId: string, version: number, data: unknown, assertCurrent: () => void) {
-    transaction(this.db, () => {
-      assertCurrent();
-      this.db.prepare(`INSERT INTO plugin_run_data(session_id,run_id,plugin_id,data_version,data_json,created_at)
-        VALUES(?,?,?,?,?,?) ON CONFLICT(run_id,plugin_id) DO UPDATE SET
-        data_version=excluded.data_version,data_json=excluded.data_json,created_at=excluded.created_at`)
-        .run(sessionId, runId, pluginId, version, encodeJson(data), Date.now());
-    });
   }
   auditEnabled(id: string) {
     return (
@@ -78,33 +63,6 @@ export class PluginRepository {
   }
   clearLogs(id: string) {
     this.db.prepare('DELETE FROM plugin_hook_audit WHERE plugin_id=?').run(id);
-  }
-  audit(
-    invocation: string,
-    execution: string,
-    session: string,
-    run: string,
-    plugin: string,
-    hook: string,
-    outcome: string,
-    durationMs: number,
-    summary: unknown,
-    now: number,
-  ) {
-    this.db
-      .prepare('INSERT INTO plugin_hook_audit VALUES(?,?,?,?,?,?,?,?,?,?)')
-      .run(
-        invocation,
-        execution,
-        session,
-        run,
-        plugin,
-        hook,
-        outcome,
-        JSON.stringify({ durationMs }),
-        JSON.stringify(summary ?? {}),
-        now,
-      );
   }
   deleteValue(id: string, key: string) {
     this.db.prepare('DELETE FROM plugin_kv WHERE plugin_id=? AND key=?').run(id, key);

@@ -9,7 +9,7 @@ import { stageArchive } from './archive.js';
 it('registers the action suggestions plugin, then executes its output hook with the bound event bridge', async ({ onTestFinished }) => {
   const directory = await mkdtemp(join(tmpdir(), 'sr-actions-worker-'));
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
-  const zip = await readFile(new URL('../../../../../data/initial/plugins/action-suggestions-2.0.0.zip', import.meta.url));
+  const zip = await readFile(new URL('../../../../../resource/plugins/action-suggestions-2.0.0.zip', import.meta.url));
   const staged = await stageArchive(directory, zip);
   const pkg = readPlugin(staged.sourceRoot, staged.id);
   const job = { main: pkg.manifest.main!, sources: pkg.sources };

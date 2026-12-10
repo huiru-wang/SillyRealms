@@ -115,7 +115,7 @@ export function createNarrativeUsecases(dependencies: NarrativeDependencies) {
         run.controller.abort('server_shutdown');
       }
     }
-    closing = Promise.all([...active.values()].map(run => run.completion)).then(() => dependencies.plugins?.drainOutput());
+    closing = Promise.all([...active.values()].map(run => run.completion)).then(() => undefined);
     return closing;
   };
 

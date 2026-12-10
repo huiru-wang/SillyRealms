@@ -19,12 +19,10 @@ test('ships the editable TTS package, binds its settings and deletes one voice i
   const usecases = createUsecases({services,transaction:bindTransaction(db),events});
   const app = createApp({services,events,usecases});
   try {
-    const initial = JSON.parse(readFileSync(new URL('../../data/initial/manifest.json',import.meta.url),'utf8'));
-    const release = initial.plugins.find((row:{id:string}) => row.id==='sillyrealms/tts');
-    assert.ok(release);
-    const filename = new URL('../../data/initial/plugins/'+release.file,import.meta.url);
+    const file = 'tts-1.0.1.zip';
+    const filename = new URL('../../resource/plugins/'+file,import.meta.url);
     const form = new FormData();
-    form.set('file',new Blob([new Uint8Array(readFileSync(filename))]),release.file);
+    form.set('file',new Blob([new Uint8Array(readFileSync(filename))]),file);
     assert.equal((await app.request('/api/v1/plugins/install',{method:'POST',body:form})).status,201);
     const source = fileURLToPath(new URL('../tts/',import.meta.url));
     for (const entry of readdirSync(source,{recursive:true, withFileTypes:true})) {

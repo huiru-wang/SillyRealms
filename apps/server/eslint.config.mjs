@@ -25,7 +25,7 @@ const isHttp = path => path.startsWith('platform/http/') || isRoutes(path) || pa
 const pureExports = new Set(['worlds:narrativeResourceVariables']);
 const readerTypes = new Set(['models:ModelReader', 'presets:PresetReader', 'settings:SettingsReader',
   'sessions:SessionReader', 'worlds:WorldReader', 'worlds:World', 'worlds:WorldCard', 'sessions:Session']);
-const contextValues = new Set(['worlds:narrativeResourceVariables', 'state:MODEL_STATE_PROMPT']);
+const contextValues = new Set(['worlds:narrativeResourceVariables']);
 const contextTypes = new Set([
   'models:ModelConfig', 'models:ModelService', 'presets:Preset', 'presets:PresetNode', 'presets:PresetService',
   'sessions:LoadedMaterial', 'sessions:ContextActivation', 'sessions:RequestMetrics', 'sessions:Session', 'sessions:SessionEntry', 'sessions:SessionService',

@@ -1,10 +1,9 @@
-import { MODEL_STATE_PROMPT } from '../state/index.js';
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../../platform/errors.js';
 import { restoreContextHistory } from './stages/history/index.js';
 import { captureContextSources } from './stages/capture/index.js';
 import { selectContextMaterials } from './stages/activation/index.js';
-import { renderContext, type RenderedNode } from './stages/render/index.js';
+import { renderContext } from './stages/render/index.js';
 import { assembleContext } from './stages/assemble/index.js';
 import { compactHistory } from './stages/compact/index.js';
 import { sourceHash } from './stages/compact/saved-summary.js';
@@ -38,26 +37,7 @@ export async function prepareContext(dependencies: ContextDependencies, input: P
     const model = snapshot.modelLimits ? { ...resolved, ...snapshot.modelLimits } : resolved;
     const materials = selectContextMaterials({ ...snapshot, userCharacterId: snapshot.session.userCharacterId });
     const rendered = await renderContext(snapshot, materials, input.signal);
-    const inputMessage = rendered.input;
-    if (dependencies.afterRender) {
-      const hookNodes = new Map<string, RenderedNode>();
-      for (const [id, node] of rendered.nodes) {
-        hookNodes.set(id, node);
-        if (id === 'context' && inputMessage) {
-          hookNodes.set('userInput', { id: 'userInput', name: '用户输入', kind: 'system',
-            enabled: true, role: 'user', messages: [inputMessage] });
-        }
-      }
-      await dependencies.afterRender(hookNodes, snapshot.inputEntryId
-        ? { messageId: snapshot.inputEntryId, text: snapshot.inputText } : null);
-      for (const node of rendered.nodes.values()) {
-        node.messages = node.messages.filter(row => row.message.content.length > 0);
-      }
-    }
     assertRunning(input.signal);
-    const writableRunRoots = snapshot.inputEntryId && inputMessage?.message.content.trim()
-      ? snapshot.state.records.run.filter(row => Object.hasOwn(row, 'value')).map(row => row.id) : [];
-    if (inputMessage && writableRunRoots.length) inputMessage.message.content += '\n\n' + MODEL_STATE_PROMPT;
     const result = await compactHistory(snapshot, rendered, materials, model, async request => {
       dependencies.modelClient.assertMessageOrder(model, request.messages);
       return dependencies.summarize({
@@ -99,7 +79,7 @@ export async function prepareContext(dependencies: ContextDependencies, input: P
     assertRunning(input.signal);
     if (!compiled || rejected) return { ...receipt, ok: false, failure: rejected ?? { code: 'INTERNAL_ERROR' } };
     const { diagnostics, activation, ...request } = compiled;
-    return { ...receipt, ok: true, writableRunRoots, loadedMaterials: result.loadedMaterials ?? [], activation, diagnostics: {
+    return { ...receipt, ok: true, loadedMaterials: result.loadedMaterials ?? [], activation, diagnostics: {
       ...diagnostics, compaction: {
         strategy: snapshot.preset.config.contextStrategy.strategy, initialInputTokens: result.initialInputTokens,
         fixedInputTokens: result.fixedInputTokens, removedRuns: result.removedRuns, firstRunId: result.firstRunId,
