@@ -1,0 +1,20 @@
+{
+  "spec_version": "0.7",
+  "data": {
+    "id": "",
+    "name": "",
+    "publication": {
+      "authors": [],
+      "creator_notes": "",
+      "release": {
+        "version": "",
+        "published_at": "",
+        "notes": ""
+      }
+    },
+    "tags": [],
+    "lorebook": { "entries": [] },
+    "openings": [],
+    "characters": []
+  }
+}
