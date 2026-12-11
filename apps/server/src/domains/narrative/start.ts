@@ -32,7 +32,7 @@ export function startNarrative(dependencies: NarrativeDependencies, sessionId: s
     request.onStarted();
     const result = await collectModel(dependencies.modelClient, request.model, request.messages, {
       apiKey, signal: request.signal, maxTokens: request.maxTokens,
-      ...request.modelParameters,
+      thinkingEnabled: false,
       onDiagnostic(event) {
         log('model.' + event.type, { purpose: 'summary', provider: request.model.providerId,
           model: request.model.modelId, source: event.source, raw: event.data });

@@ -22,14 +22,6 @@ const configShape = z.object({
   schemaVersion: z.literal(6),
   nodes: z.array(presetNodeSchema),
   contextStrategy: narrativeContextStrategySchema,
-  modelParameters: z.object({
-    temperature: z.number().min(0).max(2).optional(),
-    topP: z.number().min(0).max(1).optional(),
-    frequencyPenalty: z.number().min(-2).max(2).optional(),
-    presencePenalty: z.number().min(-2).max(2).optional(),
-    thinkingEnabled: z.boolean().default(false),
-    thinkingLevel: z.enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max']).optional(),
-  }).strict(),
 }).strict();
 
 export const narrativeConfigSchema = configShape.superRefine(({ nodes, contextStrategy }, context) => {
@@ -66,8 +58,7 @@ const sharedValue = z.object({ name: z.string().trim().min(1), description: z.st
 const narrative = sharedValue.extend({ type: z.literal('narrative'), config: narrativeConfigSchema }).strict();
 export const presetDocumentSchema = narrative;
 export type PresetDocument = z.output<typeof presetDocumentSchema>;
-const localBinding = { apiModelConfigId: z.string().trim().min(1).nullable().default(null) };
-export const presetValueSchema = narrative.extend(localBinding);
+export const presetValueSchema = narrative;
 
 export type NarrativePresetConfig = z.infer<typeof narrativeConfigSchema>;
 export type PresetNode = z.infer<typeof presetNodeSchema>;

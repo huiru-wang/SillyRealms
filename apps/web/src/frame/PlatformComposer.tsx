@@ -7,7 +7,7 @@ import type { SessionRuntime } from '../../../../packages/sr-sdk/src/stage/runti
 import styles from '../features/sessions/Sessions.module.css';
 
 import {ComposerVoiceMeter} from './ComposerVoiceMeter';
-import {trackVoiceAnchor} from './voice-anchor';
+import {trackComposerAnchor} from './composer-anchor';
 import {voiceDraft} from './voice-draft';
 
 export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: SessionRuntime; channel: MessagePort; buttons?: React.ReactNode[] }) {
@@ -28,6 +28,22 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
   const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement|null>(null);
   const openMenuAnchor = useRef(menuAnchor);
   openMenuAnchor.current = menuAnchor;
+  const modelAnchor = useRef<HTMLSpanElement>(null);
+  const [modelAvailable,setModelAvailable] = useState(false);
+  const modelReady = useRef(false);
+  useEffect(() => {
+    function receive({data}:MessageEvent) {
+      if (data?.type !== 'model-availability') return;
+      modelReady.current = data.available === true;
+      setModelAvailable(modelReady.current);
+    }
+    channel.addEventListener('message',receive);
+    channel.postMessage({type:'model-ready'});
+    return () => channel.removeEventListener('message',receive);
+  },[channel]);
+  useLayoutEffect(() => {
+    if (expanded && modelAnchor.current) return trackComposerAnchor(modelAnchor.current,channel,'model');
+  },[channel,expanded]);
   const idle = r.connected && r.status === 'idle' && !pending;
   const showMic = expanded && !voice && !draft.trim() && !r.active;
   function cancelVoice() {
@@ -38,7 +54,7 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
   }
   useLayoutEffect(() => {
     const anchor = showMic || voice ? mic.current : menuAnchor;
-    if (anchor && idle) return trackVoiceAnchor(anchor, channel, anchor === menuAnchor);
+    if (anchor && idle) return trackComposerAnchor(anchor, channel, 'voice', anchor === menuAnchor);
   }, [channel, showMic, !!voice, idle, menuAnchor]);
   useEffect(() => {
     function receive({data}: MessageEvent) {
@@ -122,6 +138,7 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
     }
   }
   function submit(text: string) {
+    if (!modelReady.current) { report('errors:codes.NARRATIVE_MODEL_NOT_CONFIGURED'); return; }
     if (attempt.current || r.status !== 'idle' || !text.trim() || text.length > 100000) return;
     const revision = r.draftRevision;
     void act(async () => {
@@ -155,7 +172,7 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
               key={voice ? 'listening' : 'editing'}
               voiceAnchor={idle && !!draft.trim() && !voice ? setMenuAnchor : undefined}
               onFocusVoice={() => channel.postMessage({type:'voice-focus'})}
-              canRegenerate={!pending && r.status === 'idle' && r.canRegenerate}
+              canRegenerate={modelAvailable && !pending && r.status === 'idle' && r.canRegenerate}
               onRegenerate={() => { cancelVoice(); void act(r.regenerate); }}
             />
             <textarea
@@ -177,6 +194,7 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
                 }
               }}
             />
+            <span ref={modelAnchor} className={styles.modelAnchor} aria-hidden="true"/>
             {draft.length > 100000 && <ErrorNotification message="sessions:messageTooLong"/>}
             {r.active ? (
               <button
@@ -197,7 +215,7 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
               <button
                 className={styles.send}
                 aria-label="发送"
-                disabled={pending || r.status !== 'idle' || !r.draft.trim() || r.draft.length > 100000}
+                disabled={!modelAvailable || pending || r.status !== 'idle' || !r.draft.trim() || r.draft.length > 100000}
                 onClick={() => submit(r.draft)}
               >
                 <Send size={18} />

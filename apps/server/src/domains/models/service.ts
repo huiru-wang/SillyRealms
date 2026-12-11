@@ -6,7 +6,7 @@ import { modelTaskSchema, taskTagsSchema } from '../../shared/model-task-tags.js
 import { ModelRepository, type StoredModelConfig } from './repository.js';
 import type { CreateModelInput, ModelConfig, ModelListOptions, ModelPage, UpdateModelInput } from './types.js';
 
-export type ModelReader = Pick<ModelService, 'get' | 'require' | 'namesById'>;
+export type ModelReader = Pick<ModelService, 'get' | 'require'>;
 
 export type { CreateModelInput, ModelConfig, ModelListOptions, ModelPage, UpdateModelInput } from './types.js';
 
@@ -55,14 +55,15 @@ export class ModelService {
   require(id: string, task?: 'text-generation'): ModelConfig {
     const value = this.get(id);
     if (!value) throw new AppError('MODEL_CONFIG_NOT_FOUND');
-    if (task && value.taskTags.includes('text-to-speech') && !value.taskTags.includes(task) && !value.taskTags.includes('image-text-to-text')) {
+    if (task && value.taskTags.length && !value.taskTags.includes(task) && !value.taskTags.includes('image-text-to-text')) {
       throw new AppError('MODEL_CAPABILITY_UNSUPPORTED');
     }
     return value;
   }
 
-  namesById(ids: readonly string[]): Map<string, string> {
-    return this.#repository.namesById(ids);
+  textOptions(limit: number, offset: number) {
+    const items = this.#repository.textOptions(limit + 1, offset);
+    return {items:items.slice(0,limit), hasMore:items.length > limit};
   }
 
   list(options: ModelListOptions = {}): ModelConfig[] {

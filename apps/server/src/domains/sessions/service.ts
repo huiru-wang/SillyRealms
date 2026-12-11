@@ -1,6 +1,5 @@
 import type { LoadedMaterial } from './types.js';
 import { narrativeStopReasonSchema } from '../../shared/turn-outcome.js';
-import { requireNarrativeModelId } from '../../shared/narrative-model.js';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { JsonObject, JsonValue } from '../../infrastructure/database/connection.js';
@@ -89,8 +88,7 @@ export class SessionService {
       throw new AppError('INVALID_SESSION_CHARACTER');
     }
     const config = value.runtimeConfig;
-    const preset = this.#dependencies.presets.require(config.narrativePresetId, 'narrative');
-    this.#dependencies.models.require(requireNarrativeModelId(config.apiModelConfigId ?? preset.apiModelConfigId), 'text-generation');
+    this.#validateConfigReferences(config);
     return toSession(this.#repository.create({ ...value, id: value.id ?? randomUUID() }));
   }
 
@@ -239,7 +237,7 @@ export class SessionService {
       const request = latest.metrics.requests.at(-1)!;
       const snapshot = latest.metrics.context?.requestId === request.requestId ? latest.metrics.context : undefined;
       const config = session.runtimeConfig;
-      const modelId = config.apiModelConfigId ?? this.#dependencies.presets.require(config.narrativePresetId, 'narrative').apiModelConfigId;
+      const modelId = config.apiModelConfigId;
       const selected = modelId ? this.#dependencies.models.get(modelId) : null;
       const tipSeq = session.tipEntryId === null ? 0 : this.#repository.getEntry(sessionId, session.tipEntryId)?.seq ?? 0;
       const stale = latest.seq > tipSeq || !selected || selected.modelId !== request.modelId ||

@@ -1,4 +1,4 @@
-import { SCHEMA_SQL } from './schema.js';
+import { SCHEMA_SQL, SCHEMA_V35, MIGRATE_V35 } from './schema.js';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -58,6 +58,10 @@ export function openDatabase(path: string, workspace?: string): DatabaseSync {
     if (isEmpty(initial)) {
       db.exec(SCHEMA_SQL);
       db.exec('PRAGMA application_id=' + DATABASE_APPLICATION_ID);
+      db.exec('PRAGMA user_version=' + DATABASE_VERSION);
+    } else if (initial.version === 35) {
+      assertCompatible(initial, 35, expectedObjects(SCHEMA_V35));
+      db.exec(MIGRATE_V35);
       db.exec('PRAGMA user_version=' + DATABASE_VERSION);
     }
     assertCompatible(inspectDatabase(db));

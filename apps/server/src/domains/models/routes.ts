@@ -38,6 +38,12 @@ export function createModelRoutes(
     c.req.param('id'), AbortSignal.any([c.req.raw.signal, shutdownSignal]),
     c.req.raw.body ? probe.parse(await readJson(c)) : undefined,
   )));
+  routes.get('/options/text', c => {
+    const scope = 'models:text-options';
+    const page = readOffsetPagination(c,scope,{defaultLimit:100,maxLimit:1000});
+    const {items,hasMore} = models.textOptions(page.limit,page.offset);
+    return success(c,offsetPage(items,hasMore,page,scope));
+  });
   routes.get('/:id', async c => success(c, { item: await view(models.require(c.req.param('id'))) }));
   routes.post('/', async c => success(c, {
     item: await view(await usecases.create(await readJson<CreateModelConfig>(c))),

@@ -12,7 +12,7 @@ const staggerMs = 60,
   revealMs = 400,
   pauseMs = 200;
 
-const styles = `.sr-loading-text { position: relative; display: inline-block; max-width: 100%; color: #888; vertical-align: baseline; }
+const styles = `.sr-loading-text { position: relative; display: inline-block; max-width: 100%; color: var(--reading-muted, GrayText); vertical-align: baseline; }
 .sr-loading-accessible {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
   clip: rect(0, 0, 0, 0); clip-path: inset(50%); white-space: nowrap; border: 0;
@@ -79,17 +79,18 @@ const styles = `.sr-loading-text { position: relative; display: inline-block; ma
   --_story-danger: var(--sr-story-danger, #e99aab);
 }
 .sr-story .sr-chat-messages {
-  min-width: 0; padding: 18px 24px 0; display: flex; flex-direction: column; align-items: center; gap: 32px;
+  min-width: 0; padding: clamp(20px, 4cqi, 40px) clamp(16px, 4cqi, 32px) 0; display: flex; flex-direction: column; align-items: center; gap: clamp(24px, 4cqi, 40px);
 }
 .sr-story .sr-message {
-  width: 100%; max-width: 740px; min-width: 0; flex: none; display: block; margin: 0;
+  width: 100%; max-width: 680px; min-width: 0; flex: none; display: block; margin: 0;
   padding: 0; color: var(--_story-text); text-align: start;
   border: 0; border-radius: 0; background: transparent; box-shadow: none;
 }
 .sr-story .sr-message.user {
-  width: fit-content; max-width: min(82%, 580px); align-self: flex-end;
+  padding: 8px 14px; background: var(--_story-surface); border-radius: var(--radius-panel, 12px);
+  width: fit-content; max-width: min(85%, 34em); align-self: flex-end;
   /* Align to the reading column's right edge, including on very wide stages. */
-  margin-inline-end: max(0px, calc((100% - 740px) / 2));
+  margin-inline-end: max(0px, calc((100% - 680px) / 2));
 }
 .sr-story .sr-reasoning { margin: 0 0 12px; min-width: 0; }
 .sr-story .sr-reasoning summary {

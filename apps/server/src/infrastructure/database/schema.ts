@@ -1,4 +1,4 @@
-export const SCHEMA_SQL = `
+export const SCHEMA_V35 = `
 CREATE TABLE api_model_configs (
     id             TEXT PRIMARY KEY NOT NULL,
     name           TEXT NOT NULL,
@@ -197,3 +197,20 @@ CREATE INDEX idx_plugin_hook_audit_run ON plugin_hook_audit(run_id);
 
 CREATE TABLE world_tag_order (name TEXT PRIMARY KEY NOT NULL, position INTEGER NOT NULL);
 `;
+
+// Transfer inherited bindings before removing their only persisted source.
+export const MIGRATE_V35 = `
+UPDATE sessions SET runtime_config=json_set(runtime_config,'$.api_model_config_id',
+  (SELECT api_model_config_id FROM presets WHERE id=sessions.narrative_preset_ref))
+WHERE model_ref IS NULL AND EXISTS
+  (SELECT 1 FROM presets WHERE id=sessions.narrative_preset_ref AND api_model_config_id IS NOT NULL);
+UPDATE presets SET config_json=json_remove(config_json,'$.modelParameters')
+WHERE json_type(config_json,'$.modelParameters') IS NOT NULL;
+DROP INDEX idx_presets_model;
+ALTER TABLE presets DROP COLUMN api_model_config_id;
+DROP TABLE plugin_hook_audit;
+UPDATE plugins SET settings_json=json_remove(settings_json,'$.hookAuditEnabled');
+UPDATE plugins SET settings_json=json_set(json_remove(settings_json,'$.installedHookPending'),'$.installPending',1)
+WHERE json_extract(settings_json,'$.installedHookPending')=1;
+`;
+export const SCHEMA_SQL = SCHEMA_V35 + MIGRATE_V35;

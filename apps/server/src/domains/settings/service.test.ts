@@ -9,7 +9,7 @@ let db: DatabaseSync, presets: PresetService, models: ModelService, settings: Se
 beforeEach(() => {
   db = openDatabase(':memory:');
   models = new ModelService(db);
-  presets = new PresetService(db, models);
+  presets = new PresetService(db);
   settings = new SettingsService(db, { presets, models });
 });
 afterEach(() => db.close());

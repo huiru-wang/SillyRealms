@@ -4,7 +4,7 @@ import type { NarrativeDependencies, ReadyNarrative } from './types.js';
 /** Capture the effective state change in the same transaction as the replacement. */
 export function prepareRegeneration(deps: NarrativeDependencies,
   permit: RunWritePermit, assistantEntryId: string): ReadyNarrative {
-  const result = deps.transaction(() => {
+  return deps.transaction(() => {
     const { sessionId, runId } = permit;
     const before = deps.state.getCurrentRun(sessionId);
     deps.plugins?.reset(sessionId, runId);
@@ -16,6 +16,4 @@ export function prepareRegeneration(deps: NarrativeDependencies,
     if (change) notifications.push(change);
     return { ...ready, notifications };
   });
-  deps.plugins?.clearOldLogs(permit.sessionId,permit.runId,assistantEntryId);
-  return result;
 }

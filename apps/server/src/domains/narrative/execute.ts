@@ -42,7 +42,7 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
       materials = context.loadedMaterials;
       const result = await execution.executeBody(selected, compiled.messages, {
         apiKey, signal, maxTokens: compiled.maxTokens,
-        ...compiled.modelParameters,
+        thinkingEnabled: false,
         onDiagnostic(event) {
           log('model.' + event.type, { purpose: 'narrative', provider: selected.providerId,
             model: selected.modelId, source: event.source, raw: event.data });

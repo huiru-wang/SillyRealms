@@ -31,7 +31,7 @@ export type AcceptedNarrative = {
 
 export type NarrativeDependencies = {
   agentForSession?: (sessionId: string) => NarrativeExecutor | undefined;
-  plugins?: Pick<PluginService, 'reset' | 'clearOldLogs'>;
+  plugins?: Pick<PluginService, 'reset'>;
   settings: Pick<SettingsReader, 'getOptional'>;
   cache: RuntimeCache;
   sessions: ContextDependencies['sessions'] & Pick<SessionService,

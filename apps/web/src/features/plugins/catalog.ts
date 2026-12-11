@@ -7,8 +7,6 @@ export type PluginItem = {
   translations?: Partial<Record<AppLocale, {name?: string; description?: string}>>;
   official?: boolean;
   enabled: boolean;
-  hooks?: string[];
-  hookAuditEnabled?: boolean;
   error?: string;
   ui?: { setting?: string };
 };

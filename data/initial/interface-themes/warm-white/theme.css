@@ -1,16 +1,16 @@
 .theme-light {
   --canvas: #F6F4EF;
   --sidebar-bg: #EDEBE5;
-  --sidebar-edge: #D8D5CD;
+  --sidebar-edge: rgba(45,42,36,.08);
   --surface: #F1EFEA;
   --surface-raised: #FAF9F5;
   --surface-hover: #EBE8E1;
   --surface-active: #E3E0D8;
-  --stroke: #D8D5CD;
-  --stroke-strong: #ABA89F;
+  --stroke: rgba(45,42,36,.14);
+  --stroke-strong: rgba(45,42,36,.28);
   --text: #343330;
-  --text-secondary: #625F58;
-  --text-muted: #625F58;
+  --text-secondary: #56534D;
+  --text-muted: #6B6861;
   --accent: #504D48;
   --focus: #504D48;
   --accent-soft: #F1EFEA;

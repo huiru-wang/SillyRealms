@@ -23,7 +23,7 @@ test('editing does not fill an unspecified temperature or leak revision into edi
  const draft=fromServer(detail());
  draft.name='Changed';const input=presetInput(draft);
  assert.equal(draft.revision,4);assert.equal(input.name,'Changed');
- assert.equal(Object.hasOwn(input.config.modelParameters,'temperature'),false);
+ assert.equal(Object.hasOwn(input.config,'modelParameters'),false);
  assert.equal(Object.hasOwn(input,'revision'),false);assert.equal(Object.hasOwn(input,'id'),false);
 });
 test('narrative presets round-trip exactly one immutable context marker between movable custom nodes',()=>{
@@ -42,20 +42,6 @@ test('narrative presets round-trip exactly one immutable context marker between 
   assert.ok(getPresetValidationError(draft));
  }
 });
-test('thinking depth round-trips all standard choices and stays optional for existing presets',()=>{
- const legacy=fromServer(detail());
- assert.equal(Object.hasOwn(presetInput(legacy).config.modelParameters,'thinkingLevel'),false);
- for(const level of ['minimal','low','medium','high','xhigh','max']){
-  const saved=detail();saved.config.modelParameters={thinkingEnabled:true,thinkingLevel:level};
-  const draft=fromServer(saved);
-  assert.equal(getPresetValidationError(draft),null);
-  assert.equal(presetInput(draft).config.modelParameters.thinkingLevel,level);
-  draft.thinkingEnabled=false;
-  assert.deepEqual(presetInput(draft).config.modelParameters,{thinkingEnabled:false,thinkingLevel:level});
- }
- legacy.thinkingLevel='ultra';
- assert.equal(getPresetValidationError(legacy),'请选择有效的思考深度。');
-});
 test('draft nodes do not mutate a saved server object',()=>{
  const saved=detail(),draft=fromServer(saved);draft.nodes[0].prompt='Changed';
  assert.equal(saved.config.nodes[0].prompt,'');
@@ -64,7 +50,6 @@ test('saving model defaults preserves the standard preset nodes',()=>{
  const saved=detail();
  saved.config.nodes=standardPreset.config.nodes;
  const draft=fromServer(saved);
- draft.temperature=undefined;
  assert.equal(getPresetValidationError(draft),null);
  assert.deepEqual(presetInput(draft).config.nodes,saved.config.nodes);
 
@@ -75,26 +60,8 @@ test('saves a custom user prompt after the context marker',()=>{
  assert.equal(getPresetValidationError(draft),null);
  assert.deepEqual(presetInput(draft).config.nodes.at(-1),draft.nodes.at(-1));
 });
-test('summary is required only for rolling summary and zero temperature is retained',()=>{
+test('summary is required only for rolling summary',()=>{
  const draft=fromServer(detail());assert.equal(getPresetValidationError(draft),null);
- draft.temperature=0;assert.equal(presetInput(draft).config.modelParameters.temperature,0);
  draft.contextStrategy='rolling_summary';assert.equal(getPresetValidationError(draft),'压缩提示词不能为空。');
  draft.summaryPrompt='Summarize';assert.equal(getPresetValidationError(draft),null);
-});
-
-test('range edits preserve exact values, explicit zero and missing fields through save and copy', () => {
- const draft = fromServer(detail());
- Object.assign(draft, { temperature: '0.735', topP: '1', frequencyPenalty: '-2', presencePenalty: 0 });
- assert.equal(getPresetValidationError(draft), null);
- assert.deepEqual(presetInput(draft).config.modelParameters, {
-   thinkingEnabled: false, temperature: 0.735, topP: 1, frequencyPenalty: -2, presencePenalty: 0,
- });
- for (const incomplete of ['', '-', '3', '0x1', 'Infinity']) {
-   draft.frequencyPenalty = incomplete;
-   assert.match(getPresetValidationError(draft), /频率惩罚/);
-   assert.throws(() => presetInput(draft));
- }
- draft.frequencyPenalty = undefined;
- assert.equal(getPresetValidationError(draft), null);
- assert.equal(Object.hasOwn(presetInput(draft).config.modelParameters, 'frequencyPenalty'), false);
 });

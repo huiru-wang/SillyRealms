@@ -8,7 +8,6 @@ import { bindTransaction } from '../../infrastructure/database/transaction.js';
 import { EventHub } from '../../infrastructure/events/event-hub.js';
 import type { ProviderInfo } from '../../infrastructure/model/client.js';
 import { createServices } from '../../app/services.js';
-import { narrativePreset } from '../../testing/fixtures.js';
 import { memoryCredentials } from '../../testing/credentials.js';
 import { createUsecases } from '../../app/usecases.js';
 
@@ -208,12 +207,10 @@ it('enforces the probe deadline and cancels the single speech request', async ()
 it('rechecks a previously bound text connection after its provider and model change', async () => {
   const legacy = env.services.models.create({name:'Existing',providerId:'legacy',modelId:'old',credentialRef:'legacy'});
   env.services.settings.ensure({defaultPresetId:null,defaultApiModelConfigId:null});
-  const preset = env.services.presets.create({...narrativePreset(),apiModelConfigId:legacy.id});
   await env.usecases.modelConfigs.update(legacy.id,{providerId:'minimax-cn',modelId:'speech-2.8-hd',apiKey:'test-key'});
   const rejected = await env.app.request('/api/v1/app-settings',{...post({defaultApiModelConfigId:legacy.id}),method:'PATCH'});
   expect((await rejected.json()).errorCode).toBe('MODEL_CAPABILITY_UNSUPPORTED');
-  expect(() => env.services.models.require(preset.apiModelConfigId!, 'text-generation')).toThrow('MODEL_CAPABILITY_UNSUPPORTED');
-  expect(() => env.services.presets.create({...narrativePreset('Another'),apiModelConfigId:legacy.id})).toThrow('MODEL_CAPABILITY_UNSUPPORTED');
+  expect(() => env.services.models.require(legacy.id, 'text-generation')).toThrow('MODEL_CAPABILITY_UNSUPPORTED');
 });
 
 it('filters connections before pagination and checks the selected model before calling the provider', async () => {

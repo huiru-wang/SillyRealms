@@ -14,7 +14,7 @@ let settings: SettingsService;
 beforeEach(() => {
   db = openDatabase(':memory:');
   models = new ModelService(db);
-  presets = new PresetService(db, models);
+  presets = new PresetService(db);
   settings = new SettingsService(db, { presets, models });
   settings.ensure({ defaultPresetId: null, defaultApiModelConfigId: null });
 });
@@ -55,14 +55,14 @@ describe('typed preset persistence', () => {
     const document = presets.toDocument(preset('Another default'));
     catalog.presets.push({ id: 'alternative', file: 'alternative.json', document });
     catalog.defaultPresetId = 'alternative';
-    const service = new PresetService(db, models, catalog);
+    const service = new PresetService(db, catalog);
     expect(service.getDefault().name).toBe('Another default');
     expect(service.ensureBuiltins()).toBe('alternative');
     expect(service.require('alternative')).toMatchObject(service.getDefault());
     service.update('alternative', { name: 'Edited' });
     expect(service.getDefault().name).toBe('Another default');
     catalog.presets.find(item => item.id === 'alternative')!.document = {};
-    expect(() => new PresetService(db, models, catalog)).toThrow('presets/alternative.json (alternative)');
+    expect(() => new PresetService(db, catalog)).toThrow('presets/alternative.json (alternative)');
   });
 
   it('keeps an existing same-name preset while reserving the fixed default identity', () => {
@@ -77,7 +77,7 @@ describe('typed preset persistence', () => {
   it('round-trips the one versioned config and preserves omitted fields on a partial update', () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
     const created = presets.create({ ...preset(), id: 'preset-story' });
-    expect(created).toEqual({ ...preset(), apiModelConfigId: null, id: 'preset-story', revision: 1, createdAt: 1000, updatedAt: 1000 });
+    expect(created).toEqual({ ...preset(), id: 'preset-story', revision: 1, createdAt: 1000, updatedAt: 1000 });
     const stored = db.prepare('SELECT config_json FROM presets WHERE id=?').get(created.id)!;
     expect(JSON.parse(String(stored.config_json))).toEqual(created.config);
     expect(created).not.toHaveProperty('config_json');
@@ -91,17 +91,13 @@ describe('typed preset persistence', () => {
     expect(presets.update('missing', { name: 'Missing' })).toBeNull();
   });
 
-  it('lists the current binding name and keeps narrative model bindings local', () => {
-    models.create({id:'m', name:'Writing', providerId:'provider', modelId:'remote', credentialRef:'ref'});
-    const local = presets.create({...preset(), apiModelConfigId:'m'});
-    const summary = () => presets.listPage().items.find(item => item.id === local.id);
-    expect(summary()).toMatchObject({apiModelConfigId:'m', apiModelConfigName:'Writing'});
-    models.update('m', {name:'Renamed'});
-    expect(summary()?.apiModelConfigName).toBe('Renamed');
-    expect(presets.importDocument(presets.toDocument(local)).apiModelConfigId).toBeNull();
-    expect(() => presets.update(local.id, {apiModelConfigId:'missing'})).toThrow('MODEL_CONFIG_NOT_FOUND');
-    presets.update(local.id, {apiModelConfigId:null});
-    expect(summary()).toMatchObject({apiModelConfigId:null, apiModelConfigName:null});
+  it('rejects model settings on writes and strips obsolete parameters from portable imports', () => {
+    const saved = presets.create(preset());
+    expect(() => presets.create({...preset(), apiModelConfigId:'m'} as never)).toThrow();
+    const config = {...saved.config, modelParameters:{temperature:0.2}};
+    expect(() => presets.update(saved.id, {config})).toThrow();
+    const imported = presets.importDocument({...presets.toDocument(saved), config});
+    expect(presets.toDocument(imported).config).not.toHaveProperty('modelParameters');
   });
 
   it('rejects stale saves even when both updates share the same millisecond', () => {
@@ -116,54 +112,11 @@ describe('typed preset persistence', () => {
 
   it('preserves unspecified model parameters and permits empty summaries for sliding windows', () => {
     const input = preset();
-    delete input.config.modelParameters.temperature;
     input.config.contextStrategy.strategy = 'sliding_window';
     input.config.contextStrategy.summaryPrompt = '';
     const saved = presets.create(input);
-    expect(saved.config.modelParameters).not.toHaveProperty('temperature');
     expect(saved.config.contextStrategy.summaryPrompt).toBe('');
     expect(() => presets.update(saved.id, { config: { ...saved.config, contextStrategy: { ...input.config.contextStrategy, strategy: 'rolling_summary' } } })).toThrow();
-  });
-
-  it('preserves numeric overrides in storage and portable files, and can clear them', () => {
-    const input = preset();
-    const parameters = { temperature: 0.735, topP: 0, frequencyPenalty: -2, presencePenalty: 2, thinkingEnabled: false };
-    input.config.modelParameters = parameters;
-    const saved = presets.create(input);
-    expect(presets.require(saved.id).config.modelParameters).toEqual(parameters);
-    const document = presets.toDocument(saved);
-    expect(document.config.modelParameters).toEqual(parameters);
-    expect(presets.importDocument(document).config.modelParameters).toEqual(parameters);
-    for (const patch of [{ topP: 1.1 }, { presencePenalty: -3 }, { frequencyPenalty: null }, { topP: '1' }]) {
-      expect(() => presets.importDocument({ ...document, config: { ...document.config, modelParameters: { ...document.config.modelParameters, ...patch } } })).toThrow();
-    }
-    presets.update(saved.id, { config: { ...saved.config, modelParameters: { thinkingEnabled: false } } });
-    expect(presets.toDocument(presets.require(saved.id)).config.modelParameters).toEqual({ thinkingEnabled: false });
-  });
-
-  it.each(['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const)('persists and imports/exports the %s thinking depth', level => {
-    const input = preset();
-    input.config.modelParameters = { thinkingEnabled: true, thinkingLevel: level };
-    const saved = presets.create(input);
-    expect(presets.require(saved.id).config.modelParameters).toEqual(input.config.modelParameters);
-    const stored = db.prepare('SELECT config_json FROM presets WHERE id=?').get(saved.id)!;
-    expect(JSON.parse(String(stored.config_json)).modelParameters).toEqual({ thinkingEnabled: true, thinkingLevel: level });
-    const document = presets.toDocument(saved);
-    expect(document.config.modelParameters).toEqual({ thinkingEnabled: true, thinkingLevel: level });
-    expect(presets.importDocument(document).config.modelParameters).toEqual(input.config.modelParameters);
-  });
-
-  it('keeps old presets unspecified and rejects unknown thinking depths', () => {
-    const saved = presets.create(preset());
-    expect(saved.config.modelParameters).not.toHaveProperty('thinkingLevel');
-    const document = presets.toDocument(saved);
-    expect(document.config.modelParameters).not.toHaveProperty('thinkingLevel');
-    expect(presets.importDocument(document).config.modelParameters).not.toHaveProperty('thinkingLevel');
-    for (const value of ['off', 'ultra', '', 3, null]) {
-      expect(() => presets.importDocument({
-        ...document, config: { ...document.config, modelParameters: { ...document.config.modelParameters, thinkingLevel: value } },
-      })).toThrow();
-    }
   });
 
   it('enforces same-type names, rejects unimplemented types and legacy config shells', () => {
@@ -223,7 +176,6 @@ describe('typed preset persistence', () => {
     for (const configure of [
       (input: ReturnType<typeof preset>) => { input.config.contextStrategy.maxContextTokens = 1; },
       (input: CreatePresetInput) => { input.config.contextStrategy.maxOutputTokens = Number.MAX_SAFE_INTEGER + 1; },
-      (input: CreatePresetInput) => { input.config.modelParameters.temperature = 3; },
       (input: CreatePresetInput) => { input.config.contextStrategy.summaryPrompt = ' '; },
     ]) {
       const input = preset();

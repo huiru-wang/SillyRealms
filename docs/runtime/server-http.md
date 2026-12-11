@@ -93,11 +93,11 @@ Service 公共输入输出采用显式驼峰领域类型，存储行到领域对
 
 预设列表支持 type、limit、cursor；模型配置列表支持 limit、cursor，也保留显式 offset 分页。cursor 与 offset 不能同时使用；游标绑定对应资源及筛选条件，不能挪到其他查询。Service 只接收类型化分页参数，HTTP 负责游标编码。
 
-预设详情返回 `{id,revision,type,name,description,apiModelConfigId,config,createdAt,updatedAt}`；列表返回含 apiModelConfigName 的摘要，不读取每个预设的配置正文。类型仅支持 `narrative`，创建后固定。列表和默认模板的 type 查询参数默认 narrative。叙事预设的本机模型绑定均可空。config 为 `{schemaVersion:6,nodes,contextStrategy,modelParameters}`。CRUD 不再接受 config_json/context_strategy/model_parameters 顶层字段。
+预设详情返回 `{id,revision,type,name,description,config,createdAt,updatedAt}`。列表返回省略 config 的摘要。类型为 narrative，config 包含 schemaVersion、nodes、contextStrategy。模型选择由会话保存。
 
-modelParameters 包含可选有限数值 temperature（0–2）、topP（0–1）、frequencyPenalty 与 presencePenalty（各 −2–2），以及 thinkingEnabled 开关及可选 thinkingLevel（minimal、low、medium、high、xhigh、max）。预设保存原始选择。开启思考且未指定深度时沿用默认行为。显式指定的深度在请求时按所用模型的支持档位解析：支持时原样使用，否则优先向上选取第一个可用档位，没有更高档时向下选择。关闭思考或模型不支持思考时，SR 省略传给 Pi 的 reasoning 选项。便携文件及 SQLite JSON 使用相同的 modelParameters 字段。
+旧版 v6 便携文件导入时丢弃 modelParameters。创建和更新预设使用严格校验，提交模型绑定或参数会返回校验错误。
 
-采样区间包含端点。省略键表示使用模型默认，显式 0 是有效值。保存完整 config 时移除对应键即可恢复默认。
+`GET /api/v1/api-model-configs/options/text` 按名称和 ID 分页返回文本模型的 `{id,name}`。兼容缺少能力标签的旧连接，包含文本生成及图文转文本连接。
 
 创建接收 `{name,description,type,config}`（可提供 id）。PATCH 接收修改字段及必填 expectedRevision，成功后 revision 加一；版本过期返回 PRESET_REVISION_CONFLICT/409，保持服务端内容不变。温度可省略，表示未指定；summaryPrompt 只有 rolling_summary 策略要求非空。
 
@@ -300,13 +300,13 @@ SHA-256 示例需替换为所选目录记录真实值。服务端校验当前目
 | API 字段 | JSON 存储键 | 含义 |
 |---|---|---|
 | narrativePresetId | narrative_preset_id | 必填，叙事预设 |
-| apiModelConfigId | api_model_config_id | 可空，创建时省略默认为 null，表示每轮跟随当前叙事预设的模型 |
+| apiModelConfigId | api_model_config_id | 可空，创建时省略默认为 null，表示尚待选择模型 |
 | replyAssistGoal | reply_assist_goal | 帮答目标，最多 2000 字符，默认空字符串 |
 | fontSize | font_size | 故事正文字号，13–21 的整数，默认 16 |
 
 PATCH /sessions/:id 接受 title 和部分 runtimeConfig，例如 {"runtimeConfig":{"fontSize":18,"replyAssistGoal":"找到客人"}}。其他字段在同一事务内保留。
 
-会话模型和叙事预设绑定同时为空时，创建、提交叙事和重新生成均返回 `NARRATIVE_MODEL_NOT_CONFIGURED`（400）。在创建会话、追加用户消息或替换旧回复前完成检查。
+创建会话允许模型为空。发送和重新生成在写入前检查会话模型，缺失返回 NARRATIVE_MODEL_NOT_CONFIGURED（400）。
 
 开场、用户和助手消息经轮次查询读取。摘要 entry 在服务内部维护覆盖边界与原文指纹。savedMessageIds 只列普通消息，tipEntryId 可以指向摘要。
 
@@ -535,4 +535,4 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 
 `POST /api/v1/plugins/:publisher/:name/run-data/query` 接受 `{sessionId, runId}`。服务端验证会话访问权、插件启用状态、插件清单的舞台组件导出以及 Run 归属。所有世界均可引用已启用插件的公开组件。成功信封的 data 为 `{runId, dataVersion, data}` 或 null。无权访问的会话和跨会话 Run 返回 404；插件已停用或未导出舞台组件时返回 409 `PLUGIN_RUN_DATA_UNAVAILABLE`。
 
-`GET /api/v1/plugins` 列出当前登记的插件。每个成功加载的条目保留默认 name、description，有 locales 声明时同时返回按语言索引的 translations。首次目录读取按需加载并缓存翻译，客户端切换语言时逐字段回退。插件级路径前缀为 `/api/v1/plugins/:publisher/:name`。PATCH /enabled 和 PATCH /audit 接受 `{"enabled":true|false}`，DELETE /audit 清除该插件的执行日志，POST /retry 显式重试安装未完成或加载失败的已登记插件。GET /setting 读取设置组件源码。GET /kv?key= 读取单键，GET /kv?pattern= 按 GLOB 匹配并列出键值，PUT /kv 写入单键，DELETE /kv?key= 删除单键。设置宿主绑定当前插件；舞台宿主附加 sessionId，服务端验证会话访问权及插件启用状态和舞台组件。实时业务事件通过既有会话 SSE 投递。见[服务端插件契约](server-plugins.md)。
+`GET /api/v1/plugins` 列出当前登记的插件。每个成功加载的条目保留默认 name、description，有 locales 声明时同时返回按语言索引的 translations。首次目录读取按需加载并缓存翻译，客户端切换语言时逐字段回退。插件级路径前缀为 `/api/v1/plugins/:publisher/:name`。PATCH /enabled 接受 `{"enabled":true|false}`，POST /retry 显式重试安装未完成或加载失败的已登记插件。GET /setting 读取设置组件源码。GET /kv?key= 读取单键，GET /kv?pattern= 按 GLOB 匹配并列出键值，PUT /kv 写入单键，DELETE /kv?key= 删除单键。设置宿主绑定当前插件；舞台宿主附加 sessionId，服务端验证会话访问权及插件启用状态和舞台组件。实时业务事件通过既有会话 SSE 投递。见[服务端插件契约](server-plugins.md)。

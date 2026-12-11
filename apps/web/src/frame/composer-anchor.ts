@@ -1,6 +1,5 @@
-// The trusted host paints the microphone over this reserved spot. A frame message can only
-// position the control; opening a microphone always requires a trusted gesture in the host document.
-export function trackVoiceAnchor(element: HTMLElement, port: MessagePort, menu:boolean) {
+// The isolated composer reserves geometry. The host owns the interactive controls.
+export function trackComposerAnchor(element: HTMLElement, port: MessagePort, kind:'voice'|'model', menu=false) {
   let last = '';
   const measure = () => {
     const {x,y,width,height} = element.getBoundingClientRect();
@@ -8,11 +7,11 @@ export function trackVoiceAnchor(element: HTMLElement, port: MessagePort, menu:b
     const rect = hit && element.contains(hit) ? {x,y,width,height} : null;
     const key = JSON.stringify(rect);
     if (key !== last) {
-      port.postMessage({type:'voice-anchor',rect,menu});
+      port.postMessage({type:kind+'-anchor',rect,menu});
       last = key;
     }
   };
-  const locate = ({data}: MessageEvent) => { if (data?.type === 'voice-locate') { last = ''; measure(); } };
+  const locate = ({data}: MessageEvent) => { if (data?.type === kind+'-locate') { last = ''; measure(); } };
   port.addEventListener('message',locate);
   measure();
   const observer = new ResizeObserver(measure);
@@ -25,6 +24,6 @@ export function trackVoiceAnchor(element: HTMLElement, port: MessagePort, menu:b
     port.removeEventListener('message',locate);
     clearInterval(interval);
     observer.disconnect();
-    port.postMessage({type:'voice-anchor',rect:null});
+    port.postMessage({type:kind+'-anchor',rect:null});
   };
 }

@@ -22,7 +22,6 @@ export function narrativePreset(name = 'Story'): Extract<CreatePresetInput, { ty
         strategy: 'rolling_summary', maxContextTokens: 30000,
         maxOutputTokens: 4096, summaryPrompt: 'Summarize earlier history',
       },
-      modelParameters: { thinkingEnabled: false, temperature: 1 },
     },
   };
 }

@@ -238,7 +238,6 @@ describe('public context preparation', () => {
     expect(readWorld).toHaveBeenCalledWith('world');
     expect(dependencies.modelClient.resolve).not.toHaveBeenCalled();
     world.characters = [{ id: 'traveler', name: 'Traveler', user_selectable: true, prompt: 'Changed persona' }];
-    preset.config.modelParameters.temperature = 0.2;
     configuredModel.providerId = 'changed-provider';
     configuredModel.credentialRef = 'changed-reference';
     db.prepare('UPDATE entries SET payload=? WHERE id=?').run(JSON.stringify({ message: { role: 'assistant', content: 'Changed history', timestamp: 1 } }), 'old');
@@ -250,7 +249,7 @@ describe('public context preparation', () => {
     expect(contents).toContain('Original history');
     expect(contents).toContain('Original persona');
     expect(contents).not.toMatch(/Changed history|Changed persona/);
-    expect(prepared.request).toMatchObject({ credentialRef: 'original-reference', modelParameters: { temperature: 1 } });
+    expect(prepared.request).toMatchObject({ credentialRef: 'original-reference' });
     expect(dependencies.modelClient.resolve).toHaveBeenCalledWith('provider', 'model');
     expect(prepared.parentEntryId).toBe('current');
     expect(prepared.summary).toBeUndefined();

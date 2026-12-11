@@ -52,20 +52,9 @@ SERVER_NARRATIVE_AGENT_SESSION_ID='<会话 ID>' pnpm dev
 
 本期工具集为空，循环在第一个回合结束。收到意外工具请求时，以 `tool_execution_unsupported` 结算。停止时保留已收到的公开正文。SR 的叙事流程持有写许可、发布会话事件，并将消息、请求计量和终态写入原有 Run。重生成从 SR 恢复上下文，为本次尝试创建新的循环。
 
-### 采样参数发送规则
+### 叙事请求参数
 
-PiClient 按目录中的精确服务商、接口、端点、模型与思考模式决定用户覆盖。每一项单独校验，超出该路由范围、模式固定或能力未知时忽略该项，并通过开发日志的 sampling_omitted 记录原因。没有设置的键保留 SDK 和模型默认行为；不探测、不重试、不改写预设。实际 SDK payload 继续由只读诊断记录。
-
-| 当前已验证的路由 | 可发送的用户覆盖 |
-|---|---|
-| OpenRouter 的 openai/gpt-4o-mini，Chat Completions | 四项均支持，包含显式 0。[路由端点能力](https://openrouter.ai/api/v1/models/openai/gpt-4o-mini/endpoints) |
-| DeepSeek 官方 V4 Pro | 非思考模式可调温度及 (0,1] 的 Top P。思考时四项覆盖均省略。[参数说明](https://api-docs.deepseek.com/api/create-chat-completion/) |
-| DeepSeek 官方 Flash | 非思考模式可调温度；思考模式可调 [0.95,1] 的 Top P。[模式说明](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/) |
-| OpenAI 官方 Responses，API Key | 目录内 GPT-4o、4o mini、4.1、4.1 mini、4.1 nano 支持温度和 Top P；GPT-5.2／5.4 仅在有效 effort 为 none 时使用这两项。[模型参数兼容性](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-5.4) |
-| Google 原生 Gemini 2.5 Flash、Flash-Lite、Pro | 当前 Pi 原生调用通道传递具名温度。 |
-| Anthropic 原生 Haiku／Sonnet／Opus 4.5、Sonnet／Opus 4.6 | 固定 SDK 使用的旧版协议在关闭思考时可传 [0,1] 的温度。已登记的快照 ID 见适配器。 |
-
-pi-ai 1.5.0 的 OpenAI 兼容适配器在模型及思考档位默认值之后合并请求的 samplingParams。原生适配器按已实现的具名选项传递。升级 SDK、改变 API 版本或路由端点时，需复核映射和最终请求体。
+主请求和滚动摘要均使用模型默认采样参数。输出预算来自预设的上下文策略，并按模型能力校验。
 
 ## 提交与结束
 
@@ -85,7 +74,7 @@ run.completed 要求模型正常 done、finishReason=stop、无工具请求、�
 
 ## 消息与计量
 
-SQLite v35 使用 runs 和 entries。每次发送先预留 assistantEntryId。Run 保存执行状态、终止原因、分页键、时间和请求指标。Run 保存完整轮次状态。entry 维护轮次归属、父链和正文。用户与开场消息完整性为 complete，助手可为 complete 或 partial，摘要的 status 为 null。
+SQLite v36 使用 runs 和 entries。每次发送先预留 assistantEntryId。Run 保存执行状态、终止原因、分页键、时间和请求指标。Run 保存完整轮次状态。entry 维护轮次归属、父链和正文。用户与开场消息完整性为 complete，助手可为 complete 或 partial，摘要的 status 为 null。
 
 开场 Run 直接完成。正常发送先写用户，准备阶段按需写摘要；结算追加新增资料和助手回复。助手可以只有公开思考或工具片段。中断且没有公开内容时，预留的助手 ID 仍属于本次执行，详情只显示用户。
 
@@ -93,7 +82,7 @@ SQLite v35 使用 runs 和 entries。每次发送先预留 assistantEntryId。Ru
 
 ## 上下文构建
 
-世界、玩家身份和预设来自会话的 worldId、userCharacterId 和 runtimeConfig.narrativePresetId。每次提交或重新生成优先取会话的 apiModelConfigId，空值取当前叙事预设绑定。本轮摘要、主请求与计量使用当轮捕获的模型配置；输出语言另取应用设置 locale。快照在凭据或模型异步等待前完成，本轮不受后续配置、语言或消息内容编辑影响。
+世界、玩家身份和预设来自会话的 worldId、userCharacterId 和 runtimeConfig.narrativePresetId。每次提交或重新生成读取会话的 apiModelConfigId，并在缺少选择时提示选模。本轮摘要、主请求与计量使用当轮捕获的模型配置；输出语言另取应用设置 locale。快照在凭据或模型异步等待前完成，本轮不受后续配置、语言或消息内容编辑影响。
 
 只接受合法的 user/assistant 历史消息，payload.message 的角色须与 entry.role 一致，content 为文本、timestamp 为有效非负数。兼容原来的纯正文 payload；reasoning/tool_calls 不进入正文投影、材料关键词扫描或模型提示词。历史恢复读取前驱链上最近已发布的 checkpoint 和其中明确引用的摘要，按原始顺序补齐之后的实际消息。没有 Run 或 Run 快照为空时，run 视图为空；叙事提交不重复初始化 opening，新会话已由创建用例保存首条消息及状态。
 

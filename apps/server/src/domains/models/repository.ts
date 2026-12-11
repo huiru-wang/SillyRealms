@@ -31,11 +31,14 @@ export class ModelRepository {
     return row ? decode(row) : null;
   }
 
-  namesById(ids: readonly string[]): Map<string, string> {
-    if (!ids.length) return new Map();
-    const rows = this.db.prepare('SELECT id,name FROM api_model_configs WHERE id IN (SELECT value FROM json_each(?))')
-      .all(JSON.stringify(ids));
-    return new Map(rows.map(row => [String(row.id), String(row.name)]));
+  textOptions(limit: number, offset: number) {
+    const rows = this.db.prepare(`
+      SELECT id,name FROM api_model_configs
+      WHERE json_array_length(task_tags_json)=0 OR EXISTS (
+        SELECT 1 FROM json_each(task_tags_json) WHERE value IN ('text-generation','image-text-to-text')
+      ) ORDER BY name,id LIMIT ? OFFSET ?
+    `).all(limit, offset);
+    return rows.map(row => ({id:String(row.id), name:String(row.name)}));
   }
 
   list({ limit, offset, task }: { limit: number; offset: number; task?: ModelTaskTag }): StoredModelConfig[] {

@@ -11,7 +11,7 @@ export type ModelConfig = {
 };
 
 export function supportsTextBinding(model: ModelConfig) {
-  return !model.taskTags?.includes('text-to-speech') || model.taskTags.includes('text-generation') || model.taskTags.includes('image-text-to-text');
+  return !model.taskTags?.length || model.taskTags.includes('text-generation') || model.taskTags.includes('image-text-to-text');
 }
 export type ParameterSchema = SpeechParameter;
 export type SpeechSpec = SpeechSpecification;

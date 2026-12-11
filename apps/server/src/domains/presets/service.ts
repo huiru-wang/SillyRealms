@@ -1,4 +1,3 @@
-import type { ModelReader } from '../models/index.js';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
@@ -17,7 +16,7 @@ export type PresetReader = Pick<PresetService, 'get' | 'require' | 'list' | 'lis
 const presetType = z.literal('narrative');
 const patchSchema = z.object({
   type: presetType.optional(), name: z.string().optional(), description: z.string().nullable().optional(),
-  config: z.unknown().optional(), apiModelConfigId: z.string().nullable().optional(),
+  config: z.unknown().optional(),
 }).strict().refine(value => Object.values(value).some(item => item !== undefined), '预设更新不能为空');
 const listSchema = z.object({
   type: presetType.default('narrative'),
@@ -31,7 +30,6 @@ function toPreset(record: StoredPreset): Preset {
     revision: record.revision,
     ...presetValueSchema.parse({
       type: record.type,
-      apiModelConfigId: record.api_model_config_id,
       name: record.name,
       description: record.description,
       config: record.config_json,
@@ -47,7 +45,7 @@ export class PresetService {
   readonly #templates: ReturnType<typeof builtinPresets>;
   readonly #defaultId: string;
 
-  constructor(db: DatabaseSync, private readonly models: ModelReader, catalog = loadInitialData()) {
+  constructor(db: DatabaseSync, catalog = loadInitialData()) {
     this.#templates = builtinPresets(catalog);
     this.#defaultId = catalog.defaultPresetId;
     this.#repository = new PresetRepository(db);
@@ -58,8 +56,7 @@ export class PresetService {
     const template = id && this.#templates.get(id);
     if (!template) throw new AppError('PRESET_NOT_FOUND');
     if (template.value.type !== type) throw new AppError('PRESET_TYPE_MISMATCH');
-    const value = structuredClone(template.value);
-    return { ...value, apiModelConfigId: null };
+    return structuredClone(template.value);
   }
 
   /** The initializer moves foreign keys and deletes obsolete rows in the same transaction. */
@@ -99,6 +96,13 @@ export class PresetService {
   }
 
   importDocument(input: unknown): Preset {
+    // Earlier v6 exports included sampling overrides alongside the context strategy.
+    const legacy = z.object({ config: z.object({ modelParameters: z.unknown() }).passthrough() }).passthrough().safeParse(input);
+    if (legacy.success && Object.hasOwn(legacy.data.config, 'modelParameters')) {
+      const config = { ...legacy.data.config };
+      Reflect.deleteProperty(config, 'modelParameters');
+      input = { ...legacy.data, config };
+    }
     return this.installDocument(presetDocumentSchema.parse(input));
   }
 
@@ -142,9 +146,7 @@ export class PresetService {
     const page = listSchema.parse(options);
     const records = this.#repository.listSummaries({ ...page, limit: page.limit + 1 });
     const visible = records.slice(0, page.limit);
-    const modelNames = this.models.namesById(visible.flatMap(record => record.api_model_config_id ? [record.api_model_config_id] : []));
     const items: PresetSummary[] = visible.map(record => ({
-      apiModelConfigId: record.api_model_config_id, apiModelConfigName: record.api_model_config_id ? modelNames.get(record.api_model_config_id) ?? null : null,
       id: record.id, type: presetType.parse(record.type), name: record.name, description: record.description,
       revision: record.revision, createdAt: record.created_at, updatedAt: record.updated_at,
     }));
@@ -155,7 +157,6 @@ export class PresetService {
     const { id: provided, ...fields } = input;
     const id = provided === undefined ? randomUUID() : z.string().trim().min(1).parse(provided);
     const value = presetValueSchema.parse(fields);
-    if (value.apiModelConfigId) this.models.require(value.apiModelConfigId, 'text-generation');
     this.#repository.create(id, value);
     return this.require(id);
   }
@@ -167,12 +168,10 @@ export class PresetService {
     if (patch.type && patch.type !== current.type) throw new AppError('PRESET_TYPE_MISMATCH');
     const value = presetValueSchema.parse({
       type: current.type,
-      apiModelConfigId: patch.apiModelConfigId === undefined ? current.apiModelConfigId : patch.apiModelConfigId,
       name: patch.name ?? current.name,
       description: patch.description === undefined ? current.description : patch.description,
       config: patch.config === undefined ? current.config : patch.config,
     });
-    if (value.apiModelConfigId) this.models.require(value.apiModelConfigId, 'text-generation');
     if (expectedRevision !== undefined && (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)) throw new AppError('INVALID_REQUEST');
     if (!this.#repository.update(id, value, expectedRevision ?? current.revision)) throw new AppError('PRESET_REVISION_CONFLICT');
     return this.require(id);

@@ -135,3 +135,16 @@ describe('model configuration HTTP operations', () => {
     await expectFailure(await app.request(base + '?cursor=invalid'), 400, 'INVALID_REQUEST');
   });
 });
+
+it('paginates only text-capable choices and exposes just their public names and IDs', async () => {
+  for (const [id,tags] of [
+    ['a', ['text-to-image']], ['b', ['text-generation']], ['c', ['text-to-speech']],
+    ['d', ['image-text-to-text']], ['e', []],
+  ] as const) {
+    services.models.create({...model, id, name:id, taskTags:[...tags]});
+  }
+  const first = (await (await app.request(base+'/options/text?limit=2')).json()).data;
+  expect(first.items).toEqual([{id:'b',name:'b'},{id:'d',name:'d'}]);
+  const last = (await (await app.request(base+'/options/text?limit=2&cursor='+first.nextCursor)).json()).data;
+  expect(last.items).toEqual([{id:'e',name:'e'}]);
+});

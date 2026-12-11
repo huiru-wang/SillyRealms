@@ -5,6 +5,8 @@ import type {WorldInfo} from '../../../../packages/sr-sdk/src/stage/context';
 import type {StageWorld} from '../features/worlds/stage-world';
 import {useNotify} from '../components/ui/Notifications';
 import {notifySessionCommandError} from '../features/sessions/session-error-notices';
+import {ComposerModelSelect} from './ComposerModelSelect';
+import type {Session} from '../features/sessions/types';
 import {VoiceControl} from './VoiceControl';
 import styles from '../features/sessions/Sessions.module.css';
 
@@ -25,7 +27,9 @@ type Props = {
   config: unknown;
   render: StageRender;
   channel: SessionChannel;
-  sessionId: string;
+  session: Session;
+  modelDisabled:boolean;
+  onSessionSaved:(session:Session)=>void;
   fontSize: number;
   onReadyChange: (ready: boolean) => void;
   onFailure: (error: string) => void;
@@ -78,8 +82,9 @@ export function StageHost(props: Props) {
     },{once:true});
   }
   return <><ComponentFrame title="舞台" size="stage" className={styles.preview} prepare={prepare} deployment={deployment}
-    sessionId={props.sessionId} worldId={props.render.world.id} fontSize={props.fontSize}
+    sessionId={props.session.id} worldId={props.render.world.id} fontSize={props.fontSize}
     calibrate={props.channel.calibrate} onConnect={connect} onReadyChange={props.onReadyChange} onFailure={props.onFailure}
     onCommandError={(method,code) => notifySessionCommandError(method,code,notify)}/>
+    <ComposerModelSelect port={voicePort} ready={props.ready} session={props.session} disabled={props.modelDisabled} onSaved={props.onSessionSaved}/>
     {voicePort && <VoiceControl port={voicePort} ready={props.ready}/>}</>;
 }

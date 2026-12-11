@@ -2,11 +2,10 @@ import { promptNode } from '../../testing/fixtures.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from '../../infrastructure/database/connection.js';
-import { ModelService } from '../models/index.js';
 import { PresetService } from './service.js';
 
 let db: DatabaseSync, presets: PresetService;
-beforeEach(() => { db = openDatabase(':memory:'); presets = new PresetService(db, new ModelService(db)); });
+beforeEach(() => { db = openDatabase(':memory:'); presets = new PresetService(db); });
 afterEach(() => db.close());
 
 describe('portable preset documents', () => {

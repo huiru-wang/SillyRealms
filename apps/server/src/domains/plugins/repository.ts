@@ -6,7 +6,7 @@ export class PluginRepository {
   constructor(private db: DatabaseSync) {}
   installation(id: string) {
     const row = this.db.prepare(
-      "SELECT enabled, version, json_extract(settings_json,'$.installRevision') AS revision, json_extract(settings_json,'$.installedHookPending') AS pending, json_extract(settings_json,'$.initialOfficial') AS official FROM plugins WHERE id=?",
+      "SELECT enabled, version, json_extract(settings_json,'$.installRevision') AS revision, json_extract(settings_json,'$.installPending') AS pending, json_extract(settings_json,'$.initialOfficial') AS official FROM plugins WHERE id=?",
     ).get(id);
     return row && {version: String(row.version), revision: String(row.revision ?? ''), enabled: row.enabled === 1, pending: row.pending === 1, official: row.official === 1};
   }
@@ -18,7 +18,7 @@ export class PluginRepository {
     return transaction(this.db, () => {
       this.db.prepare(
         'INSERT INTO plugins(id,version,enabled,settings_json) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,enabled=max(plugins.enabled,?) WHERE plugins.version<>excluded.version OR plugins.enabled<?',
-      ).run(id, version, Number(official || source === 'import'), '{"installedHookPending":true}', Number(official), Number(official));
+      ).run(id, version, Number(official || source === 'import'), '{"installPending":true}', Number(official), Number(official));
       return this.installation(id)!;
     });
   }
@@ -26,7 +26,7 @@ export class PluginRepository {
     transaction(this.db, () => {
       if (registered) this.db.prepare(`
         UPDATE plugins SET version=?,enabled=max(enabled,?),
-          settings_json=json_set(json_remove(settings_json,'$.installedHookPending'),'$.installRevision',?,'$.initialOfficial',?)
+          settings_json=json_set(json_remove(settings_json,'$.installPending'),'$.installRevision',?,'$.initialOfficial',?)
         WHERE id=?
       `).run(version, Number(official), revision, Number(official), id);
       else this.db.prepare("INSERT INTO plugins(id,version,enabled,settings_json) VALUES(?,?,1,json_object('installRevision',?,'initialOfficial',?))")
@@ -34,35 +34,13 @@ export class PluginRepository {
     });
   }
   completeInstallation(id: string) {
-    this.db.prepare("UPDATE plugins SET settings_json=json_remove(settings_json,'$.installedHookPending') WHERE id=?").run(id);
+    this.db.prepare("UPDATE plugins SET settings_json=json_remove(settings_json,'$.installPending') WHERE id=?").run(id);
   }
   enable(id: string, enabled: boolean) {
     this.db.prepare('UPDATE plugins SET enabled=? WHERE id=?').run(Number(enabled), id);
   }
   reset(sessionId: string, runId: string) {
     this.db.prepare('DELETE FROM plugin_run_data WHERE session_id=? AND run_id=?').run(sessionId, runId);
-  }
-  clearOldLogs(runId: string, execution: string) {
-    this.db.prepare('DELETE FROM plugin_hook_audit WHERE run_id=? AND execution_id<>?').run(runId, execution);
-  }
-  auditEnabled(id: string) {
-    return (
-      this.db
-        .prepare("SELECT json_extract(settings_json,'$.hookAuditEnabled') AS enabled FROM plugins WHERE id=?")
-        .get(id)?.enabled === 1
-    );
-  }
-  configureAudit(id: string, enabled: boolean) {
-    this.db
-      .prepare(
-        enabled
-          ? "UPDATE plugins SET settings_json=json_set(settings_json,'$.hookAuditEnabled',json('true')) WHERE id=?"
-          : "UPDATE plugins SET settings_json=json_remove(settings_json,'$.hookAuditEnabled') WHERE id=?",
-      )
-      .run(id);
-  }
-  clearLogs(id: string) {
-    this.db.prepare('DELETE FROM plugin_hook_audit WHERE plugin_id=?').run(id);
   }
   deleteValue(id: string, key: string) {
     this.db.prepare('DELETE FROM plugin_kv WHERE plugin_id=? AND key=?').run(id, key);

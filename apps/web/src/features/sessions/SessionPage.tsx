@@ -202,7 +202,12 @@ function SessionScreen({ id }: { id: string }) {
         {!error && !rootError && channel && config && content && session && (
           <StageHost
             key={content.key + ':' + attempt}
-            sessionId={id}
+            session={session}
+            modelDisabled={label !== 'connected'}
+            onSessionSaved={item => {
+              setSession(current => current && current.updatedAt > item.updatedAt ? current : item);
+              countUsage(n => n+1);
+            }}
             channel={channel}
             config={config}
             render={content.render}

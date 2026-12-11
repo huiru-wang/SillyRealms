@@ -42,7 +42,7 @@ export async function prepareContext(dependencies: ContextDependencies, input: P
       dependencies.modelClient.assertMessageOrder(model, request.messages);
       return dependencies.summarize({
         ...request, model, credentialRef: snapshot.modelConfig.credentialRef, signal: input.signal,
-        modelParameters: snapshot.preset.config.modelParameters,
+
         onStarted: () => notify({ type: 'summary_started' }),
       });
     }, input.signal);

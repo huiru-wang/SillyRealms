@@ -5,7 +5,6 @@ import { useTranslation } from 'react-i18next';
 import { useNotify } from '../../components/ui/Notifications';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Modal } from '../../components/ui/Modal';
-import { ConfirmDeleteDialog } from '../../components/ui/ConfirmDeleteDialog';
 import { Button, IconButton, UploadButton } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Field';
 import { Switch } from '../../components/ui/Switch';
@@ -70,7 +69,6 @@ export function PluginsPage() {
   const notify = useNotify();
   const workspace = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
-  const [clearing, setClearing] = useState<string>();
   const [busy, setBusy] = useState(false);
   useLayoutEffect(() => {
     const element = workspace.current!;
@@ -161,16 +159,6 @@ export function PluginsPage() {
               {selected.version && <><dt>{t('pluginVersion')}</dt><dd>{selected.version}</dd></>}
               {selected.description && <><dt>{t('pluginIntro')}</dt><dd>{selected.description}</dd></>}
               {!selected.error && <>
-                <dt>{t('pluginHooks')}</dt>
-                <dd className={styles.hooks}>
-                  {selected.hooks?.length ? selected.hooks.map(hook => <Badge key={hook}>{hook}</Badge>) : t('pluginNoHooks')}
-                </dd>
-                <dt><label htmlFor="plugin-audit">{t('pluginAudit')}</label></dt>
-                <dd className={styles.audit}>
-                  <Switch id="plugin-audit" describedBy="plugin-audit-hint" label={t('pluginAudit')} disabled={busy}
-                    checked={!!selected.hookAuditEnabled} onChange={v => void change('audit', 'PATCH', v)}/>
-                  <span id="plugin-audit-hint">{t('pluginAuditHint')}</span>
-                </dd>
                 {!selected.official && <>
                   <dt><label htmlFor="plugin-enabled">{t('pluginEnable')}</label></dt>
                   <dd><Switch id="plugin-enabled" checked={selected.enabled} disabled={busy} label={t('pluginEnable')}
@@ -178,8 +166,7 @@ export function PluginsPage() {
                 </>}
               </>}
             </dl>
-            {selected.error ? <ErrorNotice message={selected.error} onRetry={busy ? undefined : () => void change('retry', 'POST')}/> :
-              <Button className={styles.clearLogs} size="compact" intent="danger" onClick={() => setClearing(selected.id)}>{t('pluginClear')}</Button>}
+            {selected.error && <ErrorNotice message={selected.error} onRetry={busy ? undefined : () => void change('retry', 'POST')}/>}
           </PluginDetailSections>
         </section> : publisher && <div className={styles.empty}><p>{t('pluginMissing')}</p></div>}
       </>}
@@ -204,8 +191,5 @@ export function PluginsPage() {
       </>}
       {overwrite.details.pending && <p>{t('pluginInstallPending')}</p>}
     </Modal>}
-    {clearing && <ConfirmDeleteDialog title={t('pluginClear')} message={t('pluginConfirm', { id: clearing })}
-      onConfirm={async () => { await api('v1/plugins/' + clearing + '/audit', { method: 'DELETE' }); }}
-      onClose={() => setClearing(undefined)}/>}
   </section>;
 }

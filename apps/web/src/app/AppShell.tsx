@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
 import {NavLink,Outlet,useLocation,useMatch} from 'react-router-dom';
 import {useTranslation} from 'react-i18next';
-import {BookOpen,Box,Puzzle,Layers3,PanelLeftClose,PanelLeftOpen,Settings} from 'lucide-react';
+import {BookOpen,Box,Puzzle,Layers3,PanelLeft,Settings} from 'lucide-react';
 import {restoreDialogFocus} from '../components/ui/focus';
 import {tabStops} from '../components/ui/focus-navigation';
 import {IconButton} from '../components/ui/Button';
@@ -71,7 +71,7 @@ export function AppShell(){
     const end=e.shiftKey?stops[0]:stops.at(-1);
     if(document.activeElement===end){e.preventDefault();(e.shiftKey?stops.at(-1):stops[0])?.focus();}
    }}>
-   <header><strong>SillyRealms</strong><IconButton ref={closer} aria-label={t('collapseSidebar')} onClick={toggle}><PanelLeftClose size={17}/></IconButton></header>
+   <header><strong>SillyRealms</strong><IconButton ref={closer} aria-controls="sr-sidebar" aria-expanded={true} aria-label={t('collapseSidebar')} onClick={toggle}><PanelLeft aria-hidden="true" strokeWidth={1.6} size={19}/></IconButton></header>
    <nav>{navItems.map(({path,label,Icon})=><NavLink key={path} to={path} onClick={()=>setDrawer(false)}><Icon size={17}/>{t(label)}</NavLink>)}</nav>
    <SidebarSessions/>
    <NavLink className={styles.settings} to="/settings" onClick={()=>setDrawer(false)}><Settings size={17}/>{t('settings')}</NavLink>
@@ -84,7 +84,7 @@ export function AppShell(){
   <div className={styles.canvas} inert={narrow&&drawer}>
    {separateWindowBar&&<div className={styles.windowBar}>
     {!shown&&<IconButton ref={desktopOpener} aria-label={t('openNavigation')} aria-controls="sr-sidebar" aria-expanded={false}
-     onClick={toggle}><PanelLeftOpen size={18}/></IconButton>}
+     onClick={toggle}><PanelLeft aria-hidden="true" strokeWidth={1.6} size={19}/></IconButton>}
    </div>}
    <main ref={main} id="main-content" className={styles.main} tabIndex={-1}><Outlet context={separateWindowBar?null:{shown,toggle} satisfies SidebarControls}/></main>
   </div>

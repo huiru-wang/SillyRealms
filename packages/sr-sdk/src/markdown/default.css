@@ -24,16 +24,17 @@
   color: inherit;
   font-size: var(--sr-story-font-size, 16px);
   font-weight: 400;
-  line-height: 1.85;
+  font-family: var(--font-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+  line-height: 1.75;
   overflow-wrap: anywhere;
 }
 .sr-markdown > :first-child,
 .sr-markdown :where(blockquote, ul, ol, li) > :first-child { margin-top: 0; }
 .sr-markdown > :last-child,
 .sr-markdown :where(blockquote, ul, ol, li) > :last-child { margin-bottom: 0; }
-.sr-markdown p { margin: 0 0 .9em; }
+.sr-markdown p { margin: 0 0 .8em; }
 .sr-markdown em { font-style: italic; }
-.sr-markdown strong { font-weight: bolder; }
+.sr-markdown strong { font-weight: 600; }
 .sr-markdown h1,
 .sr-markdown h2,
 .sr-markdown h3,

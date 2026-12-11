@@ -41,12 +41,12 @@
 .field{display:flex;flex-direction:column;gap:var(--field-gap);min-width:0;font-size:12px;font-weight:400;line-height:18px;color:var(--text-secondary)}
 
 .fieldHelp{margin:var(--space-2) 0 0;font-size:12px;line-height:1.7;color:var(--text-muted)}
-.settingsGroup{border:1px solid var(--stroke);border-radius:var(--radius-md);background:var(--surface)}
-.parameterRow{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);min-height:64px;padding:var(--space-2) var(--space-3)}
-.parameterRow+.parameterRow{border-top:1px solid var(--stroke)}
-.settingCopy{min-width:0;flex:1;display:flex;align-items:center;gap:var(--control-gap)}
-.settingCopy label,.settingCopy>span{display:block;font-size:14px;line-height:22px;font-weight:500;color:var(--text)}
-.parameterInput{width:112px;flex:0 0 112px;font-variant-numeric:tabular-nums}
+
+
+
+
+
+
 
 .strategyField{border:0;margin:0 0 var(--space-3);padding:0;min-width:0}
 .strategyField legend{font-size:12px;color:var(--text-secondary);line-height:18px;margin-bottom:8px;padding:0}
@@ -161,8 +161,8 @@
 @media(max-width:760px){
  .page,:global([data-collapsed="true"]) .page{padding-top:var(--page-header-top);padding-bottom:16px}
 
- .field input,.field textarea,.parameterInput{font-size:16px}
- .parameterInput{width:112px;flex-basis:112px}
+ .field input,.field textarea{font-size:16px}
+
 
  .strategies,.budgetRow{gap:12px}
  .nodeFields{grid-template-columns:minmax(0,1fr) 108px;gap:12px}
@@ -184,33 +184,4 @@
 @media(max-width:760px){
  .page[data-detail="true"]{padding-bottom:0}
  .page[data-detail="true"] .editorContent{flex:1;padding-bottom:max(var(--space-5),env(safe-area-inset-bottom))}
-}
-
-.settingsGroup{container:preset-parameters / inline-size}
-.modelSelect{margin-block:var(--space-1)}
-.samplingDefault,.samplingToggle,.samplingScale>div{color:var(--text-secondary);font-size:var(--font-12)}
-.samplingRow{
- display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto;
- grid-template-areas:"copy controls toggle";column-gap:var(--space-4)
-}
-.samplingRow .settingCopy{grid-area:copy}
-.samplingRow strong{font-size:var(--font-14);font-weight:var(--weight-strong)}
-.samplingToggle{grid-area:toggle;display:flex;gap:var(--control-gap);align-items:center}
-.samplingToggle label{cursor:pointer}
-.samplingDefault,.samplingControls{grid-area:controls}
-.samplingControls{
- display:grid;grid-template-columns:minmax(0,1fr) 8ch;align-items:start;
- gap:var(--space-1) var(--space-3);font-variant-numeric:tabular-nums;min-width:0
-}
-.samplingControls>p{grid-column:1/-1}
-.samplingScale{min-width:0}
-.samplingScale>input{display:block}
-.samplingScale>div{display:flex;justify-content:space-between}
-.samplingValue{display:grid;min-width:0;font-variant-numeric:tabular-nums}
-.samplingValue>input{text-align:center}
-@container preset-parameters (max-width:36rem){
- .samplingRow{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"copy toggle" "controls controls";row-gap:var(--space-1)}
- .samplingRow[data-custom="false"]{grid-template-areas:"copy toggle" "controls toggle";row-gap:0;align-content:center}
- .samplingToggle{align-self:start}
- .samplingRow[data-custom="false"] .samplingToggle{align-self:center}
 }

@@ -700,28 +700,27 @@ describe('cancellation, shutdown and observer isolation', () => {
 });
 
 describe('queryable narrative results', () => {
-  it('uses the live preset binding on send and regeneration, preserving the in-flight model and explicit overrides', async () => {
+  it('uses the session model on send and regeneration, preserving the in-flight model and explicit overrides', async () => {
     const original = services.models.require('model');
     services.models.create({id:'second', name:'Second', providerId:original.providerId, modelId:original.modelId, credentialRef:original.credentialRef});
-    services.presets.update('preset', {apiModelConfigId:'model'});
-    services.sessions.update('session', {runtimeConfig:{apiModelConfigId:null}});
     const first = submit();
-    services.presets.update('preset', {apiModelConfigId:'second'});
+    expect(() => services.sessions.update('session', {runtimeConfig:{apiModelConfigId:'second'}})).toThrow();
     await first.finished;
+    services.sessions.update('session', {runtimeConfig:{apiModelConfigId:'second'}});
     const stored = () => storedMetrics(db, first.accepted.runId).main?.context?.apiModelConfigId;
     expect(stored()).toBe('model');
     expect(narrative.usage('session').latestContext?.stale).toBe(true);
     const regenerate = () => narrative.regenerate('session');
-    services.presets.update('preset', {apiModelConfigId:null});
+    services.sessions.update('session', {runtimeConfig:{apiModelConfigId:null}});
     expect(regenerate).toThrow('NARRATIVE_MODEL_NOT_CONFIGURED');
     expect(services.sessions.require('session').tipEntryId).toBe(first.accepted.assistantEntryId);
-    services.presets.update('preset', {apiModelConfigId:'second'});
+    services.sessions.update('session', {runtimeConfig:{apiModelConfigId:'second'}});
     const finished = terminal();
     regenerate();
     await finished;
     expect(stored()).toBe('second');
     expect(narrative.usage('session').latestContext?.stale).toBe(false);
-    expect(services.sessions.require('session').runtimeConfig.apiModelConfigId).toBeNull();
+    expect(services.sessions.require('session').runtimeConfig.apiModelConfigId).toBe('second');
     services.sessions.update('session', {runtimeConfig:{apiModelConfigId:'model'}});
     const explicit = submit();
     await explicit.finished;
@@ -890,7 +889,8 @@ it.each([
 it('preserves literal model output, inherited state and clean input with an enabled plugin', async () => {
   const plugin = 'example/probe';
   const stage = await services.plugins.stageInstall(await zipPluginFiles({
-    'manifest.json': JSON.stringify({id:plugin, specVersion:3, version:'1.0.0', name:'Probe', main:'main.js'}),
+    'manifest.json': JSON.stringify({id:plugin, specVersion:3, version:'1.0.0', name:'Probe',components:[{id:'Panel',path:'sr-asset://components/Panel.tsx'}], main:'main.js'}),
+    'components/Panel.tsx':'export default function Panel(){return null}',
     'main.js': `export default {
       'plugin:installed': {async handle(api) { await api.kv.set('installed', true); }},
       'context:afterRender': {async handle(_, e, api) { await api.kv.set('rendered', true); }},
@@ -899,7 +899,6 @@ it('preserves literal model output, inherited state and clean input with an enab
   }));
   try { await services.plugins.installStaged(stage); } finally { await stage.cleanup(); }
   expect(services.plugins.requirePlugin(plugin).enabled).toBe(true);
-  services.plugins.configureAudit(plugin, true);
   services.worlds.update('world', {stateDefinition:{run:[{id:'coins',type:'number',description:'Balance',value:12}]}});
   services.sessions.createOpening('session','opening-run',{
     id:'opening', parentId:null, timestamp:1, payload:{message:{role:'assistant',content:'开门。',timestamp:1}},
@@ -917,7 +916,6 @@ it('preserves literal model output, inherited state and clean input with an enab
   expect(services.plugins.getValue(plugin,'installed')).toBeUndefined();
   expect(services.plugins.getValue(plugin,'rendered')).toBeUndefined();
   expect(services.plugins.runRecord(plugin,'session',first.accepted.runId)).toBeNull();
-  expect(db.prepare('SELECT hook FROM plugin_hook_audit').all()).toEqual([]);
 
   const api = createStateUsecase({...services, transaction:bindTransaction(db), events});
   const target = {scope:'run',sessionId:'session'} as const;

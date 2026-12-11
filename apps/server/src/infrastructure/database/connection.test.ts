@@ -1,3 +1,4 @@
+import { SCHEMA_V35 } from './schema.js';
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,7 +28,7 @@ describe('V2 database lifecycle and constraints', () => {
 
   it('initializes the workspace tables without inserting business data', () => {
     const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
-    expect(tables.map(row => row.name)).toEqual(['api_model_configs', 'app_settings', 'entries', 'plugin_hook_audit', 'plugin_kv', 'plugin_run_data', 'plugins', 'presets', 'runs', 'sessions', 'world_tag_order', 'world_tags', 'worlds']);
+    expect(tables.map(row => row.name)).toEqual(['api_model_configs', 'app_settings', 'entries', 'plugin_kv', 'plugin_run_data', 'plugins', 'presets', 'runs', 'sessions', 'world_tag_order', 'world_tags', 'worlds']);
     expect(db.prepare("SELECT sql FROM sqlite_schema WHERE name='worlds'").get()?.sql).toMatch(/spec_version\s+TEXT NOT NULL,/);
     expect(db.prepare("SELECT sql FROM sqlite_schema WHERE name='worlds'").get()?.sql).not.toMatch(/CHECK\s*\([^;]*?\bspec_version\b/i);
     expect(db.prepare('PRAGMA foreign_keys').get()?.foreign_keys).toBe(1);
@@ -36,6 +37,37 @@ describe('V2 database lifecycle and constraints', () => {
     expect(db.prepare("SELECT name FROM sqlite_schema WHERE type='trigger'").all()).toEqual([]);
     expect(db.prepare('SELECT * FROM app_settings').all()).toEqual([]);
     expect(db.prepare('SELECT * FROM presets').all()).toEqual([]);
+  });
+
+  it('migrates an inherited model while preserving explicit choices and unbound sessions', () => {
+    const path = file();
+    openDatabase(path).close();
+    const old = new DatabaseSync(':memory:');
+    old.exec(SCHEMA_V35);
+    old.exec(`PRAGMA application_id=${DATABASE_APPLICATION_ID}; PRAGMA user_version=35;
+      INSERT INTO api_model_configs(id,name,provider_id,model_id,credential_ref,created_at,updated_at)
+      VALUES('a','A','p','a','ref',1,1),('b','B','p','b','ref',1,1);
+      INSERT INTO presets(id,type,name,api_model_config_id,config_json,created_at,updated_at)
+      VALUES('p','narrative','P','a','{"schemaVersion":6,"modelParameters":{"temperature":1}}',1,1),
+            ('q','narrative','Q',NULL,'{}',1,1);
+      INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at)
+      VALUES('w','0.7','{}','W','[]','[]','{}',1,1);
+    `);
+    for (const [id,preset,model] of [['inherited','p',null],['explicit','p','b'],['empty','q',null]]) {
+      old.prepare("INSERT INTO sessions(id,world_id,runtime_config,user_character_id,state,created_at,updated_at) VALUES(?,'w',?,'u','{}',1,1)")
+        .run(id!,JSON.stringify({narrative_preset_id:preset,api_model_config_id:model,reply_assist_goal:'',font_size:16}));
+    }
+    const legacyPath = path + '.legacy';
+    old.prepare('VACUUM INTO ?').run(legacyPath);
+    old.close();
+    const next = openDatabase(legacyPath);
+    try {
+      expect(next.prepare('SELECT id,model_ref FROM sessions ORDER BY id').all()).toEqual([
+        {id:'empty',model_ref:null},{id:'explicit',model_ref:'b'},{id:'inherited',model_ref:'a'},
+      ]);
+      expect(next.prepare("SELECT config_json FROM presets WHERE id='p'").get()?.config_json).toBe('{"schemaVersion":6}');
+      expect(next.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    } finally {next.close();}
   });
 
   it('stores the world format as text without a database version allowlist', () => {

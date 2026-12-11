@@ -3,27 +3,17 @@ export { MAX_PLUGIN_ZIP } from './archive.js';
 import { AppError } from '../../platform/errors.js';
 import { createHmac, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { z } from 'zod';
 import { PluginRepository } from './repository.js';
-import { executePlugin } from '../../infrastructure/plugin-runtime/index.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { resourceError, type InitialPlugin } from '../../infrastructure/initial-data/catalog.js';
 import { comparePluginVersions } from '../../shared/plugin-identity.js';
 import { readPlugin, type PluginPackage } from './package.js';
 
-const hookSchema = z.array(
-  z.object({
-    name: z.enum(['plugin:installed', 'context:afterRender', 'output.afterGenerate']),
-    sources: z.array(z.enum(['narrative', 'plugin'])).optional(),
-  }),
-);
 type StagedPlugin = Awaited<ReturnType<typeof stageArchive>>;
-type Hooks = z.infer<typeof hookSchema>;
 type PackageLocation = { root: string; official: boolean };
 type Plugin = PluginPackage & {
   instance:string;
-  hooks: Hooks;
   official: boolean;
   enabled: boolean;
 };
@@ -33,11 +23,9 @@ export class PluginService {
   private readonly confirmationKey = randomUUID();
   private readonly installing = new Set<string>();
   private readonly errors = new Map<string, string>();
-  private queued = 0;
   private readonly repository: PluginRepository;
   constructor(
     db: DatabaseSync,
-    private executionId: (sessionId: string, runId: string) => string | undefined,
     private workspaceRoot: string,
     private initialPlugins: InitialPlugin[] = [],
   ) {
@@ -49,37 +37,29 @@ export class PluginService {
     catch (error) { throw new AppError('INVALID_PLUGIN_PACKAGE', String(error)); }
   }
 
-  private async inspect(root: string, id: string) {
-    const pkg = readPlugin(root, id);
-    const hooks = pkg.manifest.main
-      ? hookSchema.parse(await executePlugin({main: pkg.manifest.main, sources: pkg.sources}))
-      : [];
-    return {pkg, hooks};
-  }
-
-  private ready(pkg: PluginPackage, hooks: Hooks, location: PackageLocation, enabled: boolean) {
+  private ready(pkg: PluginPackage, location: PackageLocation, enabled: boolean) {
     const id = pkg.manifest.id;
     this.errors.delete(id);
     const previous = this.registered.findIndex(p => p.manifest.id === id);
     if (previous >= 0) {
       this.registered.splice(previous, 1);
     }
-    this.registered.push({...pkg, hooks, instance:randomUUID(), enabled, official: location.official});
+    this.registered.push({...pkg, instance:randomUUID(), enabled, official: location.official});
     this.registered.sort((a, b) => Buffer.compare(Buffer.from(a.manifest.id), Buffer.from(b.manifest.id)));
   }
 
-  private publishPackage(stage: StagedPlugin, inspected: {pkg:PluginPackage; hooks:Hooks},
+  private publishPackage(stage: StagedPlugin, inspected: PluginPackage,
     existing: ReturnType<PluginRepository['installation']>, target: string | null, location: PackageLocation) {
     const {id} = stage;
     const enabled = this.repository.installation(id)?.enabled ?? true;
     const revision = randomUUID();
     const pkg = stage.replace(existing?.revision ?? null, target, () => {
       const published = readPlugin(location.root, id);
-      this.repository.publishReplacement(id, inspected.pkg.manifest.version, revision, !!existing, location.official);
+      this.repository.publishReplacement(id, inspected.manifest.version, revision, !!existing, location.official);
       return published;
     });
     this.packages.set(id, location);
-    this.ready(pkg, inspected.hooks, location, location.official || enabled);
+    this.ready(pkg, location, location.official || enabled);
   }
 
   async installStaged(stage: StagedPlugin, confirmation?: string) {
@@ -92,11 +72,11 @@ export class PluginService {
     try {
       let inspected, target: string | null;
       try {
-        inspected = await this.inspect(stage.sourceRoot, id);
+        inspected = readPlugin(stage.sourceRoot, id);
         target = await stage.checkTarget();
       } catch (error) { throw new AppError('INVALID_PLUGIN_PACKAGE', String(error)); }
       if (existing || target !== null) {
-        const incoming = inspected.pkg.manifest;
+        const incoming = inspected.manifest;
         const token = createHmac('sha256', this.confirmationKey)
           .update(JSON.stringify([id, existing?.version, existing?.revision, existing?.pending, existing ? null : target, stage.digest])).digest('hex');
         if (confirmation !== token) {
@@ -114,14 +94,14 @@ export class PluginService {
         }
       }
       if (confirmation) throw new AppError('PLUGIN_INSTALL_CONFLICT');
-      const {enabled} = this.repository.register(id, inspected.pkg.manifest.version, 'import');
+      const {enabled} = this.repository.register(id, inspected.manifest.version, 'import');
       this.packages.set(id, location);
       try {
         await stage.publish();
         // Locale files are lazy, so bind the loader to the published directory.
         const pkg = readPlugin(location.root, id);
         this.repository.completeInstallation(id);
-        this.ready(pkg, inspected.hooks, location, enabled);
+        this.ready(pkg, location, enabled);
       } catch (error) {
         this.errors.set(id, String(error));
         throw new AppError('PLUGIN_INSTALL_FAILED', String(error));
@@ -131,10 +111,10 @@ export class PluginService {
   }
 
   private async loadRegistered(id: string, location: PackageLocation) {
-    const {pkg, hooks} = await this.inspect(location.root, id);
+    const pkg = readPlugin(location.root, id);
     const {pending, enabled} = this.repository.register(id, pkg.manifest.version, location.official ? 'official' : 'registered');
     if (pending) this.repository.completeInstallation(id);
-    this.ready(pkg, hooks, location, enabled);
+    this.ready(pkg, location, enabled);
   }
 
   private async initializePackage(entry: InitialPlugin) {
@@ -148,8 +128,8 @@ export class PluginService {
     const stage = await this.stageInstall(await entry.readBytes());
     try {
       if (stage.id !== entry.id) throw Error('插件 ID 与初始化清单不一致');
-      const inspected = await this.inspect(stage.sourceRoot, entry.id);
-      if (inspected.pkg.manifest.version !== entry.version) throw Error('插件版本与初始化清单不一致');
+      const inspected = readPlugin(stage.sourceRoot, entry.id);
+      if (inspected.manifest.version !== entry.version) throw Error('插件版本与初始化清单不一致');
       this.publishPackage(stage, inspected, existing, await stage.checkTarget(),
         {root:this.workspaceRoot, official:entry.official});
     } finally { await stage.cleanup(); }
@@ -191,9 +171,8 @@ export class PluginService {
     } finally { this.installing.delete(id); }
   }
 
-  private catalogItem({manifest, hooks, official, enabled, getTranslations}: Plugin) {
-    return {...manifest, translations: getTranslations(), hooks: hooks.map(h => h.name), official,
-      hookAuditEnabled: this.repository.auditEnabled(manifest.id), enabled};
+  private catalogItem({manifest, official, enabled, getTranslations}: Plugin) {
+    return {...manifest, translations: getTranslations(), official, enabled};
   }
   list() {
     return [
@@ -244,30 +223,5 @@ export class PluginService {
   }
   reset(sessionId: string, runId: string) {
     this.repository.reset(sessionId, runId);
-  }
-  clearOldLogs(sessionId: string, runId: string, execution: string) {
-    this.enqueue(() => {
-      if (this.executionId(sessionId, runId) === execution) this.repository.clearOldLogs(runId, execution);
-    });
-  }
-  configureAudit(id: string, enabled: boolean) {
-    if (!this.registered.some((p) => p.manifest.id === id)) throw Error('未知插件');
-    this.repository.configureAudit(id, enabled);
-  }
-  clearLogs(id: string) {
-    this.repository.clearLogs(id);
-  }
-  private enqueue(write: () => unknown) {
-    if (this.queued >= 256) return;
-    this.queued++;
-    setImmediate(() => {
-      try {
-        write();
-      } catch {
-        /* Best-effort log sink. */
-      } finally {
-        this.queued--;
-      }
-    });
   }
 }

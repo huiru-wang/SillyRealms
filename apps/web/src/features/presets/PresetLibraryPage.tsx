@@ -1,19 +1,12 @@
 import {ErrorNotice} from '../../app/ui';
 import { systemNodeCanDisable } from '@sillyrealms/sdk/preset-nodes';
-import { InfoHelp } from '../../components/ui/InfoHelp';
 import {useNotify} from '../../components/ui/Notifications';
 import {Loading} from '../../components/ui/Loading';
 import {SidebarToggle} from '../../components/ui/SidebarToggle';
 import {errorMessage} from '../../i18n/errors.ts';
 import {useTranslation} from 'react-i18next';
-import {useManagement} from '../../app/ManagementData';
-import {usePagedResource} from '../../data';
-import {supportsTextBinding, type ModelConfig} from '../models/types';
-import { SamplingRow } from './SamplingRow';
-import { samplingFields } from './sampling';
 import {PageHeader} from '../../components/ui/PageHeader';
 import {Switch} from '../../components/ui/Switch';
-import {SelectField} from '../../components/ui/SelectField';
 import {Badge,Input,Textarea} from '../../components/ui/Field';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, PointerEvent as ReactPointerEvent } from 'react';
@@ -21,7 +14,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, FileText, GripVertical, Layers3, Plus, SlidersHorizontal, Star, Trash2, Undo2 } from 'lucide-react';
 import { Button,IconButton,RowButton,UploadButton } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
-import type { ContextStrategy, PresetNode, PromptNode, PresetThinkingLevel, WebPreset } from './types';
+import type { ContextStrategy, PresetNode, PromptNode, WebPreset } from './types';
 import { getPresetValidationError, usePresetStore } from './PresetStore';
 import { PromptEditorDialog } from './PromptEditorDialog';
 import {WorkspaceItem} from '../../components/ui/WorkspaceItem';
@@ -42,21 +35,11 @@ export function PresetLibraryPage() {
   { id: 'rolling_summary', label: t('rollingSummary'), hint: t('summarizeEarlierConversationAndKeepRecentTurns') },
   { id: 'sliding_window', label: t('slidingWindow'), hint: t('keepRecentTurnsAndRemoveEarlierOnes') },
 ];
-  const THINKING_LEVELS: { value: PresetThinkingLevel; label: string }[] = [
-  { value: 'minimal', label: t('minimal') },
-  { value: 'low', label: t('low') },
-  { value: 'medium', label: t('medium') },
-  { value: 'high', label: t('high') },
-  { value: 'xhigh', label: t('extraHigh') },
-  { value: 'max', label: t('maximum') },
-];
   const store = usePresetStore();
   const { draftById, isDirty, editPreset, savePreset, revertPreset, createPreset, duplicatePreset, deletePreset, setDefaultPreset, getDefaultPrompt } = store;
   const { presetId } = useParams<{ presetId?: string }>();
   const presets = store.sortedPresets;
   const loading = store.loading;
-  const {modelsRevision}=useManagement();
-  const models=usePagedResource<ModelConfig>('v1/api-model-configs?limit=100',modelsRevision,true);
   const selectedId = presetId ?? store.defaultPresetId ?? presets[0]?.id;
   const preset = selectedId && Object.hasOwn(draftById, selectedId) ? draftById[selectedId] : undefined;
   const type = preset?.type ?? presets.find(item=>item.id===selectedId)?.type ?? 'narrative';
@@ -346,29 +329,6 @@ export function PresetLibraryPage() {
             <div className={styles.basicFields}>
               <label className={styles.field}>{t('presetName')}<Input ref={nameRef} aria-label={t('presetName')} required value={preset.name} onChange={event => update({ name: event.target.value })} /></label>
               <label className={styles.field}>{t('presetDescription')}<Input aria-label={t('presetDescription')} placeholder={t('brieflyDescribeThisPresetSStorytellingStyle')} value={preset.description} onChange={event => update({ description: event.target.value })} /></label>
-            </div>
-          </section>
-          <section className={styles.formSection} aria-labelledby={formId + '-model'} data-preset-section="model">
-            <div className={styles.sectionHeading}><h3 id={formId + '-model'}>{t('modelParameters')}</h3></div>
-            <SelectField fieldClassName={styles.field} label={t('sessions:apiModel')} className={styles.modelSelect} value={preset.apiModelConfigId??''} onChange={event=>update({apiModelConfigId:event.target.value||null})}>
-                <option value="">{t('settings:unset')}</option>{preset.apiModelConfigId&&!models.page?.items.some(item=>item.id===preset.apiModelConfigId)&&<option value={preset.apiModelConfigId}>{t('sessions:currentModel')}</option>}{models.page?.items.filter(supportsTextBinding).map(model=><option key={model.id} value={model.id}>{model.name} · {model.modelId}</option>)}
-              </SelectField>
-            <div className={styles.settingsGroup}>
-              {samplingFields.map(field => <SamplingRow key={field.key} field={field} value={preset[field.key]}
-                onChange={value => update({ [field.key]: value })} />)}
-              <div className={styles.parameterRow}>
-                <div className={styles.settingCopy}>
-                  <label htmlFor={formId + '-thinking'}>{t('reasoning')}</label>
-                  <InfoHelp id={formId + '-thinking-help'} label={t('parameterHelp', { label: t('reasoning') })} text={t('appliesToModelsWithReasoningSupportAnd')} />
-                </div>
-                <Switch id={formId + '-thinking'} checked={preset.thinkingEnabled} label={t('enableReasoning')} describedBy={formId + '-thinking-help'} onChange={() => update({ thinkingEnabled: !preset.thinkingEnabled })} />
-              </div>
-              {preset.thinkingEnabled && <SelectField fieldClassName={styles.parameterRow} labelClassName={styles.settingCopy}
-                label={t('reasoningLevel')} labelAction={<InfoHelp id={formId + '-thinking-level-help'} label={t('parameterHelp', { label: t('reasoningLevel') })} text={t('appliesWhenReasoningIsEnabledUnsupportedLevels')} />}
-                className={styles.parameterInput} id={formId + '-thinking-level'} aria-describedby={formId + '-thinking-level-help'} value={preset.thinkingLevel??''} onChange={event => update({ thinkingLevel: event.target.value ? event.target.value as PresetThinkingLevel : undefined })}>
-                  <option value="">{t('default')}</option>
-                  {THINKING_LEVELS.map(level => <option key={level.value} value={level.value}>{level.label}</option>)}
-                </SelectField>}
             </div>
           </section>
           <section className={styles.formSection} aria-labelledby={formId + '-context'} data-preset-section="context">

@@ -92,12 +92,11 @@ describe('preset HTTP operations', () => {
     expect(created.status).toBe(201);
     expect(await created.json()).toEqual({
       success: true, errorCode: null, errorMessage: '',
-      data: { item: { ...input, apiModelConfigId: null, revision: 1, createdAt: expect.any(Number), updatedAt: expect.any(Number) } },
+      data: { item: { ...input, revision: 1, createdAt: expect.any(Number), updatedAt: expect.any(Number) } },
     });
     expect(services.presets.require('story').config).toMatchObject({
       schemaVersion: 6, nodes: input.config.nodes,
       contextStrategy: { maxContextTokens: input.config.contextStrategy.maxContextTokens },
-      modelParameters: { thinkingEnabled: input.config.modelParameters.thinkingEnabled },
     });
 
     const listed = await app.request(base + '?type=narrative&limit=1&offset=0');
@@ -106,7 +105,6 @@ describe('preset HTTP operations', () => {
     expect(page).toEqual({
       items: [{
         id: 'story', revision: 1, type: 'narrative', name: 'Story', description: input.description,
-        apiModelConfigId: null, apiModelConfigName: null,
         createdAt: expect.any(Number), updatedAt: expect.any(Number),
       }],
       hasMore: false, nextCursor: null,
@@ -115,13 +113,12 @@ describe('preset HTTP operations', () => {
     expect((await fetched.json()).data.item.config).toEqual(input.config);
 
     const changed = { ...webPreset('Renamed'), config: structuredClone(input.config) };
-    changed.config.modelParameters.thinkingEnabled = true;
     const updated = await app.request(base + '/story', write('PATCH', changed));
     expect(updated.status).toBe(200);
     expect((await updated.json()).data.item).toMatchObject(changed);
     const renamed = await app.request(base + '/story', write('PATCH', { name: 'Only name', expectedRevision: 2 }));
     expect((await renamed.json()).data.item).toMatchObject({
-      name: 'Only name', revision: 3, config: { ...input.config, modelParameters: { ...input.config.modelParameters, thinkingEnabled: true } },
+      name: 'Only name', revision: 3, config: changed.config,
     });
 
     const deleted = await app.request(base + '/story', { method: 'DELETE' });

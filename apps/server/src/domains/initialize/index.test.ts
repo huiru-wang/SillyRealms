@@ -135,7 +135,7 @@ describe('application initialization', () => {
     const current = services.presets.require('sr-default-preset');
     const edited = services.presets.update(current.id, {
       name: 'My narrative', description: 'User description',
-      config: { ...current.config, modelParameters: { ...current.config.modelParameters, temperature: 0.7 } },
+      config: { ...current.config, contextStrategy:{ ...current.config.contextStrategy, maxOutputTokens:700 } },
     });
     const settings = services.settings.get();
     vi.spyOn(Date, 'now').mockReturnValue(current.updatedAt + 10_000);

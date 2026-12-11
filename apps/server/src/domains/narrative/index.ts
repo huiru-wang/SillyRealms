@@ -49,7 +49,7 @@ export function createNarrativeUsecases(dependencies: NarrativeDependencies) {
     try {
       const config = session.runtimeConfig;
       const preset = dependencies.presets.require(config.narrativePresetId, 'narrative');
-      const modelId = requireNarrativeModelId(config.apiModelConfigId ?? preset.apiModelConfigId);
+      const modelId = requireNarrativeModelId(config.apiModelConfigId);
       let resolved: ModelInfo | undefined, resolutionError: unknown;
       try {
         const binding = dependencies.models.require(modelId, 'text-generation');

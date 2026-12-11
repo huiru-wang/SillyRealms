@@ -1,5 +1,5 @@
 import type { RenderedContext } from '../render/index.js';
-import type { ModelInfo, ModelMessage, ModelParameters } from '../../../../infrastructure/model/client.js';
+import type { ModelInfo, ModelMessage } from '../../../../infrastructure/model/client.js';
 import type { ContextActivation } from '../../../sessions/index.js';
 import type { ContextSnapshot } from '../capture/index.js';
 import type { ContextDiagnostics, ContextNodeDiagnostic } from '../../diagnostics.js';
@@ -15,7 +15,6 @@ const messageOverhead = 16;
 export type CompiledNarrativeContext = {
   messages: ModelMessage[];
   maxTokens: number;
-  modelParameters: ModelParameters;
   estimatedInputTokens: number;
   inputBudget: number;
   context: {
@@ -51,7 +50,7 @@ export function assembleContext(snapshot: ContextSnapshot, rendered: RenderedCon
   const estimatedInputTokens = estimateInputTokens(messages);
   const { activation, selection } = rendered;
   return {
-    messages, maxTokens, modelParameters: snapshot.preset.config.modelParameters, estimatedInputTokens, inputBudget,
+    messages, maxTokens, estimatedInputTokens, inputBudget,
     activation,
     context: { apiModelConfigId: snapshot.modelConfig.id, contextWindowTokens: model.contextWindow, contextComposition: composition },
     diagnostics: { nodes, ...selection, messageCount: messages.length, estimatedInputTokens, inputBudget },

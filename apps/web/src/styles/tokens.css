@@ -5,7 +5,7 @@
   --font-ui:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
   --font-10:10px; --font-11:11px; --font-12:12px; --font-13:13px;
   --font-14:14px; --font-16:16px; --font-20:20px; --font-28:28px;
-  --radius-xs:4px; --radius-sm:6px; --radius-md:6px; --radius-card:8px;
+  --radius-xs:4px; --radius-sm:6px; --radius-md:8px; --radius-card:12px;
   --duration-quick:150ms; --duration-ui:190ms;
   --motion-fast:130ms; --motion-reveal:140ms; --motion-hide:90ms;
   --motion-layout:270ms; --motion-overlay:200ms;
@@ -22,7 +22,7 @@
  --page-title-size:24px;--page-title-line:32px;
  --control-height:36px;--control-compact-height:32px;--control-prominent-height:44px;
  --control-padding:12px;--control-gap:8px;--control-font:14px;--input-font:14px;--touch-target:32px;
- --radius-control:var(--radius-sm);--radius-item:var(--radius-md);--radius-panel:var(--radius-card);--radius-overlay:10px;
+ --radius-control:var(--radius-sm);--radius-item:var(--radius-md);--radius-panel:var(--radius-card);--radius-overlay:16px;--radius-composer:20px;
  --shadow-control:0 1px 3px var(--shadow-color);--shadow-popover:0 8px 24px var(--shadow-color);--shadow-dialog:0 20px 48px var(--shadow-color);
  --drop-shadow:var(--shadow-popover);--glass-shadow:0 8px 24px var(--shadow-color);
  --z-sticky:10;--z-navigation:20;--z-popover:40;--z-modal:50;--z-notice:60;
@@ -39,4 +39,4 @@
 
 :root{color-scheme:dark}
 [data-theme="light"]{color-scheme:light}
-[data-theme="dark"]{color-scheme:dark}
+[data-theme="dark"]{color-scheme:dark;--shadow-control:none;--shadow-popover:none;--shadow-dialog:none;--glass-shadow:none}

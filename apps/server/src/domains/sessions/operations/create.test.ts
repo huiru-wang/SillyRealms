@@ -53,11 +53,8 @@ beforeEach(() => {
 afterEach(async () => { await usecases.narrative.shutdown(); vi.restoreAllMocks(); db.close(); rmSync(dataRoot, { recursive: true, force: true }); });
 
 describe('create a ready session', () => {
-  it.each([{}, {apiModelConfigId: null}])('creates a following session only when the preset has a model (%j)', override => {
+  it.each([{}, {apiModelConfigId: null}])('opens a session before selecting its model (%j)', override => {
     const request = { ...input, runtimeConfig: { narrativePresetId: 'preset', ...override } };
-    expect(() => usecases.createSession(request)).toThrow('NARRATIVE_MODEL_NOT_CONFIGURED');
-    expect(services.sessions.get('session')).toBeNull();
-    services.presets.update('preset', { apiModelConfigId: 'model' });
     expect(usecases.createSession(request).item.runtimeConfig.apiModelConfigId).toBeNull();
   });
 

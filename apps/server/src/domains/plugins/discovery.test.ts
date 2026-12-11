@@ -19,9 +19,11 @@ function put(id: string, name: string, manifestId = id, locales?: Record<string,
   db.prepare('INSERT OR IGNORE INTO plugins(id,version) VALUES(?,?)').run(id, '1.0.0');
   const directory = join(root, 'plugins', id);
   mkdirSync(directory, {recursive: true});
+  mkdirSync(join(directory,'components'),{recursive:true});
+  writeFileSync(join(directory,'components/Panel.tsx'),'export default function Panel(){return null}');
   writeFileSync(join(directory, 'manifest.json'), JSON.stringify({
     specVersion: 3, id: manifestId, name, version: '1.0.0', locales,
-    main: 'main.js',
+    main:'main.js', ui:{setting:'sr-asset://components/Panel.tsx'},
   }));
   writeFileSync(join(directory, 'main.js'), 'export default {}');
 }
@@ -75,7 +77,8 @@ it('seeds a plugin once, upgrades newer ZIPs atomically, and skips equal and old
   const catalog = testPluginDistribution();
   function release(version: string, zipVersion = version, zipId = thirdParty) {
     const readBytes = vi.fn(() => zipPluginFiles({
-      'manifest.json':JSON.stringify({id:zipId, version:zipVersion, name:'Weather', specVersion:3, main:'main.js'}),
+      'manifest.json':JSON.stringify({id:zipId, version:zipVersion, name:'Weather', specVersion:3, main:'main.js', ui:{setting:'sr-asset://components/Panel.tsx'}}),
+      'components/Panel.tsx':'export default function Panel(){return null}',
       'main.js':"export default {'plugin:installed':{async handle(api){await api.kv.set('units','metric')}}}",
     }));
     const plugins = createServices(db, root, undefined, {...catalog, plugins:[
@@ -127,11 +130,13 @@ it('isolates a mismatched manifest, retries the same directory, and skips linked
 });
 
 it('retries a pending installation without executing its hook, then preserves edits across restarts', async () => {
-  db.prepare("INSERT INTO plugins(id,version,settings_json) VALUES(?,'1.0.0',json_object('installedHookPending',1))").run(thirdParty);
+  db.prepare("INSERT INTO plugins(id,version,settings_json) VALUES(?,'1.0.0',json_object('installPending',1))").run(thirdParty);
   const dir = join(root, 'plugins', thirdParty);
   mkdirSync(join(dir, 'config'), {recursive: true});
+  mkdirSync(join(dir,'components'),{recursive:true});
+  writeFileSync(join(dir,'components/Panel.tsx'),'export default function Panel(){return null}');
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify({
-    specVersion: 3, id: thirdParty, name: 'Weather', version: '1.0.0', main: 'main.js',
+    specVersion: 3, id: thirdParty, name: 'Weather', version: '1.0.0', main:'main.js', ui:{setting:'sr-asset://components/Panel.tsx'},
   }));
   writeFileSync(join(dir, 'config/defaults.json'), '{"units":"metric"}');
   const source = `import defaults from './config/defaults.json';

@@ -6,8 +6,7 @@ import host from '../../../package.json' with { type: 'json' };
 import { compareReleaseVersion, isReleaseVersion } from '@sillyrealms/sdk/release-version';
 import { pluginComponents } from '../../../../../packages/sr-ui-compiler/src/modules.js';
 import { lstatSync, readFileSync } from 'node:fs';
-import { join, posix } from 'node:path';
-import { parse } from 'acorn';
+import { join } from 'node:path';
 import { z } from 'zod';
 import { pluginId, pluginVersion } from '../../shared/plugin-identity.js';
 
@@ -25,7 +24,6 @@ const manifestSchema = z
     minHostVersion: z.string().refine(isReleaseVersion).optional(),
     locales: z.record(z.string(), z.string()).optional(),
     description: z.string().optional(),
-    main: pathSchema.endsWith('.js').optional(),
     runDataVersion: z.number().int().positive().default(1),
     components: componentEntries.optional(),
     ui: z.object({
@@ -77,11 +75,13 @@ export function readPlugin(root: string, id: string) {
     if (!lstatSync(path).isFile()) throw Error('插件文件不存在 ' + relative);
     return readFileSync(path, 'utf8');
   }
-  const manifest = manifestSchema.parse(JSON.parse(read('manifest.json')));
+  // Mixed legacy packages can still provide UI. Never read the old server entry.
+  const fields = z.record(z.string(), z.unknown()).parse(JSON.parse(read('manifest.json')));
+  delete fields.main;
+  const manifest = manifestSchema.parse(fields);
   if (id !== manifest.id) throw Error('插件 ID 无效');
   const entries = (manifest.components ?? []).map(({id,path}) => ({id,path:parseSRAssetUri(path,'components')}));
   if (
-    !manifest.main &&
     !entries.length &&
     !manifest.ui?.setting
   )
@@ -90,35 +90,6 @@ export function readPlugin(root: string, id: string) {
   // The host release and the manifest protocol have independent versions.
   if (manifest.minHostVersion && compareReleaseVersion(manifest.minHostVersion, host.version) > 0)
     throw Error('插件需要更高版本的宿主');
-  const sources: Record<string, string> = Object.create(null);
-  function visit(file: string) {
-    if (Object.hasOwn(sources, file)) return;
-    const source = read(file);
-    if (file.endsWith('.json')) {
-      const json = JSON.stringify(JSON.parse(source));
-      sources[file] = 'export default JSON.parse(' + JSON.stringify(json) + ');';
-      return;
-    }
-    sources[file] = source;
-    const ast = parse(source, { sourceType: 'module', ecmaVersion: 'latest' });
-    const pending: unknown[] = [ast];
-    while (pending.length) {
-      const node = pending.pop();
-      if (!node || typeof node !== 'object') continue;
-      if ('type' in node && node.type === 'ImportExpression') throw Error('仅支持静态包内模块依赖');
-      for (const value of Object.values(node)) if (value && typeof value === 'object') pending.push(value);
-    }
-    for (const node of ast.body) {
-      if (!('source' in node) || !node.source) continue;
-      const name = node.source.value;
-      if (typeof name !== 'string' || !/^\.\.?\//.test(name) || !(/\.(js|json)$/.test(name)))
-        throw Error('非法模块依赖 ' + name);
-      if (name.endsWith('.json') && (node.type !== 'ImportDeclaration' || node.specifiers.length !== 1 ||
-        node.specifiers[0]?.type !== 'ImportDefaultSpecifier')) throw Error('JSON 文件仅支持默认导入');
-      visit(posix.join(posix.dirname(file), name));
-    }
-  }
-  if (manifest.main) visit(manifest.main);
   const components = pluginComponents(
     entries,
     read,
@@ -135,6 +106,6 @@ export function readPlugin(root: string, id: string) {
     if (!manifest.locales) return undefined;
     return translations ??= readTranslations(id, manifest.locales, read);
   }
-  return { manifest, sources, components, setting, getTranslations };
+  return { manifest, components, setting, getTranslations };
 }
 export type PluginPackage = ReturnType<typeof readPlugin>;

@@ -1,6 +1,6 @@
 import type { RunWritePermit } from '../../infrastructure/cache/index.js';
 import type { ErrorCode } from '../../platform/errors.js';
-import type { ModelClient, ModelInfo, ModelMessage, ModelParameters } from '../../infrastructure/model/client.js';
+import type { ModelClient, ModelInfo, ModelMessage } from '../../infrastructure/model/client.js';
 import type { ModelConfig } from '../models/index.js';
 import type { ContextActivation, LoadedMaterial, RequestMetrics, SessionService } from '../sessions/index.js';
 import type { ContextSources } from './stages/capture/index.js';
@@ -22,7 +22,6 @@ export type SummaryModelRequest = {
   credentialRef: ModelConfig['credentialRef'];
   messages: readonly ModelMessage[];
   maxTokens: number;
-  modelParameters: ModelParameters;
   signal: AbortSignal;
   /** Called once credentials are ready, immediately before invoking the model. */
   onStarted: () => void;

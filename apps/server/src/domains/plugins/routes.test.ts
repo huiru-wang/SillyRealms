@@ -105,7 +105,7 @@ it('installs from multipart, makes settings ready and treats a duplicate as a co
   const {upload, routes} = await start();
   const response = await upload(files);
   expect(response.status).toBe(201);
-  expect((await response.json()).data.item).toMatchObject({id, enabled:true, hooks:['plugin:installed']});
+  expect((await response.json()).data.item).toMatchObject({id, enabled:true});
   expect((await (await routes.request('/'+id+'/kv?key=units')).json()).data.value).toBeUndefined();
   expect((await routes.request('/'+id+'/setting')).status).toBe(200);
   expect((await upload(files)).status).toBe(409);
@@ -168,7 +168,6 @@ it('requires confirmation for upgrades, same-version replacements and downgrades
   const {upload, service} = await start();
   await upload(files);
   service.enable(id, false);
-  service.configureAudit(id, true);
   service.setValue(id, 'units', 'custom');
   const candidate = (version:string, name:string) => ({...files,
     'manifest.json':JSON.stringify({...JSON.parse(files['manifest.json']),version,name}),
@@ -186,7 +185,7 @@ it('requires confirmation for upgrades, same-version replacements and downgrades
     expect((await upload(candidate(version,'different bytes'),data.token)).status).toBe(409);
     const applied = await upload(next,data.token);
     expect(applied.status).toBe(200);
-    expect((await applied.json()).data.item).toMatchObject({id,version,name,enabled:false,hookAuditEnabled:true});
+    expect((await applied.json()).data.item).toMatchObject({id,version,name,enabled:false});
     expect(service.getValue(id,'units')).toBe('custom');
     expect(service.list().filter(item=>item.id===id)).toHaveLength(1);
     expect((await upload(next,data.token)).status).toBe(409);
@@ -241,7 +240,7 @@ it('repairs a registered package with no writable copy by confirming the install
 
 it('rejects invalid package contents before registration and protects the shipped ID', async () => {
   const {upload} = await start();
-  expect((await upload({...files,'config/defaults.json':'broken'})).status).toBe(422);
+  expect((await upload({...files,'manifest.json':JSON.stringify({id,specVersion:3,name:'Obsolete',version:'1.0.0',main:'main.js'})})).status).toBe(422);
   expect((await upload({...files,'CONFIG/other.json':'{}'})).status).toBe(422);
   expect(db.prepare('SELECT id FROM plugins WHERE id=?').get(id)).toBeUndefined();
   expect(existsSync(join(root,'plugins',id))).toBe(false);
@@ -259,7 +258,7 @@ it('admits one concurrent upload and installs packages without server hooks', as
     'components/Panel.tsx':'export default function Panel(){return null}',
   };
   expect((await upload(ui)).status).toBe(201);
-  expect(service.requirePlugin('acme/panel').hooks).toEqual([]);
+  expect(service.requirePlugin('acme/panel')).not.toHaveProperty('hooks');
 });
 
 it('reads an enabled component plugin’s Run data across worlds and enforces session and Run scope', async () => {

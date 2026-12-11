@@ -74,15 +74,12 @@ const total = () => seen.filter(event => event.event === 'run.usage').at(-1)?.da
 
 describe('summary execution and accounting', () => {
   it('forwards the saved sampling parameters and thinking depth through both summary and main narrative requests', async () => {
-    const preset = services.presets.require('preset');
-    services.presets.update(preset.id, { config: {
-      ...preset.config, modelParameters: { temperature: 0.735, topP: 0.94, frequencyPenalty: -0.5, presencePenalty: 0, thinkingEnabled: true, thinkingLevel: 'xhigh' },
-    } });
     seed();
     expect(await submit().finished).toMatchObject({ event: 'run.completed' });
     expect(stream).toHaveBeenCalledTimes(2);
     for (const [, , request] of stream.mock.calls) {
-      expect(request).toMatchObject({ temperature: 0.735, topP: 0.94, frequencyPenalty: -0.5, presencePenalty: 0, thinkingEnabled: true, thinkingLevel: 'xhigh' });
+      expect(request.thinkingEnabled).toBe(false);
+      expect(request).not.toHaveProperty('temperature');
     }
   });
 

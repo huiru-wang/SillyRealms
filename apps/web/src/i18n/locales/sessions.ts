@@ -1,4 +1,5 @@
 export const sessionsZh = {
+  noTextModels: "暂无文本模型",
   groupGeneral: "基本信息",
   groupNarrative: "主叙事",
   groupReading: "阅读",
@@ -25,10 +26,7 @@ export const sessionsZh = {
   activationEmptyLore: "本轮没有激活的世界书条目",
   activationEmptyCharacters: "本轮没有激活的角色",
   activationReadFailed: "读取上下文激活记录失败",
-  followNarrativePreset: "跟随叙事预设",
-  clearSessionModel: "清除会话模型",
   unboundModel: "未配置模型",
-  presetWithModel: "{{label}}（{{model}}）",
   followAppDefault: "跟随应用默认",
   presetType: "预设类型",
   narrativePreset: "叙事预设",
@@ -58,7 +56,6 @@ export const sessionsZh = {
   "chooseModel": "选择模型",
   "noWorlds": "当前 Server 中还没有世界数据，暂时无法创建会话。",
   "waitToConfigure": "请在本轮生成结束后修改会话设置",
-  "choosePresetAndModel": "请选择预设与模型",
   "settingsSaveFailed": "设置保存失败",
   "currentPreset": "当前预设",
   "currentModel": "当前模型",
@@ -178,6 +175,7 @@ export const sessionsZh = {
 };
 
 export const sessionsEn = {
+  noTextModels: "No text models",
   groupGeneral: "General",
   groupNarrative: "Narrative",
   groupReading: "Reading",
@@ -204,10 +202,7 @@ export const sessionsEn = {
   activationEmptyLore: "No lorebook entries activated this turn",
   activationEmptyCharacters: "No characters activated this turn",
   activationReadFailed: "Could not load context activation",
-  followNarrativePreset: "Follow narrative preset",
-  clearSessionModel: "Clear session model",
   unboundModel: "No model configured",
-  presetWithModel: "{{label}} ({{model}})",
   followAppDefault: "Use app default",
   presetType: "Preset type",
   narrativePreset: "Narrative preset",
@@ -237,7 +232,6 @@ export const sessionsEn = {
   "chooseModel": "Choose a model",
   "noWorlds": "Import a world before creating a session.",
   "waitToConfigure": "Wait for this response to finish before changing session settings.",
-  "choosePresetAndModel": "Choose a preset and a model.",
   "settingsSaveFailed": "Could not save settings.",
   "currentPreset": "Current preset",
   "currentModel": "Current model",
@@ -357,6 +351,7 @@ export const sessionsEn = {
 };
 
 export const sessionsJa = {
+  noTextModels: "テキストモデルなし",
   groupGeneral: "基本情報",
   groupNarrative: "メインストーリー",
   groupReading: "読書",
@@ -383,10 +378,7 @@ export const sessionsJa = {
   activationEmptyLore: "このターンで有効なロアブック項目はありません",
   activationEmptyCharacters: "このターンで有効なキャラクターはいません",
   activationReadFailed: "コンテキストの有効項目を読み込めませんでした",
-  followNarrativePreset: "ナラティブプリセットに従う",
-  clearSessionModel: "セッションのモデル設定をクリア",
   unboundModel: "モデル未設定",
-  presetWithModel: "{{label}}（{{model}}）",
   followAppDefault: "アプリの既定値を使用",
   presetType: "プリセットの種類",
   narrativePreset: "物語プリセット",
@@ -416,7 +408,6 @@ export const sessionsJa = {
   "chooseModel": "モデルを選択",
   "noWorlds": "ワールドがまだありません。ワールドをインポートしてからセッションを作成してください。",
   "waitToConfigure": "今回の生成が完了してからセッション設定を変更してください。",
-  "choosePresetAndModel": "プリセットとモデルを選択してください。",
   "settingsSaveFailed": "設定を保存できませんでした。",
   "currentPreset": "現在のプリセット",
   "currentModel": "現在のモデル",

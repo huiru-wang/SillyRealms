@@ -10,8 +10,8 @@ const clone=<T,>(value:T):T=>structuredClone(value);
 type State={savedById:Record<string,WebPreset>;draftById:Record<string,WebPreset>;conflicts:Record<string,boolean>};
 const initial:State={savedById:{},draftById:{},conflicts:{}};
 function useStore(){
- const {settings,saveSettings,modelsRevision}=useManagement();
- const catalog=usePagedResource<PresetSummary>('v1/presets?type=narrative&limit=100',modelsRevision,true);
+ const {settings,saveSettings}=useManagement();
+ const catalog=usePagedResource<PresetSummary>('v1/presets?type=narrative&limit=100',0,true);
  const [state,setState]=useState<State>(initial),[busy,setBusy]=useState(false);
  const [detailErrors,setDetailErrors]=useState<Record<string,Error|string>>({}),[detailsLoading,setDetailsLoading]=useState<Record<string,boolean>>({});
  const current=useRef(state),pending=useRef(false),requests=useRef(new Map<string,Promise<void>>());current.current=state;

@@ -443,9 +443,8 @@ describe('core narrative compilation', () => {
 
   it('honors generation settings and rejects an output limit larger than model capacity', async () => {
     const snapshot = capture();
-    snapshot.preset.config.modelParameters = { temperature: 0.4, thinkingEnabled: true, thinkingLevel: 'high' };
     const compiled = await compileNarrativeContext(snapshot, { contextWindow: 6000, maxTokens: 4096 });
-    expect(compiled).toMatchObject({ maxTokens: 4096, inputBudget: 880, modelParameters: { temperature: 0.4, thinkingEnabled: true, thinkingLevel: 'high' } });
+    expect(compiled).toMatchObject({ maxTokens: 4096, inputBudget: 880 });
     await expect(compileNarrativeContext(snapshot, { contextWindow: 6000, maxTokens: 1000 })).rejects.toThrow('INVALID_MODEL_BUDGET');
     await expect(compileNarrativeContext(snapshot, { contextWindow: 4096, maxTokens: 4096 })).rejects.toThrow('INVALID_MODEL_BUDGET');
   });

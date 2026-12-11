@@ -66,17 +66,6 @@ export function createPluginRoutes(plugins: PluginService, usecases: PluginUseca
     access.catalogChanged?.();
     return success(c, {});
   });
-  routes.patch(path + '/audit', async (c) => {
-    plugins.configureAudit(
-      c.req.param('publisher') + '/' + c.req.param('name'),
-      toggle.parse(await readJson(c)).enabled,
-    );
-    return success(c, {});
-  });
-  routes.delete(path + '/audit', (c) => {
-    plugins.clearLogs(c.req.param('publisher') + '/' + c.req.param('name'));
-    return success(c, {});
-  });
   routes.get(path + '/setting', c => {
     const items = plugins.setting(c.req.param('publisher') + '/' + c.req.param('name'));
     return success(c, {entry: items.length ? 'Setting' : null, items});

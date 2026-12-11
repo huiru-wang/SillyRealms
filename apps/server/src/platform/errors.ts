@@ -61,7 +61,7 @@ export const ERRORS = {
   ENTRY_NOT_FOUND: { message: '消息不存在', status: 404 },
   SESSION_WRITE_LOCKED: { message: '会话正在运行，暂不允许修改', status: 409 },
   STATE_WRITE_LOCKED: { message: '关联会话正在运行，暂不允许修改状态', status: 409 },
-  NARRATIVE_MODEL_NOT_CONFIGURED: { message: '请选择会话模型，或为叙事预设配置模型', status: 400 },
+  NARRATIVE_MODEL_NOT_CONFIGURED: { message: '请在会话输入框中选择文本模型', status: 400 },
   PRESET_TYPE_MISMATCH: { message: '预设类型不匹配', status: 400 },
   RUN_ALREADY_ACTIVE: { message: '该会话已有正在执行的生成', status: 409 },
   INVALID_REGENERATION_TARGET: { message: '当前会话没有可重新生成的轮次', status: 409 },

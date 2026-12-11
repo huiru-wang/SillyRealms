@@ -48,8 +48,6 @@ export async function bundleRuntime({content, entry, target}) {
   // The template worker runs in its own thread, outside the service bundle.
   await build({ ...settings, entryPoints: [join(root, 'apps/server/src/infrastructure/template-runtime/worker.mjs')],
     format: 'esm', external: Object.keys(dependencies), outfile: join(runtime, 'worker.mjs') });
-  await build({ ...settings, entryPoints: [join(root, 'apps/server/src/infrastructure/plugin-runtime/plugin-worker.mjs')],
-    format:'esm', external:Object.keys(dependencies), outfile:join(runtime,'plugin-worker.mjs') });
   // A CJS bootstrap also keeps the library's standalone CLI guard distinct from this entry.
   await writeFile(join(runtime, 'service.cjs'), "void import('./service.mjs');\n");
   const initial = join(root, 'data/initial');

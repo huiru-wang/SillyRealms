@@ -20,7 +20,7 @@
 .sr-input:read-only{background:var(--surface);border-color:var(--stroke)}
 .sr-textarea{min-height:64px;resize:vertical}
 .sr-panel{padding:var(--panel-padding);border:1px solid var(--stroke);border-radius:var(--radius-panel);background:var(--surface)}
-.sr-badge{display:inline-flex;align-items:center;gap:var(--space-1);padding:var(--space-1) var(--space-2);border-radius:var(--radius-xs);background:var(--surface-hover);box-shadow:var(--shadow-control);color:var(--text-secondary);font-size:var(--font-12);line-height:1.5;white-space:nowrap}
+.sr-badge{display:inline-flex;align-items:center;gap:var(--space-1);padding:var(--space-1) var(--space-2);border-radius:var(--radius-xs);background:var(--surface-hover);color:var(--text-secondary);font-size:var(--font-12);line-height:1.5;white-space:nowrap}
 .sr-badge[data-intent="success"]{color:var(--success);background:var(--success-bg)}.sr-badge[data-intent="danger"]{color:var(--danger);background:var(--danger-bg)}.sr-badge[data-intent="warning"]{color:var(--warning);background:var(--warning-bg)}
 .sr-switch{display:grid;place-items:center;flex:none;min-width:var(--touch-target);min-height:var(--touch-target);padding:0;border:0;border-radius:var(--radius-control);background:transparent;cursor:pointer}
 .sr-switch-track{display:block;width:30px;height:18px;padding:2px;border:1px solid var(--control-border);border-radius:20px;background:var(--surface-hover)}
