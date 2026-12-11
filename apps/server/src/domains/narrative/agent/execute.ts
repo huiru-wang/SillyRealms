@@ -1,7 +1,6 @@
 import { runAgentLoop } from '@earendil-works/pi-agent-core';
 import type { BindPiRequest } from '../../../infrastructure/pi/binding.js';
 import { estimateTextTokens, messageOverheadTokens } from '../../../infrastructure/model/token-estimate.js';
-import { emitModelDiagnostic } from '../../../infrastructure/model/diagnostics.js';
 import { raceAbort, startModelRequest, type ModelCallMetrics } from '../../../infrastructure/model/collect.js';
 import { AppError } from '../../../platform/errors.js';
 import { cancellationReason, failureReason, type NarrativeStopReason } from '../../../shared/turn-outcome.js';
@@ -9,19 +8,17 @@ import type { ContextModelRequest, MaterialReader } from '../../context/index.js
 import type { LoadedMaterial } from '../../sessions/index.js';
 import { materialTools, projectMaterialMessage } from './tools/materials.js';
 
-import type { ModelDiagnostic } from '../../../infrastructure/model/client.js';
-
 type Observer = {
-  diagnostic(event: ModelDiagnostic): void;
+  round(): void;
   text(content: string, status: 'streaming' | 'complete' | 'partial'): void;
-  tool(active: boolean): void;
-  materials(materials: readonly LoadedMaterial[]): void;
+  toolStart(name: string, args: unknown): void;
+  toolEnd(name: string, result: unknown, isError: boolean, materials: readonly LoadedMaterial[]): void;
 };
 
 export function createNarrativeAgent(bind: BindPiRequest) {
   return async (request: ContextModelRequest, apiKey: string, signal: AbortSignal,
     reader: MaterialReader, observer: Observer) => {
-    const native = bind(request.model, request.messages, { apiKey, signal, maxTokens: request.maxTokens, thinkingEnabled: true, onDiagnostic: observer.diagnostic });
+    const native = bind(request.model, request.messages, { apiKey, signal, maxTokens: request.maxTokens, thinkingEnabled: true });
     const requests: ModelCallMetrics['requests'] = [];
     let meter: ReturnType<typeof startModelRequest> | undefined;
     let reason: NarrativeStopReason | undefined, closed = false, content = '';
@@ -45,7 +42,6 @@ export function createNarrativeAgent(bind: BindPiRequest) {
           if (content.trim()) { meter?.firstText(); observer.text(content, 'streaming'); }
         } else if (event.type === 'message_end' && event.message.role === 'assistant') {
           const message = event.message;
-          emitModelDiagnostic({ apiKey, onDiagnostic: observer.diagnostic }, { type: 'response', source: message.stopReason === 'error' ? 'sdk_error' : 'sdk_message', data: message });
           const final = message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('');
           if (message.stopReason === 'error') reason = failureReason(new AppError(native.errorCode(message)), true);
           else if (message.stopReason === 'aborted') reason = 'provider_aborted';
@@ -58,16 +54,17 @@ export function createNarrativeAgent(bind: BindPiRequest) {
           meter = undefined;
           if (body.trim() || content.trim()) observer.text(body, reason ? 'partial' : 'complete');
           content = '';
-        } else if (event.type === 'tool_execution_start' || event.type === 'tool_execution_end') {
-          if (event.type === 'tool_execution_end' && event.toolName === 'read_materials' && !event.isError) {
-            observer.materials(event.result.details);
-          }
-          observer.tool(event.type === 'tool_execution_start');
+        } else if (event.type === 'tool_execution_start') {
+          observer.toolStart(event.toolName, event.args);
+        } else if (event.type === 'tool_execution_end') {
+          const reads = event.toolName === 'read_materials' && !event.isError ? event.result.details : [];
+          observer.toolEnd(event.toolName, event.result.structuredContent ?? event.result.content, event.isError, reads);
         }
       }, signal, (_model, context) => {
         assertActive();
         if (estimatedTokens >= request.inputBudget) throw new AppError('CONTEXT_BUDGET_EXCEEDED');
         meter = startModelRequest(request.model);
+        observer.round();
         return native.open(context);
       }), signal);
     } catch (error) {

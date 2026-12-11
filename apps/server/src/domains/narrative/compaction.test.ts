@@ -120,19 +120,10 @@ describe('summary execution and accounting', () => {
     expect(total()).toMatchObject({ knownUsage: { totalTokens: 50 } });
     expect(services.sessions.recordedUsage('session')).toMatchObject({ recordedRequestCount: 2, knownUsage: { totalTokens: 50 } });
     expect(narrative.list('session', {}).items[0]?.messages.map(entry => entry.role)).toEqual(['user', 'assistant']);
-    const logs = lines.map(line => {
-      const match = /^\[[^\]]+\] \[([^\]]+)\] \[(.*)\]$/u.exec(line)!;
-      return { event: match[1], data: JSON.parse(match[2]!) };
-    });
-    expect(logs.filter(item => item.event === 'model.request' || item.event === 'model.response')
-      .map(item => [item.event, item.data.purpose])).toEqual([
-      ['model.request', 'summary'], ['model.response', 'summary'],
-      ['model.request', 'narrative'], ['model.response', 'narrative'],
-    ]);
-    expect(logs.filter(item => item.event === 'context.completed')).toHaveLength(1);
-    expect(logs.findIndex(item => item.event === 'context.completed')).toBeGreaterThan(
-      logs.findIndex(item => item.event === 'run.summarized'));
-    expect(logs.every(item => item.data.runId === accepted.runId)).toBe(true);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(accepted.runId);
+    expect(lines[0]).toMatch(/run.summarizing.*run.summarized.*context.ready.*第 1 轮.*run.completed.*1 轮/su);
+    expect(lines[0]).not.toMatch(/provider_payload|Old story/);
 
   });
 

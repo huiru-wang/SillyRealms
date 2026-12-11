@@ -83,6 +83,36 @@ it('commits both visible responses and feeds a retrieved material to the next na
   expect(receipt).not.toHaveProperty('assistantEntryId');
 });
 
+it('prints three real Pi requests and both tool argument/result pairs inside one card', async () => {
+  provider.next(output => output.requestTool('Consulting the log.', ['tower','missing']));
+  provider.next(output => output.requestTool('', ['tower']));
+  provider.next(output => output.finish('The beacon is lit.'));
+  const done = terminal();
+  send();
+  expect((await done).event).toBe('run.completed');
+  const cards = vi.mocked(console.log).mock.calls;
+  expect(cards).toHaveLength(1);
+  const card = cards[0]![0] as string;
+  const sections = card.split(/^├─ /mu);
+  expect(sections).toHaveLength(4);
+  expect(sections[0]).toContain('Hello');
+  expect(sections[1]).toMatch(/第 1 轮.*assistant.reply.*Consulting the log.*tool.call.*read_materials.*"ids":\["tower","missing"\].*tool.result.*Beacon.*unavailable/su);
+  expect(sections[2]).toMatch(/第 2 轮.*tool.call.*"ids":\["tower"\].*tool.result.*Beacon/su);
+  expect(sections[3]).toMatch(/第 3 轮.*assistant.reply.*The beacon is lit.*run.completed.*3 轮/su);
+});
+
+it('shows rejected tool arguments and the error in the requesting round', async () => {
+  provider.next(output => output.requestTool('', []));
+  provider.next(output => output.finish('Continued.'));
+  const done = terminal();
+  send();
+  expect((await done).event).toBe('run.completed');
+  const cards = vi.mocked(console.log).mock.calls;
+  expect(cards).toHaveLength(1);
+  expect(cards[0]?.[0]).toMatch(/第 1 轮.*tool.call.*"ids":\[\].*tool.error.*read_materials.*第 2 轮.*Continued/su);
+  expect(seen.filter(event => event.event === 'run.tool').map(event => event.data.active)).toEqual([true,false]);
+});
+
 it('settles stopped partial output while the provider is stalled and ignores late completion', async () => {
   let finish!: (text: string) => void;
   provider.next(output => { output.text('Part'); finish = output.finish; });
@@ -145,6 +175,7 @@ it('stops during a tool-only turn without creating an assistant entry', async ()
   expect(await end).toMatchObject({ event: 'run.stopped', data: { stop_reason: 'cancelled' } });
   expect(narrative.get('s', runId).messages.map(row => row.role)).toEqual(['user']);
   expect(services.sessions.getContextActivation('s').ids?.lorebook).toEqual([]);
+  expect(vi.mocked(console.log).mock.calls[0]?.[0]).toMatch(/tool.call.*tool.interrupted.*read_materials.*run.stopped.*cancelled/su);
   expect(provider.calls).toHaveLength(1);
   expect(storedMetrics(db, runId).main?.requests).toHaveLength(1);
 });
@@ -163,6 +194,7 @@ it('stops the second assistant message and resumes the next run from durable pub
     ['Hello', 'complete'], ['First.', 'complete'], ['Partial.', 'partial'],
   ]);
   expect(storedMetrics(db, runId).main?.requests).toHaveLength(2);
+  expect(vi.mocked(console.log).mock.calls[0]?.[0]).toMatch(/第 2 轮.*assistant.partial.*Partial\..*run.stopped/su);
   provider.next(output => output.finish('Next.'));
   const next = terminal();
   narrative.submit({ sessionId: 's', expectedTipEntryId: services.sessions.require('s').tipEntryId,

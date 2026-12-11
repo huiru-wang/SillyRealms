@@ -8,8 +8,9 @@ import type { ModelFinishReason, ModelStopReason } from '../shared/model-result.
 export function scriptedExecutor(stream: ModelClient['stream']): NarrativeDependencies['executeAgent'] {
   return async (request, apiKey, signal, _reader, observer) => {
     let text = '';
+    observer.round();
     const result = await collectModel({ stream }, request.model, request.messages,
-      { apiKey, signal, maxTokens: request.maxTokens, thinkingEnabled: true, onDiagnostic: observer.diagnostic }, {
+      { apiKey, signal, maxTokens: request.maxTokens, thinkingEnabled: true }, {
         onDelta(delta) {
           text += delta.content ?? '';
           if (delta.content && text.trim()) observer.text(text, 'streaming');

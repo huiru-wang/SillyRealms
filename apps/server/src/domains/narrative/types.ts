@@ -1,6 +1,6 @@
 import type { NarrativeExecutor } from './agent/execute.js';
 import type { RuntimeCache, RunWritePermit } from '../../infrastructure/cache/index.js';
-import type { RunLogger, RunLogSink } from '../../infrastructure/logging/run-logger.js';
+import type { RunLogger, RunLogSink } from './run-logger.js';
 import type { TransactionRunner } from '../../infrastructure/database/transaction.js';
 import type { CredentialService } from '../credentials/index.js';
 import type { SessionService } from '../sessions/index.js';
@@ -39,7 +39,7 @@ export type NarrativeDependencies = {
   modelClient: Pick<ModelClient, 'resolve' | 'assertMessageOrder' | 'stream'>;
   events: EventHub;
   transaction: TransactionRunner;
-  /** Defaults to one formatted console line per observation; injectable for embedding/tests. */
+  /** Defaults to one console card per settled request; injectable for embedding/tests. */
   logSink?: RunLogSink;
   onStorageFailure?: (error: unknown) => void;
 };

@@ -24,6 +24,7 @@ export function startNarrative(dependencies: NarrativeDependencies, sessionId: s
     const key = await whileRunning(dependencies.credentials.get(credentialRef), run.controller.signal);
     assertRunning(run.controller.signal);
     if (!key?.trim()) throw new AppError('CREDENTIAL_NOT_CONFIGURED');
+    log.protect(key);
     return key;
   })();
   const summarize = async (request: SummaryModelRequest) => {
@@ -33,19 +34,13 @@ export function startNarrative(dependencies: NarrativeDependencies, sessionId: s
     const result = await collectModel(dependencies.modelClient, request.model, request.messages, {
       apiKey, signal: request.signal, maxTokens: request.maxTokens,
       thinkingEnabled: false,
-      onDiagnostic(event) {
-        log('model.' + event.type, { purpose: 'summary', provider: request.model.providerId,
-          model: request.model.modelId, source: event.source, raw: event.data });
-      },
     });
     if (result.failed || result.stopReason || !result.attempted || result.finishReason !== 'stop' ||
       !result.snapshot.content.trim() || result.snapshot.tool_calls.length) return { ok: false as const };
     return { ok: true as const, text: result.snapshot.content, metrics: result.metrics };
   };
   // The accepted run exists now; synchronous stop/shutdown logs must follow its creation.
-  const timestamp = Date.now();
-  log('run.created', { runId, bodyExecutor: 'pi-agent', sessionId, provider, model, timestamp,
-    messages: [{ ...userMessage }] }, timestamp);
+  log.event('run.created', provider && model ? provider + '/' + model : undefined, userMessage.content);
   // Queue run.created first, then synchronously capture through the sole context entry below.
   run.completion = Promise.resolve().then(() => {
     return executeNarrative(dependencies, {
@@ -57,13 +52,16 @@ export function startNarrative(dependencies: NarrativeDependencies, sessionId: s
     // Settlement is complete: observers may stop or submit a new turn without finding a stale active run.
     release();
     if (!settlement) return;
+    const { terminal, usage: { data: { usage } } } = settlement;
+    const tokens = usage.recordedRequestCount > usage.unknownUsageRequestCount
+      ? usage.knownUsage.totalTokens + ' tokens' + (usage.unknownUsageRequestCount ? '（已知）' : '') : undefined;
+    log.finish(terminal.event, terminal.event === 'run.stopped' ? terminal.data.stop_reason : undefined, tokens);
     for (const event of [...settlement.notifications, settlement.usage, settlement.terminal]) {
-      log(event.event, event.data, 'timestamp' in event.data ? event.data.timestamp : undefined);
       try { dependencies.events.publish(sessionId, event); }
       catch { /* Notification delivery cannot change a committed outcome or skip later events. */ }
     }
   }).catch((error: unknown) => {
-    log('run.storage_unavailable', { sessionId, runId, error: String(error) });
+    log.finish('run.storage_unavailable', error);
     dependencies.onStorageFailure?.(error);
   }).finally(release);
   const prepared: Promise<PreparedContext> = prepareContext({
@@ -74,11 +72,11 @@ export function startNarrative(dependencies: NarrativeDependencies, sessionId: s
     onProgress(progress) {
       const fields = { sessionId, runId, provider, model, timestamp: Date.now() };
       if (progress.type === 'summary_started') {
-        log('run.summarizing', fields, fields.timestamp);
+        log.event('run.summarizing');
         dependencies.events.publish(sessionId, { event: 'run.summarizing', data: fields });
       } else {
         const data = { ...fields, entryId: progress.entryId };
-        log('run.summarized', data, fields.timestamp);
+        log.event('run.summarized', progress.entryId);
         dependencies.events.publish(sessionId, { event: 'run.summarized', data });
       }
     },

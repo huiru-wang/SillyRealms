@@ -17,18 +17,19 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
     const context = await prepared;
     signal.throwIfAborted();
     if (!context.ok) {
-      log('context.failed', { failure: context.failure });
+      log.event('context.failed', context.failure.code, context.failure.detail);
       stopReason = context.failure.code === 'SUMMARY_FAILED' ? 'summary_failed' : failureReason(new AppError(context.failure.code), false);
     } else {
       activation = context.activation;
-      log('context.completed', context.diagnostics);
+      const { messageCount, estimatedInputTokens, inputBudget } = context.diagnostics;
+      log.event('context.ready', messageCount + ' 条消息', estimatedInputTokens + '/' + inputBudget + ' tokens');
       const key = await getApiKey(context.request.credentialRef);
       signal.throwIfAborted();
       let messageId: string | null = null, previous = '';
       let pendingMaterials = context.loadedMaterials;
       let committedReadActivation: ContextActivation | undefined;
       const result = await dependencies.executeAgent(context.request, key, signal, context.materialReader, {
-        diagnostic(event) { log('model.' + event.type, { purpose: 'narrative', provider, model, source: event.source }); },
+        round: log.round,
         text(content, status) {
           let id: string;
           try {
@@ -46,6 +47,7 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
             throw new AppError('MESSAGE_PERSIST_FAILED');
           }
           pendingMaterials = [];
+          if (status !== 'streaming') log.event(status === 'partial' ? 'assistant.partial' : 'assistant.reply', content);
           const offset = previous.length;
           const final = status !== 'streaming';
           publish({ event: 'run.delta', data: { ...fields(), messageId: id, offset, status,
@@ -53,24 +55,31 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
           messageId = final ? null : id;
           previous = final ? '' : content;
         },
-        materials(reads) {
-          if (!reads.length) return;
-          try {
-            // A pure tool call may precede any assistant text. Commit the initial keyword snapshots first.
-            sessions.appendMaterials(writePermit, [...pendingMaterials, ...reads]);
-          } catch {
-            activation = committedReadActivation;
-            throw new AppError('MESSAGE_PERSIST_FAILED');
-          }
-          pendingMaterials = [];
-          for (const material of reads) {
-            const ids = context.activation[material.role === 'character' ? 'characters' : 'lorebook'];
-            if (!ids.includes(material.materialId)) ids.push(material.materialId);
-          }
-          committedReadActivation = context.activation;
+        toolStart(name, args) {
+          log.toolStart(name, args);
+          publish({ event: 'run.tool', data: { ...fields(), active: true } });
         },
-        tool(active) { publish({ event: 'run.tool', data: { ...fields(), active } }); },
+        toolEnd(name, result, isError, reads) {
+          log.toolResult(name, result, isError);
+          if (reads.length) {
+            try {
+              // A pure tool call may precede any assistant text. Commit the initial keyword snapshots first.
+              sessions.appendMaterials(writePermit, [...pendingMaterials, ...reads]);
+            } catch {
+              activation = committedReadActivation;
+              throw new AppError('MESSAGE_PERSIST_FAILED');
+            }
+            pendingMaterials = [];
+            for (const material of reads) {
+              const ids = context.activation[material.role === 'character' ? 'characters' : 'lorebook'];
+              if (!ids.includes(material.materialId)) ids.push(material.materialId);
+            }
+            committedReadActivation = context.activation;
+          }
+          publish({ event: 'run.tool', data: { ...fields(), active: false } });
+        },
       });
+      if (previous) log.event('assistant.partial', previous);
       metrics = result.metrics && { ...result.metrics, context: { ...context.request.context, requestId: result.metrics.requests[0]!.requestId } };
       stopReason = result.stopReason;
     }
@@ -82,8 +91,11 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
   try {
     saved = sessions.settleRun(writePermit, stopReason ?? null, metrics, activation);
   } catch (error) {
-    if (error instanceof AppError && ['SESSION_NOT_FOUND','RUN_NOT_FOUND','SESSION_WRITE_LOCKED'].includes(error.code)) return null;
-    log('run.settlement_failed', { error: String(error) });
+    if (error instanceof AppError && ['SESSION_NOT_FOUND','RUN_NOT_FOUND','SESSION_WRITE_LOCKED'].includes(error.code)) {
+      log.finish('run.unsettled', error.code);
+      return null;
+    }
+    log.event('run.settlement_failed', error);
     saved = sessions.settleRun(writePermit, 'message_persist_failed', null);
   }
   const usageEvent = { event: 'run.usage' as const, data: { ...fields(), usage: saved.usage } };

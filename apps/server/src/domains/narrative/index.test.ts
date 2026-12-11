@@ -751,71 +751,40 @@ describe('queryable narrative results', () => {
 });
 
 
-function readLogs(runId?: string) {
-  return logLines.map(line => {
-    expect(line).not.toMatch(/[\r\n\u2028\u2029]/u);
-    const match = /^\[[^\]]+\] \[([^\]]+)\] \[(.*)\]$/u.exec(line);
-    if (!match) throw new Error('Invalid run log: ' + line);
-    return { event: match[1]!, data: JSON.parse(match[2]!) as Record<string, unknown> };
-  }).filter(item => runId === undefined || item.data.runId === runId);
-}
-
-describe('run diagnostic logs', () => {
-  it('records the complete run in order without delta or a duplicate model-input log', async () => {
-    stream.mockImplementation(async function* (_model, messages, options) {
-      options.onDiagnostic?.({ type: 'request', source: 'provider_payload',
-        data: { model: 'story-model', messages, apiKey: 'private-test-secret' } });
-      yield { type: 'request_started' };
-      yield text('完整');
-      options.onDiagnostic?.({ type: 'response', source: 'sdk_message',
-        data: { role: 'assistant', content: [{ type: 'text', text: '完整正文' }], usage: { input: 20, output: 5 } } });
-      yield done();
-    });
+describe('run diagnostic cards', () => {
+  it('prints one ordered card with visible output after settlement', async () => {
     const { accepted, finished } = submit('第一行\n第二行');
-    const terminalEvent = await finished;
-    const logs = readLogs(accepted.runId);
-    expect(logs.map(item => item.event)).toEqual([
-      'run.created', 'context.completed', 'model.request', 'model.response',
-      'session.context_activation.updated', 'run.usage', 'run.completed',
-    ]);
-    expect(logs[0]!.data).toMatchObject({ runId: accepted.runId, sessionId: 'session',
-      messages: [{ content: '第一行\n第二行' }] });
-    expect(logs.find(item => item.event === 'context.completed')!.data).toMatchObject({
-      nodes: expect.any(Array), characters: expect.any(Array), lore: expect.any(Array),
-    });
-    expect(JSON.stringify(logs.find(item => item.event === 'context.completed'))).not.toContain('第一行');
-    expect(logs.find(item => item.event === 'model.request')!.data).toMatchObject({
-      purpose: 'narrative', provider: model.providerId, model: model.modelId, source: 'provider_payload',
-    });
-    expect(logs.find(item => item.event === 'model.response')!.data).toMatchObject({
-      purpose: 'narrative', source: 'sdk_message',
-    });
-    expect(logs.find(item => item.event === 'run.usage')!.data).toEqual(
-      seen.find(item => item.event === 'run.usage')!.data);
-    expect(logs.at(-1)!.data).toEqual(terminalEvent.data);
-    expect(logLines.join('\n')).not.toContain('private-test-secret');
-    expect(logs.filter(item => item.event.startsWith('model.')).every(item => !('raw' in item.data))).toBe(true);
+    expect(logLines).toEqual([]);
+    expect((await finished).event).toBe('run.completed');
+    expect(logLines).toHaveLength(1);
+    const card = logLines[0]!;
+    expect(card).toContain(accepted.runId);
+    expect(card).toContain('第一行\\n第二行');
+    expect(card).toMatch(/run.created.*context.ready.*第 1 轮.*assistant.reply.*完整正文.*run.completed.*1 轮/su);
+    expect(card).not.toMatch(/private-test-secret|session.context_activation.updated|run.delta|model.request|provider_payload/u);
   });
 
-  it('logs accepted creation before an immediate stop and includes the actual stopped result', async () => {
-    const { accepted, finished } = submit('立即停止');
-    narrative.stop('session', accepted.runId);
-    const terminalEvent = await finished;
-    const logs = readLogs(accepted.runId);
-    expect(logs.slice(0, 2).map(item => item.event)).toEqual(['run.created', 'run.stop_requested']);
-    expect(logs.at(-1)).toEqual({ event: 'run.stopped', data: terminalEvent.data });
-    expect(logs.filter(item => item.event === 'run.usage')).toHaveLength(1);
-    expect(logs.some(item => item.event === 'postprocess.started')).toBe(false);
+  it('closes a rejected submission with its reason and zero model calls', () => {
+    expect(() => narrative.submit({ sessionId:'session', expectedTipEntryId:'stale', input:{text:'Continue'} })).toThrow('TIP_CONFLICT');
+    expect(logLines).toHaveLength(1);
+    expect(logLines[0]).toMatch(/user.input.*Continue.*request.rejected.*0 轮.*TIP_CONFLICT/su);
     expect(stream).not.toHaveBeenCalled();
   });
 
-  it('records context failure without claiming a completed build or model request', async () => {
-    resolveModel.mockImplementation(() => { throw new AppError('MODEL_NOT_FOUND'); });
-    const { accepted, finished } = submit();
+  it('records immediate cancellation as a zero-round request', async () => {
+    const { accepted, finished } = submit('立即停止');
+    narrative.stop('session', accepted.runId);
     expect((await finished).event).toBe('run.stopped');
-    const logs = readLogs(accepted.runId);
-    expect(logs.map(item => item.event)).toEqual(['run.created', 'context.failed', 'run.usage', 'run.stopped']);
-    expect(logs[1]!.data).toMatchObject({ failure: { code: 'MODEL_NOT_FOUND' } });
+    expect(logLines).toHaveLength(1);
+    expect(logLines[0]).toMatch(/run.created.*run.stop_requested.*run.stopped.*0 轮.*cancelled/su);
+    expect(stream).not.toHaveBeenCalled();
+  });
+
+  it('reports the actual context failure before any model round', async () => {
+    resolveModel.mockImplementation(() => { throw new AppError('MODEL_NOT_FOUND'); });
+    expect((await submit().finished).event).toBe('run.stopped');
+    expect(logLines).toHaveLength(1);
+    expect(logLines[0]).toMatch(/context.failed.*MODEL_NOT_FOUND.*run.stopped.*0 轮.*model_not_found/su);
   });
 
   it('keeps persistence, usage and completion intact when the log writer throws', async () => {

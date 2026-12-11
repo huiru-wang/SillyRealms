@@ -119,34 +119,28 @@ maxOutputTokens 交给 pi 既有预算映射，供应商实际输出参数可能
 
 发送响应表示已受理。HTTP 或 SSE 断开后 Run 继续执行。停止接口只需要 Run ID。重连时先订阅，再取最近一页快照，用消息 ID 和正文偏移合并实时更新。SDK 定稿可替换先前正文。详见[会话事件](server-events.md)和[HTTP 契约](server-http.md)。
 
-## Run 单行日志
+## 叙事请求日志卡片
 
-叙事默认写入进程 stdout，每条观测一次输出，格式为 `[yyyy-MM-dd HH:mm:ss] [事件] [JSON对象]`。时间使用服务器本地时区；JSON 紧凑序列化，正文换行与 Unicode 行分隔符转义，长正文不截断。每条数据固定以 runId/sessionId 开头，同一 run 的摘要、主模型和结算可按 runId 筛选；不同会话可以正常交错，不等 run 结束后才批量输出。
+每次受理的叙事请求对应一张控制台卡片。服务端按 Run 独立收集事件，在结算时向日志输出端写入一次。并发会话各自成卡，按结束顺序出现。通过输入校验后因会话占用、历史版本冲突等原因未获受理的请求，单独输出含原因和零轮计数的 `request.rejected` 卡片。进行中的文本和工具状态仍通过会话 SSE 实时发送。
 
 ```text
-[2026-11-20 18:30:00] [run.created] [{"runId":"r-1","sessionId":"s-1","messages":[{"id":"u-1","role":"user","content":"购买食物\n询问店主"}]}]
+╭─ 叙事请求 ── 2026-12-11 18:30:00
+│  run r-1  ·  session s-1
+│  run.created  ·  test/story  ·  谁在看守灯塔？
+│  context.ready  ·  3 条消息  ·  420/30000 tokens
+├─ 第 1 轮 ────────────────────
+│  tool.call  ·  read_materials  ·  {"ids":["keeper","unknown"]}
+│  tool.result  ·  read_materials
+│    ok  ·  keeper  ·  守塔人叫林舟。
+│    unavailable  ·  unknown
+├─ 第 2 轮 ────────────────────
+│  assistant.reply  ·  林舟提着灯走上塔顶。
+╰─ run.completed  ·  2 轮  ·  412 ms  ·  218 tokens
 ```
 
-正文模型只记录调用元数据，原生推理和工具调用参数留在当前 Pi 循环内，成功读取的资料正文写入 material 条目。
+轮次按 Agent 实际发起的模型请求计数。一个助手回复可以同时包含叙事文字和多个工具调用，这些事件按发生顺序出现在同一轮内。自动摘要用 `run.summarizing` 和 `run.summarized` 表示，单列在上下文准备阶段。末行给出终态、轮数、总耗时和可获得的 token 用量。停止时包含实际原因，已保存的流式片段显示为 `assistant.partial`。工具报错显示为 `tool.error`。调用已开始、结束时尚无结果则显示 `tool.interrupted`。存储失败和未能结算的 Run 也会输出卡片。
 
-| 事件 | 数据 |
-| --- | --- |
-| `run.created` | 已保存的用户消息全文和标识、provider/model；受理后立即记录，先于同步停止请求 |
-| `context.completed` | 最终请求的所有节点名称、启用/加入结果、来源及最终消息位置；角色和世界书名称、配置条件、实际关键词/排除词 结果及原因；压缩前与固定输入估算、移除 Run 数、窗口左界、恢复与采用的摘要 ID、最终估算及预算 |
-| `context.failed` | 实际准备失败代码，不宣称构建完成 |
-| `run.summarizing` / `run.summarized` | 摘要开始及真正保存后的回执 |
-| `model.request` | `purpose:summary\|narrative`、实际 provider/model、`source:provider_payload`；仅摘要诊断带脱敏的请求体 `raw` |
-| `model.response` | 相同调用归属；仅摘要诊断带脱敏的 `raw`；`sdk_message` 为归一化前的最终 SDK 消息，`sdk_error` 为 SDK 错误消息，`adapter_error` 表示取消、抛错或缺失终态 |
-| `run.settlement_failed` | 记录最终事务失败，随后尝试保存停止原因 |
-| `run.stop_requested` | 用户取消或关机的停止请求，与最终停止结果分开 |
-| `run.usage` | 结算用量事件的全部字段，保留零和未知 null 语义 |
-| `run.completed` / `run.stopped` | 完整终态，包括实际 savedMessageIds、tipEntryId 和适用的 stop_reason |
-
-上下文日志只记录一次激活与最终消息的诊断，不输出 prompt、历史、角色/世界书正文或完整状态快照，沿用同一份关键词匹配结果。不打印 `run.delta` 或供应商 delta，也不把 delta 列表拼成“原始响应”；流式接口的完整 SDK 消息与 HTTP 原始响应字节通过 source 明确区分。
-
-日志属于独立观测通道，不新增 SSE 事件、数据库字段、日志 HTTP 或文件生命周期。context 只返回诊断数据，仍不依赖叙事、EventHub 或日志实现。Pi 的原始数据只进入可选诊断钩子，不进入业务 ModelEvent、公开消息或 entry。
-
-API Key、鉴权 header、明确凭据字段及模型错误中的已知密钥值先脱敏；普通业务 secret/token 字段保留。诊断副本不会改写模型请求、SDK 终态；序列化、写入和异步观察者失败均独立兜底，不改变运行终态或结算。
+输入、回复和工具结果中的字符串最多显示 180 个 UTF-16 代码单元，列表预览前 16 项；超过限制时标出原长度。控制字符和换行转义，凭据字段及已解析的模型密钥脱敏。卡片只展示事件所需的数据，完整预设、模型原始报文和逐字增量留在执行链路内。卡片在内存中组装，进程异常退出时尚未输出的卡片不会保留。日志写入失败独立于持久化、SSE 和终态。
 
 ## 会话上下文激活
 
