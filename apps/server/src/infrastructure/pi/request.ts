@@ -1,7 +1,7 @@
 import type { Api, AssistantMessage, AssistantMessageEvent, Context, Model, SimpleStreamOptions } from '@earendil-works/pi-ai';
-import { AppError, type ErrorCode } from '../../../../platform/errors.js';
-import type { ModelEvent, ModelFinishReason, ModelOptions, ModelStopReason } from '../../client.js';
-import { emitModelDiagnostic } from '../../diagnostics.js';
+import { AppError, type ErrorCode } from '../../platform/errors.js';
+import type { ModelEvent, ModelFinishReason, ModelOptions, ModelStopReason } from '../model/client.js';
+import { emitModelDiagnostic } from '../model/diagnostics.js';
 import { resolveRequestOptions } from './request-options.js';
 import { PiContent } from './stream-content.js';
 import { hasInputUsageReport, normalizeUsage } from './usage.js';

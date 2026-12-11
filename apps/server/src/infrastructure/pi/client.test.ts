@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Api, AssistantMessage, AssistantMessageEvent, Context, Model, SimpleStreamOptions, ToolCall } from '@earendil-works/pi-ai';
-import type { ModelDiagnostic, ModelEvent, ModelInfo, ModelMessage, ModelSnapshot } from '../../client.js';
+import type { ModelDiagnostic, ModelEvent, ModelInfo, ModelMessage, ModelSnapshot } from '../model/client.js';
 import { PiClient, providerErrorCode, type PiSdk } from './client.js';
 
 type SdkModel = Model<Api>;

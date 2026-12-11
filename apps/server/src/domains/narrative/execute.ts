@@ -1,108 +1,79 @@
+import { randomUUID } from 'node:crypto';
 import { AppError } from '../../platform/errors.js';
-import type { ModelFinishReason, ModelSnapshot } from '../../infrastructure/model/client.js';
-import type { ContextActivation, LoadedMaterial, RequestMetrics } from '../sessions/index.js';
-import type { NarrativeEvent, NarrativeSettlement, NarrativeStopReason, RunEventFields } from './events.js';
+import { cancellationReason, failureReason, type NarrativeStopReason } from '../../shared/turn-outcome.js';
+import type { ContextActivation, RequestMetrics } from '../sessions/index.js';
+import type { NarrativeEvent, NarrativeSettlement, RunEventFields } from './events.js';
 import type { NarrativeDependencies, NarrativeExecution } from './types.js';
-import { assertRunning, cancellationReason, copySnapshot, failureReason, hasPublicOutput } from './model-call.js';
 
-/** User-first execution, optional single summary, then narrative and one settlement. */
 export async function executeNarrative(dependencies: NarrativeDependencies, execution: NarrativeExecution): Promise<NarrativeSettlement | null> {
   const { sessions, events } = dependencies;
-  const { sessionId, runId, userEntryId, assistantEntryId, userMessage, tipEntryId: acceptedTipEntryId, deletedMessageIds, provider, model, prepared, getApiKey, signal, log, writePermit } = execution;
-  let snapshot: ModelSnapshot = { role: 'assistant', content: '', reasoning_content: '', tool_calls: [] };
-  let materials: LoadedMaterial[] = [];
-  let activation: ContextActivation | undefined;
-  let attempted = false, receivedTerminal = false, receivedDelta = false;
+  const { sessionId, runId, userMessage, tipEntryId, provider, model, prepared, getApiKey, signal, log, writePermit } = execution;
+  const fields = (): RunEventFields => ({ runId, sessionId, provider, model, timestamp: Date.now() });
+  const publish = (event: NarrativeEvent) => events.publish(sessionId, event);
+  publish({ event: 'run.created', data: { ...fields(), messages: [userMessage], tipEntryId } });
+  let stopReason: NarrativeStopReason | undefined, activation: ContextActivation | undefined;
   let metrics: RequestMetrics | null = null;
-  let finishReason: ModelFinishReason | undefined, stopReason: NarrativeStopReason | undefined;
-  let parentId = acceptedTipEntryId ?? userEntryId;
-  const fields = (): RunEventFields => ({ runId, assistantEntryId, sessionId, provider, model, timestamp: Date.now() });
-  const publish = (event: NarrativeEvent) => {
-    try { events.publish(sessionId, event); } catch { /* Delivery is independent of storage. */ }
-  };
-  publish({ event: 'run.created', data: { ...fields(), messages: [{ ...userMessage }], tipEntryId: acceptedTipEntryId, deletedMessageIds } });
   try {
-    assertRunning(signal);
     const context = await prepared;
-    if (context.ok) activation = context.activation;
-    if (context.ok) log('context.completed', { ...context.diagnostics, parentEntryId: context.parentEntryId,
-      summaryEntryId: context.summary?.entryId ?? null });
-    else log('context.failed', { failure: context.failure, parentEntryId: context.parentEntryId,
-      summaryEntryId: context.summary?.entryId ?? null });
-    if (context.parentEntryId !== null) parentId = context.parentEntryId;
-    assertRunning(signal);
+    signal.throwIfAborted();
     if (!context.ok) {
-      stopReason = context.failure.code === 'SUMMARY_FAILED'
-        ? 'summary_failed' : failureReason(new AppError(context.failure.code), false);
-    }
-    if (context.ok) {
-      const compiled = context.request, selected = compiled.model;
-      const apiKey = await getApiKey(compiled.credentialRef);
-      assertRunning(signal);
-      materials = context.loadedMaterials;
-      const result = await execution.executeBody(selected, compiled.messages, {
-        apiKey, signal, maxTokens: compiled.maxTokens,
-        thinkingEnabled: false,
-        onDiagnostic(event) {
-          log('model.' + event.type, { purpose: 'narrative', provider: selected.providerId,
-            model: selected.modelId, source: event.source, raw: event.data });
+      log('context.failed', { failure: context.failure });
+      stopReason = context.failure.code === 'SUMMARY_FAILED' ? 'summary_failed' : failureReason(new AppError(context.failure.code), false);
+    } else {
+      activation = context.activation;
+      log('context.completed', context.diagnostics);
+      const key = await getApiKey(context.request.credentialRef);
+      signal.throwIfAborted();
+      let messageId: string | null = null, previous = '';
+      let materials = context.loadedMaterials;
+      const result = await dependencies.executeAgent(context.request, key, signal, context.searchMaterials, {
+        diagnostic(event) { log('model.' + event.type, { purpose: 'narrative', provider, model, source: event.source }); },
+        text(content, status) {
+          let id: string;
+          try {
+            id = dependencies.transaction(() => {
+              if (materials.length) sessions.appendMaterials(writePermit, materials);
+              if (messageId) return sessions.updateAssistant(writePermit, messageId, content, status);
+              const timestamp = Date.now();
+              return sessions.appendAssistant(writePermit, {
+                id: randomUUID(), parentId: sessions.require(sessionId).tipEntryId, timestamp,
+                payload: { message: { role: 'assistant', timestamp, content } },
+              }, status);
+            });
+          } catch {
+            activation = undefined;
+            throw new AppError('MESSAGE_PERSIST_FAILED');
+          }
+          materials = [];
+          const offset = previous.length;
+          const final = status !== 'streaming';
+          publish({ event: 'run.delta', data: { ...fields(), messageId: id, offset, status,
+            messages: [{ role: 'assistant', delta: { content: content.slice(offset) }, ...(final ? { snapshot: { content } } : {}) }] } });
+          messageId = final ? null : id;
+          previous = final ? '' : content;
         },
-      }, delta => publish({ event: 'run.delta', data: {
-        ...fields(), messageId: assistantEntryId, messages: [{ role: 'assistant', delta }],
-      } }));
-      ({ snapshot, attempted, metrics, finishReason, stopReason, receivedTerminal, receivedDelta } = result);
-      if (!stopReason && !hasPublicOutput(snapshot)) stopReason = 'model_output_invalid';
-      if (metrics && metrics.requests.length) {
-        metrics = { ...metrics, context: { ...compiled.context, requestId: metrics.requests[0]!.requestId } };
-      }
+        tool(active) { publish({ event: 'run.tool', data: { ...fields(), active } }); },
+      });
+      metrics = result.metrics && { ...result.metrics, context: { ...context.request.context, requestId: result.metrics.requests[0]!.requestId } };
+      stopReason = result.stopReason;
     }
   } catch (error) {
-    stopReason = signal.aborted ? cancellationReason(signal) : failureReason(error, attempted);
+    stopReason = failureReason(error, false);
   }
-
   if (signal.aborted) stopReason = cancellationReason(signal);
-  if (receivedTerminal || receivedDelta || hasPublicOutput(snapshot)) {
-    publish({ event: 'run.delta', data: {
-      ...fields(), messageId: assistantEntryId, messages: [{
-        role: 'assistant', delta: {}, snapshot: copySnapshot(snapshot),
-        ...(finishReason === undefined ? {} : { finish_reason: finishReason }),
-      }],
-    } });
-  }
-  // A final-snapshot observer can still cancel before persistence begins.
-  if (signal.aborted) stopReason = cancellationReason(signal);
-
   let saved;
   try {
-    saved = dependencies.transaction(() => {
-      if (sessions.require(sessionId).tipEntryId !== parentId) throw new AppError('TIP_CONFLICT');
-      const timestamp = Date.now();
-      const reply = hasPublicOutput(snapshot) ? {
-        id: assistantEntryId, parentId, timestamp, payload: { message: { ...copySnapshot(snapshot), timestamp } },
-      } : null;
-      return sessions.settleRun(sessionId, runId, assistantEntryId, stopReason ?? null, reply,
-        metrics, writePermit, activation, snapshot.content.trim() ? materials : []);
-    });
+    saved = sessions.settleRun(writePermit, stopReason ?? null, metrics, activation);
   } catch (error) {
-    if (error instanceof AppError && (error.code === 'RUN_NOT_FOUND' || error.code === 'SESSION_NOT_FOUND' || error.code === 'SESSION_WRITE_LOCKED')) {
-      log('run.discarded', { stop_reason: error.code === 'SESSION_NOT_FOUND' ? 'session_deleted' : 'tip_conflict' });
-      return null;
-    }
-    stopReason = error instanceof AppError && error.code === 'TIP_CONFLICT' ? 'tip_conflict' : 'message_persist_failed';
-    log('message.persist_failed', { messageId: assistantEntryId, persisted: false, stop_reason: stopReason });
-    const invalidMetrics = error instanceof AppError &&
-      (error.code === 'INVALID_REQUEST_METRICS' || error.code === 'DUPLICATE_REQUEST_METRICS');
-    saved = sessions.settleRun(sessionId, runId, assistantEntryId, stopReason, null, invalidMetrics ? null : metrics, writePermit);
+    if (error instanceof AppError && ['SESSION_NOT_FOUND','RUN_NOT_FOUND','SESSION_WRITE_LOCKED'].includes(error.code)) return null;
+    log('run.settlement_failed', { error: String(error) });
+    saved = sessions.settleRun(writePermit, 'message_persist_failed', null);
   }
-  const notifications: NarrativeSettlement['notifications'] = [];
-  if (saved.activationSaved) notifications.push({ event: 'session.context_activation.updated', data: { sessionId, runId, assistantEntryId } });
-  const usageEvent: NarrativeSettlement['usage'] = { event: 'run.usage', data: { ...fields(), usage: saved.usage } };
+  const usageEvent = { event: 'run.usage' as const, data: { ...fields(), usage: saved.usage } };
   const data = { ...fields(), savedMessageIds: saved.savedMessageIds, tipEntryId: saved.tipEntryId };
   return {
-    notifications,
+    notifications: saved.activationSaved ? [{ event: 'session.context_activation.updated', data: { sessionId, runId } }] : [],
     usage: usageEvent,
-    terminal: saved.stopReason === null
-      ? { event: 'run.completed', data }
-      : { event: 'run.stopped', data: { ...data, stop_reason: saved.stopReason } },
+    terminal: saved.stopReason === null ? { event: 'run.completed', data } : { event: 'run.stopped', data: { ...data, stop_reason: saved.stopReason } },
   };
 }

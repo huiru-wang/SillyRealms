@@ -34,8 +34,8 @@ const extensions = manifest.ui.stage_extensions.map(item => ({
 const buttons = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.sr-action-suggestion'));
 const check = (ok: unknown, message: string) => { if (!ok) throw Error(message); };
 const paint = () => act(() => root.render(<RuntimeContext.Provider value={runtime}><StageFrame instances={{[pluginId]:'fixture'}} extensions={extensions} load={load} store={()=>state} composer={null}><SDK.SR.WorldStory /></StageFrame></RuntimeContext.Provider>));
-const create = (runId: string) => runtime.accept({event:'run.created',data:{runId,assistantEntryId:'a',messages:[{id:'u',role:'user',content:'继续'}]}});
-const finish = (runId: string, event = 'run.completed') => runtime.accept({event,data:{runId,assistantEntryId:'a'}});
+const create = (runId: string) => runtime.accept({event:'run.created',data:{runId,messages:[{id:'u',role:'user',content:'继续'}]}});
+const finish = (runId: string, event = 'run.completed') => runtime.accept({event,data:{runId}});
 const record = (runId: string, items: string[]) => ({runId,dataVersion:1,data:{items}});
 async function read(runId: string, data: unknown) {
   const request = requests.shift();
@@ -97,7 +97,7 @@ async function run() {
   await act(() => finish('last'));
   await read('last',null);
   check(!buttons().length,'Latest empty Run must not show earlier suggestions');
-  await act(() => runtime.accept({event:'plugin.runData.committed',data:{pluginId,runId:'last',assistantEntryId:'a'}}));
+  await act(() => runtime.accept({event:'plugin.runData.committed',data:{pluginId,runId:'last'}}));
   await read('last',record('last',['迟到的建议']));
   check(buttons()[0]?.textContent === '迟到的建议','Post-settlement data refreshes the active Run');
   await act(() => root.unmount());

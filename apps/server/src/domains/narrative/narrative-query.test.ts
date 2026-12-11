@@ -5,8 +5,8 @@ import { encodeCursor } from '../../platform/http/pagination.js';
 it('accepts bounded run cursors and rejects sequence-based pagination', () => {
   expect(narrativeQuery('one', {})).toEqual({});
   expect(() => narrativeQuery('one', { limit: '5', afterSeq: '23' })).toThrow();
-  const cursor = encodeCursor('runs:one', { beforePageKey: 19 });
-  expect(narrativeQuery('one', { cursor })).toEqual({ beforePageKey: 19 });
+  const cursor = encodeCursor('runs:one', { beforeSeq: 19 });
+  expect(narrativeQuery('one', { cursor })).toEqual({ beforeSeq: 19 });
   expect(() => narrativeQuery('two', { cursor })).toThrow();
   expect(() => narrativeQuery('one', { cursor, afterSeq: '0' })).toThrow();
   expect(narrativeQuery('one', { limit: '1' })).toEqual({ limit: 1 });

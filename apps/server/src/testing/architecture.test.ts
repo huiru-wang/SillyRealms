@@ -105,19 +105,19 @@ describe('Server architecture boundaries', () => {
   });
 
   it('preserves SDK, infrastructure and adapter boundaries', async () => {
-    const pi = 'infrastructure/model/adapters/pi/client.ts';
-    for (const target of ['../../../../domains/models/index.js', '../../../../platform/http/response.js', '../../../../app/services.js']) {
+    const pi = 'infrastructure/pi/client.ts';
+    for (const target of ['../../domains/models/index.js', '../../platform/http/response.js', '../../app/services.js']) {
       expect(await boundaryMessages(pi, `import type { T } from '${target}';`)).toContain('infrastructure');
     }
-    for (const target of ['../../../database/connection.js', '../../../events/event-hub.js']) {
+    for (const target of ['../database/connection.js', '../events/event-hub.js']) {
       expect(await boundaryMessages(pi, `import type { T } from '${target}';`)).toContain('pi');
     }
     expect(await boundaryMessages(pi, "import { DatabaseSync } from 'node:sqlite';")).toContain('lifecycle');
     expect(await boundaryMessages(pi, "import { streamSimple } from '@earendil-works/pi-ai';")).toEqual([]);
-    const agentPi = 'domains/agent/pi/run.ts';
+    const agentPi = 'domains/narrative/agent/execute.ts';
     const loopImport = "import { runAgentLoop } from '@earendil-works/pi-agent-core';";
     expect(await boundaryMessages(agentPi, loopImport)).toEqual([]);
-    const bindingPath = '../../../infrastructure/model/adapters/pi/binding.js';
+    const bindingPath = '../../../infrastructure/pi/binding.js';
     expect(await boundaryMessages(agentPi, `import type { BindPiRequest } from '${bindingPath}';`)).toEqual([]);
     expect(await boundaryMessages(agentPi, `import { createPiModels } from '${bindingPath}';`)).toContain('adapter');
     expect(await boundaryMessages(pi, loopImport)).toContain('sdk');
@@ -132,15 +132,15 @@ describe('Server architecture boundaries', () => {
         "type Message = import('@earendil-works/pi-ai').AssistantMessage;",
       ]) expect(await boundaryMessages(file, source)).toContain('sdk');
     }
-    expect(await boundaryMessages(flow, "import type { PiClient } from '../../infrastructure/model/adapters/pi/client.js';")).toContain('adapter');
-    expect(await boundaryMessages('app/usecases.ts', "import { PiClient } from '../infrastructure/model/adapters/pi/client.js';")).toEqual([]);
+    expect(await boundaryMessages(flow, "import type { PiClient } from '../../infrastructure/pi/client.js';")).toContain('adapter');
+    expect(await boundaryMessages('app/usecases.ts', "import { PiClient } from '../infrastructure/pi/client.js';")).toEqual([]);
     expect(await boundaryMessages('infrastructure/events/event-hub.ts', "import type { Reader } from '../../domains/sessions/index.js';")).toContain('infrastructure');
   });
 
   it('keeps legacy roots and test fixtures out of production dependencies', async () => {
     expect(await boundaryMessages('modules/example/service.ts', 'export const value = 1;')).toContain('root');
     expect(await boundaryMessages('app/usecases.ts',
-      "import { createScriptedProvider } from '../infrastructure/model/adapters/pi/testing/provider.js';")).toContain('reverse');
+      "import { createScriptedProvider } from '../infrastructure/pi/testing/provider.js';")).toContain('reverse');
     expect(await boundaryMessages(service, "import { fixture } from '../../testing/fixtures.js';")).toContain('reverse');
     expect(await boundaryMessages(service, "import type { EventHub } from '../../infrastructure/events/event-hub.js';")).toContain('reverse');
     expect(await boundaryMessages('domains/state/index.ts', "export { routes } from './routes';")).toContain('routeEntry');

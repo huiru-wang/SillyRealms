@@ -17,8 +17,8 @@ type FixtureEntry = {
   extData?: { summary?: { coveredThroughEntryId: string; sourceHash: string } };
 };
 
-// Construct persisted histories through the same opening, admission, regeneration and settlement operations as a session.
-export function seedMessage(services: Services, sessionId: string, input: FixtureEntry) {
+// Construct persisted histories through the same opening, admission and settlement operations as a session.
+export function seedMessage(services: Services, sessionId: string, input: FixtureEntry, db?: DatabaseSync) {
   const { sessions, cache } = services, session = sessions.require(sessionId);
   const id = input.id ?? randomUUID(), tip = session.tipEntryId;
   const parentId = input.parentId === undefined ? tip : input.parentId;
@@ -40,21 +40,23 @@ export function seedMessage(services: Services, sessionId: string, input: Fixtur
     const permit = cache.acquireRun({ sessionId, worldId: session.worldId, runId });
     try {
       if (retry) {
-        sessions.restartRun(id, permit);
+        // Join adjacent fixture entries into one historical run.
+        if (!db) throw new Error('A paired history fixture requires its database');
+        db.prepare("UPDATE runs SET status='running',finished_at=NULL,stop_reason=NULL WHERE id=?").run(runId);
       } else {
         const user = input.role === 'user' ? entry : {
           id: id + '-user', timestamp, parentId, payload: { message: { role: 'user', content: '继续', timestamp } },
         };
-        const assistantId = input.role === 'user' ? randomUUID() : id;
-        sessions.beginRun(sessionId, runId, assistantId, user, permit);
+        sessions.beginRun(sessionId, runId, user, permit);
         if (input.role === 'user') {
-          sessions.settleRun(sessionId, runId, assistantId, 'cancelled', null, null, permit);
+          sessions.settleRun(permit, 'cancelled', null);
           cache.releaseRun(permit);
           if (input.state !== undefined) sessions.setRunState(sessionId, runId, input.state);
           return sessions.getEntry(sessionId, id)!;
         }
       }
-      sessions.settleRun(sessionId, runId, id, null, { ...entry, parentId: sessions.require(sessionId).tipEntryId }, null, permit);
+      sessions.appendAssistant(permit, { ...entry, parentId: sessions.require(sessionId).tipEntryId }, 'complete');
+      sessions.settleRun(permit, null, null);
     } finally { cache.releaseRun(permit); }
     if (input.state !== undefined) sessions.setRunState(sessionId, runId, input.state);
   }

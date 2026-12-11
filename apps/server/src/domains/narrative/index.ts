@@ -6,9 +6,8 @@ import { z } from 'zod';
 import { AppError } from '../../platform/errors.js';
 import type { ModelInfo } from '../../infrastructure/model/client.js';
 import { requireNarrativeModelId } from '../../shared/narrative-model.js';
-import { createModelExecutor } from './model-call.js';
+export { createNarrativeAgent } from './agent/execute.js';
 import { startNarrative } from './start.js';
-import { prepareRegeneration } from './regenerate.js';
 import type { AcceptedNarrative, ActiveNarrative, NarrativeDependencies, SubmitInput, ReadyNarrative } from './types.js';
 
 export type { AcceptedNarrative, NarrativeDependencies, SubmitInput } from './types.js';
@@ -21,7 +20,6 @@ const submitSchema = z.object({
 
 /** One lock spans admission, all generation stages and settlement. */
 export function createNarrativeUsecases(dependencies: NarrativeDependencies) {
-  const executeModel = createModelExecutor(dependencies.modelClient);
   const active = new Map<string, ActiveNarrative>();
   let shuttingDown = false;
   let storageFailed = false;
@@ -34,12 +32,10 @@ export function createNarrativeUsecases(dependencies: NarrativeDependencies) {
     return session;
   };
   const begin = (session: Session, runId: string,
-    prepare: (permit: RunWritePermit, assistantEntryId: string) => ReadyNarrative): AcceptedNarrative => {
-    const assistantEntryId = randomUUID(), sessionId = session.id;
-    const agent = dependencies.agentForSession?.(sessionId);
+    prepare: (permit: RunWritePermit) => ReadyNarrative): AcceptedNarrative => {
+    const sessionId = session.id;
     const permit = dependencies.cache.acquireRun({ sessionId, worldId: session.worldId, runId });
-    const run: ActiveNarrative = { runId, assistantEntryId, bodyExecutor: agent ? 'pi-agent' : 'model',
-      executeBody: agent ?? executeModel, controller: new AbortController(),
+    const run: ActiveNarrative = { runId, controller: new AbortController(),
       completion: Promise.resolve(), log: createRunLogger({ runId, sessionId }, dependencies.logSink) };
     active.set(sessionId, run);
     const release = () => {
@@ -59,8 +55,8 @@ export function createNarrativeUsecases(dependencies: NarrativeDependencies) {
         resolutionError = error;
       }
       const ready = dependencies.transaction(() => {
-        const receipt = prepare(permit, assistantEntryId);
-        dependencies.sessions.setContextConfig(permit, assistantEntryId, {
+        const receipt = prepare(permit);
+        dependencies.sessions.setContextConfig(permit, {
           presetId: preset.id, modelConfigId: modelId, contextStrategy: preset.config.contextStrategy,
           contextWindow: resolved?.contextWindow ?? null, modelMaxTokens: resolved?.maxTokens ?? null,
         });
@@ -73,41 +69,35 @@ export function createNarrativeUsecases(dependencies: NarrativeDependencies) {
         if (!resolved) throw resolutionError;
         return resolved;
       });
-      return { runId, assistantEntryId, userEntryId: ready.userMessage.id, userMessage: { ...ready.userMessage },
-        tipEntryId: ready.tipEntryId, deletedMessageIds: [...ready.deletedMessageIds] };
+      return { runId, userEntryId: ready.userMessage.id, userMessage: { ...ready.userMessage },
+        tipEntryId: ready.tipEntryId };
     } catch (error) { release(); throw error; }
   };
   const submit = (input: SubmitInput): AcceptedNarrative => {
     const value = submitSchema.parse(input), { sessionId, expectedTipEntryId } = value;
     const session = check(sessionId), runId = randomUUID();
     if (session.tipEntryId !== expectedTipEntryId) throw new AppError('TIP_CONFLICT');
-    return begin(session, runId, (permit, assistantId) => {
+    return begin(session, runId, permit => {
       const timestamp = Date.now();
-      const user = dependencies.sessions.beginRun(sessionId, runId, assistantId, {
+      const user = dependencies.sessions.beginRun(sessionId, runId, {
         id: randomUUID(), parentId: expectedTipEntryId, timestamp,
         payload: { message: { role: 'user', content: value.input.text, timestamp } },
       }, permit);
       return { userMessage: { id: user.id, status: 'complete', role: 'user', content: value.input.text, timestamp: user.timestamp },
-        tipEntryId: user.id, deletedMessageIds: [], notifications: [] };
+        tipEntryId: user.id };
     });
   };
-  const regenerate = (sessionId: string): AcceptedNarrative => {
-    const session = check(identifier.parse(sessionId));
-    const runId = dependencies.sessions.latestGenerationRunId(sessionId);
-    return begin(session, runId, (permit, assistantEntryId) => prepareRegeneration(dependencies, permit, assistantEntryId));
-  };
-
-  const stop = (sessionId: string, runId: string, assistantEntryId: string): { runId: string; assistantEntryId: string; stopping: true } => {
+  const stop = (sessionId: string, runId: string): { runId: string; stopping: true } => {
     dependencies.sessions.require(identifier.parse(sessionId));
     const run = active.get(sessionId);
-    if (!run || run.runId !== identifier.parse(runId) || run.assistantEntryId !== identifier.parse(assistantEntryId)) throw new AppError('RUN_NOT_FOUND');
+    if (!run || run.runId !== identifier.parse(runId)) throw new AppError('RUN_NOT_FOUND');
     if (shuttingDown && run.controller.signal.reason === 'server_shutdown') throw new AppError('SERVER_SHUTTING_DOWN');
     if (!run.controller.signal.aborted) {
-      dependencies.sessions.markStopping(sessionId, runId, assistantEntryId);
+      dependencies.sessions.markStopping(sessionId, runId);
       run.log('run.stop_requested', { reason: 'cancelled' });
       run.controller.abort('cancelled');
     }
-    return { runId, assistantEntryId, stopping: true };
+    return { runId, stopping: true };
   };
 
   const shutdown = (): Promise<void> => {
@@ -127,7 +117,7 @@ export function createNarrativeUsecases(dependencies: NarrativeDependencies) {
   const get = (sessionId: string, runId: string) => dependencies.sessions.getRun(sessionId, runId);
   const usage = (sessionId: string) => dependencies.sessions.recordedUsage(sessionId);
 
-  return { submit, regenerate, stop, shutdown, list, get, usage };
+  return { submit, stop, shutdown, list, get, usage };
 }
 
 export type NarrativeUsecases = ReturnType<typeof createNarrativeUsecases>;

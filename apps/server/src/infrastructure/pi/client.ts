@@ -5,13 +5,13 @@ import { isModelType, getSupportedThinkingLevels } from '@earendil-works/pi-ai/m
 import type {
   AnyModel, Api, AssistantMessageEvent, Context, Message, Model, SimpleStreamOptions, ToolCall,
 } from '@earendil-works/pi-ai';
-import { AppError } from '../../../../platform/errors.js';
+import { AppError } from '../../platform/errors.js';
 import type {
   ModelClient, ModelEvent, ModelInfo, ModelMessage, ModelOptions,
   ModelThinkingLevel, ModelThinkingLevelMap, ProviderInfo,
-} from '../../client.js';
-import { modelTaskTags, type ModelTaskTag } from '../../../../shared/model-task-tags.js';
-import type { ModelCatalog } from '../../catalog.js';
+} from '../model/client.js';
+import { modelTaskTags, type ModelTaskTag } from '../../shared/model-task-tags.js';
+import type { ModelCatalog } from '../model/catalog.js';
 
 type SdkModel = Model<Api>;
 const thinkingLevelNames: readonly ModelThinkingLevel[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
@@ -57,7 +57,7 @@ function modelInfo(model: SdkModel): ModelInfo {
   };
 }
 
-function sdkContext(model: SdkModel, messages: readonly ModelMessage[]): Context {
+export function sdkContext(model: SdkModel, messages: readonly ModelMessage[]): Context {
   return {
     messages: messages.map((message): Message => {
       const timestamp = message.timestamp ?? 0;
@@ -92,7 +92,7 @@ function sdkContext(model: SdkModel, messages: readonly ModelMessage[]): Context
 export class PiClient implements ModelClient, ModelCatalog {
   constructor(private readonly sdk: PiSdk = builtinModels()) {}
 
-  private sdkModel(providerId: string, modelId: string): SdkModel {
+  sdkModel(providerId: string, modelId: string): SdkModel {
     const model = this.sdk.getModel(providerId, modelId);
     if (!model) throw new AppError('MODEL_NOT_FOUND');
     return adaptModel(model);

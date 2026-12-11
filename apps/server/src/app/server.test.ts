@@ -265,11 +265,13 @@ it('settles interrupted runs before listening and leaves completed recovery unch
   const dataRoot = temporaryDirectory(), databasePath = join(dataRoot,'recover.sqlite');
   const first = await launch({dataRoot,databasePath},['live','stopping']);
   for (const sessionId of ['live','stopping']) {
-    const {sessions,cache} = first.services, runId = sessionId+'-run', assistantId = sessionId+'-assistant';
+    const {sessions,cache} = first.services, runId = sessionId+'-run';
     const permit = cache.acquireRun({sessionId,worldId:sessions.require(sessionId).worldId,runId});
-    sessions.beginRun(sessionId,runId,assistantId,{id:sessionId+'-user',parentId:null,timestamp:1,
+    sessions.beginRun(sessionId,runId,{id:sessionId+'-user',parentId:null,timestamp:1,
       payload:{message:{role:'user',content:'go',timestamp:1}}},permit);
-    if (sessionId==='stopping') sessions.markStopping(sessionId,runId,assistantId);
+    sessions.appendAssistant(permit, { id: runId+'-msg', parentId: sessionId+'-user', timestamp:2,
+      payload:{message:{role:'assistant',content:'Prefix',timestamp:2}} }, 'streaming');
+    if (sessionId==='stopping') sessions.markStopping(sessionId,runId);
     // Leave the durable state exactly as it would be after a process exit.
   }
   await first.close();
@@ -277,7 +279,7 @@ it('settles interrupted runs before listening and leaves completed recovery unch
   const read = (server:RunningServer) => ['live','stopping'].map(id => server.services.sessions.getRun(id,id+'-run'));
   const recovered = read(second);
   expect(recovered.map(run => run.stopReason)).toEqual(['server_shutdown','cancelled']);
-  for (const run of recovered) expect(run).toMatchObject({status:'stopped',messages:[{role:'user',status:'complete'}],usage:{recordedRequestCount:0}});
+  for (const run of recovered) expect(run).toMatchObject({status:'stopped',messages:[{role:'user',status:'complete'},{role:'assistant',status:'partial',content:'Prefix'}],usage:{recordedRequestCount:0}});
   await second.close();
   const third = await launch({dataRoot,databasePath});
   expect(read(third)).toEqual(recovered);

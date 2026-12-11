@@ -68,10 +68,10 @@ function SessionScreen({ id }: { id: string }) {
         .then((page) => {
           if (read.signal.aborted) return;
           const latest = page.items[0];
-          if (latest?.status === 'stopped' && latest.assistantEntryId === execution) {
-            reportStop({ event: 'run.stopped', data: { assistantEntryId: execution, stop_reason: latest.stopReason } });
+          if (latest?.status === 'stopped' && latest.id === execution) {
+            reportStop({ event: 'run.stopped', data: { runId: execution, stop_reason: latest.stopReason } });
           }
-          execution = page.activeRunId ? (page.items[0]?.assistantEntryId ?? null) : null;
+          execution = page.activeRunId;
           setLabel(execution ? 'generating' : 'connected');
         })
         .catch(() => {});
@@ -102,7 +102,7 @@ function SessionScreen({ id }: { id: string }) {
       if (['run.created', 'run.completed', 'run.stopped', 'run.summarizing', 'run.summarized'].includes(e.event))
         calibration?.abort();
       if (e.event === 'run.created') {
-        execution = String(e.data.assistantEntryId);
+        execution = String(e.data.runId);
         setLabel('generating');
       }
       if (e.event === 'run.summarizing') setLabel('summarizing');
@@ -110,7 +110,7 @@ function SessionScreen({ id }: { id: string }) {
       if (e.event === 'run.usage') countUsage((n) => n + 1);
       if (
         (e.event === 'run.completed' || e.event === 'run.stopped') &&
-        (!execution || execution === e.data.assistantEntryId)
+        (!execution || execution === e.data.runId)
       ) {
         execution = null;
         setLabel('connected');

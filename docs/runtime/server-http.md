@@ -4,7 +4,7 @@
 
 HTTP 工厂位于 `apps/server/src/domains/<name>/routes.ts`，由 `app/mount.ts` 按顺序挂载。其他域通过 `index.ts` 使用公开业务接口。Service 跨域读取依赖 Reader，Repository 仅由本域 Service 使用。单域 CRUD 可从路由调用 Service。跨域写入由属主域的 operations 或独立流程编排，通过注入的同步 TransactionRunner、写许可和属主 Service 完成。叙事受理和结算分属两个事务，提交后按锁的生命周期发布事件。
 
-数据库连接与结构、EventHub/SSE、pi 模型适配分别位于 `src/infrastructure/database/`、`src/infrastructure/events/`、`src/infrastructure/model/adapters/pi/`。叙事生命周期位于 `src/domains/narrative/`，不进入 transport 或基础设施；pi 适配不读写业务存储、不发布业务事件。
+数据库连接与结构、EventHub/SSE、pi 模型适配分别位于 `src/infrastructure/database/`、`src/infrastructure/events/`、`src/infrastructure/pi/`。叙事生命周期位于 `src/domains/narrative/`，不进入 transport 或基础设施；pi 适配不读写业务存储、不发布业务事件。
 
 Service 公共输入输出采用显式驼峰领域类型，存储行到领域对象的转换位于 Service，存储行及列名留在模块内部。HTTP 使用 V2 管理接口契约；跨模块展示字段由 route 调属主 Service 组合，不放回 Repository JOIN 或相互依赖的 Service 展示逻辑。作者 JSON、状态键及文档协议里的键不做递归改名。
 
@@ -85,7 +85,7 @@ Service 公共输入输出采用显式驼峰领域类型，存储行到领域对
 | GET | /providers/models | 按 provider 分组的应用模型目录、能力参数与消息顺序兼容性 |
 | GET / PATCH | /app-settings | 读取 / 更新应用默认预设、模型、语言和封面马赛克密度 |
 
-应用语言由 `AppSettings.locale` 保存，只接受 `zh-CN`、`en` 和 `ja`，新安装默认 `zh-CN`，重新打开当前格式数据库时保留已保存的语言。GET 返回 `data.item.locale`；PATCH `{"locale":"en"}` 只更新语言，未提交的默认预设/模型保持原值，其他字段更新也不重置语言。不接受 null、空字符串或未知语言。设置为应用实例共享值；切换成功后开始的新请求使用新语言，已捕获上下文的运行继续使用原语言。叙事提交/重新生成不新增 locale 请求字段。
+应用语言由 `AppSettings.locale` 保存，只接受 `zh-CN`、`en` 和 `ja`，新安装默认 `zh-CN`，重新打开当前格式数据库时保留已保存的语言。GET 返回 `data.item.locale`；PATCH `{"locale":"en"}` 只更新语言，未提交的默认预设/模型保持原值，其他字段更新也不重置语言。不接受 null、空字符串或未知语言。设置为应用实例共享值；切换成功后开始的新请求使用新语言，已捕获上下文的运行继续使用原语言。叙事提交从应用设置读取 locale。
 
 `AppSettings.coverMosaicDensity` 为 8–64 的整数，默认 24，表示列表封面短边的采样格数。PATCH 只更新提交的值，拒绝 null、小数和越界值；保存语言或默认项不重置密度。密度为应用实例设置，不随世界卡导出。
 
@@ -287,7 +287,6 @@ SHA-256 示例需替换为所选目录记录真实值。服务端校验当前目
 | POST | /sessions/:id/narrative/runs/:runId/stop | 显式停止当前匹配的叙事生成 |
 | GET | /sessions/:id/narrative/runs | 按游标读取 1–5 轮及已保存消息 |
 | GET | /sessions/:id/narrative/runs/:runId | 单轮详情 |
-| POST | /sessions/:id/narrative/runs/regenerate | 替换最新用户轮的执行 |
 | GET | /sessions/:id/narrative/usage | 已记录的模型用量汇总 |
 | GET / HEAD | /sessions/:id/events | SSE 事件连接 / 仅检查响应头 |
 
@@ -306,7 +305,7 @@ SHA-256 示例需替换为所选目录记录真实值。服务端校验当前目
 
 PATCH /sessions/:id 接受 title 和部分 runtimeConfig，例如 {"runtimeConfig":{"fontSize":18,"replyAssistGoal":"找到客人"}}。其他字段在同一事务内保留。
 
-创建会话允许模型为空。发送和重新生成在写入前检查会话模型，缺失返回 NARRATIVE_MODEL_NOT_CONFIGURED（400）。
+创建会话允许模型为空。发送在写入前检查会话模型，缺失返回 NARRATIVE_MODEL_NOT_CONFIGURED（400）。
 
 开场、用户和助手消息经轮次查询读取。摘要 entry 在服务内部维护覆盖边界与原文指纹。savedMessageIds 只列普通消息，tipEntryId 可以指向摘要。
 
@@ -337,7 +336,7 @@ create-session 用例在同一个同步事务中校验选择、计算初始快�
 
 成功返回 201，data 为 `{item:SessionView,opening:{runId,message}}`。例如 opening 为 `{"runId":"r0","message":{"id":"a0","role":"assistant","content":"欢迎回来。","timestamp":1000,"status":"complete"}}`。item.tipEntryId 等于 message.id。提交后只发布 session.created，其 data.opening 与 201 相同。
 
-消息保持线性父链，重新生成按最新轮次清理旧输出。parentId 可省略，默认当前 tip；显式值不匹配时返回 TIP_CONFLICT。追加只核对本会话当前 tip 与最大 seq。新条目、seq 与 tip 的原子更新归 SessionRepository；没有 setTip 或分支切换接口。
+消息保持线性父链。parentId 可省略，默认当前 tip；显式值不匹配时返回 TIP_CONFLICT。追加只核对本会话当前 tip 与最大 seq。新条目、seq 与 tip 的原子更新归 SessionRepository；没有 setTip 或分支切换接口。
 
 普通消息的存储结构为 `payload: {message: {role, content, timestamp, ...}}`。role 必须与条目一致，content 是字符串，timestamp 是非负整数毫秒。助手消息还可保存 reasoning_content 和 tool_calls，包括中断时尚未完整的函数参数字符串。
 
@@ -345,7 +344,7 @@ create-session 用例在同一个同步事务中校验选择、计算初始快�
 
 会话范围的读取、修改、状态及 SSE 入口先确认真实会话，再执行可选访问检查；拒绝与不存在统一返回 SESSION_NOT_FOUND。异步检查结束后先检查停机，再确认会话仍存在。配置了访问检查时，会话列表只返回获准条目。
 
-## 叙事提交、重新生成与停止
+## 叙事提交与停止
 
 `POST /sessions/:id/narrative/runs` 正文为：
 
@@ -358,30 +357,24 @@ create-session 用例在同一个同步事务中校验选择、计算初始快�
 
 `expectedTipEntryId` 必填；没有历史时为 null，有历史时传最后读取的 tip。输入必须有非空白内容，保存原始文本。请求不接受模型或预设覆盖、requestId、工具列表、prepare 参数。会话存在性、权限、输入、tip 与同会话并发校验失败时，使用 HTTP 错误包络且不追加用户消息；同会话已有运行返回 RUN_ALREADY_ACTIVE/409，tip 过期返回 TIP_CONFLICT/409。
 
-受理时同时保存 running Run 与用户消息，再准备上下文和模型请求。202 的 data 为 `{runId,userEntryId,assistantEntryId,userMessage,tipEntryId,deletedMessageIds}`，tipEntryId 为受理后的真实 tip，普通发送 deletedMessageIds=[]；userMessage 为已保存的 `{id,role:'user',status:'complete',content,timestamp}`，与 run.created 中的用户消息一致。客户端收到响应即可展示用户消息，run.created 按消息 ID 确认或补偿。此时 userEntryId 已持久化，assistantEntryId 仅预分配；202 不代表生成成功。上下文按预设自动裁剪或执行至多一次摘要；一次摘要后仍超限通过 stop_reason=summary_capacity_exceeded 结束，保留已保存用户、摘要与摘要 metrics，摘要失败为 summary_failed。失败/中断摘要不保存记录或计量；成功摘要未知 usage 为 null。之后的配置、历史、预算、凭据或模型错误通过 `run.stopped` 的 stop_reason 返回，保留用户消息；SSE 不返回 error 对象或 errorCode/errorMessage。
+受理时同时保存 Run 和玩家输入。202 返回 `{runId,userEntryId,userMessage,tipEntryId}`。上下文、凭据和模型执行错误通过 `run.stopped` 返回。助手有公开输出时才分配消息 ID，流中刷新可以读取 `streaming` 状态及已提交正文。
 
-助手正常完成、失败或停止时独立保存完整或部分公开快照，包含模型返回的 content、公开 reasoning_content 与 tool_calls；只有公开 reasoning 或工具请求时也保留，完全没有公开内容时只保留用户。SDK 最终快照采用替换语义。助手写入失败不回滚用户；运行期间外部追加由写锁拦截，持久化仍保留 tip 一致性校验。终态 savedMessageIds 与 tipEntryId 表达实际保存结果；后续模型历史以可见正文为底稿，由独立 context 为选中的保留条目追加只读模型旁注；不把 reasoning/工具请求当作提示词正文。内容与计量见 [叙事执行](server-narrative.md)。
-
-`POST /sessions/:id/narrative/runs/:runId/stop` 正文必填 `{assistantEntryId}`，返回 `data:{runId,assistantEntryId,stopping:true}`。同时匹配当前 runId 和 assistantEntryId，旧执行的停止请求不能取消同轮新生成；不匹配或已结束返回 RUN_NOT_FOUND/404。返回值表示已请求停止，最终以 `run.stopped` 及其 stop_reason 为准；保存失败优先于普通取消。断开 POST 或 SSE 都不会代替显式 stop。
-
-`POST /sessions/:id/narrative/runs/regenerate` 发送空请求体，也接受空 JSON 对象。服务端重跑受理时当前会话最新的一轮。普通轮保留同一条玩家输入，零输出失败也可重试。空会话和作者开场返回 409 INVALID_REGENERATION_TARGET，叙事运行中或停止中返回 409 RUN_ALREADY_ACTIVE。提供目标 ID 等字段返回 400 INVALID_REQUEST。
-
-受理前取得会话写锁，在一个事务内删除旧 AI、衔接直接后继、修正 tip 并清除旧结束结果。保留原用户、runId 和摘要，为新输出分配新 assistantEntryId；202 使用普通受理结构，tipEntryId 是提交删除后的实际 tip，deletedMessageIds 为已删 ID（普通发送/无 AI 重试为 []）。提交后发布 message.deleted 与实际 message 状态变化，再使用正常 run.created/增量/用量/终态。准备或生成失败不恢复旧 AI；部分输出按普通发送规则保存，无输出则可对同一用户重试。用量汇总保留的主请求与摘要计量。没有额外的通用消息删除 HTTP 入口。
+`POST /sessions/:id/narrative/runs/:runId/stop` 无需请求体，返回 `{runId,stopping:true}`。目标不属于当前会话或已结束时返回 RUN_NOT_FOUND/404。
 
 客户端应先连接 `/sessions/:id/events` 再提交；事件可能早于 POST 响应，按 runId/messageId 关联。断线后重新读取 narrative/runs 判断已保存内容，不自动重发提交。没有事件回放、重启续跑、自动重试或请求去重接口；Web 按这些约束接入会话运行，详见 [Web 运行接入](web-runtime.md)。
 
 ## 叙事查询与用量
 
-GET /runs 接受 limit（默认 5，范围 1–5）及绑定会话的 cursor。按创建轮次的稳定分页键倒序，翻页期间追加、摘要或再生均不移动旧轮。尾页 nextCursor 为 null。未知参数、afterSeq、旧游标和跨会话游标返回 400 INVALID_REQUEST。GET /runs/:runId 返回同一 Run 对象，跨会话或缺失返回 404 RUN_NOT_FOUND。以下为一轮被截断时的页响应 data。
+GET /runs 接受 limit（默认 5，范围 1–5）及绑定会话的 cursor。按创建轮次的稳定分页键倒序，翻页期间追加或摘要均不移动旧轮。尾页 nextCursor 为 null。未知参数、afterSeq、旧游标和跨会话游标返回 400 INVALID_REQUEST。GET /runs/:runId 返回同一 Run 对象，跨会话或缺失返回 404 RUN_NOT_FOUND。以下为一轮被截断时的页响应 data。
 
 ```json
 {
   "items": [{
     "id": "r1", "status": "stopped", "stopReason": "output_limit_reached",
-    "assistantEntryId": "a1", "createdAt": 1100, "finishedAt": 1200,
+    "createdAt": 1100, "finishedAt": 1200,
     "messages": [
       {"id":"u1","role":"user","status":"complete","content":"推门","timestamp":1100},
-      {"id":"a1","role":"assistant","status":"partial","content":"门后传来","timestamp":1200,"reasoning_content":"","tool_calls":[]}
+      {"id":"a1","role":"assistant","status":"partial","content":"门后传来","timestamp":1200}
     ],
     "usage": {"knownUsage":{"inputTokens":20,"outputTokens":5,"totalTokens":25,"cacheReadTokens":0,"cacheWriteTokens":0},"recordedRequestCount":1,"unknownUsageRequestCount":0}
   }],
@@ -418,7 +411,7 @@ metrics.requests 每项为 `{requestId,provider,modelId,usage,durationMs?,firstT
 }
 ```
 
-它只选最新已保存的主叙事 assistant 请求，排除 compaction；输入量取该请求真实 usage，未知时为 null，不拿上一轮已知用量替代。记录没有快照时窗口为 null、组成省略，不猜测历史模型窗口。切换配置、当前配置的供应商/模型改变或快照条目的 seq 超过当前 tip时 stale=true；正常追加下一轮或改标题不使旧快照自动过期。没有实际请求或没有保存助手时不产生新快照。
+最近一次包含主请求的 Run 按会话内 `runs.seq DESC` 选取。返回最后一次模型调用的实际 inputTokens，未知为 null。contextWindowTokens 使用本轮的模型窗口，只有编译组成与该次调用匹配时才返回 contextComposition。切换模型配置或变更其模型时 stale 为 true。
 
 组成按最终发给模型的 UTF-8 消息计算。原生摘要和对话各自计入 summary、history，并计入每条 16 B 的约定开销。userInput 节点渲染后的整段文字归 history，该节点开销和其他提示词节点归 system。自定义节点通过 EJS 引用用户输入时，输出随自定义节点计入 system。上下文窗口使用率取实际 inputTokens/contextWindowTokens。
 

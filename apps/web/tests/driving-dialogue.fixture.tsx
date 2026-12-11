@@ -54,7 +54,7 @@ async function change(value){
   locked=false;await change('harbor');
   check(saved==='harbor' && document.querySelector('select').value==='harbor','portrait saves global selection');
   render(true);await wait();
-  const ids={runId:'r1',assistantEntryId:'a1'};
+  const ids={runId:'r1',messageId:'a1',offset:0};
   const created={...ids,messages:[{id:'u1',role:'user',content:'慢慢向右。'}]};
   emit('run.created',created);
   emit('run.created',created);

@@ -13,7 +13,7 @@ export const runMetricsSchema = z.object({
 export type RunMetrics = z.infer<typeof runMetricsSchema>;
 export const runOptionsSchema = z.object({
   limit: z.number().int().min(1).max(5).optional(),
-  beforePageKey: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+  beforeSeq: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
 }).strict();
 export type RunOptions = z.infer<typeof runOptionsSchema>;
 export type MessageInput = {
@@ -68,7 +68,7 @@ export function decodeMetrics(raw: unknown): RunMetrics {
 export function decodeRun(row: Record<string, unknown>) {
   try {
     return {
-      id: String(row.id), assistantEntryId: String(row.assistant_entry_id), pageKey: Number(row.page_key),
+      id: String(row.id), seq: Number(row.seq),
       status: runStatus.parse(row.status), stopReason: narrativeStopReasonSchema.nullable().parse(row.stop_reason),
       createdAt: Number(row.created_at), finishedAt: row.finished_at === null ? null : Number(row.finished_at),
       metrics: decodeMetrics(row.metrics_json),

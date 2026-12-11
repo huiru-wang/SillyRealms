@@ -1,63 +1,24 @@
 import type { NarrativeStopReason } from '../../shared/turn-outcome.js';
 import type { RunUsage } from '../sessions/index.js';
-import type {
-  ModelDelta, ModelFinishReason, ModelSnapshot,
-} from '../../infrastructure/model/client.js';
 
 export type RunEventFields = {
-  runId: string;
-  assistantEntryId: string;
-  sessionId: string;
-  provider: string | null;
-  model: string | null;
-  timestamp: number;
+  runId: string; sessionId: string; provider: string | null; model: string | null; timestamp: number;
 };
-
 export type SavedUserMessage = { id: string; role: 'user'; status: 'complete'; content: string; timestamp: number };
-export type AssistantDeltaMessage = {
-  role: 'assistant';
-  delta: Omit<ModelDelta, 'role'>;
-  /** Finishes this model message, not the run or its persistence. */
-  finish_reason?: ModelFinishReason;
-  /** Replaces all public message fields rather than appending them. */
-  snapshot?: ModelSnapshot;
-};
-
-export type { NarrativeStopReason } from '../../shared/turn-outcome.js';
-
-type SavedRun = RunEventFields & {
-  /** Entries from this run that still exist after settlement. */
-  savedMessageIds: string[];
-  tipEntryId: string | null;
-};
-
-/** Events produced by the narrative execution. */
+type SavedRun = RunEventFields & { savedMessageIds: string[]; tipEntryId: string | null };
 export type NarrativeEvent =
-  | { event: 'run.created'; data: RunEventFields & { messages: [SavedUserMessage]; tipEntryId: string | null; deletedMessageIds: string[] } }
+  | { event: 'run.created'; data: RunEventFields & { messages: [SavedUserMessage]; tipEntryId: string | null } }
   | { event: 'run.summarizing'; data: RunEventFields }
   | { event: 'run.summarized'; data: RunEventFields & { entryId: string } }
-  | { event: 'run.delta'; data: RunEventFields & { messageId: string; messages: [AssistantDeltaMessage] } }
+  | { event: 'run.tool'; data: RunEventFields & { active: boolean } }
+  | { event: 'run.delta'; data: RunEventFields & { messageId: string; offset: number;
+      status: 'streaming' | 'complete' | 'partial'; messages: [{ role: 'assistant'; delta: { content: string }; snapshot?: { content: string } }] } }
   | { event: 'run.usage'; data: RunEventFields & { usage: RunUsage } }
   | { event: 'run.completed'; data: SavedRun }
   | { event: 'run.stopped'; data: SavedRun & { stop_reason: NarrativeStopReason } };
-
 export type NarrativeTerminalEvent = Extract<NarrativeEvent, { event: 'run.completed' | 'run.stopped' }>;
 export type NarrativeSettlement = {
-  notifications: Array<{ event: 'session.context_activation.updated'; data: { sessionId: string; runId: string; assistantEntryId: string } }>;
+  notifications: Array<{ event: 'session.context_activation.updated'; data: { sessionId: string; runId: string } }>;
   usage: Extract<NarrativeEvent, { event: 'run.usage' }>;
   terminal: NarrativeTerminalEvent;
 };
-
-/** Reserved wire shapes only; narrative tools are not produced. */
-export type ReservedNarrativeEvent =
-  | { event: 'run.delta'; data: RunEventFields & {
-    messageId: string; messages: [{ role: 'system'; delta: { content: string } }];
-  } }
-  | { event: 'run.delta'; data: RunEventFields & {
-    messageId: string; messages: [{
-      role: 'tool';
-      delta: { tool_call_id: string; name: string; status: string; content: string; is_error: boolean };
-    }];
-  } };
-
-export type MessageDeletedEvent = { event: 'message.deleted'; data: { sessionId: string; runId: string; assistantEntryId: string; messageId: string; tipEntryId: string | null } };

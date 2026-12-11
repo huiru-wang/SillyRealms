@@ -17,7 +17,6 @@ export type ServerOptions = Partial<Pick<AppOptions, 'events' | 'canAccessSessio
   dataRoot?: string;
   databasePath?: string;
   bundledDataRoot?: string;
-  narrativeAgentSessionId?: string;
   wrapHttpListener?: (api: RequestListener) => RequestListener;
   credentialStore?: CredentialStore;
   openCredentialStore?:()=>Promise<CredentialStore>;
@@ -26,7 +25,7 @@ export type ServerOptions = Partial<Pick<AppOptions, 'events' | 'canAccessSessio
 export async function startServer({
   port = 3001,
   dataRoot = fileURLToPath(new URL('../../../../data/', import.meta.url)),
-  databasePath, bundledDataRoot, wrapHttpListener, narrativeAgentSessionId,
+  databasePath, bundledDataRoot, wrapHttpListener,
   events = new EventHub(),
   canAccessSession,
   credentialStore, openCredentialStore,
@@ -39,7 +38,7 @@ export async function startServer({
   try {
     const services = createServices(database, root, openCredentialStore ? await openCredentialStore() : credentialStore,
       loadInitialData(bundledDataRoot && join(bundledDataRoot, 'initial')));
-    const usecases = createUsecases({ services, transaction: bindTransaction(database), events, narrativeAgentSessionId });
+    const usecases = createUsecases({ services, transaction: bindTransaction(database), events });
     services.sessions.recoverInterruptedRuns();
     await usecases.initialize();
     const app = createApp({ events, services, usecases, canAccessSession, webOrigin, stageOrigin, debug });
@@ -86,7 +85,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const running = await startServer({
       port: Number(process.env.SERVER_PORT ?? '3001'),
       dataRoot: process.env.SERVER_DATA_ROOT,
-      narrativeAgentSessionId: process.env.SERVER_NARRATIVE_AGENT_SESSION_ID,
       webOrigin: process.env.SERVER_WEB_ORIGIN,
       stageOrigin: process.env.SERVER_STAGE_ORIGIN,
       debug: process.argv.slice(2).includes('--debug') || process.env.SERVER_DEBUG === 'true',

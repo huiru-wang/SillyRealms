@@ -298,7 +298,7 @@ describe('application initialization', () => {
     expect(narrative.request.messages.at(-1)?.role).toBe('assistant');
     const keywordRun = services.cache.acquireRun({sessionId:session.item.id,worldId:world.id,runId:'inn-turn'});
     try {
-      services.sessions.beginRun(session.item.id,'inn-turn','inn-answer',{
+      services.sessions.beginRun(session.item.id,'inn-turn',{
         id:'inn-question',parentId:session.opening.message.id,timestamp:1,
         payload:{message:{role:'user',content:'有人听说过龙左剑吗？',timestamp:1}},
       },keywordRun);
@@ -307,7 +307,7 @@ describe('application initialization', () => {
       expect(turn.loadedMaterials.map(item=>item.materialId)).toEqual(['sealed-past']);
       expect(turn.request.messages.at(-1)?.content).toContain('【世界书 · 三十年纵横，五十载无敌】');
       expect(turn.request.messages.at(-1)?.role).toBe('user');
-      services.sessions.settleRun(session.item.id,'inn-turn','inn-answer','cancelled',null,null,keywordRun);
+      services.sessions.settleRun(keywordRun,'cancelled',null);
     } finally { services.cache.releaseRun(keywordRun); }
     const [directory] = resourceMessages(narrative);
     expect(world.resources!.map(group => [group.type, group.items.length])).toEqual([['人物立绘', 18], ['场景背景', 5]]);

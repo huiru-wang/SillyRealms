@@ -23,7 +23,7 @@ export type SessionRow = {
 export type EntryRow = {
   id: string; session_id: string; parent_id: string | null; run_id: string; seq: number;
   timestamp: number; payload: JsonObject; ext_data: JsonObject;
-  status: 'complete' | 'partial' | null; created_at: number; updated_at: number;
+  status: 'streaming' | 'complete' | 'partial' | null; created_at: number; updated_at: number;
 } & EntryKind;
 
 function encodeConfig(config: SessionRuntimeConfig) {
@@ -208,9 +208,6 @@ export class SessionRepository {
       if (parent !== session.tip_entry_id) throw new AppError('TIP_CONFLICT');
       const latest = this.#db.prepare('SELECT id,seq FROM entries WHERE session_id=? ORDER BY seq DESC LIMIT 1').get(sessionId);
       if (parent !== (latest?.id ?? null)) throw new AppError('INVALID_PARENT_CHAIN');
-      if (value.role !== 'assistant' && this.#db.prepare('SELECT 1 FROM runs WHERE assistant_entry_id=?').get(value.id)) {
-        throw new AppError('INVALID_REQUEST');
-      }
       const seq = Number(latest?.seq ?? 0) + 1;
       const now = Date.now();
       this.#db.prepare(
@@ -229,24 +226,24 @@ export class SessionRepository {
       .all(sessionId, sessionId, tipId).map(decodeEntry);
   }
 
-  setContextConfig(sessionId: string, runId: string, assistantId: string, config: RunContextConfig) {
-    if (this.#db.prepare("UPDATE runs SET context_config_json=? WHERE session_id=? AND id=? AND assistant_entry_id=? AND status='running'")
-      .run(encodeJson(config, 'object'), sessionId, runId, assistantId).changes !== 1) throw new AppError('TIP_CONFLICT');
+  setContextConfig(sessionId: string, runId: string, config: RunContextConfig) {
+    if (this.#db.prepare("UPDATE runs SET context_config_json=? WHERE session_id=? AND id=? AND status='running'")
+      .run(encodeJson(config, 'object'), sessionId, runId).changes !== 1) throw new AppError('TIP_CONFLICT');
   }
 
-  contextAttempt(sessionId: string, tipId: string) {
-    const row = this.#db.prepare('SELECT r.id,r.assistant_entry_id,r.context_config_json FROM entries e ' +
+  runContextForEntry(sessionId: string, tipId: string) {
+    const row = this.#db.prepare('SELECT r.id,r.context_config_json FROM entries e ' +
       'JOIN runs r ON r.id=e.run_id AND r.session_id=e.session_id WHERE e.session_id=? AND e.id=?').get(sessionId, tipId);
     if (!row) throw new AppError('RUN_NOT_FOUND');
     const config = row.context_config_json ? runContextConfigSchema.parse(JSON.parse(String(row.context_config_json))) : null;
-    return { runId: String(row.id), assistantEntryId: String(row.assistant_entry_id), config };
+    return { runId: String(row.id), config };
   }
 
   contextHistory(sessionId: string, tipId: string) {
     const tip = this.#requireEntry(sessionId, tipId);
     const row = this.#db.prepare('SELECT id,context_checkpoint_json FROM runs WHERE session_id=? ' +
-      'AND page_key <= (SELECT page_key FROM runs WHERE session_id=? AND id=?) ' +
-      'AND context_checkpoint_json IS NOT NULL ORDER BY page_key DESC LIMIT 1').get(sessionId, sessionId, tip.run_id);
+      'AND seq <= (SELECT seq FROM runs WHERE session_id=? AND id=?) ' +
+      'AND context_checkpoint_json IS NOT NULL ORDER BY seq DESC LIMIT 1').get(sessionId, sessionId, tip.run_id);
     const checkpoint = row ? checkpointSchema.parse(JSON.parse(String(row.context_checkpoint_json))) : null;
     let floor = 0;
     if (checkpoint && row) {
@@ -266,12 +263,11 @@ export class SessionRepository {
     return { entries, summary };
   }
 
-  publishContext(sessionId: string, runId: string, assistantEntryId: string, tipId: string,
+  publishContext(sessionId: string, runId: string, tipId: string,
     checkpoint: ContextCheckpoint | null, draft?: SummaryInput) {
     return transaction(this.#db, () => {
       const tip = this.#requireEntry(sessionId, tipId);
-      if (this.#requireSession(sessionId).tip_entry_id !== tipId || tip.run_id !== runId ||
-        this.requireRun(sessionId, runId).assistantEntryId !== assistantEntryId) throw new AppError('TIP_CONFLICT');
+      if (this.#requireSession(sessionId).tip_entry_id !== tipId || tip.run_id !== runId) throw new AppError('TIP_CONFLICT');
       const entry = draft ? this.appendSummary(sessionId, draft) : null;
       if (checkpoint) {
         const json = encodeJson(checkpointSchema.parse(checkpoint), 'object');
@@ -281,20 +277,16 @@ export class SessionRepository {
     });
   }
 
-  createRun(sessionId: string, runId: string, assistantId: string, entry: MessageInput,
+  createRun(sessionId: string, runId: string, entry: MessageInput,
     role: 'user' | 'assistant', openingState: JsonValue[] = []) {
     return transaction(this.#db, () => {
       identifier.parse(runId);
-      identifier.parse(assistantId);
       const opening = role === 'assistant';
-      if (opening && (entry.parentId !== null || assistantId !== entry.id)) throw new AppError('INVALID_REQUEST');
-      if (!opening && (assistantId === entry.id || this.#db.prepare('SELECT 1 FROM entries WHERE id=?').get(assistantId))) {
-        throw new AppError('INVALID_REQUEST');
-      }
+      if (opening && entry.parentId !== null) throw new AppError('INVALID_REQUEST');
       if (this.#activeId(sessionId)) throw new AppError('RUN_ALREADY_ACTIVE');
       const state = opening ? encodeRunState(openingState) : this.#previousState(sessionId);
-      this.#db.prepare('INSERT INTO runs(id,session_id,assistant_entry_id,status,created_at,finished_at,state) VALUES(?,?,?,?,?,?,?)')
-        .run(runId, sessionId, assistantId, opening ? 'completed' : 'running', entry.timestamp,
+      this.#db.prepare('INSERT INTO runs(id,session_id,status,created_at,finished_at,state) VALUES(?,?,?,?,?,?)')
+        .run(runId, sessionId, opening ? 'completed' : 'running', entry.timestamp,
           opening ? entry.timestamp : null, state);
       return this.#appendEntry(sessionId, { ...entry, runId, type: 'message', role, status: 'complete' });
     });
@@ -335,28 +327,38 @@ export class SessionRepository {
     });
   }
 
-  finishRun(sessionId: string, runId: string, assistantId: string, reason: NarrativeStopReason | null,
-    reply: MessageInput | null, main: RequestMetrics | null, activation?: ContextActivation, materials: readonly LoadedMaterial[] = []) {
+  appendMaterials(sessionId: string, runId: string, materials: readonly LoadedMaterial[]) {
+    return transaction(this.#db, () => {
+      let parentId = this.#requireSession(sessionId).tip_entry_id;
+      for (const material of materials) {
+        parentId = this.#appendEntry(sessionId, { id: randomUUID(), parentId, runId, timestamp: Date.now(),
+          type: 'material', role: material.role, materialId: material.materialId, status: null, payload: { text: material.text } }).id;
+      }
+    });
+  }
+
+  appendAssistant(sessionId: string, runId: string, entry: MessageInput, status: 'streaming' | 'complete' | 'partial') {
+    return this.#appendEntry(sessionId, { ...entry, runId, type: 'message', role: 'assistant', status }).id;
+  }
+
+  updateAssistant(sessionId: string, runId: string, id: string, content: string, status: 'streaming' | 'complete' | 'partial') {
+    const result = this.#db.prepare("UPDATE entries SET payload=json_set(payload,'$.message.content',?),status=?,updated_at=? " +
+      "WHERE session_id=? AND run_id=? AND id=? AND role='assistant' AND status='streaming'")
+      .run(content, status, Date.now(), sessionId, runId, id);
+    if (!result.changes) throw new AppError('MESSAGE_PERSIST_FAILED');
+    return id;
+  }
+
+  finishRun(sessionId: string, runId: string, reason: NarrativeStopReason | null, main: RequestMetrics | null, activation?: ContextActivation) {
     return transaction(this.#db, () => {
       const run = this.requireRun(sessionId, runId);
-      if (run.assistantEntryId !== assistantId || (run.status !== 'running' && run.status !== 'stopping')) throw new AppError('RUN_NOT_FOUND');
-      if (!reason && !reply) throw new AppError('MESSAGE_PERSIST_FAILED');
-      if (reply) {
-        if (reply.id !== assistantId) throw new AppError('INVALID_REQUEST');
-        let parentId = reply.parentId;
-        for (const material of materials) {
-          parentId = this.#appendEntry(sessionId, {
-            id: randomUUID(), parentId, runId, timestamp: reply.timestamp, type: 'material',
-            role: material.role, materialId: material.materialId, status: null, payload: { text: material.text },
-          }).id;
-        }
-        this.#appendEntry(sessionId, { ...reply, parentId, type: 'message', role: 'assistant', status: reason ? 'partial' : 'complete', runId });
-      }
+      if (reason) this.#db.prepare("UPDATE entries SET status='partial',updated_at=? WHERE session_id=? AND run_id=? AND status='streaming'")
+        .run(Date.now(), sessionId, runId);
       run.metrics.main = main === null ? null : this.#validateMetrics(sessionId, runId, main);
       const usage = aggregateUsage([run.metrics]);
       const result = this.#db.prepare("UPDATE runs SET status=?, stop_reason=?, metrics_json=?, finished_at=? " +
-        "WHERE session_id=? AND id=? AND assistant_entry_id=? AND status IN ('running','stopping')")
-        .run(reason ? 'stopped' : 'completed', reason, encodeJson(run.metrics), Date.now(), sessionId, runId, assistantId);
+        "WHERE session_id=? AND id=? AND status IN ('running','stopping')")
+        .run(reason ? 'stopped' : 'completed', reason, encodeJson(run.metrics), Date.now(), sessionId, runId);
       if (result.changes !== 1) throw new AppError('RUN_NOT_FOUND');
       if (activation) {
         const json = encodeJson(contextActivationSchema.parse(activation), 'object');
@@ -368,50 +370,17 @@ export class SessionRepository {
     });
   }
 
-  latestGenerationRunId(sessionId: string): string {
-    const latest = this.#db.prepare("SELECT r.id, r.status, EXISTS (SELECT 1 FROM entries e " +
-      "WHERE e.session_id=r.session_id AND e.run_id=r.id AND e.role='user') AS has_input " +
-      "FROM runs r WHERE r.session_id=? ORDER BY r.page_key DESC LIMIT 1").get(sessionId);
-    if (latest?.status === 'running' || latest?.status === 'stopping') throw new AppError('RUN_ALREADY_ACTIVE');
-    // A submitted prompt identifies a replayable operation. The author opening has none.
-    if (!latest?.has_input) throw new AppError('INVALID_REGENERATION_TARGET');
-    return String(latest.id);
-  }
-
-  restartRun(sessionId: string, runId: string, assistantId: string) {
-    return transaction(this.#db, () => {
-      if (this.latestGenerationRunId(sessionId) !== runId) throw new AppError('INVALID_REGENERATION_TARGET');
-      const run = this.requireRun(sessionId, runId);
-      if (assistantId === run.assistantEntryId || this.#db.prepare('SELECT 1 FROM entries WHERE id=?').get(assistantId)) {
-        throw new AppError('INVALID_REGENERATION_TARGET');
-      }
-      const user = this.#db.prepare("SELECT * FROM entries WHERE session_id=? AND run_id=? AND type='message' AND role='user'").get(sessionId, runId)!;
-      const outputs = this.#db.prepare("SELECT id,type FROM entries WHERE session_id=? AND run_id=? AND (type='material' OR seq >= " +
-        "(SELECT MIN(seq) FROM entries WHERE session_id=? AND run_id=? AND role='assistant')) AND role IS NOT 'user' ORDER BY seq")
-        .all(sessionId, runId, sessionId, runId);
-      let tipEntryId = this.#requireSession(sessionId).tip_entry_id;
-      const deletedMessageIds: string[] = [];
-      for (const entry of outputs) {
-        const id = String(entry.id);
-        tipEntryId = this.#deleteEntry(sessionId, id, tipEntryId);
-        if (entry.type === 'message') deletedMessageIds.push(id);
-        else if (entry.type === 'compaction') delete run.metrics.summaries[id];
-      }
-      run.metrics.main = null;
-      this.#db.prepare("UPDATE runs SET assistant_entry_id=?, status='running', stop_reason=NULL, finished_at=NULL, " +
-        "context_config_json=NULL, context_checkpoint_json=NULL, metrics_json=?, state=? WHERE session_id=? AND id=?").run(assistantId, encodeJson(run.metrics), this.#previousState(sessionId, run.pageKey), sessionId, runId);
-      return { user: decodeEntry(user), tipEntryId, deletedMessageIds };
-    });
-  }
-
-  markStopping(sessionId: string, runId: string, assistantId: string) {
-    if (!this.#db.prepare("UPDATE runs SET status='stopping' WHERE session_id=? AND id=? AND assistant_entry_id=? AND status IN ('running','stopping')")
-      .run(sessionId, runId, assistantId).changes) throw new AppError('RUN_NOT_FOUND');
+  markStopping(sessionId: string, runId: string) {
+    if (!this.#db.prepare("UPDATE runs SET status='stopping' WHERE session_id=? AND id=? AND status IN ('running','stopping')")
+      .run(sessionId, runId).changes) throw new AppError('RUN_NOT_FOUND');
   }
 
   recoverInterruptedRuns() {
-    this.#db.prepare("UPDATE runs SET stop_reason=CASE status WHEN 'stopping' THEN 'cancelled' ELSE 'server_shutdown' END, " +
+    transaction(this.#db, () => {
+      this.#db.prepare("UPDATE entries SET status='partial',updated_at=? WHERE status='streaming'").run(Date.now());
+      this.#db.prepare("UPDATE runs SET stop_reason=CASE status WHEN 'stopping' THEN 'cancelled' ELSE 'server_shutdown' END, " +
       "status='stopped',finished_at=? WHERE status IN ('running','stopping')").run(Date.now());
+    });
   }
 
   requireRun(sessionId: string, runId: string) {
@@ -425,23 +394,22 @@ export class SessionRepository {
     return row ? String(row.id) : null;
   }
 
-  executionId(sessionId:string,runId:string):string | undefined {
-    const row = this.#db.prepare('SELECT assistant_entry_id FROM runs WHERE id=? AND session_id=?').get(runId,sessionId);
-    return row && String(row.assistant_entry_id);
+  hasRun(sessionId: string, runId: string) {
+    return !!this.#db.prepare('SELECT 1 FROM runs WHERE session_id=? AND id=?').get(sessionId, runId);
   }
 
   readRuns(sessionId: string, options: RunOptions, id?: string) {
     return transaction(this.#db, () => {
       const session = this.#requireSession(sessionId), limit = options.limit ?? 5;
       const rows = id === undefined
-        ? this.#db.prepare('SELECT * FROM runs WHERE session_id=? AND page_key<? ORDER BY page_key DESC LIMIT ?')
-          .all(sessionId, options.beforePageKey ?? Number.MAX_SAFE_INTEGER, limit + 1).map(decodeRun)
+        ? this.#db.prepare('SELECT * FROM runs WHERE session_id=? AND seq<? ORDER BY seq DESC LIMIT ?')
+          .all(sessionId, options.beforeSeq ?? Number.MAX_SAFE_INTEGER, limit + 1).map(decodeRun)
         : [this.requireRun(sessionId, id)];
       const selected = rows.slice(0, limit);
       const entries = selected.length ? this.#db.prepare("SELECT * FROM entries WHERE session_id=? AND type='message' AND run_id IN (" +
-        selected.map(() => '?').join(',') + ') ORDER BY run_id,seq').all(sessionId, ...selected.map(run => run.id)).map(decodeEntry) : [];
+        selected.map(() => '?').join(',') + ') ORDER BY seq').all(sessionId, ...selected.map(run => run.id)).map(decodeEntry) : [];
       return { selected, entries, tipEntryId: session.tip_entry_id, activeRunId: this.#activeId(sessionId),
-        hasMore: rows.length > limit, nextPageKey: rows.length > limit ? selected.at(-1)!.pageKey : null };
+        hasMore: rows.length > limit, nextSeq: rows.length > limit ? selected.at(-1)!.seq : null };
     });
   }
 
@@ -452,19 +420,8 @@ export class SessionRepository {
   }
 
   latestMain(sessionId: string) {
-    const row = this.#db.prepare("SELECT e.seq,r.metrics_json FROM runs r JOIN entries e ON e.session_id=r.session_id AND e.run_id=r.id AND e.id=r.assistant_entry_id AND e.role='assistant' " +
-      "WHERE r.session_id=? AND json_array_length(r.metrics_json,'$.main.requests')>0 ORDER BY e.seq DESC LIMIT 1").get(sessionId);
-    return row ? { seq: Number(row.seq), metrics: decodeMetrics(row.metrics_json).main! } : null;
-  }
-
-  #deleteEntry(sessionId: string, entryId: string, tip: string | null): string | null {
-    const entry = this.#requireEntry(sessionId, entryId), now = Date.now();
-    this.#db.prepare('UPDATE entries SET parent_id=?,updated_at=? WHERE session_id=? AND parent_id=?')
-      .run(entry.parent_id, now, sessionId, entryId);
-    this.#db.prepare('DELETE FROM entries WHERE session_id=? AND id=?').run(sessionId, entryId);
-    const tipEntryId = tip === entryId ? entry.parent_id : tip;
-    this.#db.prepare('UPDATE sessions SET tip_entry_id=?,updated_at=? WHERE id=?').run(tipEntryId, now, sessionId);
-    return tipEntryId;
+    const row = this.#db.prepare("SELECT metrics_json FROM runs WHERE session_id=? AND json_array_length(metrics_json,'$.main.requests')>0 ORDER BY seq DESC LIMIT 1").get(sessionId);
+    return row ? decodeMetrics(row.metrics_json).main : null;
   }
 
   getState(sessionId: string): JsonObject | null {
@@ -480,14 +437,14 @@ export class SessionRepository {
     return JSON.parse(state) as JsonObject;
   }
 
-  #previousState(sessionId: string, before?: number): string {
-    const row = this.#db.prepare('SELECT state FROM runs WHERE session_id=? AND (? IS NULL OR page_key<?) ' +
-      'ORDER BY page_key DESC LIMIT 1').get(sessionId, before ?? null, before ?? null);
+  #previousState(sessionId: string): string {
+    const row = this.#db.prepare('SELECT state FROM runs WHERE session_id=? ' +
+      'ORDER BY seq DESC LIMIT 1').get(sessionId);
     return String(row?.state ?? '[]');
   }
 
   latestRunId(sessionId: string): string | undefined {
-    const row = this.#db.prepare('SELECT id FROM runs WHERE session_id=? ORDER BY page_key DESC LIMIT 1').get(sessionId);
+    const row = this.#db.prepare('SELECT id FROM runs WHERE session_id=? ORDER BY seq DESC LIMIT 1').get(sessionId);
     return row ? String(row.id) : undefined;
   }
 

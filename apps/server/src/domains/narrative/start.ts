@@ -1,17 +1,18 @@
 import { AppError } from '../../platform/errors.js';
 import { prepareContext } from '../context/index.js';
 import type { PreparedContext, SummaryModelRequest } from '../context/index.js';
-import { collectModel } from '../../infrastructure/model/collect.js';
+import { materialDeclaration } from './agent/tools/materials.js';
+import { estimateTextTokens } from '../../infrastructure/model/token-estimate.js';
 import type { RunWritePermit } from '../../infrastructure/cache/index.js';
-import { assertRunning, whileRunning } from './model-call.js';
+import { collectModel, assertNotAborted as assertRunning, raceAbort as whileRunning } from '../../infrastructure/model/collect.js';
 import { executeNarrative } from './execute.js';
 import type { ActiveNarrative, NarrativeDependencies, ReadyNarrative } from './types.js';
 
-/** Both send and regeneration enter here after their user and tip are durable. */
+/** The user message and Run are durable before execution begins. */
 export function startNarrative(dependencies: NarrativeDependencies, sessionId: string, modelConfigId: string, run: ActiveNarrative,
   ready: ReadyNarrative, writePermit: RunWritePermit, release: () => void, resolveModel: NarrativeDependencies['modelClient']['resolve']): void {
-  const { runId, assistantEntryId, log } = run;
-  const { userMessage } = ready, userEntryId = userMessage.id;
+  const { runId, log } = run;
+  const { userMessage } = ready;
   let provider: string | null = null, model: string | null = null;
   try {
     const configured = dependencies.models.get(modelConfigId);
@@ -44,18 +45,13 @@ export function startNarrative(dependencies: NarrativeDependencies, sessionId: s
   };
   // The accepted run exists now; synchronous stop/shutdown logs must follow its creation.
   const timestamp = Date.now();
-  log('run.created', { runId, assistantEntryId, bodyExecutor: run.bodyExecutor, sessionId, provider, model, timestamp,
+  log('run.created', { runId, bodyExecutor: 'pi-agent', sessionId, provider, model, timestamp,
     messages: [{ ...userMessage }] }, timestamp);
   // Queue run.created first, then synchronously capture through the sole context entry below.
   run.completion = Promise.resolve().then(() => {
-    for (const event of ready.notifications) {
-      log(event.event, event.data);
-      try { dependencies.events.publish(sessionId, event); } catch { /* Committed changes remain committed. */ }
-    }
     return executeNarrative(dependencies, {
-      executeBody: run.executeBody,
-      sessionId, runId, userEntryId, assistantEntryId, userMessage, tipEntryId: ready.tipEntryId,
-      deletedMessageIds: ready.deletedMessageIds, provider, model, prepared, getApiKey,
+      sessionId, runId, userMessage, tipEntryId: ready.tipEntryId,
+      provider, model, prepared, getApiKey,
       signal: run.controller.signal, log, writePermit,
     });
   }).then(settlement => {
@@ -68,16 +64,16 @@ export function startNarrative(dependencies: NarrativeDependencies, sessionId: s
       catch { /* Notification delivery cannot change a committed outcome or skip later events. */ }
     }
   }).catch((error: unknown) => {
-    log('run.storage_unavailable', { sessionId, runId, assistantEntryId, error: String(error) });
+    log('run.storage_unavailable', { sessionId, runId, error: String(error) });
     dependencies.onStorageFailure?.(error);
   }).finally(release);
   const prepared: Promise<PreparedContext> = prepareContext({
     settings: dependencies.settings, sessions: dependencies.sessions, worlds: dependencies.worlds, presets: dependencies.presets,
     models: dependencies.models, state: dependencies.state, modelClient: { resolve: resolveModel, assertMessageOrder: (model, messages) => dependencies.modelClient.assertMessageOrder(model, messages) }, summarize,
   }, {
-    sessionId, writePermit, signal: run.controller.signal,
+    sessionId, writePermit, toolTokens: estimateTextTokens(JSON.stringify(materialDeclaration)), signal: run.controller.signal,
     onProgress(progress) {
-      const fields = { sessionId, runId, assistantEntryId, provider, model, timestamp: Date.now() };
+      const fields = { sessionId, runId, provider, model, timestamp: Date.now() };
       if (progress.type === 'summary_started') {
         log('run.summarizing', fields, fields.timestamp);
         dependencies.events.publish(sessionId, { event: 'run.summarizing', data: fields });

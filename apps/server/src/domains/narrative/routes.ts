@@ -29,30 +29,18 @@ export function createNarrativeRoutes({ narrative, stage, access, shutdownSignal
     if (Object.hasOwn(body, 'sessionId')) throw new AppError('INVALID_REQUEST');
     return success(c, narrative.submit({ ...body, sessionId }), 202);
   });
-  routes.post('/:sessionId/narrative/runs/regenerate', async c => {
-    const sessionId = c.req.param('sessionId');
-    await access(sessionId, c.req.raw);
-    if (await c.req.text()) {
-      const body = await readJson<object>(c);
-      if (Object.keys(body).length) throw new AppError('INVALID_REQUEST');
-    }
-    assertAccepting(shutdownSignal);
-    return success(c, narrative.regenerate(sessionId), 202);
-  });
   routes.post('/:sessionId/narrative/runs/:runId/stop', async c => {
     const sessionId = c.req.param('sessionId');
     await access(sessionId, c.req.raw);
-    const body = await readJson<{ assistantEntryId: string }>(c);
     assertAccepting(shutdownSignal);
-    if (Object.keys(body).length !== 1 || typeof body.assistantEntryId !== 'string') throw new AppError('INVALID_REQUEST');
-    return success(c, narrative.stop(sessionId, c.req.param('runId'), body.assistantEntryId));
+    return success(c, narrative.stop(sessionId, c.req.param('runId')));
   });
   routes.get('/:sessionId/narrative/runs', async c => {
     const sessionId = c.req.param('sessionId');
     await access(sessionId, c.req.raw);
     const scope = 'runs:' + sessionId;
-    const { nextPageKey, ...page } = narrative.list(sessionId, narrativeQuery(sessionId, c.req.query()));
-    return success(c, { ...page, nextCursor: nextPageKey === null ? null : encodeCursor(scope, { beforePageKey: nextPageKey }) });
+    const { nextSeq, ...page } = narrative.list(sessionId, narrativeQuery(sessionId, c.req.query()));
+    return success(c, { ...page, nextCursor: nextSeq === null ? null : encodeCursor(scope, { beforeSeq: nextSeq }) });
   });
   routes.get('/:sessionId/narrative/runs/:runId', async c => {
     const sessionId = c.req.param('sessionId');

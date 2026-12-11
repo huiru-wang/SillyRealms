@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../../infrastructure/database/connection.js';
 import { aggregateUsage, runMetricsSchema } from './run.js';
 
-describe('v15 run storage', () => {
+describe('v37 run storage', () => {
   it('counts successful unknown requests, rejects duplicate main/summary IDs and invalid context references', () => {
     const request = { requestId:'q', provider:'p', modelId:'m', usage:null };
     const main = { requests:[request] };
@@ -14,14 +14,14 @@ describe('v15 run storage', () => {
     } }, summaries:{}})).toThrow();
   });
 
-  it('uses bounded run and message indexes and introduces no foreign key for runs', () => {
+  it('uses bounded run and message indexes and enforces session and run ownership', () => {
     const db = openDatabase(':memory:');
     try {
-      expect(db.prepare('PRAGMA foreign_key_list(runs)').all()).toEqual([]);
-      expect(db.prepare('PRAGMA foreign_key_list(entries)').all().map(row => row.table)).toEqual(['sessions']);
+      expect(db.prepare('PRAGMA foreign_key_list(runs)').all()).toMatchObject([{table:'sessions',from:'session_id',on_delete:'CASCADE'}]);
+      expect(db.prepare('PRAGMA foreign_key_list(entries)').all()).toEqual(expect.arrayContaining([expect.objectContaining({table:'runs',from:'run_id',to:'id'}),expect.objectContaining({table:'runs',from:'session_id',to:'session_id'})]));
       expect(db.prepare('PRAGMA table_info(entries)').all().map(row => row.name)).not.toContain('metrics_json');
       const plans = [
-        ["SELECT * FROM runs WHERE session_id='s' AND page_key<123 ORDER BY page_key DESC LIMIT 6", 'idx_runs_session_page'],
+        ["SELECT * FROM runs WHERE session_id='s' AND seq<123 ORDER BY seq DESC LIMIT 6", 'idx_runs_session_page'],
         ["SELECT * FROM entries WHERE session_id='s' AND type='message' AND run_id IN ('r1','r2') ORDER BY run_id,seq", 'idx_entries_run'],
       ] as const;
       for (const [sql,index] of plans) {

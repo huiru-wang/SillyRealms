@@ -49,6 +49,7 @@ export default function DrivingStage() {
     let buffered=[],cancelView=()=>{};
     const abort=new AbortController();
     let liveExecution=null;
+    const outputs=new Map();
     function ingestOutput(final=false) {
       const state=game.current;
       const previous=state.queue.length;
@@ -57,15 +58,15 @@ export default function DrivingStage() {
         for(const command of state.queue.slice(previous))if(command.op==='say')player.say(command.text);
       }
     }
-    function start(id,execution,text) {
+    function start(id,text) {
       const state=game.current;
-      if(state.source===execution) return;
+      if(state.source===id) return;
       player.reset();liveExecution=null;
       if(id===runId) game.current=copy(base);
       else base=copy(state);
       if(game.current.phase!=='finished')setDismissed(false);
       beginTurn(game.current,text);calibratedId=null;
-      runId=id;game.current.source=execution;game.current.seen=0;body='';revision++;
+      runId=id;game.current.source=id;game.current.seen=0;outputs.clear();body='';revision++;
     }
     async function save(flush=false){
       if(writing && flush)await writing;
@@ -106,10 +107,13 @@ export default function DrivingStage() {
         if(closed||stamp!==revision||live.current.latestRunId && live.current.latestRunId!==id)return;
         const user=run.messages.find(m=>m.role==='user');
         if(!user){calibratedId=id;return;}
-        start(id,run.assistantEntryId,user.content);
-        const message=run.messages.find(m=>m.role==='assistant');
-        if(message && (run.status!=='running' || message.content.length>=body.length)){
-          body=message.content;ingestOutput(run.status==='completed');
+        start(id,user.content);
+        const messages=run.messages.filter(m=>m.role==='assistant');
+        if(messages.length){
+          for(const m of messages){
+            if(m.status!=='streaming' || m.content.length>=(outputs.get(m.id)?.length??0))outputs.set(m.id,m.content);
+          }
+          body=[...outputs.values()].join('\n');ingestOutput(run.status==='completed');
           if(run.status==='completed'&&!body.split('\n').some(line=>parseLine(line)))setNotice('本轮未识别驾驶指令，可请妹妹再试一次');
         }
         if(run.status==='completed' || run.status==='stopped'){
@@ -123,19 +127,22 @@ export default function DrivingStage() {
       const d=e.data;
       if(e.event==='run.created'){
         const message=d.messages[0], newTurn=d.runId!==runId;
-        start(d.runId,d.assistantEntryId,message.content);
+        start(d.runId,message.content);
         if(newTurn && !game.current.proactive && message.content.trim()){
           setBrotherCards(cards=>[...cards.slice(-4),{id:message.id,text:message.content}]);
         }
-        liveExecution=d.assistantEntryId;setNotice('');return;
+        liveExecution=d.runId;setNotice('');return;
       }
       if(e.event==='run.delta'){
-        if(game.current.source!==d.assistantEntryId){void reconcile(d.runId,revision);return;}
+        if(game.current.source!==d.runId){void reconcile(d.runId,revision);return;}
         const m=d.messages[0];
-        body=m?.snapshot?.content??(body+(m?.delta?.content??''));
+        const previous=outputs.get(d.messageId)??'';
+        if(!m.snapshot && d.offset>previous.length){void reconcile(d.runId,revision);return;}
+        outputs.set(d.messageId,m.snapshot?.content??(previous+m.delta.content.slice(previous.length-d.offset)));
+        body=[...outputs.values()].join('\n');
         ingestOutput();return;
       }
-      if(e.event==='run.stopped'&&game.current.source===d.assistantEntryId){liveExecution=null;player.reset();game.current.silence.paused=true;}
+      if(e.event==='run.stopped'&&game.current.source===d.runId){liveExecution=null;player.reset();game.current.silence.paused=true;}
       void reconcile(d.runId,revision);
     }
     const off=events.subscribe(['run.created','run.delta','run.completed','run.stopped'],receive);

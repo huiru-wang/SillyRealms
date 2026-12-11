@@ -1,4 +1,3 @@
-import { SCHEMA_V35 } from './schema.js';
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -39,37 +38,6 @@ describe('V2 database lifecycle and constraints', () => {
     expect(db.prepare('SELECT * FROM presets').all()).toEqual([]);
   });
 
-  it('migrates an inherited model while preserving explicit choices and unbound sessions', () => {
-    const path = file();
-    openDatabase(path).close();
-    const old = new DatabaseSync(':memory:');
-    old.exec(SCHEMA_V35);
-    old.exec(`PRAGMA application_id=${DATABASE_APPLICATION_ID}; PRAGMA user_version=35;
-      INSERT INTO api_model_configs(id,name,provider_id,model_id,credential_ref,created_at,updated_at)
-      VALUES('a','A','p','a','ref',1,1),('b','B','p','b','ref',1,1);
-      INSERT INTO presets(id,type,name,api_model_config_id,config_json,created_at,updated_at)
-      VALUES('p','narrative','P','a','{"schemaVersion":6,"modelParameters":{"temperature":1}}',1,1),
-            ('q','narrative','Q',NULL,'{}',1,1);
-      INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at)
-      VALUES('w','0.7','{}','W','[]','[]','{}',1,1);
-    `);
-    for (const [id,preset,model] of [['inherited','p',null],['explicit','p','b'],['empty','q',null]]) {
-      old.prepare("INSERT INTO sessions(id,world_id,runtime_config,user_character_id,state,created_at,updated_at) VALUES(?,'w',?,'u','{}',1,1)")
-        .run(id!,JSON.stringify({narrative_preset_id:preset,api_model_config_id:model,reply_assist_goal:'',font_size:16}));
-    }
-    const legacyPath = path + '.legacy';
-    old.prepare('VACUUM INTO ?').run(legacyPath);
-    old.close();
-    const next = openDatabase(legacyPath);
-    try {
-      expect(next.prepare('SELECT id,model_ref FROM sessions ORDER BY id').all()).toEqual([
-        {id:'empty',model_ref:null},{id:'explicit',model_ref:'b'},{id:'inherited',model_ref:'a'},
-      ]);
-      expect(next.prepare("SELECT config_json FROM presets WHERE id='p'").get()?.config_json).toBe('{"schemaVersion":6}');
-      expect(next.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-    } finally {next.close();}
-  });
-
   it('stores the world format as text without a database version allowlist', () => {
     db.prepare('INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
       .run('sample', 'future-format', '{}', 'Sample', '[]', '[]', '{}', 1, 1);
@@ -86,7 +54,7 @@ describe('V2 database lifecycle and constraints', () => {
     finally { second.close(); }
   });
 
-  it.each(Array.from({ length: 34 }, (_, index) => index + 1))('rejects previous V%s databases without modifying their data', version => {
+  it.each(Array.from({ length: DATABASE_VERSION - 1 }, (_, index) => index + 1))('rejects previous V%s databases without modifying their data', version => {
     const path = file();
     const previous = openDatabase(path);
     previous.prepare('INSERT INTO app_settings(id,created_at,updated_at) VALUES(1,123,456)').run();
@@ -171,6 +139,7 @@ describe('V2 database lifecycle and constraints', () => {
       JSON.stringify({ narrative_preset_id: 'p', api_model_config_id: 'm', reply_assist_goal: '', font_size: 16 }));
     expect(() => db.prepare("DELETE FROM worlds WHERE id='w'").run()).toThrow();
     expect(() => db.prepare("DELETE FROM presets WHERE id='p'").run()).toThrow();
+    db.exec("INSERT INTO runs(id,session_id,status,created_at,finished_at) VALUES('run','s','completed',1,1)");
     const insert = db.prepare("INSERT INTO entries(id,session_id,run_id,seq,type,role,timestamp,payload,created_at,updated_at,status) VALUES(?,?,?,?,?,?,?,?,?,?,'complete')");
     expect(() => insert.run('e', 'missing', 'run', 1, 'message', 'user', 1, '{}', 1, 1)).toThrow();
     expect(() => insert.run('e', 's', 'run', 1, 'message', null, 1, '{}', 1, 1)).toThrow();
@@ -186,7 +155,7 @@ describe('V2 database lifecycle and constraints', () => {
     expect(db.prepare('PRAGMA table_xinfo(sessions)').all().map(c=>c.name)).not.toContain('reply_preset_ref');
     expect(() => insert.run('e2', 's', 'run', 1, 'compaction', null, 1, '{}', 1, 1)).toThrow();
     expect(db.prepare('PRAGMA table_info(entries)').all().map(column => column.name)).not.toContain('state');
-    db.prepare("INSERT INTO runs(id,session_id,assistant_entry_id,status,created_at) VALUES('r','s','a','running',1)").run();
+    db.prepare("INSERT INTO runs(id,session_id,status,created_at) VALUES('r','s','running',1)").run();
     expect(() => db.prepare("UPDATE runs SET state='{}' WHERE id='r'").run()).toThrow();
     db.prepare("UPDATE runs SET state='[]' WHERE id='r'").run();
     db.prepare("DELETE FROM sessions WHERE id='s'").run();

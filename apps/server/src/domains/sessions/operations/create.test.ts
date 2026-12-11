@@ -191,11 +191,11 @@ describe('create a ready session', () => {
     const result = usecases.createSession(input);
     for (let index = 0; index < 5; index++) seedMessage(services, 'session', {
       runId: 'run-' + index, type: 'message', role: 'assistant', payload: { message: { role: 'assistant', content: 'Body', timestamp: 1 } },
-    });
+    }, db);
     const first = usecases.narrative.list('session');
     expect(first.items).toHaveLength(5);
     expect(first.items.every(item => item.status === 'completed' && !('kind' in item))).toBe(true);
-    const last = usecases.narrative.list('session', { beforePageKey: first.nextPageKey! });
+    const last = usecases.narrative.list('session', { beforeSeq: first.nextSeq! });
     expect(last.items).toHaveLength(1);
     expect(last.items[0]).toMatchObject({ id: result.opening.runId, status: 'completed' });
     expect(last.hasMore).toBe(false);
@@ -203,7 +203,7 @@ describe('create a ready session', () => {
 
   it('uses the saved first message and inherited state in the first user turn', async () => {
     const result = usecases.createSession(input);
-    const user = seedMessage(services, 'session', { runId: 'next', type: 'message', role: 'user', payload: { message: { role: 'user', content: '进门', timestamp: 1 } } });
+    const user = seedMessage(services, 'session', { runId: 'next', type: 'message', role: 'user', payload: { message: { role: 'user', content: '进门', timestamp: 1 } } }, db);
     const summarize = vi.fn<ContextDependencies['summarize']>(async () => ({ ok: false }));
     const context = await prepareContext({
       ...services, modelClient: { resolve: () => model, assertMessageOrder: vi.fn() }, summarize,

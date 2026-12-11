@@ -221,7 +221,4 @@ export class PluginService {
   setValue(id: string, key: string, value: unknown) {
     this.repository.set(id, key, value);
   }
-  reset(sessionId: string, runId: string) {
-    this.repository.reset(sessionId, runId);
-  }
 }

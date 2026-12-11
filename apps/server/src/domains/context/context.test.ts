@@ -43,7 +43,7 @@ function append(id: string, role: 'user' | 'assistant', content: string) {
     id, runId: role === 'assistant' && services.sessions.getHistory('session').at(-1)?.role === 'user'
       ? services.sessions.getHistory('session').at(-1)!.runId : 'run-' + id, type: 'message', role,
     payload: { message: { role, content, timestamp: 100 } },
-  });
+  }, db);
 }
 function captureContext(deps: Parameters<typeof captureContextSources>[0] & { sessions: Services['sessions'] }, sessionId: string) {
   const captured = captureContextSources(deps, sessionId);
@@ -231,7 +231,7 @@ describe('synchronous session snapshot', () => {
 
   it('captures a committed compaction separately without treating it as a visible history message', () => {
     append('opening', 'assistant', 'Opening');
-    seedMessage(services, 'session', { id: 'summary', runId: 'run-opening', type: 'compaction', role: null, payload: { summary: 'Earlier' } });
+    seedMessage(services, 'session', { id: 'summary', runId: 'run-opening', type: 'compaction', role: null, payload: { summary: 'Earlier' } }, db);
     const captured = capture();
     expect(captured.history.map(message => message.text)).toEqual(['Opening']);
     expect(captured.historyEntries.map(entry => entry.id)).toEqual(['opening', 'current-user']);
@@ -243,7 +243,7 @@ describe('synchronous session snapshot', () => {
     seedMessage(services, 'session', {
       id: 'bad', runId: 'bad', type: 'message', role: 'assistant',
       payload: { message: { role: 'assistant', content: 'Mismatch', timestamp: 100 } },
-    });
+    }, db);
     db.prepare("UPDATE entries SET role='user' WHERE id='bad'").run();
     expect(() => capture()).toThrow('INVALID_NARRATIVE_HISTORY');
     expect(services.sessions.getEntry('session', 'current-user')).not.toBeNull();
@@ -255,10 +255,8 @@ describe('synchronous session snapshot', () => {
       id: 'answer', runId: 'run-prior-user', type: 'message', role: 'assistant',
       payload: { message: {
         role: 'assistant', content: 'Visible harbor', timestamp: 100,
-        reasoning_content: 'reasoning-secret',
-        tool_calls: [{ index: 0, id: 'call-1', type: 'function', function: { name: 'lookup', arguments: '{"place":"tool-secret"}' } }],
       } },
-    });
+    }, db);
     services.worlds.update('world', { lorebook: { entries: [
       { id: 'visible', prompt: 'Visible lore', load: { mode: 'on_mention', keywords: ['harbor'] } },
       { id: 'reasoning', prompt: 'Reasoning must not activate', load: { mode: 'on_mention', keywords: ['reasoning-secret'] } },
@@ -276,38 +274,9 @@ describe('synchronous session snapshot', () => {
       {role:'user', content:'【世界书 · visible】\nVisible lore', timestamp:0},
     ]);
     expect(snapshot.materials.dynamic.map(item => item.prompt)).toEqual(['Visible lore']);
-    expect(services.sessions.getEntry('session', 'answer')!.payload.message).toMatchObject({
-      reasoning_content: 'reasoning-secret', tool_calls: [{ function: { arguments: '{"place":"tool-secret"}' } }],
+    expect(services.sessions.getEntry('session','answer')!.payload.message).toEqual({
+      role:'assistant',content:'Visible harbor',timestamp:100,
     });
-  });
-
-  it.each([
-    { name: 'reasoning only', content: '', reasoning_content: 'hidden-trigger', tool_calls: [] },
-    {
-      name: 'tool request only', content: '  ', reasoning_content: '',
-      tool_calls: [{ index: 0, id: '', type: 'function', function: { name: '', arguments: '{"query":"hidden-trigger' } }],
-    },
-  ])('keeps a $name entry in storage while omitting an empty model turn and activation text', async ({ content, reasoning_content, tool_calls }) => {
-    append('prior-user', 'user', 'Previous input');
-    const message = { role: 'assistant', content, reasoning_content, tool_calls, timestamp: 101 };
-    seedMessage(services, 'session', {
-      id: 'partial', runId: 'run-prior-user', type: 'message', role: 'assistant', payload: { message },
-    });
-    services.worlds.update('world', { stateDefinition: { run: [{ id: 'coins', type: 'number', value: 0, description: 'Coins' }] } });
-    services.sessions.setRunState('session', 'run-prior-user', [{ id: 'coins', value: 9 }]);
-    services.worlds.update('world', { lorebook: { entries: [
-      { id: 'hidden', prompt: 'Must stay inactive', load: { mode: 'on_mention', keywords: ['hidden-trigger'] } },
-    ] } });
-    const snapshot = capture(), compiled = await compileNarrativeContext(snapshot, model);
-    expect(snapshot.history).toEqual([{ id: 'prior-user', role: 'user', text: 'Previous input', timestamp: 100 }]);
-    expect(compiled.messages).toEqual([
-      { role: 'user', content: 'Previous input', timestamp: 100 },
-      { role: 'user', content: 'Current input', timestamp: 0 },
-    ]);
-    expect(snapshot.materials.data.lorebook.entries.length).toBe(0);
-    expect(snapshot.state.records.run).toMatchObject([{ id: 'coins', value: 9 }]);
-    expect(services.sessions.getHistory('session').map(entry => entry.id)).toEqual(['prior-user', 'partial', 'current-user']);
-    expect(services.sessions.getEntry('session', 'partial')!.payload).toEqual({ message });
   });
 
   it('does not fall back to defaults when a bound model reference is missing', () => {
@@ -462,9 +431,9 @@ describe('context selection policies', () => {
   it('slides at complete run boundaries and leaves persisted messages intact', async () => {
     configure('sliding_window', 320);
     seedMessage(services, 'session', { id: 'u0', runId: 'past', type: 'message', role: 'user',
-      payload: { message: { role: 'user', content: 'x'.repeat(1200), timestamp: 0 } } });
+      payload: { message: { role: 'user', content: 'x'.repeat(1200), timestamp: 0 } } }, db);
     seedMessage(services, 'session', { id: 'a0', runId: 'past', type: 'message', role: 'assistant',
-      payload: { message: { role: 'assistant', content: 'Small answer', timestamp: 1 } } });
+      payload: { message: { role: 'assistant', content: 'Small answer', timestamp: 1 } } }, db);
     append('recent', 'assistant', 'Recent');
     const selected = await planContext(capture(), model, services.state);
     expect(selected.summaryDraft).toBeUndefined();
@@ -528,9 +497,9 @@ describe('context selection policies', () => {
     append('old', 'assistant', 'Already summarized');
     append('recent', 'assistant', 'Retained');
     const summary = seedMessage(services, 'session', { id: 'adopted', runId: 'run-recent', type: 'compaction',
-      role: null, payload: { summary: 'Old summary' } });
+      role: null, payload: { summary: 'Old summary' } }, db);
     const previous = services.sessions.getRun('session', 'run-recent');
-    services.sessions.publishContext('session', previous.id, previous.assistantEntryId, summary.id, {
+    services.sessions.publishContext('session', previous.id, summary.id, {
       firstRunId: previous.id, summaryEntryId: summary.id,
     });
     configure(strategy, 4000);
@@ -562,7 +531,7 @@ describe('context selection policies', () => {
       id: 'too-wide-summary', type: 'compaction', role: null, runId: 'run-current-user',
       payload: { summary: 'Includes pending user' },
       extData: { summary: { coveredThroughEntryId: 'current-user', sourceHash: sourceHash(entries) } },
-    });
+    }, db);
     const compiled = (await planContext(captureContext(services, 'session'), model, services.state)).compiled;
     expect(compiled.messages.map(message => message.content)).toEqual(['Old story', 'Current input']);
   });

@@ -1,17 +1,12 @@
+import { estimateTextTokens, messageOverheadTokens } from '../../../../infrastructure/model/token-estimate.js';
 import { AppError } from '../../../../platform/errors.js';
 import type { ModelMessage } from '../../../../infrastructure/model/client.js';
 
-export const messageOverheadTokens = 16;
+export { messageOverheadTokens } from '../../../../infrastructure/model/token-estimate.js';
 
 /** Fixed local text estimate; this is neither measured usage nor automatic calibration. */
 export function messageTokens(message: ModelMessage): number {
-  let thirds = 0;
-  for (const char of message.content) {
-    thirds += char.codePointAt(0)! <= 127 ? 1
-      : /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(char)
-        ? 3 : Buffer.byteLength(char, 'utf8') * 3;
-  }
-  return messageOverheadTokens + Math.ceil(thirds / 3);
+  return messageOverheadTokens + estimateTextTokens(message.content);
 }
 
 export function estimateInputTokens(messages: readonly ModelMessage[]): number {

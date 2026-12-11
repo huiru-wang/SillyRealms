@@ -1,12 +1,11 @@
 import { z } from 'zod';
 import { AppError } from '../platform/errors.js';
-import type { ModelFinishReason, ModelStopReason } from './model-result.js';
 
 export const narrativeStopReasonSchema = z.enum([
   'cancelled', 'server_shutdown', 'provider_aborted', 'provider_error',
   'provider_context_window_exceeded', 'model_not_found', 'model_capability_unsupported',
   'credential_not_configured', 'credential_unavailable', 'context_budget_exceeded',
-  'invalid_context', 'output_limit_reached', 'output_incomplete', 'model_output_invalid', 'tool_execution_unsupported',
+  'invalid_context', 'output_limit_reached', 'output_incomplete', 'model_output_invalid',
   'summary_capacity_exceeded', 'summary_failed',
   'message_persist_failed', 'tip_conflict', 'session_deleted', 'internal_error',
 ]);
@@ -43,35 +42,4 @@ export function failureReason(error: unknown, attempted: boolean): NarrativeStop
     case 'WORLD_NOT_FOUND': return 'invalid_context';
     default: return 'internal_error';
   }
-}
-
-function modelFailureReason(reason: ModelStopReason): NarrativeStopReason {
-  switch (reason) {
-    case 'aborted': return 'provider_aborted';
-    case 'provider_error': return 'provider_error';
-    case 'context_window_exceeded': return 'provider_context_window_exceeded';
-    case 'invalid_output': return 'model_output_invalid';
-    case 'incomplete_output': return 'output_incomplete';
-  }
-}
-
-type ModelResult = {
-  attempted: boolean;
-  failed: boolean;
-  error: unknown;
-  stopReason?: ModelStopReason;
-  finishReason?: ModelFinishReason;
-  snapshot: { content: string; tool_calls: readonly unknown[] };
-};
-
-export function modelOutcome(result: ModelResult, signal: AbortSignal) {
-  let stopReason: NarrativeStopReason | undefined;
-  if (signal.aborted) stopReason = cancellationReason(signal);
-  else if (result.failed) stopReason = failureReason(result.error, result.attempted);
-  else if (result.stopReason) stopReason = modelFailureReason(result.stopReason);
-  else if (result.snapshot.tool_calls.length || result.finishReason === 'tool_calls') stopReason = 'tool_execution_unsupported';
-  else if (result.finishReason === 'length') stopReason = 'output_limit_reached';
-  else if (result.finishReason !== 'stop') stopReason = 'output_incomplete';
-  else if (!result.snapshot.content.trim()) stopReason = 'model_output_invalid';
-  return stopReason;
 }

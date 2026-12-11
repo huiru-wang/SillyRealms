@@ -10,7 +10,7 @@ test('the host receives a failed run from the session stream without a mounted s
   const notices = [];
   stream.subscribe(sessionStopNotices(({ error }) => notices.push(errorMessage(error))));
   t.mock.method(globalThis, 'fetch', async () => new Response(
-    'event: run.stopped\ndata: {"sessionId":"session","assistantEntryId":"a","stop_reason":"output_limit_reached"}\n\n',
+    'event: run.stopped\ndata: {"sessionId":"session","runId":"a","stop_reason":"output_limit_reached"}\n\n',
     { headers: { 'content-type': 'text/event-stream' } },
   ));
   try {
@@ -22,15 +22,15 @@ test('the host receives a failed run from the session stream without a mounted s
   }
 });
 
-test('the host reports each failed execution once, including regeneration of the same run', () => {
+test('the host reports each failed execution once', () => {
   const notices = [];
   const receive = sessionStopNotices(notice => notices.push(notice));
-  const stopped = (assistantEntryId, stop_reason) => ({
-    event: 'run.stopped', data: { runId: 'r', assistantEntryId, stop_reason },
+  const stopped = (runId, stop_reason) => ({
+    event: 'run.stopped', data: { runId, stop_reason },
   });
   receive(stopped('a1', 'output_limit_reached'));
   receive(stopped('a1', 'output_limit_reached'));
-  receive({ event: 'run.completed', data: { runId: 'r', assistantEntryId: 'a2' } });
+  receive({ event: 'run.completed', data: { runId: 'a2' } });
   receive(stopped('a3', 'cancelled'));
   receive(stopped('a4', 'output_limit_reached'));
   receive(stopped('a1', 'output_limit_reached'));
@@ -41,8 +41,8 @@ test('the host reports each failed execution once, including regeneration of the
 test('unknown narrative stop reasons use localized fallbacks', () => {
   const keys = [];
   const receive = sessionStopNotices(({ error }) => keys.push(error));
-  receive({ event: 'run.stopped', data: { assistantEntryId: '2', stop_reason: 'future_failure' } });
-  receive({ event: 'run.stopped', data: { assistantEntryId: '3', stop_reason: 'summary_failed' } });
+  receive({ event: 'run.stopped', data: { runId: '2', stop_reason: 'future_failure' } });
+  receive({ event: 'run.stopped', data: { runId: '3', stop_reason: 'summary_failed' } });
   assert.deepEqual(keys, [
     'stage:notices.generationFailed', 'stage:notices.summary_failed']);
   for (const locale of Object.values(resources)) {
@@ -60,6 +60,6 @@ test('bound user commands report localized rejections and background operations 
   for (const method of ['runs.query', 'state.query', 'state.update', 'runs.get', 'future.method']) {
     report(method, 'SERVER_UNAVAILABLE');
   }
-  assert.deepEqual(notices, ['errors:codes.SESSION_WRITE_LOCKED', 'errors:codes.INVALID_REGENERATION_TARGET',
+  assert.deepEqual(notices, ['errors:codes.SESSION_WRITE_LOCKED',
     'errors:codes.RUN_NOT_FOUND', 'errors:unexpected']);
 });

@@ -39,9 +39,6 @@ export class PluginRepository {
   enable(id: string, enabled: boolean) {
     this.db.prepare('UPDATE plugins SET enabled=? WHERE id=?').run(Number(enabled), id);
   }
-  reset(sessionId: string, runId: string) {
-    this.db.prepare('DELETE FROM plugin_run_data WHERE session_id=? AND run_id=?').run(sessionId, runId);
-  }
   deleteValue(id: string, key: string) {
     this.db.prepare('DELETE FROM plugin_kv WHERE plugin_id=? AND key=?').run(id, key);
   }

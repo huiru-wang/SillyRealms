@@ -16,7 +16,7 @@ const tables = {
 const businessTables = new Set(Object.values(tables).flat());
 const sourcePath = file => relative(sourceRoot, file).split(sep).join('/');
 const domainOwner = path => /^domains\/([^/]+)(?:\/|$)/.exec(path)?.[1] ?? null;
-const flowDomains = new Set(['agent', 'narrative', 'context', 'capabilities', 'initialize', 'world-updates']);
+const flowDomains = new Set(['narrative', 'context', 'capabilities', 'initialize', 'world-updates']);
 const isOperation = path => flowDomains.has(domainOwner(path)) || /^domains\/[^/]+\/operations\//.test(path);
 const isRoutes = path => /^domains\/[^/]+\/routes\.ts$/.test(path);
 const isHttp = path => path.startsWith('platform/http/') || isRoutes(path) || path === 'domains/narrative/narrative-query.ts';
@@ -85,8 +85,9 @@ const boundaries = {
     const isInfrastructure = localPath.startsWith('infrastructure/');
     const adapters = 'infrastructure/model/adapters/';
     const isAdapter = localPath.startsWith(adapters);
-    const isPi = localPath.startsWith(adapters + 'pi/');
-    const isAgentPi = localPath.startsWith('domains/agent/pi/');
+    const piRoot = 'infrastructure/pi/';
+    const isPi = localPath.startsWith(piRoot);
+    const isAgentPi = localPath.startsWith('domains/narrative/agent/');
     const isModel = localPath.startsWith('infrastructure/model/');
     const isServer = localPath === 'app/server.ts';
     const privateImports = new Set();
@@ -136,9 +137,9 @@ const boundaries = {
       if (repository && node.specifiers) {
         for (const specifier of node.specifiers) privateImports.add(specifier.local.name);
       }
-      const piBindingType = isAgentPi && typesOnly && target === adapters + 'pi/binding.ts';
-      const adapterTestFixture = isTest && target.startsWith(adapters + 'pi/testing/');
-      if (target.startsWith(adapters) && !isAdapter && !composition(localPath) && !piBindingType && !adapterTestFixture) {
+      const piBindingType = isAgentPi && typesOnly && target === piRoot + 'binding.ts';
+      const adapterTestFixture = isTest && target.startsWith(piRoot + 'testing/');
+      if ((target.startsWith(adapters) || target.startsWith(piRoot)) && !isPi && !isAdapter && !composition(localPath) && !piBindingType && !adapterTestFixture) {
         context.report({ node, messageId: 'adapter' });
         return;
       }
@@ -167,7 +168,7 @@ const boundaries = {
         context.report({ node, messageId: 'reverse' });
         return;
       }
-      if ((isModel && /^infrastructure\/(?:database|events)\//.test(target))
+      if (((isModel || isPi) && /^infrastructure\/(?:database|events)\//.test(target))
         || (isModule && target.startsWith('infrastructure/model/') && (!typesOnly || names.includes('ModelClient')))) {
         context.report({ node, messageId: 'pi' });
         return;

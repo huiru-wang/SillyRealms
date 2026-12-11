@@ -18,7 +18,7 @@ export type EntryKind = { type: 'message'; role: 'user' | 'assistant' }
 export type SessionEntry = {
   id: string; sessionId: string; parentId: string | null; runId: string; seq: number;
   timestamp: number; payload: JsonObject; extData: JsonObject;
-  status: 'complete' | 'partial' | null; createdAt: number; updatedAt: number;
+  status: 'complete' | 'partial' | 'streaming' | null; createdAt: number; updatedAt: number;
 } & EntryKind;
 
 export type SessionGroupOptions = z.infer<typeof sessionGroupPageSchema>;

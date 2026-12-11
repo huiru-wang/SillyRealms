@@ -1,3 +1,4 @@
+import { scriptedExecutor } from '../../testing/narrative-executor.js';
 import { zipPluginFiles } from '../../testing/plugin-distribution.js';
 import { createStateUsecase } from '../state/index.js';
 import { seedMessage, storedMetrics } from '../../testing/run-fixtures.js';
@@ -80,14 +81,14 @@ beforeEach(async () => {
     yield done();
   });
   resolveModel = vi.fn<ModelClient['resolve']>(() => model);
-  narrative = createNarrativeUsecases({
+  narrative = createNarrativeUsecases({ executeAgent: scriptedExecutor(stream),
     ...services, events, transaction: bindTransaction(db), modelClient: { resolve: resolveModel, assertMessageOrder: vi.fn(), stream },
   });
 });
 
 afterEach(async () => {
   await narrative.shutdown();
-  for (const execution of new Set(seen.filter(event => event.event.startsWith('run.')).map(event => event.data.assistantEntryId))) assertLifecycle(execution);
+  for (const execution of new Set(seen.filter(event => event.event.startsWith('run.')).map(event => event.data.runId))) assertLifecycle(execution);
   vi.restoreAllMocks();
   db.close();
   rmSync(dataRoot, { recursive: true, force: true });
@@ -137,8 +138,8 @@ function allKeys(value: unknown): string[] {
   if (!value || typeof value !== 'object') return [];
   return Object.entries(value).flatMap(([key, item]) => [key, ...allKeys(item)]);
 }
-function assertLifecycle(assistantEntryId: string) {
-  const own = seen.filter(event => event.data.assistantEntryId === assistantEntryId && event.event.startsWith('run.'));
+function assertLifecycle(id: string) {
+  const own = seen.filter(event => event.data.runId === id && event.event.startsWith('run.'));
   const runId = own[0]?.data.runId;
   expect(own[0]?.event).toBe('run.created');
   expect(own.filter(event => event.event === 'run.usage')).toHaveLength(1);
@@ -152,7 +153,7 @@ function assertLifecycle(assistantEntryId: string) {
     expect(allKeys(event)).not.toContain('errorMessage');
     expect(JSON.parse(JSON.stringify(event))).toEqual(event);
     if (event.event === 'run.usage') {
-      expect(Object.keys(event.data).sort()).toEqual(['assistantEntryId', 'model', 'provider', 'runId', 'sessionId', 'timestamp', 'usage']);
+      expect(Object.keys(event.data).sort()).toEqual(['model', 'provider', 'runId', 'sessionId', 'timestamp', 'usage']);
       if (event.data.usage !== null) expect(Object.keys(event.data.usage).sort()).toEqual([
         'knownUsage', 'recordedRequestCount', 'unknownUsageRequestCount',
       ]);
@@ -165,7 +166,7 @@ function assertLifecycle(assistantEntryId: string) {
       expect(event.data.messages[0].role).toBe('assistant');
     } else if (event.event === 'run.stopped') {
       expect(Object.keys(event.data).sort()).toEqual([
-        'assistantEntryId', 'model', 'provider', 'runId', 'savedMessageIds', 'sessionId', 'stop_reason', 'timestamp', 'tipEntryId',
+        'model', 'provider', 'runId', 'savedMessageIds', 'sessionId', 'stop_reason', 'timestamp', 'tipEntryId',
       ]);
     }
   }
@@ -195,21 +196,21 @@ describe('unified narrative events and independent persistence', () => {
     expect(accepted).not.toHaveProperty('capabilities');
     expect(await finished).toMatchObject({ event: 'run.completed', data: {
       runId: accepted.runId, provider: model.providerId, model: model.modelId,
-      savedMessageIds: [accepted.userEntryId, accepted.assistantEntryId], tipEntryId: accepted.assistantEntryId,
+      savedMessageIds: [accepted.userEntryId, lastMessage(accepted.runId)], tipEntryId: lastMessage(accepted.runId),
     } });
     expect(committedActivation).toEqual({ characters: ['traveler'], lorebook: [] });
-    expect(observedPersisted).toEqual([accepted.userEntryId, accepted.assistantEntryId]);
+    expect(observedPersisted).toEqual([accepted.userEntryId, lastMessage(accepted.runId)]);
     expect(seen[0]).toMatchObject({ event: 'run.created', data: { messages: [accepted.userMessage] } });
     expect(texts()).toEqual(['玩家输入', '完整正文']);
     expect(history()[1]).toMatchObject({
       parentId: accepted.userEntryId, extData: {}, status: 'complete',
-      payload: { message: snapshot('完整正文') },
+      payload: { message: {role:'assistant',content:'完整正文'} },
     });
     expect(services.sessions.getRun('session', accepted.runId)).not.toHaveProperty('capabilities');
     expect(storedMetrics(db, history()[1]!.runId).main!.requests[0]!.requestId).not.toBe(accepted.runId);
     expect(seen.map(event => event.event)).toEqual(['run.created', 'run.delta', 'run.delta', 'run.delta', 'session.context_activation.updated', 'run.usage', 'run.completed']);
     expect(deltas().slice(0, -1).map(event => event.data.messages[0].delta.content)).toEqual(['完整', '正文']);
-    expect(finalMessage()).toEqual({ role: 'assistant', delta: {}, snapshot: snapshot('完整正文'), finish_reason: 'stop' });
+    expect(finalMessage()).toEqual({ role: 'assistant', delta: {content:''}, snapshot: {content:'完整正文'} });
     expect(runUsage(accepted.runId)).toEqual(wireUsage(usage));
     expect(stream).toHaveBeenCalledOnce();
     expect(stream.mock.calls[0]![1].filter(message => message.role !== 'system').map(message => message.content)).toEqual(['玩家输入']);
@@ -232,8 +233,8 @@ describe('unified narrative events and independent persistence', () => {
     ]);
     const { finished } = submit();
     expect((await finished).event).toBe('run.completed');
-    expect(finalMessage()).toMatchObject({ snapshot: snapshot('校正正文', { reasoning_content: '校正思考' }) });
-    expect(history()[1]!.payload.message).toMatchObject(snapshot('校正正文', { reasoning_content: '校正思考' }));
+    expect(finalMessage()).toMatchObject({ snapshot: {content:'校正正文'} });
+    expect(history()[1]!.payload.message).toMatchObject({content:'校正正文'});
     expect(JSON.stringify(history()[1]!.payload)).not.toContain('draft');
   });
 
@@ -250,7 +251,7 @@ describe('unified narrative events and independent persistence', () => {
     script(items);
     const { accepted, finished } = submit();
     expect(await finished).toMatchObject({ event: 'run.stopped', data: {
-      stop_reason: reason, savedMessageIds: [accepted.userEntryId, accepted.assistantEntryId], tipEntryId: accepted.assistantEntryId,
+      stop_reason: reason, savedMessageIds: [accepted.userEntryId, lastMessage(accepted.runId)], tipEntryId: lastMessage(accepted.runId),
     } });
     expect(texts()).toEqual(['玩家输入', body]);
     expect(storedMetrics(db, history()[1]!.runId).main!.requests[0]).not.toHaveProperty('status');
@@ -261,49 +262,16 @@ describe('unified narrative events and independent persistence', () => {
 
   it.each([
     ['stop', 'model_output_invalid'], ['length', 'output_limit_reached'],
-  ] as const)('preserves reasoning-only output and its outcome for finish reason %s', async (finishReason, reason) => {
+  ] as const)('omits a reasoning-only message and retains the outcome for finish reason %s', async (finishReason, reason) => {
     script([done('', { finishReason, snapshot: snapshot('', { reasoning_content: '已公开的思考' }) })]);
     const first = submit('第一轮');
     expect(await first.finished).toMatchObject({ event: 'run.stopped', data: { stop_reason: reason } });
     expect(narrative.list('session').items.find(run => run.id === first.accepted.runId))
       .toMatchObject({ status: 'stopped', stopReason: reason });
-    expect(history()[1]!.payload.message).toMatchObject(snapshot('', { reasoning_content: '已公开的思考' }));
+    expect(history().map(entry=>entry.role)).toEqual(['user']);
     script([done('下一轮正文')]);
     expect((await submit('下一轮').finished).event).toBe('run.completed');
     expect(stream.mock.calls[1]![1].filter(message => message.role !== 'system').map(message => [message.role, message.content])).toEqual([['user', '第一轮'], ['user', '下一轮']]);
-  });
-
-  it('streams and saves tool requests, but ends without running a tool or issuing another model request', async () => {
-    const tool = { index: 0, id: 'call-1', type: 'function' as const, function: { name: 'search', arguments: '{"q":"river"}' } };
-    script([
-      { type: 'delta', delta: { tool_calls: [{ index: 0 }] } },
-      { type: 'delta', delta: { tool_calls: [{ index: 0, id: 'call-1', type: 'function', function: { name: 'search', arguments: '{"q":' } }] } },
-      { type: 'delta', delta: { tool_calls: [{ index: 0, function: { arguments: '"river"}' } }] } },
-      done('', { snapshot: snapshot('', { tool_calls: [tool] }), finishReason: 'tool_calls' }),
-    ]);
-    const { accepted, finished } = submit();
-    expect(await finished).toMatchObject({ event: 'run.stopped', data: { stop_reason: 'tool_execution_unsupported' } });
-    expect(history()[1]!.payload.message).toMatchObject(snapshot('', { tool_calls: [tool] }));
-    expect(finalMessage()).toMatchObject({ finish_reason: 'tool_calls', snapshot: snapshot('', { tool_calls: [tool] }) });
-    expect(stream).toHaveBeenCalledOnce();
-    expect(runUsage(accepted.runId)).toEqual(wireUsage(usage));
-  });
-
-  it('retains an unfinished tool fragment without inventing a successful tool call', async () => {
-    script([{ type: 'delta', delta: { tool_calls: [{ index: 0, function: { arguments: '{' } }] } }]);
-    expect(await submit().finished).toMatchObject({ event: 'run.stopped', data: { stop_reason: 'output_incomplete' } });
-    expect(history()[1]!.payload.message).toMatchObject(snapshot('', {
-      tool_calls: [{ index: 0, id: '', type: 'function', function: { name: '', arguments: '{' } }],
-    }));
-    expect(finalMessage()).not.toHaveProperty('finish_reason');
-  });
-
-  it('does not let a finished tool request masquerade as a normal completed answer', async () => {
-    script([done('说明', { snapshot: snapshot('说明', { tool_calls: [
-      { index: 0, id: 'call', type: 'function', function: { name: 'search', arguments: '{}' } },
-    ] }) })]);
-    expect(await submit().finished).toMatchObject({ event: 'run.stopped', data: { stop_reason: 'tool_execution_unsupported' } });
-    expect(finalMessage()?.finish_reason).toBe('stop');
   });
 
   it.each([
@@ -311,7 +279,6 @@ describe('unified narrative events and independent persistence', () => {
     { name: 'empty final answer', events: [done('')], reason: 'model_output_invalid', expectedUsage: usage },
     { name: 'whitespace only', events: [done('  \n ')], reason: 'model_output_invalid', expectedUsage: usage },
     { name: 'no terminal or content', events: [], reason: 'output_incomplete', expectedUsage: null },
-    { name: 'authoritative empty replacement', events: [text('被替换的草稿'), done('')], reason: 'model_output_invalid', expectedUsage: usage },
   ])('does not create an empty assistant after $name', async ({ events: items, reason, expectedUsage }) => {
     script(items);
     const { accepted, finished } = submit();
@@ -328,7 +295,7 @@ describe('unified narrative events and independent persistence', () => {
     await submit('上一轮输入').finished;
     script([done('继续后的完整故事')]);
     const { accepted, finished } = submit('继续');
-    expect(await finished).toMatchObject({ event: 'run.completed', data: { tipEntryId: accepted.assistantEntryId } });
+    expect(await finished).toMatchObject({ event: 'run.completed', data: { tipEntryId: lastMessage(accepted.runId) } });
     expect(stream.mock.calls[1]![1].filter(message => message.role !== 'system').map(message => [message.role, message.content])).toEqual([
       ['user', '上一轮输入'], ['assistant', '之前的半截故事'], ['user', '继续'],
     ]);
@@ -381,7 +348,7 @@ describe('pre-request and persistence failures', () => {
   });
 
   it('retains saved users on unsupported context and preserves provider/model metadata where known', async () => {
-    seedMessage(services, 'session', { id: 'bad', runId: 'old', type: 'message', role: 'assistant', payload: { message: { role: 'assistant', content: 'Wrong role', timestamp: 100 } } });
+    seedMessage(services, 'session', { id: 'bad', runId: 'old', type: 'message', role: 'assistant', payload: { message: { role: 'assistant', content: 'Wrong role', timestamp: 100 } } }, db);
     db.prepare("UPDATE entries SET role='user' WHERE id='bad'").run();
     const prior = { lorebook: ['prior'], characters: [] };
     db.prepare('UPDATE sessions SET context_activation_json=? WHERE id=?').run(JSON.stringify(prior), 'session');
@@ -435,7 +402,7 @@ describe('pre-request and persistence failures', () => {
       events.subscribe('session', event => {
         if (event.event !== 'run.delta' || stopped) return;
         stopped = true;
-        if (ending === 'cancelled') narrative.stop('session', accepted.runId, accepted.assistantEntryId);
+        if (ending === 'cancelled') narrative.stop('session', accepted.runId);
         if (ending === 'server_shutdown') void narrative.shutdown();
       });
       expect(await finished).toMatchObject({ event: 'run.stopped', data: {
@@ -456,12 +423,12 @@ describe('pre-request and persistence failures', () => {
         seedMessage(services, 'session', {
           id: 'external', parentId: services.sessions.require('session').tipEntryId, runId: 'external-run', type: 'message', role: 'assistant',
           payload: { message: { role: 'assistant', content: '外部追加', timestamp: 1 } },
-        });
+        }, db);
       } catch (error) { blocked = error; }
     });
     const { accepted, finished } = submit();
     expect(await finished).toMatchObject({ event: 'run.completed', data: {
-      savedMessageIds: [accepted.userEntryId, accepted.assistantEntryId], tipEntryId: accepted.assistantEntryId,
+      savedMessageIds: [accepted.userEntryId, lastMessage(accepted.runId)], tipEntryId: lastMessage(accepted.runId),
     } });
     expect(blocked).toMatchObject({ code: 'RUN_ALREADY_ACTIVE' });
     expect(texts()).toEqual(['玩家输入', '完整正文']);
@@ -476,7 +443,7 @@ describe('pre-request and persistence failures', () => {
     });
     const { accepted, finished } = submit();
     expect(await finished).toMatchObject({ event: 'run.completed', data: {
-      savedMessageIds: [accepted.userEntryId, accepted.assistantEntryId], tipEntryId: accepted.assistantEntryId,
+      savedMessageIds: [accepted.userEntryId, lastMessage(accepted.runId)], tipEntryId: lastMessage(accepted.runId),
     } });
     expect(blocked).toMatchObject({ code: 'SESSION_WRITE_LOCKED' });
     expect(runUsage(accepted.runId)).toEqual(wireUsage(usage));
@@ -498,14 +465,14 @@ describe('cancellation, shutdown and observer isolation', () => {
       sessionId: 'session', input: { text: '重复' }, expectedTipEntryId: first.accepted.userEntryId,
     })).toThrow('RUN_ALREADY_ACTIVE');
     expect((await submit('另一个会话', 'second').finished).event).toBe('run.completed');
-    narrative.stop('session', first.accepted.runId, first.accepted.assistantEntryId);
+    narrative.stop('session', first.accepted.runId);
     expect(await first.finished).toMatchObject({ event: 'run.stopped', data: { stop_reason: 'cancelled' } });
     held.resolve();
   });
 
   it('stops before execution without attempting a model request', async () => {
     const { accepted, finished } = submit();
-    narrative.stop('session', accepted.runId, accepted.assistantEntryId);
+    narrative.stop('session', accepted.runId);
     expect(await finished).toMatchObject({ event: 'run.stopped', data: { stop_reason: 'cancelled' } });
     expect(runUsage(accepted.runId)).toEqual(wireUsage(zeroUsage, 0));
     expect(stream).not.toHaveBeenCalled();
@@ -515,7 +482,7 @@ describe('cancellation, shutdown and observer isolation', () => {
     let runId = '';
     stream.mockImplementation(async function* () {
       // Mirrors an SDK invocation that synchronously triggers shutdown/stop before the async yield is delivered.
-      narrative.stop('session', runId, request.accepted.assistantEntryId);
+      narrative.stop('session', runId);
       yield { type: 'request_started' };
       yield done('late');
     });
@@ -538,7 +505,7 @@ describe('cancellation, shutdown and observer isolation', () => {
     });
     const request = submit();
     await waiting.promise;
-    narrative.stop('session', request.accepted.runId, request.accepted.assistantEntryId);
+    narrative.stop('session', request.accepted.runId);
     expect(await request.finished).toMatchObject({ event: 'run.stopped', data: { stop_reason: 'cancelled' } });
     expect(runUsage(request.accepted.runId)).toEqual(wireUsage(zeroUsage, 0));
     const settled = structuredClone(seen);
@@ -561,20 +528,21 @@ describe('cancellation, shutdown and observer isolation', () => {
     events.subscribe('session', event => {
       if (event.event === 'run.delta' && !stopped) {
         stopped = true;
-        narrative.stop('session', accepted.runId, accepted.assistantEntryId);
+        narrative.stop('session', accepted.runId);
       }
     });
     expect(await finished).toMatchObject({ event: 'run.stopped', data: {
-      stop_reason: 'cancelled', savedMessageIds: [accepted.userEntryId, accepted.assistantEntryId],
+      stop_reason: 'cancelled', savedMessageIds: [accepted.userEntryId, lastMessage(accepted.runId)],
     } });
     expect(resumed).toBe(false);
-    expect(history()[1]!.payload.message).toMatchObject(snapshot('半段', { reasoning_content: '公开思考' }));
+    expect(history()[1]!.payload.message).toMatchObject({content:'半段'});
+    expect(history()[1]!.payload.message).not.toHaveProperty('reasoning_content');
     expect(storedMetrics(db, history()[1]!.runId).main!.requests[0]).not.toHaveProperty('status');
     expect(services.sessions.getRun('session', history()[0]!.runId)).toMatchObject({ status: 'stopped', stopReason: 'cancelled' });
-    expect(finalMessage()).toMatchObject({ snapshot: snapshot('半段', { reasoning_content: '公开思考' }) });
+    expect(finalMessage()?.delta.content).toBe('半段');
     expect(finalMessage()).not.toHaveProperty('finish_reason');
     expect(runUsage(accepted.runId)).toEqual(wireUsage(null));
-    expect(() => narrative.stop('session', accepted.runId, accepted.assistantEntryId)).toThrow('RUN_NOT_FOUND');
+    expect(() => narrative.stop('session', accepted.runId)).toThrow('RUN_NOT_FOUND');
   });
 
   it('cancels a hung credential lookup without waiting for or using its late secret', async () => {
@@ -582,8 +550,8 @@ describe('cancellation, shutdown and observer isolation', () => {
     const get = vi.spyOn(services.credentials, 'get').mockReturnValue(held.promise);
     const { accepted, finished } = submit();
     await vi.waitFor(() => expect(get).toHaveBeenCalledOnce());
-    expect(() => narrative.stop('session', 'different-run', accepted.assistantEntryId)).toThrow('RUN_NOT_FOUND');
-    narrative.stop('session', accepted.runId, accepted.assistantEntryId);
+    expect(() => narrative.stop('session', 'different-run')).toThrow('RUN_NOT_FOUND');
+    narrative.stop('session', accepted.runId);
     expect(await finished).toMatchObject({ event: 'run.stopped', data: {
       stop_reason: 'cancelled', savedMessageIds: [accepted.userEntryId], tipEntryId: accepted.userEntryId,
     } });
@@ -595,7 +563,7 @@ describe('cancellation, shutdown and observer isolation', () => {
 
   it('retains the first cancellation reason if shutdown follows user cancellation', async () => {
     const { accepted, finished } = submit();
-    narrative.stop('session', accepted.runId, accepted.assistantEntryId);
+    narrative.stop('session', accepted.runId);
     await narrative.shutdown();
     expect(await finished).toMatchObject({ event: 'run.stopped', data: { stop_reason: 'cancelled' } });
   });
@@ -618,9 +586,9 @@ describe('cancellation, shutdown and observer isolation', () => {
     })).toThrow('SERVER_SHUTTING_DOWN');
     await closing;
     expect(seen.at(-1)).toMatchObject({ event: 'run.stopped', data: { stop_reason: 'server_shutdown' } });
-    expect(services.sessions.getEntry('session', accepted.assistantEntryId)).not.toBeNull();
+    expect(services.sessions.getEntry('session', lastMessage(accepted.runId))).not.toBeNull();
     expect(await finished).toMatchObject({ event: 'run.stopped', data: {
-      stop_reason: 'server_shutdown', savedMessageIds: [accepted.userEntryId, accepted.assistantEntryId],
+      stop_reason: 'server_shutdown', savedMessageIds: [accepted.userEntryId, lastMessage(accepted.runId)],
     } });
     expect(texts()).toEqual(['玩家输入', '关机前正文']);
     expect(runUsage(accepted.runId)).toEqual(wireUsage(null));
@@ -658,11 +626,11 @@ describe('cancellation, shutdown and observer isolation', () => {
     const { accepted, finished } = submit();
     events.subscribe('session', event => {
       if (event.event === 'run.delta' && (event as Extract<NarrativeEvent, { event: 'run.delta' }>).data.messages[0].snapshot) {
-        narrative.stop('session', accepted.runId, accepted.assistantEntryId);
+        narrative.stop('session', accepted.runId);
       }
     });
     expect(await finished).toMatchObject({ event: 'run.stopped', data: { stop_reason: 'cancelled' } });
-    expect(finalMessage()?.finish_reason).toBe('stop');
+    expect(deltas().at(-1)?.data.status).toBe('complete');
     expect(runUsage(accepted.runId)).toEqual(wireUsage(usage));
     expect(storedMetrics(db, history()[1]!.runId).main!.requests[0]).not.toHaveProperty('status');
     expect(services.sessions.getRun('session', history()[0]!.runId)).toMatchObject({ status: 'stopped', stopReason: 'cancelled' });
@@ -685,7 +653,7 @@ describe('cancellation, shutdown and observer isolation', () => {
     events.subscribe('session', event => {
       if (event.data.runId !== firstRunId) return;
       if (event.event === 'run.usage') {
-        try { narrative.stop('session', firstRunId, first.accepted.assistantEntryId); }
+        try { narrative.stop('session', firstRunId); }
         catch (error) { noActiveAtUsage = error instanceof AppError && error.code === 'RUN_NOT_FOUND'; }
       }
       if (event.event === 'run.completed') void submit('紧接下一轮').finished.then(next.resolve);
@@ -700,7 +668,7 @@ describe('cancellation, shutdown and observer isolation', () => {
 });
 
 describe('queryable narrative results', () => {
-  it('uses the session model on send and regeneration, preserving the in-flight model and explicit overrides', async () => {
+  it('uses the session model on consecutive sends, preserving the in-flight model and explicit overrides', async () => {
     const original = services.models.require('model');
     services.models.create({id:'second', name:'Second', providerId:original.providerId, modelId:original.modelId, credentialRef:original.credentialRef});
     const first = submit();
@@ -710,17 +678,12 @@ describe('queryable narrative results', () => {
     const stored = () => storedMetrics(db, first.accepted.runId).main?.context?.apiModelConfigId;
     expect(stored()).toBe('model');
     expect(narrative.usage('session').latestContext?.stale).toBe(true);
-    const regenerate = () => narrative.regenerate('session');
     services.sessions.update('session', {runtimeConfig:{apiModelConfigId:null}});
-    expect(regenerate).toThrow('NARRATIVE_MODEL_NOT_CONFIGURED');
-    expect(services.sessions.require('session').tipEntryId).toBe(first.accepted.assistantEntryId);
+    expect(() => submit()).toThrow('NARRATIVE_MODEL_NOT_CONFIGURED');
     services.sessions.update('session', {runtimeConfig:{apiModelConfigId:'second'}});
-    const finished = terminal();
-    regenerate();
-    await finished;
-    expect(stored()).toBe('second');
-    expect(narrative.usage('session').latestContext?.stale).toBe(false);
-    expect(services.sessions.require('session').runtimeConfig.apiModelConfigId).toBe('second');
+    const second = submit();
+    await second.finished;
+    expect(storedMetrics(db, second.accepted.runId).main?.context?.apiModelConfigId).toBe('second');
     services.sessions.update('session', {runtimeConfig:{apiModelConfigId:'model'}});
     const explicit = submit();
     await explicit.finished;
@@ -744,7 +707,7 @@ describe('queryable narrative results', () => {
     expect(narrative.usage('session')).toEqual({ knownUsage: usage, recordedRequestCount: 1, unknownUsageRequestCount: 0,
       latestContext: { inputTokens: usage.inputTokens, contextWindowTokens: model.contextWindow, modelId: model.modelId,
         stale: false, contextComposition: context.contextComposition } });
-    const reloaded = createNarrativeUsecases({ ...services, events, transaction: bindTransaction(db), modelClient: { resolve: resolveModel, assertMessageOrder: vi.fn(), stream } });
+    const reloaded = createNarrativeUsecases({ executeAgent: scriptedExecutor(stream), ...services, events, transaction: bindTransaction(db), modelClient: { resolve: resolveModel, assertMessageOrder: vi.fn(), stream } });
     expect(reloaded.list('session').items.find(item => item.id === accepted.runId)!.status).toBe('completed');
   });
 
@@ -765,7 +728,7 @@ describe('queryable narrative results', () => {
     let observed: unknown;
     events.subscribe('session', event => {
       if (event.event === 'run.delta' && !stopped) {
-        stopped = true; narrative.stop('session', accepted.runId, accepted.assistantEntryId);
+        stopped = true; narrative.stop('session', accepted.runId);
       }
       if (event.event === 'run.stopped') observed = narrative.list('session').items.find(item => item.id === accepted.runId)!;
     });
@@ -777,11 +740,11 @@ describe('queryable narrative results', () => {
     expect(texts()).toEqual(['玩家输入', '半截']);
   });
 
-  it('rolls back the assistant and commits a minimal stopped outcome after settlement failure', async () => {
+  it('retains the committed assistant and records a stopped outcome after settlement failure', async () => {
     vi.spyOn(services.sessions, 'settleRun').mockImplementationOnce(() => { throw new AppError('STORAGE_BUSY'); });
     const { accepted, finished } = submit();
     expect(await finished).toMatchObject({ event: 'run.stopped', data: { stop_reason: 'message_persist_failed' } });
-    expect(texts()).toEqual(['玩家输入']);
+    expect(texts()).toEqual(['玩家输入','完整正文']);
     expect(narrative.list('session').items.find(item => item.id === accepted.runId)!.status).toBe('stopped');
     expect(history()[0]!.extData).toEqual({});
   });
@@ -823,21 +786,20 @@ describe('run diagnostic logs', () => {
     expect(JSON.stringify(logs.find(item => item.event === 'context.completed'))).not.toContain('第一行');
     expect(logs.find(item => item.event === 'model.request')!.data).toMatchObject({
       purpose: 'narrative', provider: model.providerId, model: model.modelId, source: 'provider_payload',
-      raw: { messages: expect.any(Array) },
     });
     expect(logs.find(item => item.event === 'model.response')!.data).toMatchObject({
       purpose: 'narrative', source: 'sdk_message',
-      raw: { content: [{ type: 'text', text: '完整正文' }], usage: { input: 20, output: 5 } },
     });
     expect(logs.find(item => item.event === 'run.usage')!.data).toEqual(
       seen.find(item => item.event === 'run.usage')!.data);
     expect(logs.at(-1)!.data).toEqual(terminalEvent.data);
     expect(logLines.join('\n')).not.toContain('private-test-secret');
+    expect(logs.filter(item => item.event.startsWith('model.')).every(item => !('raw' in item.data))).toBe(true);
   });
 
   it('logs accepted creation before an immediate stop and includes the actual stopped result', async () => {
     const { accepted, finished } = submit('立即停止');
-    narrative.stop('session', accepted.runId, accepted.assistantEntryId);
+    narrative.stop('session', accepted.runId);
     const terminalEvent = await finished;
     const logs = readLogs(accepted.runId);
     expect(logs.slice(0, 2).map(item => item.event)).toEqual(['run.created', 'run.stop_requested']);
@@ -860,7 +822,7 @@ describe('run diagnostic logs', () => {
     vi.spyOn(console, 'log').mockImplementation(() => { throw new Error('log writer unavailable'); });
     const { accepted, finished } = submit();
     expect((await finished).event).toBe('run.completed');
-    expect(history().map(entry => entry.id)).toEqual([accepted.userEntryId, accepted.assistantEntryId]);
+    expect(history().map(entry => entry.id)).toEqual([accepted.userEntryId, lastMessage(accepted.runId)]);
     expect(runUsage(accepted.runId)).toEqual(wireUsage(usage));
   });
 });
@@ -870,19 +832,19 @@ it.each([
   'cancelled','server_shutdown','provider_aborted','provider_error','provider_context_window_exceeded',
   'model_not_found','model_capability_unsupported','credential_not_configured','credential_unavailable',
   'context_budget_exceeded','invalid_context','output_limit_reached','output_incomplete','model_output_invalid',
-  'tool_execution_unsupported','summary_capacity_exceeded','summary_failed','message_persist_failed',
+  'summary_capacity_exceeded','summary_failed','message_persist_failed',
   'tip_conflict','session_deleted','internal_error',
 ] as const)('preserves %s from the committed receipt through event, list and detail', async reason => {
   const settle = services.sessions.settleRun.bind(services.sessions);
-  vi.spyOn(services.sessions,'settleRun').mockImplementationOnce((sessionId,runId,assistantId,_reason,_reply,metrics,permit) =>
-    settle(sessionId,runId,assistantId,reason,null,metrics,permit));
+  vi.spyOn(services.sessions,'settleRun').mockImplementationOnce((permit,_reason,metrics) =>
+    settle(permit,reason,metrics));
   // Stop before any capability is prepared.
   resolveModel.mockImplementationOnce(() => { throw new AppError('MODEL_NOT_FOUND'); });
   const {accepted,finished} = submit();
   expect(await finished).toMatchObject({event:'run.stopped',data:{stop_reason:reason,savedMessageIds:[accepted.userEntryId]}});
   const run = narrative.get('session',accepted.runId);
   expect(narrative.list('session').items[0]).toEqual(run);
-  expect(run).toMatchObject({status:'stopped',stopReason:reason,assistantEntryId:accepted.assistantEntryId,
+  expect(run).toMatchObject({status:'stopped',stopReason:reason,
     messages:[{id:accepted.userEntryId,status:'complete'}],usage:runUsage(accepted.runId)});
 });
 
@@ -927,16 +889,7 @@ it('preserves literal model output, inherited state and clean input with an enab
   expect(texts().at(-1)).toBe('半句<sr_ext_');
   expect(api.query(target)).toEqual([{path:'coins',value:21}]);
   api.update({...target,runId:first.accepted.runId},[{path:'coins',value:25}]);
-  db.prepare('INSERT INTO plugin_run_data(session_id,run_id,plugin_id,data_version,data_json,created_at) VALUES(?,?,?,1,?,1)')
-    .run('session',next.accepted.runId,plugin,'"previous result"');
-  script([done('次日。')]);
-  const end = terminal();
-  const retry = narrative.regenerate('session');
-  expect((await end).event).toBe('run.completed');
-  expect(retry.userEntryId).toBe(next.accepted.userEntryId);
-  expect(retry.runId).toBe(next.accepted.runId);
-  expect(services.plugins.runRecord(plugin,'session',retry.runId)).toBeNull();
-  expect(api.query(target)).toEqual([{path:'coins',value:25}]);
+
 });
 
 describe('chronological material entries', () => {
@@ -990,15 +943,6 @@ describe('chronological material entries', () => {
     expect(narrative.list('session').items[0]!.messages.map(m=>m.role)).toEqual(['user','assistant']);
     expect(services.sessions.getContextActivation('session').ids).toEqual({characters:['traveler','keeper'],lorebook:['tower','blank']});
 
-    const end = terminal();
-    const retry = narrative.regenerate('session');
-    await end;
-    expect(retry.runId).toBe(first.accepted.runId);
-    expect(retry.userEntryId).toBe(first.accepted.userEntryId);
-    expect(retry.assistantEntryId).not.toBe(first.accepted.assistantEntryId);
-    expect(retry.deletedMessageIds).toEqual([first.accepted.assistantEntryId]);
-    expect(loaded()).toEqual(['tower','keeper']);
-
     await submit('再去灯塔').finished;
     expect(loaded()).toEqual(['tower','keeper']);
     expect(request().filter(text=>text.startsWith('【世界书'))).toHaveLength(1);
@@ -1042,7 +986,7 @@ describe('chronological material entries', () => {
     expect(request()[0]).toBe('摘要或回复');
     expect(request().slice(-3)).toEqual(['再去灯塔','【世界书 · 灯塔】\n暗号是白帆。','【角色 · 守塔人】\n守塔人替 Traveler 保管钥匙。']);
     expect(loaded()).toEqual(['tower','keeper','tower','keeper']);
-    expect(history().find(e => e.type === 'compaction')?.extData.summary).toMatchObject({coveredThroughEntryId:old.accepted.assistantEntryId});
+    expect(history().find(e => e.type === 'compaction')?.extData.summary).toMatchObject({coveredThroughEntryId:lastMessage(old.accepted.runId)});
   });
 
   it('keeps the standard roster and sprite resources separate from the current input', async () => {
@@ -1072,3 +1016,5 @@ describe('chronological material entries', () => {
     expect(loaded()).toEqual(['tower','keeper']);
   });
 });
+
+function lastMessage(runId: string) { return services.sessions.getRun('session',runId).messages.at(-1)!.id; }

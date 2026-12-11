@@ -13,6 +13,7 @@ export type ContextProgress = { type: 'summary_started' } | { type: 'summary_sav
 export type PrepareContextInput = {
   /** Internal run ownership, used only when saving a generated summary. */
   writePermit?: RunWritePermit;
+  toolTokens?: number;
   sessionId: string;
   signal: AbortSignal;
   onProgress?: (progress: ContextProgress) => void;
@@ -28,7 +29,7 @@ export type SummaryModelRequest = {
 };
 export type SummaryModelResult = SummaryOutcome;
 export type ContextDependencies = Omit<ContextSources, 'sessions'> & {
-  sessions: Pick<SessionService, 'require' | 'getContextAttempt' | 'getContextHistory' | 'publishContext'>;
+  sessions: Pick<SessionService, 'require' | 'getRunContextForEntry' | 'getContextHistory' | 'publishContext'>;
   modelClient: Pick<ModelClient, 'resolve' | 'assertMessageOrder'>;
   summarize: (request: SummaryModelRequest) => Promise<SummaryModelResult>;
 };
@@ -44,6 +45,6 @@ export type ContextFailure = {
 export type SummaryReceipt = { entryId: string; metrics: RequestMetrics | null };
 type ContextReceipt = { parentEntryId: string | null; summary?: SummaryReceipt };
 export type PreparedContext = ContextReceipt & (
-  | { ok: true; loadedMaterials: LoadedMaterial[]; request: ContextModelRequest; diagnostics: ContextDiagnostics; activation: ContextActivation }
+  | { ok: true; searchMaterials: (query: string) => Promise<string>; loadedMaterials: LoadedMaterial[]; request: ContextModelRequest; diagnostics: ContextDiagnostics; activation: ContextActivation }
   | { ok: false; failure: ContextFailure }
 );

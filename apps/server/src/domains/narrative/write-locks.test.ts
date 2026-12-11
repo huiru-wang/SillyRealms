@@ -1,3 +1,4 @@
+import { scriptedExecutor } from '../../testing/narrative-executor.js';
 import { seedMessage, storedMetrics } from '../../testing/run-fixtures.js';
 import { worldPublication } from '../../testing/fixtures.js';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -58,7 +59,7 @@ beforeEach(async () => {
   });
   resolveModel = vi.fn<ModelClient['resolve']>(() => model);
   const shared = { ...services, events, transaction: bindTransaction(db) };
-  narrative = createNarrativeUsecases({
+  narrative = createNarrativeUsecases({ executeAgent: scriptedExecutor(stream),
     ...shared, modelClient: { resolve: resolveModel, assertMessageOrder: vi.fn(), stream }, logSink: () => {},
   });
   stateUsecase = createStateUsecase(shared);
@@ -88,7 +89,7 @@ function createSession(id: string, worldId = 'world') {
 function append(id: string, role: 'user' | 'assistant', sessionId = 'session') {
   return seedMessage(services, sessionId, {
     id, runId: 'saved', type: 'message', role, payload: { message: { role, content: id, timestamp: 100 } },
-  });
+  }, db);
 }
 function acquire(sessionId = 'session', worldId = 'world') {
   const permit = services.cache.acquireRun({ sessionId, worldId, runId: 'held-' + sessionId });
@@ -187,7 +188,7 @@ describe('run write locks across session and state operations', () => {
     expect(services.sessions.getHistory('session').map(entry => entry.id)).toEqual([run.accepted.userEntryId]);
     expect(services.state.getSession('session')).toEqual({ coins: 2 });
     expect(services.state.getGlobal('world')).toEqual({ day: 1 });
-    expect(narrative.stop('session', run.accepted.runId, run.accepted.assistantEntryId)).toEqual({ runId: run.accepted.runId, assistantEntryId: run.accepted.assistantEntryId, stopping: true });
+    expect(narrative.stop('session', run.accepted.runId)).toEqual({ runId: run.accepted.runId, stopping: true });
     expect(() => services.sessions.setState('session', {})).toThrow(new AppError('STATE_WRITE_LOCKED'));
     expect(await run.finished).toMatchObject({ event: 'run.stopped', data: { stop_reason: 'cancelled' } });
     expect(narrative.list('session').activeRunId).toBeNull();

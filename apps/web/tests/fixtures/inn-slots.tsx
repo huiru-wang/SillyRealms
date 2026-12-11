@@ -17,7 +17,9 @@ const entries = card.data.ui.stage_extensions.map(entry => ({
   ...entry, owner: 'world', module: entry.component, slot: entry.slot as StageSlot,
 }));
 const runtime = new SessionRuntime(async <T,>(method: string): Promise<T> => {
-  if (method === 'runs.query') return { items: [], activeRunId: null } as T;
+  if (method === 'runs.query') return { items: [{id:'run',status:'running',messages:[
+    {id:'a',role:'assistant',status:'streaming',content:'门开',timestamp:1},
+  ]}], activeRunId:'run',tipEntryId:'a',hasMore:false,nextCursor:null } as T;
   if (method === 'state.query') return [{ path: '饭馆营业', value: {营业阶段:'营业中'} }] as T;
   throw Error(method);
 });
@@ -33,6 +35,15 @@ async function run() {
   </UIContext.Provider></RuntimeContext.Provider>));
   const story = document.querySelector('.sr-story');
   check(story && button('.inn-trigger'), 'world header and SDK story mount together');
+  await act(() => runtime.accept({event:'run.delta',data:{runId:'run',messageId:'a',offset:1,
+    status:'complete',messages:[{role:'assistant',delta:{content:'开了'},snapshot:{content:'门开了'}}]}}));
+  await act(() => runtime.accept({event:'run.tool',data:{runId:'run',active:true}}));
+  check(story?.textContent?.includes('查询世界资料'), 'visible tool status between messages');
+  await act(() => runtime.accept({event:'run.tool',data:{runId:'run',active:false}}));
+  await act(() => runtime.accept({event:'run.delta',data:{runId:'run',messageId:'b',offset:0,
+    status:'streaming',timestamp:1,messages:[{role:'assistant',delta:{content:'有人进来。'}}]}}));
+  const lines = Array.from(document.querySelectorAll('.sr-message.assistant'), article => article.textContent?.trim());
+  check(lines.join('|') === '门开了|有人进来。', 'two independent replies remain in order on the mounted stage');
   if (EXPECT_SHEET) {
     check(!document.querySelector('.inn-paper'), 'mobile starts closed');
     await act(() => button('.inn-trigger').click());

@@ -1,3 +1,4 @@
+import { createMaterialSearch } from './material-search.js';
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../../platform/errors.js';
 import { restoreContextHistory } from './stages/history/index.js';
@@ -45,26 +46,27 @@ export async function prepareContext(dependencies: ContextDependencies, input: P
 
         onStarted: () => notify({ type: 'summary_started' }),
       });
-    }, input.signal);
+    }, input.signal, input.toolTokens);
     assertRunning(input.signal);
     let compiled: ReturnType<typeof assembleContext> | undefined;
     let rejected = result.failure ? failure(result.failure) : undefined;
     if (!rejected) {
       try {
         compiled = assembleContext(snapshot, rendered, model);
+        compiled.estimatedInputTokens += input.toolTokens ?? 0;
         if (compiled.estimatedInputTokens >= compiled.inputBudget) throw new AppError('CONTEXT_BUDGET_EXCEEDED');
         dependencies.modelClient.assertMessageOrder(model, compiled.messages);
       } catch (error) { rejected = failure(error); }
     }
-    const { runId, assistantEntryId, session } = snapshot;
-    if (session.tipEntryId && runId && assistantEntryId && (result.summaryDraft || !rejected)) {
+    const { runId, session } = snapshot;
+    if (session.tipEntryId && runId && (result.summaryDraft || !rejected)) {
       const draft = result.summaryDraft && { ...result.summaryDraft, id: randomUUID(), runId, parentId: session.tipEntryId };
       const checkpoint = !rejected
         ? { firstRunId: result.firstRunId, summaryEntryId: draft?.id ?? result.summaryEntryId } : null;
       try {
         if (draft && !input.writePermit && sourceHash(dependencies.sessions.getContextHistory(session.id, session.tipEntryId).entries)
           !== sourceHash(snapshot.historyEntries)) throw new AppError('TIP_CONFLICT');
-        const entry = dependencies.sessions.publishContext(session.id, runId, assistantEntryId, session.tipEntryId,
+        const entry = dependencies.sessions.publishContext(session.id, runId, session.tipEntryId,
           checkpoint, draft, input.writePermit);
         if (entry && draft) {
           receipt.parentEntryId = entry.id;
@@ -79,8 +81,8 @@ export async function prepareContext(dependencies: ContextDependencies, input: P
     assertRunning(input.signal);
     if (!compiled || rejected) return { ...receipt, ok: false, failure: rejected ?? { code: 'INTERNAL_ERROR' } };
     const { diagnostics, activation, ...request } = compiled;
-    return { ...receipt, ok: true, loadedMaterials: result.loadedMaterials ?? [], activation, diagnostics: {
-      ...diagnostics, compaction: {
+    return { ...receipt, ok: true, searchMaterials: createMaterialSearch(snapshot, input.signal), loadedMaterials: result.loadedMaterials ?? [], activation, diagnostics: {
+      ...diagnostics, estimatedInputTokens: compiled.estimatedInputTokens, compaction: {
         strategy: snapshot.preset.config.contextStrategy.strategy, initialInputTokens: result.initialInputTokens,
         fixedInputTokens: result.fixedInputTokens, removedRuns: result.removedRuns, firstRunId: result.firstRunId,
         previousSummaryEntryId: snapshot.summaryEntryId, adoptedSummaryEntryId: receipt.summary?.entryId ?? result.summaryEntryId,

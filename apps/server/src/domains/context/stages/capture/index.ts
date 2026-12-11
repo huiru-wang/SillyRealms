@@ -11,7 +11,7 @@ import type { WorldService } from '../../../worlds/index.js';
 
 export type ContextSources = {
   settings: Pick<SettingsReader, 'getOptional'>;
-  sessions: Pick<SessionService, 'require' | 'getContextAttempt'>;
+  sessions: Pick<SessionService, 'require' | 'getRunContextForEntry'>;
   worlds: Pick<WorldService, 'require'>;
   presets: Pick<PresetService, 'require'>;
   models: Pick<ModelService, 'require'>;
@@ -23,8 +23,8 @@ export type ContextSnapshot = ReturnType<typeof captureContextSources> & ReturnT
 export function captureContextSources(services: ContextSources, sessionId: string) {
   const session = services.sessions.require(sessionId);
   const locale = services.settings.getOptional()?.locale ?? DEFAULT_LOCALE;
-  const attempt = session.tipEntryId ? services.sessions.getContextAttempt(sessionId, session.tipEntryId) : null;
-  const runConfig = attempt?.config;
+  const context = session.tipEntryId ? services.sessions.getRunContextForEntry(sessionId, session.tipEntryId) : null;
+  const runConfig = context?.config;
   const world = services.worlds.require(session.worldId);
   const preset = services.presets.require(runConfig?.presetId ?? session.runtimeConfig.narrativePresetId, 'narrative');
   const modelId = requireNarrativeModelId(runConfig?.modelConfigId ?? session.runtimeConfig.apiModelConfigId);
@@ -36,6 +36,6 @@ export function captureContextSources(services: ContextSources, sessionId: strin
   if (runConfig) captured.preset.config.contextStrategy = runConfig.contextStrategy;
   const modelLimits = runConfig?.contextWindow && runConfig.modelMaxTokens
     ? { contextWindow: runConfig.contextWindow, maxTokens: runConfig.modelMaxTokens } : null;
-  return { ...captured, modelLimits, runId: attempt?.runId ?? null, assistantEntryId: attempt?.assistantEntryId ?? null,
+  return { ...captured, modelLimits, runId: context?.runId ?? null,
     state: prepareStateMaterial(captured.world, views, captured.session.userCharacterId) };
 }

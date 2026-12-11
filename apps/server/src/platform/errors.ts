@@ -64,7 +64,6 @@ export const ERRORS = {
   NARRATIVE_MODEL_NOT_CONFIGURED: { message: '请在会话输入框中选择文本模型', status: 400 },
   PRESET_TYPE_MISMATCH: { message: '预设类型不匹配', status: 400 },
   RUN_ALREADY_ACTIVE: { message: '该会话已有正在执行的生成', status: 409 },
-  INVALID_REGENERATION_TARGET: { message: '当前会话没有可重新生成的轮次', status: 409 },
   RUN_NOT_FOUND: { message: '该会话的运行不存在或已经结束', status: 404 },
   RUN_STOPPED: { message: '生成已停止', status: 409 },
   MODEL_NOT_FOUND: { message: '模型目录中不存在该模型', status: 422 },

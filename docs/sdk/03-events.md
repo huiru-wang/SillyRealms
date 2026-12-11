@@ -13,56 +13,27 @@ subscribe<K extends string>(
 
 ## 事件索引
 
-下表中，“执行字段”指 `sessionId`、`runId`、`assistantEntryId`、`timestamp`、`provider`、`model`，后两项可以为 null。“消息字段”指 `sessionId`、`runId`、`messageId`。
+下表中，“执行字段”指 `sessionId`、`runId`、`timestamp`、`provider`、`model`，后两项可以为 null。“消息字段”指 `sessionId`、`runId`、`messageId`。
 
 | event | data | 何时消费 |
 | --- | --- | --- |
 | `session.created` | sessionId、tipEntryId、timestamp、opening（runId、message） | 开局已保存。首次进入可直接查询开场轮 |
 | `session.configuration.updated` | sessionId | 会话切换叙事预设或关联叙事预设配置已保存，平台重新读取会话详情 |
 | `world.updated` | sessionId、worldId、version、revision、timestamp | 该世界的新版内容已应用 |
-| `run.created` | 执行字段、messages（一个玩家消息）、tipEntryId、deletedMessageIds | 本次执行已受理，开始新的流式视图 |
+| `run.created` | 执行字段、messages（一个玩家消息）、tipEntryId | 本次执行已受理，开始新的流式视图 |
 | `run.summarizing` | 执行字段 | 开始摘要调用 |
 | `run.summarized` | 执行字段、entryId | 摘要已保存 |
-| `run.delta` | 执行字段、messageId、messages（一个助手输出） | 读取正文、思考文本、工具调用增量或最终快照 |
+| `run.delta` | 执行字段、messageId、offset、status、messages（一个助手输出） | 按 offset 合并正文增量，定稿用 snapshot.content 替换 |
+| `run.tool` | 执行字段、active | 检索工具开始或结束 |
 | `run.usage` | 执行字段、usage（RunUsage） | 读取本次结算的轮次用量 |
 | `run.completed` | 执行字段、savedMessageIds、tipEntryId | 成功结算，此时可读取持久化结果 |
 | `run.stopped` | 同 completed，另有 stop_reason（StopReason） | 中止或失败已结算，可读取已保留的消息 |
-| `message.deleted` | 消息字段、assistantEntryId、tipEntryId | 重新生成已移除旧消息。messageId 指向旧消息，assistantEntryId 指向新执行 |
 | `state.changed` | scope、path、value | 有效状态变化；空 path 表示整个作用域被替换 |
 
 组件可只订阅自己消费的事件。例如阅读器可以只关心正文和轮次终态。
 
-## 消费正文与思考文本
+## 合并流式正文
 
-`run.delta.data.messages[0].delta` 中的 `content`、`reasoning_content` 和 `tool_calls` 均可省略。正文和思考文本各自追加。工具调用按 `index` 归并，`function.arguments` 是分段字符串。出现 `snapshot` 时使用其中的完整正文、思考文本和工具调用覆盖累计结果，避免将同一段计算两次。`finish_reason` 是输出结束标记，持久化终态由 `run.completed` 或 `run.stopped` 通知。
+以 `data.messageId` 为键为每条消息保存正文。同一 Run 可以有多个键。同一消息的 `offset` 表示增量开始的 UTF-16 位置。刷新时先订阅并缓冲事件，再读取 Run 快照。用快照初始化各条消息，按到达顺序应用缓冲事件。
 
-下面的组件只显示挂载期间接收的实时输出。新执行到来时清空上轮文字，用 `assistantEntryId` 区分同一轮的重新生成。
-
-```tsx
-import React from 'react';
-import { useSRSession } from '@sillyrealms/sdk';
-
-export default function LiveOutput() {
-  const { events } = useSRSession();
-  const [live, setLive] = React.useState({ id: '', body: '', thought: '' });
-  React.useEffect(() => events.subscribe(['run.created', 'run.delta'], e => {
-    const id = e.data.assistantEntryId;
-    if (e.event === 'run.created') {
-      setLive({ id, body: '', thought: '' });
-      return;
-    }
-    const { delta, snapshot } = e.data.messages[0];
-    setLive(prev => ({
-      id,
-      body: snapshot?.content ?? ((prev.id === id ? prev.body : '') + (delta.content ?? '')),
-      thought: snapshot?.reasoning_content ??
-        ((prev.id === id ? prev.thought : '') + (delta.reasoning_content ?? '')),
-    }));
-  }), [events]);
-  return <section><aside>{live.thought}</aside><p>{live.body}</p></section>;
-}
-```
-
-完整阅读器应先订阅，再读取最近一页，将持久化消息和实时输出按 ID 合并。事件可能早于发送回执到达。断线期间的增量不会重放，中途进入时先展示已持久化消息，继续消费后续增量，有完整快照时覆盖临时文本，终态后按 runId 重读即可取得结算结果。会话状态的自动校准与阅读器自己展示了多少正文是两件独立的事。[官方阅读器实现](../../packages/sr-sdk/src/stage/world-story.tsx) · [服务端事件协议](../runtime/server-events.md)
-
-下一章：[04 状态读写](04-state.md)
+对于 `streaming` 行，跳过已包含在正文中的增量前缀；收到 `messages[0].snapshot` 时使用完整的 `snapshot.content`。缺少前缀时重新读取该 Run。消息已完成或中断时忽略重叠的旧增量。标准 `WorldStory` 实现了此读取流程。

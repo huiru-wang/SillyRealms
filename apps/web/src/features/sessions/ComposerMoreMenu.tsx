@@ -1,11 +1,11 @@
 import {useTranslation} from 'react-i18next';
 import {i18n} from '../../i18n/instance.ts';
 import {useEffect, useId, useRef, useState} from 'react';
-import {Ellipsis, Mic, RotateCcw} from 'lucide-react';
+import {Ellipsis, Mic} from 'lucide-react';
 import {Button} from '../../components/ui/Button';
 import styles from './Sessions.module.css';
 
-export function ComposerMoreMenu({voiceAnchor,onFocusVoice,canRegenerate, onRegenerate}: {voiceAnchor?: (node:HTMLButtonElement|null)=>void; onFocusVoice:()=>void; canRegenerate: boolean; onRegenerate(): void}) {
+export function ComposerMoreMenu({voiceAnchor,onFocusVoice}: {voiceAnchor?: (node:HTMLButtonElement|null)=>void; onFocusVoice:()=>void}) {
   useTranslation();
   const [open, setOpen] = useState(false);
   const id = useId(), root = useRef<HTMLDivElement>(null);
@@ -38,8 +38,6 @@ export function ComposerMoreMenu({voiceAnchor,onFocusVoice,canRegenerate, onRege
     {open && <div id={id} role="menu" aria-label={i18n.t("sessions:moreActions")} className={styles.moreMenu}>
       {voiceAnchor && <Button ref={voiceAnchor} role="menuitem" variant="ghost" icon={<Mic size={16}/>}
         onClick={onFocusVoice}>{i18n.t("sessions:voiceContinue")}</Button>}
-      <Button role="menuitem" variant="ghost" icon={<RotateCcw size={16}/>} aria-disabled={!canRegenerate}
-        onClick={() => { if (canRegenerate) { close(); onRegenerate(); } }}>{i18n.t("sessions:regenerate")}</Button>
     </div>}
   </div>;
 }

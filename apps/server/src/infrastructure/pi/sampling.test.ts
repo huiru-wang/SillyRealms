@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { builtinModels, getBuiltinModel } from '@earendil-works/pi-ai/providers/all';
 import type { Api, Model } from '@earendil-works/pi-ai';
-import type { ModelDiagnostic, ModelParameters } from '../../client.js';
+import type { ModelDiagnostic, ModelParameters } from '../model/client.js';
 import { PiClient, type PiSdk } from './client.js';
 import { resolveSampling } from './sampling.js';
 

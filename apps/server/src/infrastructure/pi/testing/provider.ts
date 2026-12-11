@@ -12,14 +12,15 @@ const message = (text: string): AssistantMessage => ({
   usage: { input: 7, output: 3, totalTokens: 10, cacheWrite: 0, cacheRead: 0, cost: { ...model.cost, total: 0 } },
 });
 
-type Output = { text(value: string): void; finish(value: string): void; requestTool(): void };
+type Output = { text(value: string): void; finish(value: string, reason?: 'length' | 'stop'): void; requestTool(text?: string): void };
 export function createScriptedProvider() {
-  const calls: { messages: [string, unknown][]; maxTokens?: number; maxRetries?: number; apiKey?: string }[] = [];
+  const calls: { modelId: string; messages: [string, unknown][]; maxTokens?: number; maxRetries?: number; apiKey?: string }[] = [];
   const scripts: ((output: Output) => void)[] = [];
   const models = createPiModels({
-    getProviders: () => [], getAllModels: () => [model], getModel: () => model,
-    streamSimple(_selected, context, options) {
-      calls.push({ messages: context.messages.map(m => [m.role, structuredClone(m.content)]),
+    getProviders: () => [], getAllModels: () => [model],
+    getModel: (provider, id) => provider === model.provider ? { ...model, id } : undefined,
+    streamSimple(selected, context, options) {
+      calls.push({ modelId: selected.id, messages: context.messages.map(m => [m.role, structuredClone(m.content)]),
         maxTokens: options?.maxTokens, apiKey: options?.apiKey, maxRetries: options?.maxRetries });
       const script = scripts.shift();
       if (!script) throw new Error('Unexpected provider call');
@@ -27,13 +28,13 @@ export function createScriptedProvider() {
       stream.push({ type: 'start', partial: message('') });
       script({
         text(value) { stream.push({ type: 'text_delta', contentIndex: 0, delta: value, partial: message(value) }); },
-        finish(value) {
+        finish(value, reason = 'stop') {
           void options?.onProviderStreamEvent?.({ usage: { prompt_tokens: 7 } }, model);
-          stream.push({ type: 'done', reason: 'stop', message: message(value) });
+          stream.push({ type: 'done', reason, message: { ...message(value), stopReason: reason } });
         },
-        requestTool() {
+        requestTool(text = '') {
           stream.push({ type: 'done', reason: 'toolUse', message: { ...message(''), stopReason: 'toolUse',
-            content: [{ type: 'toolCall', id: 't', name: 'lookup', arguments: {} }] } });
+            content: [{type:'text',text}, { type: 'toolCall', id: 't', name: 'search_materials', arguments: {query:'Tower'} }] } });
         },
       });
       return stream;

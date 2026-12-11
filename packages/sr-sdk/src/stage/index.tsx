@@ -32,7 +32,6 @@ export type {
   StageEvent,
   StopReason,
   Target,
-  ToolCall,
   Value,
   WorldView,
   Write,

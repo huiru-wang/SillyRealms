@@ -28,7 +28,7 @@ const root = createRoot(document.getElementById('root')!);
 const records = new Map([['r1', ['li-yuer:counting', 'keeper:tea', 'keeper:serving', 'hall-morning']]]);
 const tip = 'r2';
 const runtime = new SessionRuntime(async <T,>(method: string, data: object): Promise<T> => {
-  if (method === 'runs.query') return {items:[tip, 'r1'].slice(0, 'limit' in data ? Number(data.limit) : 5).map(id => ({id,assistantEntryId:'assistant-'+id,status:'completed',messages:[]})),activeRunId:null,nextCursor:null} as T;
+  if (method === 'runs.query') return {items:[tip, 'r1'].slice(0, 'limit' in data ? Number(data.limit) : 5).map(id => ({id,status:'completed',messages:[]})),activeRunId:null,nextCursor:null} as T;
   if (method === 'plugin.runData.getRecord') {
     const runId = 'runId' in data ? String(data.runId) : '';
     return (records.has(runId) ? {runId,dataVersion:1,data:{spriteIds:records.get(runId)}} : null) as T;
@@ -51,7 +51,7 @@ const paint = () => act(() => root.render(<WorldContext.Provider value={worldVie
   </StageFrame></UIContext.Provider></RuntimeContext.Provider></WorldContext.Provider>));
 const cast = () => [...document.querySelectorAll<HTMLImageElement>('.sr-portrait-float img')];
 const check = (ok:unknown, detail:string) => { if (!ok) throw Error(detail); };
-const turn = () => act(async () => runtime.accept({event:'plugin.runData.committed',data:{pluginId:id,runId:tip,assistantEntryId:'a'}}));
+const turn = () => act(async () => runtime.accept({event:'plugin.runData.committed',data:{pluginId:id,runId:tip}}));
 const click = (selector:string) => act(() => document.querySelector<HTMLButtonElement>(selector)!.click());
 
 async function verify() {

@@ -1,5 +1,5 @@
 import type { Api, Model, SimpleStreamOptions } from '@earendil-works/pi-ai';
-import type { SamplingParameters } from '../../client.js';
+import type { SamplingParameters } from '../model/client.js';
 
 type Key = keyof SamplingParameters;
 type Range = { min: number; max: number; exclusiveMin?: true };

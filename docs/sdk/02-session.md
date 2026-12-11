@@ -14,7 +14,7 @@
 
 连接建立和重连时由 SDK 查询最近一轮校准状态，连接断开或等待校准时为 `unknown`。受理执行后为 `generating`，匹配的终态结算后回到 `idle`。作者只需读取 `status`。
 
-`latestRunId` 与 `status` 都是响应式字段。连接失效时 SDK 将 ID 清为 `null`；校准后取服务端按 `page_key` 排序的最新一轮，有开场轮也计入，没有轮次时仍为 `null`。运行期间由发送受理响应或 `run.created` 更新，重生成沿用同一 ID，完成或停止后仍可用该 ID 读取结果。读取历史页不会改变它。需要在同一轮重生成完成时刷新内容的组件应同时观察 `status` 和 `latestRunId`。
+`latestRunId` 与 `status` 都是响应式字段。连接失效时 SDK 将 ID 清为 `null`；校准后取服务端按 `runs.seq` 排序的最新一轮，有开场轮也计入，没有轮次时仍为 `null`。运行期间由发送受理响应或 `run.created` 更新，完成或停止后仍可用该 ID 读取结果。读取历史页不会改变它。需要在同一轮重生成完成时刷新内容的组件应同时观察 `status` 和 `latestRunId`。
 
 ## 读取轮次
 
@@ -50,7 +50,7 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 
 ## Run 与 Message
 
-`Run.id` 标识逻辑轮次。平台点击重新生成会直接请求服务端重跑受理时的最新轮次。重跑沿用该轮 ID，分配新的 `assistantEntryId` 标识本次执行。通过 `createdAt` 和 `finishedAt` 读取毫秒时间戳。可按 `status` 收窄类型。
+`Run.id` 标识一次发送。通过 `createdAt` 和 `finishedAt` 读取毫秒时间戳。可按 `status` 收窄类型。
 
 | Run.status | finishedAt | stopReason |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 | `completed` | number | null |
 | `stopped` | number | 原始 `StopReason` |
 
-`messages` 按顺序包含本轮普通消息。开场轮可以只有助手消息，生成中或中止的轮次可以只有玩家消息。每条 `Message` 有 `id`、`timestamp`、`role`、`content`、`status`。玩家消息为 `complete`，助手消息为 `complete` 或 `partial`，可包含 `reasoning_content` 和 `tool_calls`。每个 `ToolCall` 有 `index`、`id`、`type: 'function'` 及 `function: { name, arguments }`，其中 arguments 是字符串。
+`messages` 按顺序包含本轮普通消息。开场轮可以只有助手消息，生成中或中止的轮次可以只有玩家消息。每条 `Message` 有 `id`、`timestamp`、`role`、`content`、`status`。玩家消息为 `complete`，助手消息可以是 `streaming`、`complete` 或 `partial`。同一 Run 可包含多条助手消息，各有独立 ID。
 
 `RunUsage.knownUsage` 汇总 inputTokens、outputTokens、totalTokens、cacheReadTokens、cacheWriteTokens。`recordedRequestCount` 是已记录请求数，`unknownUsageRequestCount` 是其中用量未知的请求数。
 
@@ -69,7 +69,7 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 | 中止 | `cancelled`、`server_shutdown`、`provider_aborted` |
 | 服务商与配置 | `provider_error`、`provider_context_window_exceeded`、`model_not_found`、`model_capability_unsupported`、`credential_not_configured`、`credential_unavailable` |
 | 上下文与摘要 | `context_budget_exceeded`、`invalid_context`、`summary_capacity_exceeded`、`summary_failed` |
-| 模型输出 | `output_limit_reached`、`output_incomplete`、`model_output_invalid`、`tool_execution_unsupported` |
+| 模型输出 | `output_limit_reached`、`output_incomplete`、`model_output_invalid` |
 | 结算 | `message_persist_failed`、`tip_conflict`、`session_deleted`、`internal_error` |
 
 ## 发送、草稿

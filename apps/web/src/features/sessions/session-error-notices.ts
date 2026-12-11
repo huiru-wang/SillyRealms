@@ -3,12 +3,12 @@ import { i18n } from '../../i18n/instance.ts';
 
 type NotifyError = (message: { error: string }) => void;
 
-/** One listener per open session. Regeneration replaces the assistant entry within the same run. */
+/** One listener per open session. */
 export function sessionStopNotices(notify: NotifyError) {
   const reported = new Set<string>();
   return ({ event, data }: WireEvent) => {
     if (event !== 'run.stopped') return;
-    const id = data.assistantEntryId;
+    const id = data.runId;
     if (typeof id !== 'string' || !id || data.stop_reason === 'cancelled') return;
     const execution = event + '/' + id;
     if (reported.has(execution)) return;
@@ -21,7 +21,7 @@ export function sessionStopNotices(notify: NotifyError) {
   };
 }
 
-const sessionActions = new Set(['session.send', 'composer.regenerate', 'composer.stop']);
+const sessionActions = new Set(['session.send', 'composer.stop']);
 
 export function notifySessionCommandError(method: unknown, code: string, notify: NotifyError) {
   if (typeof method !== 'string' || !sessionActions.has(method)) return;

@@ -5,13 +5,13 @@ import type { SessionService } from '../../sessions/index.js';
 
 export type PluginDependencies = {
   plugins: PluginService;
-  sessions: Pick<SessionService, 'executionId'>;
+  sessions: Pick<SessionService, 'hasRun'>;
 };
 
 export function createQueryPluginRunData({ plugins, sessions }: PluginDependencies, transaction: TransactionRunner) {
   return (pluginId: string, sessionId: string, runId: string) => transaction(() => {
     plugins.requireStagePlugin(pluginId);
-    if (!sessions.executionId(sessionId, runId)) throw new AppError('RUN_NOT_FOUND');
+    if (!sessions.hasRun(sessionId, runId)) throw new AppError('RUN_NOT_FOUND');
     return plugins.runRecord(pluginId, sessionId, runId);
   });
 }

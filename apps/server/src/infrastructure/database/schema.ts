@@ -1,4 +1,4 @@
-export const SCHEMA_V35 = `
+export const SCHEMA_SQL = `
 CREATE TABLE api_model_configs (
     id             TEXT PRIMARY KEY NOT NULL,
     name           TEXT NOT NULL,
@@ -16,7 +16,6 @@ CREATE TABLE presets (
     name        TEXT NOT NULL CHECK(length(trim(name)) > 0),
     description TEXT,
     revision    INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
-    api_model_config_id TEXT REFERENCES api_model_configs(id) ON DELETE RESTRICT,
     config_json TEXT NOT NULL
                 CHECK(json_valid(config_json) AND json_type(config_json) = 'object'),
     created_at  INTEGER NOT NULL,
@@ -75,10 +74,9 @@ CREATE TABLE sessions (
 );
 
 CREATE TABLE runs (
-  page_key INTEGER PRIMARY KEY AUTOINCREMENT,
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
   id TEXT NOT NULL UNIQUE,
-  session_id TEXT NOT NULL,
-  assistant_entry_id TEXT NOT NULL UNIQUE,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
   status TEXT NOT NULL CHECK (status IN ('running','stopping','completed','stopped')),
   stop_reason TEXT,
   state TEXT CHECK(state IS NULL OR (json_valid(state) AND json_type(state) = 'array')),
@@ -92,7 +90,7 @@ CREATE TABLE runs (
       OR (status = 'completed' AND finished_at IS NOT NULL AND stop_reason IS NULL)
       OR (status = 'stopped' AND finished_at IS NOT NULL AND stop_reason IS NOT NULL))
 );
-CREATE INDEX idx_runs_session_page ON runs(session_id, page_key DESC);
+CREATE INDEX idx_runs_session_page ON runs(session_id, seq DESC);
 CREATE UNIQUE INDEX idx_runs_session_active ON runs(session_id)
   WHERE status IN ('running','stopping');
 
@@ -111,13 +109,14 @@ CREATE TABLE entries (
     status       TEXT,
     created_at   INTEGER NOT NULL,
     updated_at   INTEGER NOT NULL,
+    FOREIGN KEY(session_id,run_id) REFERENCES runs(session_id,id) ON DELETE CASCADE,
     UNIQUE(session_id, seq),
     CHECK (
       (type = 'material' AND role IS NOT NULL AND role IN ('lorebook','character') AND material_id IS NOT NULL AND length(trim(material_id)) > 0 AND status IS NULL) OR
       (type = 'compaction' AND role IS NULL AND material_id IS NULL AND status IS NULL) OR
       (type = 'message' AND material_id IS NULL AND role IS NOT NULL AND status IS NOT NULL AND (
         (role = 'user' AND status = 'complete') OR
-        (role = 'assistant' AND status IN ('complete','partial'))
+        (role = 'assistant' AND status IN ('streaming','complete','partial'))
       ))
     )
 );
@@ -147,7 +146,6 @@ CREATE INDEX idx_entries_run ON entries(session_id, run_id, seq);
 CREATE INDEX idx_entries_role ON entries(session_id, role, seq);
 
 CREATE INDEX idx_worlds_created ON worlds(created_at, id);
-CREATE INDEX idx_presets_model ON presets(api_model_config_id);
 
 CREATE TABLE plugins (
   id TEXT PRIMARY KEY NOT NULL,
@@ -178,39 +176,5 @@ CREATE TABLE plugin_run_data (
   FOREIGN KEY (session_id, run_id) REFERENCES runs(session_id, id) ON DELETE CASCADE
 );
 CREATE INDEX idx_plugin_run_data_session_plugin ON plugin_run_data(session_id, plugin_id);
-CREATE TABLE plugin_hook_audit (
-  invocation_id TEXT PRIMARY KEY NOT NULL,
-  execution_id TEXT NOT NULL,
-  session_id TEXT NOT NULL,
-  run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
-  plugin_id TEXT NOT NULL,
-  hook TEXT NOT NULL CHECK (hook IN ('context:afterRender', 'output.afterGenerate')),
-  hook_result TEXT NOT NULL CHECK (hook_result IN ('accepted','failed','timedOut','cancelled')),
-  metrics_json TEXT CHECK (
-    metrics_json IS NULL OR (json_valid(metrics_json) AND json_type(metrics_json) = 'object')
-  ),
-  summary_json TEXT CHECK (summary_json IS NULL OR json_valid(summary_json)),
-  created_at INTEGER NOT NULL
-);
-CREATE INDEX idx_plugin_hook_audit_plugin ON plugin_hook_audit(plugin_id);
-CREATE INDEX idx_plugin_hook_audit_run ON plugin_hook_audit(run_id);
-
 CREATE TABLE world_tag_order (name TEXT PRIMARY KEY NOT NULL, position INTEGER NOT NULL);
 `;
-
-// Transfer inherited bindings before removing their only persisted source.
-export const MIGRATE_V35 = `
-UPDATE sessions SET runtime_config=json_set(runtime_config,'$.api_model_config_id',
-  (SELECT api_model_config_id FROM presets WHERE id=sessions.narrative_preset_ref))
-WHERE model_ref IS NULL AND EXISTS
-  (SELECT 1 FROM presets WHERE id=sessions.narrative_preset_ref AND api_model_config_id IS NOT NULL);
-UPDATE presets SET config_json=json_remove(config_json,'$.modelParameters')
-WHERE json_type(config_json,'$.modelParameters') IS NOT NULL;
-DROP INDEX idx_presets_model;
-ALTER TABLE presets DROP COLUMN api_model_config_id;
-DROP TABLE plugin_hook_audit;
-UPDATE plugins SET settings_json=json_remove(settings_json,'$.hookAuditEnabled');
-UPDATE plugins SET settings_json=json_set(json_remove(settings_json,'$.installedHookPending'),'$.installPending',1)
-WHERE json_extract(settings_json,'$.installedHookPending')=1;
-`;
-export const SCHEMA_SQL = SCHEMA_V35 + MIGRATE_V35;

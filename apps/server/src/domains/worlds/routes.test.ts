@@ -84,7 +84,7 @@ function sessionWithEntry(worldId: string, id: string, config: ReturnType<typeof
   const session = services.sessions.create({ runtimeConfig: { narrativePresetId: config.presetId, apiModelConfigId: config.apiModelConfigId }, id, worldId, userCharacterId: 'traveler' });
   const entry = seedMessage(services, id, {
     id: id + '-entry', runId: id + '-run', type: 'message', role: 'assistant', payload: { message: { role: 'assistant', content: 'Opening', timestamp: 1 } },
-  });
+  }, db);
   return { session, entry };
 }
 function jsonRequest(path: string, method: string, body: unknown) {

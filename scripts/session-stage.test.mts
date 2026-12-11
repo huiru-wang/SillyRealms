@@ -13,7 +13,7 @@ import { memoryCredentials } from '../apps/server/src/testing/credentials.ts';
 import { narrativePreset } from '../apps/server/src/testing/fixtures.ts';
 import { sessionOperations } from '../apps/web/src/stage-host/commands.ts';
 import { readSessionEvents } from '../apps/web/src/transport/session-events.ts';
-import type { ModelInfo } from '../apps/server/src/infrastructure/model/client.ts';
+import { createScriptedProvider } from '../apps/server/src/infrastructure/pi/testing/provider.ts';
 import type { StageEvent } from '../packages/sr-sdk/src/stage-contract.ts';
 import { SessionRuntime } from '../packages/sr-sdk/src/stage/runtime.ts';
 
@@ -25,50 +25,14 @@ test(
       root = mkdtempSync(join(tmpdir(), 'sr-launch-session-'));
     const services = createServices(db, root, memoryCredentials()),
       events = new EventHub();
-    const model: ModelInfo = {
-      providerId: 'test',
-      modelId: 'story',
-      name: 'Story',
-      api: 'openai-completions',
-      contextWindow: 64000,
-      maxTokens: 8192,
-      input: ['text'],
-      reasoning: false,
-      thinkingLevels: ['off'],
-      thinkingLevelMap: null,
-      promptCache: null,
-      supportsMidConversationSystemMessages: false,
-    };
+    const provider = createScriptedProvider();
     const literalBlocks = '<state_update>{"path":"收支账","value":0}</state_update>'
       + '<action_suggestions>["继续"]</action_suggestions>'
       + '<vn version="1"><narration>门开了。</narration></vn>';
-    let attempt = 0;
-    const usecases = createUsecases({
-      services,
-      transaction: bindTransaction(db),
-      events,
-      modelClient: {
-        resolve: () => model,
-        assertMessageOrder: () => {},
-        async *stream() {
-          attempt++;
-          yield { type: 'request_started' };
-          yield { type: 'delta', delta: { content: '门', reasoning_content: '脚步声' } };
-          if (attempt > 1) yield { type: 'delta', delta: { content: literalBlocks } };
-          yield {
-            type: 'done',
-            finishReason: attempt === 1 ? 'length' : 'stop',
-            usage: null,
-            snapshot: {
-              role: 'assistant',
-              content: '门后传来脚步声' + (attempt === 1 ? '' : literalBlocks),
-              reasoning_content: '脚步声',
-              tool_calls: [],
-            },
-          };
-        },
-      },
-    });
+    provider.next(output => { output.text('门'); output.finish('门后传来脚步声', 'length'); });
+    provider.next(output => output.requestTool('她查了查账本。'));
+    provider.next(output => { output.text(literalBlocks); output.finish('门后传来脚步声' + literalBlocks); });
+    const usecases = createUsecases({ services, transaction: bindTransaction(db), events, piModels: provider.models });
     const stream = new AbortController();
     try {
       await usecases.initialize();
@@ -138,11 +102,12 @@ test(
         assert.equal(runtime.tip, opening.message.id);
         const openingBalance = await runtime.state.query({ scope: 'run' }, ['收支账']);
         assert.equal(typeof openingBalance[0].value, 'number');
-        const observed: string[] = [];
+        const tools: boolean[] = [];
+        runtime.events.subscribe(['run.tool'], event => tools.push(event.data.active));
         const visible: string[] = [];
         runtime.events.subscribe(['run.delta'], (event) => {
           const { delta } = event.data.messages[0];
-          observed.push(delta.reasoning_content ?? '');
+          assert.equal(Object.hasOwn(delta, 'reasoning_content'), false);
           visible.push(delta.content ?? '');
         });
         function terminal() {
@@ -163,21 +128,25 @@ test(
         assert.equal(run.stopReason, stopped.data.stop_reason);
         assert.equal(run.stopReason, 'output_limit_reached');
         assert.equal(run.messages.at(-1)?.status, 'partial');
-        assert.ok(observed.includes('脚步声'));
         assert.equal(runtime.draft, '保留草稿');
         const historical = { scope: 'run' as const, runId: opening.runId };
         const balance = Number(openingBalance[0].value) + 1;
         assert.equal((await runtime.state.update(historical, [{ path: '收支账', value: balance }]))[0].success, true);
         assert.deepEqual(await runtime.state.query({ scope: 'run' }, ['收支账']), openingBalance);
+        services.models.create({id:'second-model',name:'Second',providerId:'test', modelId:'second-story',credentialRef:ref});
+        await request('v1/sessions/' + item.id, {method:'PATCH',
+          body:JSON.stringify({runtimeConfig:{apiModelConfigId:'second-model'}})});
         const second = terminal();
-        await runtime.regenerate();
+        await runtime.send('翻开账本');
         const completed = await second;
         assert.equal(completed.event, 'run.completed');
         const [current] = (await runtime.runs.query({ limit: 1 })).items;
-        assert.equal(current.id, run.id);
-        assert.notEqual(current.assistantEntryId, run.assistantEntryId);
-        assert.deepEqual(await runtime.runs.get(run.id), current);
-        assert.deepEqual(await runtime.state.query({ scope: 'run' }, ['收支账']), [{ path: '收支账', value: balance }]);
+        assert.notEqual(current.id, run.id);
+        assert.deepEqual(await runtime.runs.get(run.id), run);
+        assert.deepEqual(current.messages.map(m => m.role), ['user','assistant','assistant']);
+        assert.deepEqual(tools, [true, false]);
+        assert.deepEqual(provider.calls.map(call => call.modelId), ['story', 'second-story', 'second-story']);
+        assert.deepEqual(await runtime.state.query({ scope: 'run' }, ['收支账']), openingBalance);
         assert.equal(current.stopReason, null);
         assert.ok(visible.includes(literalBlocks));
         assert.equal(current.messages.at(-1)?.content, '门后传来脚步声' + literalBlocks);

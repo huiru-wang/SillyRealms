@@ -34,7 +34,7 @@ function append(id: string, parentId?: string, sessionId = 'one') {
   return seedMessage(services, sessionId, {
     id, parentId, runId: id + '-run', type: 'message', role: 'assistant',
     payload: { message: { role: 'assistant', content: id, timestamp: 1 } },
-  });
+  }, db);
 }
 
 describe('read-only scope snapshots and inheritance', () => {
@@ -54,7 +54,7 @@ describe('read-only scope snapshots and inheritance', () => {
   it('copies the last run snapshot independently of intervening compaction', () => {
     append('root');
     sessions.setRunState('one', 'root-run', [{ id: 'coins', value: 3 }]);
-    seedMessage(services, 'one', { id: 'summary', runId: 'compact', type: 'compaction', role: null, payload: { summary: 'Summary' } });
+    seedMessage(services, 'one', { id: 'summary', runId: 'compact', type: 'compaction', role: null, payload: { summary: 'Summary' } }, db);
     append('answer');
     expect(sessions.getRunState('one', 'answer-run')).toEqual([{ id: 'coins', value: 3 }]);
     sessions.setRunState('one', 'answer-run', [{ id: 'coins', value: 99 }]);

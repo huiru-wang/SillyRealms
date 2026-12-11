@@ -9,9 +9,9 @@ export function narrativeQuery(sessionId: string, query: Record<string, string |
   if (query.limit !== undefined) options.limit = Number(query.limit);
   if (query.cursor !== undefined) {
     const position = decodeCursor(query.cursor, 'runs:' + sessionId);
-    const key = position.beforePageKey;
+    const key = position.beforeSeq;
     if (Object.keys(position).length !== 1 || typeof key !== 'number' || !Number.isSafeInteger(key) || key < 1) throw new AppError('INVALID_REQUEST');
-    options.beforePageKey = key;
+    options.beforeSeq = key;
   }
   return options;
 }

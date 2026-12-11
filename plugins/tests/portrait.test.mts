@@ -38,14 +38,16 @@ test('character-sprite manual installation and confirmed reinstall preserve exis
     const pkg = catalogue.data.plugins.find((item: {packageId:string}) => item.packageId === id);
     assert.deepEqual(pkg.extensions.map(entry => entry.slot), ['composer.button', 'floating']);
     const saved = {spriteIds:['keeper:cooking']};
-    db.prepare("INSERT INTO runs(id,session_id,assistant_entry_id,status,created_at,finished_at) VALUES('r1','s','a','completed',1,2)").run();
-    db.prepare("INSERT INTO plugin_run_data(session_id,run_id,plugin_id,data_version,data_json,created_at) VALUES('s','r1',?,1,?,1)").run(id, JSON.stringify(saved));
+    await usecases.initialize();
+    const { item, opening } = usecases.createSession({ worldId:'sr-world-xiaofanguan', openingId:'morning-service',
+      userCharacterId:'keeper', runtimeConfig:{narrativePresetId:'sr-default-preset'} });
+    db.prepare("INSERT INTO plugin_run_data(session_id,run_id,plugin_id,data_version,data_json,created_at) VALUES(?,?,?,1,?,1)").run(item.id, opening.runId, id, JSON.stringify(saved));
     const overwrite = await upload();
     assert.equal(overwrite.status, 409);
     const {data: confirmation} = await overwrite.json();
     const installed = await upload(confirmation.token);
     assert.equal(installed.status, 200, await installed.text());
-    assert.deepEqual(plugins.runRecord(id, 's', 'r1')?.data, saved);
+    assert.deepEqual(plugins.runRecord(id, item.id, opening.runId)?.data, saved);
   } finally {
     db.close();
     rmSync(dir, {recursive:true,force:true});

@@ -1,6 +1,6 @@
 # Android 独立客户端
 
-应用只打开 SQLite v36 工作区。首次使用需要空数据目录。
+应用只打开 SQLite v37 工作区。首次使用需要空数据目录。
 
 Android APK 自带 SR Server、Pi、独立舞台和初始世界。安装后可以配置自己的模型服务。手机访问供应商时需要网络。SQLite 与世界存储在应用私有 files/sr/data，和电脑工作区独立。覆盖安装保留用户数据，清除应用数据或卸载会删除工作区。密钥按引用由 Android Keystore 加密保存。
 

@@ -1,3 +1,4 @@
+import { scriptedExecutor } from '../../testing/narrative-executor.js';
 import { seedMessage, storedMetrics } from '../../testing/run-fixtures.js';
 import { worldPublication } from '../../testing/fixtures.js';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -43,7 +44,7 @@ beforeEach(async () => {
   hub = new EventHub(); seen = [];
   hub.subscribe('session', event => seen.push(structuredClone(event) as NarrativeEvent));
   stream = vi.fn<ModelClient['stream']>(async function* () { yield { type: 'request_started' }; yield done(); });
-  narrative = createNarrativeUsecases({ ...services, events: hub, transaction: bindTransaction(db),
+  narrative = createNarrativeUsecases({ executeAgent: scriptedExecutor(stream), ...services, events: hub, transaction: bindTransaction(db),
     modelClient: { resolve: () => model, assertMessageOrder: vi.fn(), stream },
   });
 });
@@ -54,7 +55,7 @@ function seed(oldSize = 7000) {
   for (let i = 0; i < 8; i++) seedMessage(services, 'session', {
     id: 'old-' + i, runId: 'past-' + i, type: 'message', role: 'assistant',
     payload: { message: { role: 'assistant', content: i < 3 ? 'Old story ' + 'x'.repeat(oldSize) : 'Recent ' + i, timestamp: i } },
-  });
+  }, db);
   services.sessions.setRunState('session', 'past-7', [{ id: 'coins', value: 3 }]);
 }
 function submit(sessionId = 'session') {
@@ -77,8 +78,8 @@ describe('summary execution and accounting', () => {
     seed();
     expect(await submit().finished).toMatchObject({ event: 'run.completed' });
     expect(stream).toHaveBeenCalledTimes(2);
-    for (const [, , request] of stream.mock.calls) {
-      expect(request.thinkingEnabled).toBe(false);
+    for (const [index, [, , request]] of stream.mock.calls.entries()) {
+      expect(request.thinkingEnabled).toBe(index === 1);
       expect(request).not.toHaveProperty('temperature');
     }
   });
@@ -98,7 +99,7 @@ describe('summary execution and accounting', () => {
       if (event.event === 'run.summarized') savedWhenNotified = Boolean(storedMetrics(db, String(event.data.runId)).summaries[String(event.data.entryId)]);
     });
     const { accepted, finished } = submit();
-    expect(await finished).toMatchObject({ event: 'run.completed', data: { savedMessageIds: [accepted.userEntryId, accepted.assistantEntryId] } });
+    expect(await finished).toMatchObject({ event: 'run.completed', data: { savedMessageIds: [accepted.userEntryId, lastMessage(accepted.runId)] } });
     const summary = summaries()[0]!;
     expect(savedWhenNotified).toBe(true);
     expect(summary).toMatchObject({ parentId: accepted.userEntryId, runId: accepted.runId, role: null,
@@ -106,7 +107,7 @@ describe('summary execution and accounting', () => {
       status: null,
     });
     expect(storedMetrics(db, accepted.runId).summaries[summary.id]).toMatchObject({ requests: [{ provider: 'provider', modelId: 'model', usage }] });
-    expect(services.sessions.getEntry('session', accepted.assistantEntryId)?.parentId).toBe(summary.id);
+    expect(services.sessions.getEntry('session', lastMessage(accepted.runId))?.parentId).toBe(summary.id);
     expect(services.state.getCurrentRun('session')).toEqual({ coins: 3 });
     expect(seen.map(event => event.event)).toEqual(['run.created', 'run.summarizing', 'run.summarized', 'run.delta', 'session.context_activation.updated', 'run.usage', 'run.completed']);
     expect(seen.every(event => !('phase' in event.data))).toBe(true);
@@ -215,7 +216,7 @@ describe('summary execution and accounting', () => {
     const { accepted, finished } = submit();
     await waiting;
     expect(() => submit()).toThrow('RUN_ALREADY_ACTIVE');
-    narrative.stop('session', accepted.runId, accepted.assistantEntryId);
+    narrative.stop('session', accepted.runId);
     expect(await finished).toMatchObject({ data: { stop_reason: 'cancelled' } });
     expect(summaries()).toEqual([]);
     expect(total()).toMatchObject({ knownUsage: { totalTokens: 0 } });
@@ -232,7 +233,7 @@ describe('summary execution and accounting', () => {
       if (event.event === 'run.summarized') {
         try { narrative.submit({ sessionId: 'session', input: { text: 'Other' }, expectedTipEntryId: services.sessions.require('session').tipEntryId }); }
         catch (error) { refused = error instanceof AppError && error.code === 'RUN_ALREADY_ACTIVE'; }
-        narrative.stop('session', event.data.runId as string, event.data.assistantEntryId as string);
+        narrative.stop('session', event.data.runId as string);
       }
     });
     expect(await submit().finished).toMatchObject({ data: { stop_reason: 'cancelled' } });
@@ -291,7 +292,7 @@ describe('summary execution and accounting', () => {
     expect(history().summary?.id).toBe(summary.id);
     switchTo('sliding_window');
     const second = submit();
-    expect(services.sessions.getContextAttempt('session', second.accepted.userEntryId).config?.contextStrategy.strategy).toBe('sliding_window');
+    expect(services.sessions.getRunContextForEntry('session', second.accepted.userEntryId).config?.contextStrategy.strategy).toBe('sliding_window');
     expect(history().summary?.id).toBe(summary.id);
     await second.finished;
     expect(history().summary).toBeNull();
@@ -319,16 +320,16 @@ describe('summary execution and accounting', () => {
     await next.finished;
     const last = submit();
     await last.finished;
-    expect(services.sessions.getContextHistory('session', last.accepted.assistantEntryId).summary).toBeNull();
+    expect(services.sessions.getContextHistory('session', lastMessage(last.accepted.runId)).summary).toBeNull();
     // Simulate a tail deletion at the storage boundary. No surviving Run needs a checkpoint update.
     bindTransaction(db)(() => {
       db.prepare('DELETE FROM entries WHERE session_id=? AND run_id IN (?,?)').run('session', next.accepted.runId, last.accepted.runId);
       db.prepare('DELETE FROM runs WHERE session_id=? AND id IN (?,?)').run('session', next.accepted.runId, last.accepted.runId);
-      db.prepare('UPDATE sessions SET tip_entry_id=? WHERE id=?').run(kept.accepted.assistantEntryId, 'session');
+      db.prepare('UPDATE sessions SET tip_entry_id=? WHERE id=?').run(lastMessage(kept.accepted.runId), 'session');
     });
     const restored = services.sessions.getContextHistory('session', services.sessions.require('session').tipEntryId!);
     expect(restored.entries[0]?.runId).toBe('past-6');
-    expect(restored.entries.at(-1)?.id).toBe(kept.accepted.assistantEntryId);
+    expect(restored.entries.at(-1)?.id).toBe(lastMessage(kept.accepted.runId));
     expect(restored.summary?.id).toBe(summary.id);
   });
 
@@ -353,42 +354,13 @@ describe('summary execution and accounting', () => {
     expect(next.some(message => message.content.includes('Old story'))).toBe(false);
   });
 
-  it('regenerates from the predecessor using the new limits and rejects a late publish from the old attempt', async () => {
-    seed();
-    const preset = services.presets.require('preset', 'narrative');
-    preset.config.contextStrategy.strategy = 'sliding_window';
-    services.presets.update('preset', { config: preset.config });
-    const first = submit();
-    await first.finished;
-    expect(stream.mock.calls[0]![1].some(message => message.content.includes('Old story'))).toBe(false);
-    preset.config.contextStrategy.maxContextTokens = 20000;
-    services.presets.update('preset', { config: preset.config });
-    const finished = new Promise<void>(resolve => {
-      const unsubscribe = hub.subscribe('session', event => {
-        if (event.event === 'run.completed' || event.event === 'run.stopped') { unsubscribe(); resolve(); }
-      });
-    });
-    const retry = narrative.regenerate('session');
-    expect(retry.runId).toBe(first.accepted.runId);
-    expect(retry.assistantEntryId).not.toBe(first.accepted.assistantEntryId);
-    const snapshot = services.sessions.getContextHistory('session', retry.userEntryId);
-    expect(snapshot.entries[0]?.runId).toBe('past-0');
-    expect(services.sessions.getContextAttempt('session', retry.userEntryId).config).toMatchObject({ contextWindow: model.contextWindow, modelMaxTokens: model.maxTokens,
-      contextStrategy: { maxContextTokens: 20000, strategy: 'sliding_window' } });
-    await finished;
-    expect(stream.mock.calls[1]![1].some(message => message.content.includes('Old story'))).toBe(true);
-    expect(() => services.sessions.publishContext('session', retry.runId, first.accepted.assistantEntryId,
-      retry.assistantEntryId, { firstRunId: retry.runId, summaryEntryId: null })).toThrow('TIP_CONFLICT');
-    expect(services.sessions.getContextHistory('session', retry.assistantEntryId).entries[0]?.runId).toBe('past-0');
-  });
-
   it('merges the previous summary with only newly covered history and exposes only ordinary messages in run details', async () => {
     seed(); await submit().finished;
     const first = summaries()[0]!;
     for (let i = 0; i < 7; i++) seedMessage(services, 'session', {
       id: 'new-' + i, runId: 'new-run-' + i, type: 'message', role: 'user',
       payload: { message: { role: 'user', content: 'New story ' + 'n'.repeat(1200), timestamp: 100 + i } },
-    });
+    }, db);
     const run = submit(); await run.finished;
     const input = JSON.parse(stream.mock.calls[2]![1][1]!.content);
     expect(input.previousSummary).toBe(first.payload.summary);
@@ -398,7 +370,7 @@ describe('summary execution and accounting', () => {
     expect(second.seq).toBeGreaterThan(first.seq);
     expect(second.extData.summary).toMatchObject({ coveredThroughEntryId: 'new-4' });
     expect(services.sessions.getRun('session', run.accepted.runId).messages.map(entry => entry.id))
-      .toEqual([run.accepted.userEntryId, run.accepted.assistantEntryId]);
+      .toEqual([run.accepted.userEntryId, lastMessage(run.accepted.runId)]);
     expect(services.sessions.getRun('session', run.accepted.runId).status).toBe('completed');
   });
 
@@ -409,3 +381,5 @@ describe('summary execution and accounting', () => {
     expect(services.sessions.getEntry('session','forged')).toBeNull();
   });
 });
+
+function lastMessage(runId: string) { return services.sessions.getRun('session',runId).messages.at(-1)!.id; }

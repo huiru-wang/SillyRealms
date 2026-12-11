@@ -120,14 +120,9 @@ export function sessionOperations(
             input: { text: data.text },
             expectedTipEntryId: data.expectedTipEntryId === null ? null : id(data.expectedTipEntryId),
           });
-        case 'composer.regenerate':
-          fields(data, []);
-          return request(runs + '/regenerate', { method: 'POST', signal });
         case 'composer.stop':
-          fields(data, ['runId', 'assistantEntryId']);
-          return post(runs + '/' + encodeURIComponent(id(data.runId)) + '/stop', {
-            assistantEntryId: id(data.assistantEntryId),
-          });
+          fields(data, ['runId']);
+          return post(runs + '/' + encodeURIComponent(id(data.runId)) + '/stop', {});
         case 'state.query':
         case 'state.update': {
           const querying = method === 'state.query';

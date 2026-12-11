@@ -1,4 +1,4 @@
-import type { ModelUsage } from '../../client.js';
+import type { ModelUsage } from '../model/client.js';
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' ? value as Record<string, unknown> : undefined;

@@ -35,7 +35,7 @@ afterEach(() => { vi.restoreAllMocks(); db.close(); rmSync(dataRoot, { recursive
 function append(id: string) {
   return seedMessage(services, 'one', {
     id, runId: id + '-run', type: 'message', role: 'assistant', payload: { message: { role: 'assistant', content: id, timestamp: 1 } },
-  });
+  }, db);
 }
 
 
@@ -167,7 +167,7 @@ describe('independent state field writes', () => {
       id: 'root', runId: 'run', type: 'message', role: 'assistant',
       payload: { message: { role: 'assistant', content: 'Story', timestamp: 100 } },
       state: [{ id: 'coins', value: 1 }],
-    });
+    }, db);
     vi.mocked(Date.now).mockReturnValue(200);
     expect(stateUsecase.update({ scope: 'run', sessionId: 'one', runId: entry.runId }, [{ path: 'coins', value: 7 }])[0]?.success).toBe(true);
     expect(services.sessions.getEntry('one', entry.id)).toEqual(entry);
@@ -284,7 +284,7 @@ describe('effective state events', () => {
   });
 
   it('inherits and clears run state across committed runs and rejects a stale parent', () => {
-    const appendEntry = (id: string, entry: Parameters<typeof seedMessage>[2]) => seedMessage(services, id, { ...entry, runId: entry.id + '-run' });
+    const appendEntry = (id: string, entry: Parameters<typeof seedMessage>[2]) => seedMessage(services, id, { ...entry, runId: entry.id + '-run' }, db);
     const input = { runId: 'run', type: 'message', role: 'assistant', payload: { message: { role: 'assistant', content: 'State', timestamp: 1 } } } as const;
     appendEntry('one', { ...input, id: 'first', state: [{ id: 'coins', value: 4 }] });
     appendEntry('one', { ...input, id: 'inherited', state: null });

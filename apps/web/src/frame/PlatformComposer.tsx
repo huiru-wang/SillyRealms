@@ -168,13 +168,10 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
         </button>
         {expanded && (
           <>
-            <ComposerMoreMenu
-              key={voice ? 'listening' : 'editing'}
-              voiceAnchor={idle && !!draft.trim() && !voice ? setMenuAnchor : undefined}
+            {idle && draft.trim() && !voice && <ComposerMoreMenu
+              voiceAnchor={setMenuAnchor}
               onFocusVoice={() => channel.postMessage({type:'voice-focus'})}
-              canRegenerate={modelAvailable && !pending && r.status === 'idle' && r.canRegenerate}
-              onRegenerate={() => { cancelVoice(); void act(r.regenerate); }}
-            />
+            />}
             <textarea
               ref={editor}
               className={styles.editor+' sr-composer-editor'}

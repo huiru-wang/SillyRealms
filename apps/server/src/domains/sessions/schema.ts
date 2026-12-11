@@ -20,13 +20,7 @@ const messageFields = { content: z.string(), timestamp: z.number().int().nonnega
 const messagePayloadSchema = z.object({
   message: z.discriminatedUnion('role', [
     z.object({ ...messageFields, role: z.literal('user') }).strict(),
-    z.object({
-      ...messageFields, role: z.literal('assistant'), reasoning_content: z.string().optional(),
-      tool_calls: z.array(z.object({
-        index: z.number().int().nonnegative(), id: z.string(), type: z.literal('function'),
-        function: z.object({ name: z.string(), arguments: z.string() }).strict(),
-      }).strict()).optional(),
-    }).strict(),
+    z.object({ ...messageFields, role: z.literal('assistant') }).strict(),
   ]),
 }).strict();
 

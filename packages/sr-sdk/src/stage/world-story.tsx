@@ -1,3 +1,5 @@
+import { mergeOutput } from './merge-output.ts';
+import type { StageEvent } from '../stage-contract.ts';
 import React from 'react';
 import { useSRSession } from './context';
 import type { Message, RunPage } from '../stage-contract';
@@ -157,33 +159,6 @@ function waitingText(text: string) {
   );
 }
 
-function Reasoning({ text, live }: { text: string; live: boolean }) {
-  const details = React.useRef<HTMLDetailsElement>(null);
-  const viewport = React.useRef<HTMLDivElement>(null);
-  const following = React.useRef(true);
-
-  React.useLayoutEffect(() => {
-    const el = viewport.current;
-    if (live && following.current && details.current?.open && el) el.scrollTop = el.scrollHeight;
-  }, [live, text]);
-
-  return (
-    <details className="sr-reasoning" ref={details} onToggle={event => {
-      const el = viewport.current;
-      if (!event.currentTarget.open || !el) return;
-      following.current = true;
-      el.scrollTop = live ? el.scrollHeight : 0;
-    }}>
-      <summary>{live ? waitingText('思考中') : '思考完成'}</summary>
-      <div ref={viewport} tabIndex={0} className="sr-reasoning-content" onScroll={event => {
-        const el = event.currentTarget;
-        following.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 2;
-      }}>{text}</div>
-    </details>
-  );
-}
-
-type Live = { id: string; runId: string; content: string; thought: string; missing: boolean };
 const emptyPage: RunPage = { items: [], nextCursor: null, hasMore: false, tipEntryId: null, activeRunId: null };
 export function WorldStory() {
   const viewport = React.useContext(ReadingContext);
@@ -194,7 +169,7 @@ function Messages() {
   const slots = React.useContext(StorySlots);
   const { runs, events, status } = useSRSession();
   const [page, setPage] = React.useState(emptyPage),
-    [live, setLive] = React.useState<Live | null>(null);
+    [toolActive, setToolActive] = React.useState(false);
   const [error, setError] = React.useState(''),
     [attempt, retry] = React.useState(0),
     [loading, setLoading] = React.useState(false);
@@ -204,11 +179,12 @@ function Messages() {
   const refreshRef = React.useRef<(() => void) | null>(null);
   const online = status !== 'unknown';
   React.useEffect(() => {
-    let activeId: string | undefined,
-      closed = false;
-    const closedIds = new Set<string>();
+    let closed = false;
+    setToolActive(false);
+    let buffered: StageEvent<'run.delta'>[] | null = null;
     async function recent(reset: boolean) {
       pending.current?.abort();
+      buffered = [];
       const ac = new AbortController();
       pending.current = ac;
       setLoading(true);
@@ -216,72 +192,45 @@ function Messages() {
         const result = await runs.query({ limit: 5 }, ac);
         if (ac.signal.aborted || closed) return;
         setError('');
-        const latest = result.items.at(-1);
-        activeId = result.activeRunId === latest?.id ? latest.assistantEntryId : undefined;
-        setLive((previous) =>
-          activeId && latest
-            ? previous?.id === activeId
-              ? previous
-              : { id: activeId, runId: latest.id, content: '', thought: '', missing: true }
-            : null
-        );
+        const updates = buffered ?? [];
+        buffered = null;
+        const snapshot = updates.reduce(mergeOutput, result);
         setPage((previous) => {
-          if (reset || !result.items.some((item) => previous.items.some((old) => old.id === item.id)))
-            return result;
+          if (reset || !snapshot.items.some((item) => previous.items.some((old) => old.id === item.id)))
+            return snapshot;
           const existing = new Map(previous.items.map((item) => [item.id, item]));
-          for (const item of result.items) existing.set(item.id, item);
+          for (const item of snapshot.items) existing.set(item.id, item);
           return {
-            ...result,
+            ...snapshot,
             items: [...existing.values()],
             nextCursor: previous.nextCursor,
             hasMore: previous.hasMore,
           };
         });
       } catch (reason) {
-        if (!ac.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
+        if (!ac.signal.aborted) {
+          buffered = null;
+          setError(reason instanceof Error ? reason.message : String(reason));
+        }
       } finally {
         if (!ac.signal.aborted) setLoading(false);
       }
     }
     const off = events.subscribe(
-      ['run.created', 'run.delta', 'run.completed', 'run.stopped', 'message.deleted'],
+      ['run.created', 'run.delta', 'run.completed', 'run.stopped', 'run.tool'],
       (e) => {
-        if (e.event === 'run.created') {
-          activeId = e.data.assistantEntryId;
-          setLive({ id: activeId, runId: e.data.runId, content: '', thought: '', missing: false });
-          void recent(false);
-        } else if (e.event === 'run.delta') {
-          const { assistantEntryId: id, runId, messages } = e.data;
-          if (closedIds.has(id) || (activeId && activeId !== id)) return;
-          const { delta, snapshot } = messages[0];
-          setLive((prior) => {
-            const prev = prior?.id === id ? prior : { id, runId, content: '', thought: '', missing: true };
-            return {
-              ...prev,
-              content: snapshot ? snapshot.content : prev.content + (delta.content ?? ''),
-              thought: snapshot ? snapshot.reasoning_content : prev.thought + (delta.reasoning_content ?? ''),
-              missing: !snapshot && prev.missing,
-            };
-          });
-        } else if (e.event === 'message.deleted') {
-          const { messageId, runId } = e.data;
-          closedIds.add(messageId);
-          setLive((prev) => (prev?.id === messageId ? null : prev));
-          setPage((prev) => ({
-            ...prev,
-            items: prev.items.map((r) =>
-              r.id === runId ? { ...r, messages: r.messages.filter((m) => m.id !== messageId) } : r
-            ),
-          }));
+        if (e.event === 'run.delta') {
+          buffered?.push(e);
+          setPage(previous => mergeOutput(previous, e));
+        } else if (e.event === 'run.tool') {
+          setToolActive(e.data.active);
         } else {
-          closedIds.add(e.data.assistantEntryId);
-          if (!activeId || activeId === e.data.assistantEntryId) void recent(false);
+          setToolActive(false);
+          void recent(false);
         }
       }
     );
-    refreshRef.current = () => {
-      if (!activeId) void recent(false);
-    };
+    refreshRef.current = () => { void recent(false); };
     if (online) void recent(true);
     return () => {
       refreshRef.current = null;
@@ -325,7 +274,7 @@ function Messages() {
     const item = list.current?.querySelector<HTMLElement>('[data-message="' + CSS.escape(saved.id) + '"]');
     if (scroller && item) scroller.scrollTop += item.getBoundingClientRect().top - saved.offset;
   }, [page]);
-  function message(m: Pick<Message, 'id' | 'content' | 'role'>, runId: string, thought?: string) {
+  function message(m: Pick<Message, 'id' | 'content' | 'role'>, runId: string) {
     return (
       <article
         data-message={m.id}
@@ -333,7 +282,6 @@ function Messages() {
         className={'sr-message ' + m.role}
         aria-label={m.role === 'user' ? '玩家' : '故事'}
       >
-        {thought && <Reasoning text={thought} live={m.id === live?.id} />}
         <MessageContent styleByRole message={m} runId={runId} />
       </article>
     );
@@ -353,16 +301,11 @@ function Messages() {
         {error && <><ErrorNotification message={error}/><button onClick={() => retry((n) => n + 1)}>重试</button></>}
         {page.items.map((r) => (
           <React.Fragment key={r.id}>
-            {r.messages.map((m) => message(m, r.id, m.role === 'assistant' ? m.reasoning_content : undefined))}
+            {r.messages.map((m) => message(m, r.id))}
             {r.status === 'stopped' && <small>{r.stopReason}</small>}
           </React.Fragment>
         ))}
-        {live && !page.items.some((r) => r.messages.some((m) => m.id === live.id)) && (
-          <>
-            {!live.missing && !live.content && !live.thought && waitingText('生成中')}
-            {message({ id: live.id, role: 'assistant', content: live.content }, live.runId, live.thought)}
-          </>
-        )}
+        {toolActive && waitingText('查询世界资料')}
       </div>
     </section>
     {slots.after}

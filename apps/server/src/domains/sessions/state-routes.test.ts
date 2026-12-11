@@ -337,7 +337,7 @@ describe('session HTTP operations', () => {
   });
 
   it('has no generic HTTP route to append or edit entries', async () => {
-    const entry = seedMessage(services, 'one', entryInput('root'));
+    const entry = seedMessage(services, 'one', entryInput('root'), db);
     expect((await request('POST', '/sessions/one/entries', entryInput('child'))).status).toBe(404);
     expect((await request('PATCH', '/sessions/one/entries/root', { payload: entryInput('edited').payload })).status).toBe(404);
     expect(services.sessions.getHistory('one')).toEqual([entry]);
@@ -357,7 +357,7 @@ describe('session HTTP operations', () => {
   });
 
   it('filters lists and guards every existing-session route, including state and event access', async () => {
-    seedMessage(services, 'blocked', { ...entryInput('secret'), type: 'message', role: 'assistant' });
+    seedMessage(services, 'blocked', { ...entryInput('secret'), type: 'message', role: 'assistant' }, db);
     access = id => id === 'one';
     expect((await data<Page<SessionSummary>>(await request('GET', '/sessions'))).items.map(item => item.id)).toEqual(['one']);
     const checks: [string, string, unknown?][] = [
@@ -411,10 +411,10 @@ describe('state field queries', () => {
 
   it('resolves the latest run and enforces run ownership', async () => {
     const owner = { scope: 'run', sessionId: 'one', runId: 'root-run' };
-    seedMessage(services, 'one', entryInput('root'));
+    seedMessage(services, 'one', entryInput('root'), db);
     expect(await data(await request('POST', '/state/query', owner))).toEqual([]);
     services.sessions.setRunState('one', 'root-run', [{ id: 'coins', value: 3 }]);
-    seedMessage(services, 'one', entryInput('child'));
+    seedMessage(services, 'one', entryInput('child'), db);
     expect(await data(await request('POST', '/state/query', { scope: 'run', sessionId: 'one' }))).toEqual([{ path: 'coins', value: 3 }]);
     services.sessions.setRunState('one', 'child-run', []);
     expect(await data(await request('POST', '/state/query', { ...owner, runId: 'child-run' }))).toEqual([]);
@@ -493,9 +493,9 @@ describe('field state HTTP operations', () => {
   });
 
   it('patches the selected run and preserves its snapshot for ignored paths', async () => {
-    seedMessage(services, 'one', { ...entryInput('root'), type: 'message', role: 'assistant' });
+    seedMessage(services, 'one', { ...entryInput('root'), type: 'message', role: 'assistant' }, db);
     services.sessions.setRunState('one', 'root-run', [{ id: 'coins', value: 3 }, { id: 'inventory', value: { keys: 1 } }]);
-    seedMessage(services, 'one', { ...entryInput('child'), type: 'message', role: 'assistant' });
+    seedMessage(services, 'one', { ...entryInput('child'), type: 'message', role: 'assistant' }, db);
     const ignored = await data<StateWriteResult[]>(await request('POST', '/state/update', { scope: 'run', sessionId: 'one', runId: 'child-run',
       updates: [{ path: 'inventory.missing', value: 2 }, { path: 'coins', value: 3 }],
     }));
@@ -541,7 +541,7 @@ describe('field state HTTP operations', () => {
   });
 
   it('checks owner existence and message ownership even for empty batches', async () => {
-    seedMessage(services, 'one', { ...entryInput('root'), type: 'message', role: 'assistant' });
+    seedMessage(services, 'one', { ...entryInput('root'), type: 'message', role: 'assistant' }, db);
     const targets = [
       { scope: 'global', worldId: 'world' },
       { scope: 'session', sessionId: 'one' },
@@ -610,14 +610,14 @@ describe('v15 run API', () => {
   it('pages by stable run key, scopes cursors and rejects removed mutation contracts', async () => {
     const application = createApp({events, services, usecases});
     const seed = (id:string) => seedMessage(services, 'one', {id,runId:'r-'+id,role:'user',type:'message',
-      timestamp:1,payload:{message:{role:'user',content:id,timestamp:1}}});
+      timestamp:1,payload:{message:{role:'user',content:id,timestamp:1}}}, db);
     for (const id of ['a','b','c']) seed(id);
     const page = async (suffix: string) => (await (await application.request(base + suffix)).json()).data;
     const first = await page('?limit=1');
     expect(Object.keys(first).sort()).toEqual(['activeRunId','hasMore','items','nextCursor','tipEntryId']);
     expect(first).toMatchObject({activeRunId:null,hasMore:true,tipEntryId:'c',items:[{id:'r-c'}]});
     expect(first.items[0]).toEqual(await page('/r-c'));
-    expect(Object.keys(first.items[0]).sort()).toEqual(['assistantEntryId','createdAt','finishedAt','id','messages','status','stopReason','usage']);
+    expect(Object.keys(first.items[0]).sort()).toEqual(['createdAt','finishedAt','id','messages','status','stopReason','usage']);
     const cursor = encodeURIComponent(first.nextCursor);
     seed('d');
     const second = await page('?limit=1&cursor='+cursor);
@@ -638,11 +638,7 @@ describe('v15 run API', () => {
       await failure(await application.request(base+'?'+query),'INVALID_REQUEST',400);
     }
     const before = services.sessions.getHistory('one'), publish = vi.spyOn(events, 'publish');
-    const latest = (await page('?limit=1')).items[0];
-    for (const invalid of [
-      {userEntryId:'d',assistantEntryId:null,expectedTipEntryId:'d'},
-      {runId:latest.id,expectedAssistantEntryId:latest.assistantEntryId,expectedTipEntryId:'d',userEntryId:'d'},
-    ]) await failure(await application.request(base+'/regenerate',post(invalid)),'INVALID_REQUEST',400);
+    expect((await application.request(base+'/regenerate',post({}))).status).toBe(404);
     expect(services.sessions.getHistory('one')).toEqual(before);
     expect(publish).not.toHaveBeenCalled();
     await application.shutdown();
@@ -694,13 +690,13 @@ it('can read the exact committed run over HTTP from inside a terminal subscriber
   const res = await application.request(base,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(input)});
   expect(res.status).toBe(202);
   const {data:accepted} = await res.json();
-  expect(Object.keys(accepted).sort()).toEqual(['assistantEntryId','deletedMessageIds','runId','tipEntryId','userEntryId','userMessage']);
+  expect(Object.keys(accepted).sort()).toEqual(['runId','tipEntryId','userEntryId','userMessage']);
   const {terminal,detail} = await observed;
-  expect(Object.keys(terminal).sort()).toEqual(['assistantEntryId','model','provider','runId','savedMessageIds','sessionId','stop_reason','timestamp','tipEntryId']);
+  expect(Object.keys(terminal).sort()).toEqual(['model','provider','runId','savedMessageIds','sessionId','stop_reason','timestamp','tipEntryId']);
   expect(started).toEqual([accepted.userMessage]);
   expect(detail.status).toBe(200);
   const {data:run} = await detail.json();
-  expect(run).toMatchObject({id:accepted.runId,assistantEntryId:accepted.assistantEntryId,status:'stopped',stopReason:terminal.stop_reason,usage,
+  expect(run).toMatchObject({id:accepted.runId,status:'stopped',stopReason:terminal.stop_reason,usage,
     messages:[{id:accepted.userEntryId,status:'complete'}]});
   expect(terminal.savedMessageIds).toEqual(run.messages.map((message:{id:string})=>message.id));
   await application.shutdown();

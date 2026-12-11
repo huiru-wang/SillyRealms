@@ -52,7 +52,7 @@ function materialLoader(snapshot: ContextSnapshot, materials: ContextMaterials, 
 
 export async function compactHistory(snapshot: ContextSnapshot, rendered: RenderedContext,
   materials: ContextMaterials,
-  model: Pick<ModelInfo, 'contextWindow' | 'maxTokens'>, summarize: Summarize, signal: AbortSignal): Promise<CompactResult> {
+  model: Pick<ModelInfo, 'contextWindow' | 'maxTokens'>, summarize: Summarize, signal: AbortSignal, toolTokens = 0): Promise<CompactResult> {
   if (signal.aborted) throw new AppError('RUN_STOPPED');
   const input = rendered.input;
   const policy = snapshot.preset.config.contextStrategy;
@@ -64,7 +64,7 @@ export async function compactHistory(snapshot: ContextSnapshot, rendered: Render
   const oldSummary = rolling ? node.messages.find(m => m.source === 'summary') : undefined;
   const fixed = [...rendered.nodes.values()].filter(n => n !== node).flatMap(n => n.messages.map(m => m.message));
   if (input?.message.content) fixed.push(input.message);
-  const fixedInputTokens = estimateInputTokens(fixed);
+  const fixedInputTokens = estimateInputTokens(fixed) + toolTokens;
   const costs = new Map(history.map(m => [m.entryId!,messageTokens(m.message)]));
   const prefix = [0];
   for (const entry of entries) prefix.push(prefix[prefix.length-1]! + (costs.get(entry.id) ?? 0));

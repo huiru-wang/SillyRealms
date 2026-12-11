@@ -54,13 +54,13 @@ function appendHistory(id: string, content: string) {
   return seedMessage(services, 'session', {
     id, runId: id + '-run', type: 'message', role: 'assistant',
     payload: { message: { role: 'assistant', content, timestamp: 1 } },
-  });
+  }, db);
 }
 function input(onProgress?: (progress: ContextProgress) => void): PrepareContextInput {
   seedMessage(services, 'session', {
     id: 'current', runId: 'current-run', type: 'message', role: 'user',
     payload: { message: { role: 'user', content: 'Current input', timestamp: 2 } },
-  });
+  }, db);
   return { sessionId: 'session', signal: new AbortController().signal,
     ...(onProgress ? { onProgress } : {}),
   };
@@ -196,8 +196,8 @@ describe('public context preparation', () => {
     input();
     seedMessage(services, 'session', {
       id: 'answer', runId: 'current-run', type: 'message', role: 'assistant',
-      payload: { message: { role: 'assistant', content, reasoning_content: 'Hidden reasoning', timestamp: 3 } },
-    });
+      payload: { message: { role: 'assistant', content, timestamp: 3 } },
+    }, db);
     const prepared = await prepareContext(dependencies, {sessionId:'session',signal:new AbortController().signal});
     expect(prepared).toMatchObject({ ok: true, parentEntryId: 'answer' });
     if (!prepared.ok) throw new Error(prepared.failure.code);
@@ -213,7 +213,7 @@ describe('public context preparation', () => {
     seedMessage(services, 'session', {
       id: 'trailing-summary', runId: 'current-run', type: 'compaction', role: null,
       payload: { summary: 'Unverified summary must not hide history' },
-    });
+    }, db);
     const views = vi.spyOn(services.state, 'getViews');
     const prepared = await prepareContext(dependencies, request);
     expect(prepared).toMatchObject({ ok: true, parentEntryId: 'trailing-summary' });
@@ -381,7 +381,7 @@ describe('public context preparation', () => {
     const request = input();
     seedMessage(services, 'session', {
       id: 'unverified-summary', runId: 'current-run', type: 'compaction', role: null, payload: { summary: 'Unverified' },
-    });
+    }, db);
     const prepared = await prepareContext(dependencies, request);
     expect(prepared.ok).toBe(true);
     expect(prepared.summary).toBeDefined();

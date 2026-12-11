@@ -31,26 +31,17 @@ export type StopReason =
   | 'output_limit_reached'
   | 'output_incomplete'
   | 'model_output_invalid'
-  | 'tool_execution_unsupported'
   | 'summary_capacity_exceeded'
   | 'summary_failed'
   | 'message_persist_failed'
   | 'tip_conflict'
   | 'session_deleted'
   | 'internal_error';
-export type ToolCall = {
-  index: number;
-  id: string;
-  type: 'function';
-  function: { name: string; arguments: string };
-};
 export type Message = { id: string; content: string; timestamp: number } & (
   | { role: 'user'; status: 'complete' }
   | {
       role: 'assistant';
-      status: 'complete' | 'partial';
-      reasoning_content?: string;
-      tool_calls?: readonly ToolCall[];
+      status: 'complete' | 'partial' | 'streaming';
     }
 );
 export type RunUsage = {
@@ -66,7 +57,6 @@ export type RunUsage = {
 };
 export type Run = {
   id: string;
-  assistantEntryId: string;
   createdAt: number;
   messages: readonly Message[];
   usage: RunUsage;
@@ -130,7 +120,6 @@ export type SessionView = {
 
 type Execution = {
   runId: string;
-  assistantEntryId: string;
   sessionId: string;
   provider: string | null;
   model: string | null;
@@ -139,22 +128,12 @@ type Execution = {
 type Saved = Execution & { savedMessageIds: readonly string[]; tipEntryId: string | null };
 type Output = {
   role: 'assistant';
-  delta: {
-    content?: string;
-    reasoning_content?: string;
-    tool_calls?: readonly {
-      index: number;
-      id?: string;
-      type?: 'function';
-      function?: { name?: string; arguments?: string };
-    }[];
-  };
-  finish_reason?: 'stop' | 'length' | 'tool_calls' | 'deferred';
-  snapshot?: { role: 'assistant'; content: string; reasoning_content: string; tool_calls: readonly ToolCall[] };
+  delta: { content: string };
+  snapshot?: { content: string };
 };
 type SourceMessage = { sessionId: string; runId: string; messageId: string };
 export type SessionEventData = {
-  'plugin.runData.committed': {sessionId:string;runId:string;assistantEntryId:string;pluginId:string};
+  'plugin.runData.committed': {sessionId:string;runId:string;pluginId:string};
   'session.created': {
     sessionId: string;
     tipEntryId: string;
@@ -166,30 +145,28 @@ export type SessionEventData = {
   'run.created': Execution & {
     messages: readonly [Extract<Message, { role: 'user' }>];
     tipEntryId: string | null;
-    deletedMessageIds: readonly string[];
   };
   'run.summarizing': Execution;
   'run.summarized': Execution & { entryId: string };
-  'run.delta': Execution & { messageId: string; messages: readonly [Output] };
+  'run.tool': Execution & { active: boolean };
+  'run.delta': Execution & { messageId: string; offset: number; status: 'streaming' | 'complete' | 'partial'; messages: readonly [Output] };
   'run.usage': Execution & { usage: RunUsage };
   'run.completed': Saved;
   'run.stopped': Saved & { stop_reason: StopReason };
-  'message.deleted': SourceMessage & { assistantEntryId: string; tipEntryId: string | null };
+  'message.deleted': SourceMessage & { tipEntryId: string | null };
   'state.changed': { scope: Scope; path: string; value: Value };
 };
 export type StageEvent<K extends string = keyof SessionEventData> = K extends keyof SessionEventData
   ? { event: K; data: SessionEventData[K] }
   : K extends `plugin:${string}`
-    ? {event: K extends 'plugin:*' ? `plugin:${string}` : K; data:{pluginId:string;sessionId:string;runId:string;assistantEntryId:string;timestamp:number;name:string;payload:Value}}
+    ? {event: K extends 'plugin:*' ? `plugin:${string}` : K; data:{pluginId:string;sessionId:string;runId:string;timestamp:number;name:string;payload:Value}}
     : { event: K; data: unknown };
 
 export type WireEvent = { event: string; data: Record<string, unknown> };
 export type Accepted = {
   runId: string;
-  assistantEntryId: string;
   userEntryId: string;
   userMessage: Extract<Message, { role: 'user' }>;
   tipEntryId: string | null;
-  deletedMessageIds: string[];
 };
 export type Command = <T>(method: string, input: object, signal?: AbortSignal) => Promise<T>;

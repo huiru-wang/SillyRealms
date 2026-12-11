@@ -23,11 +23,9 @@ export class SessionRuntime {
   private closed = false;
   connected = false;
   tip: string | null = null;
-  active: { runId: string; assistantEntryId: string } | null = null;
+  active: { runId: string } | null = null;
   status: SessionView['status'] = 'unknown';
   latestRunId: string | null = null;
-  latestUserId: string | null = null;
-  canRegenerate = false;
   draft = '';
   draftRevision = 0;
   stateRevision = 0;
@@ -99,10 +97,8 @@ export class SessionRuntime {
       )
         throw Error('RUN_ID_MISMATCH');
       this.latestRunId = run?.id ?? null;
-      this.latestUserId = run?.messages.find((message) => message.role === 'user')?.id ?? null;
-      this.canRegenerate = this.latestUserId !== null;
       this.tip = page.tipEntryId;
-      this.active = page.activeRunId ? { runId: run.id, assistantEntryId: run.assistantEntryId } : null;
+      this.active = page.activeRunId ? { runId: run.id } : null;
       this.status = this.active ? 'generating' : 'idle';
       this.changed();
     } catch {
@@ -113,11 +109,9 @@ export class SessionRuntime {
       }
     }
   }
-  private accepted(runId: string, assistantEntryId: string, userEntryId: string, tip: string | null) {
+  private accepted(runId: string, tip: string | null) {
     this.latestRunId = runId;
-    this.latestUserId = userEntryId;
-    this.canRegenerate = true;
-    this.active = { runId, assistantEntryId };
+    this.active = { runId };
     this.tip = tip;
     this.status = 'generating';
     this.executionRevision++;
@@ -128,10 +122,10 @@ export class SessionRuntime {
     const e = event as StageEvent;
     switch (e.event) {
       case 'run.created':
-        this.accepted(e.data.runId, e.data.assistantEntryId, e.data.messages[0].id, e.data.tipEntryId);
+        this.accepted(e.data.runId, e.data.tipEntryId);
         break;
       case 'run.summarized':
-        if (this.active?.assistantEntryId === e.data.assistantEntryId) {
+        if (this.active?.runId === e.data.runId) {
           this.tip = e.data.entryId;
           this.changed();
         }
@@ -142,7 +136,7 @@ export class SessionRuntime {
           void this.calibrate();
           break;
         }
-        if (this.active?.assistantEntryId === e.data.assistantEntryId) {
+        if (this.active?.runId === e.data.runId) {
           this.tip = e.data.tipEntryId;
           this.active = null;
           this.status = 'idle';
@@ -165,14 +159,13 @@ export class SessionRuntime {
     try {
       const result = await this.command<Accepted>(method, input);
       if (!this.closed && this.executionRevision === revision)
-        this.accepted(result.runId, result.assistantEntryId, result.userEntryId, result.tipEntryId);
+        this.accepted(result.runId, result.tipEntryId);
     } catch (reason) {
       if (!this.closed && this.connected) void this.calibrate();
       throw reason;
     }
   }
   send = (text: string) => this.submit('session.send', { text, expectedTipEntryId: this.tip });
-  regenerate = () => this.submit('composer.regenerate', {});
   edit = (text: string) => {
     this.draft = text;
     this.draftRevision++;

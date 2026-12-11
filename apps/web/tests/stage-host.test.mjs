@@ -1,3 +1,4 @@
+import { mergeOutput } from '../../../packages/sr-sdk/src/stage/merge-output.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {sessionOperations} from '../src/stage-host/commands.ts';
@@ -7,9 +8,9 @@ test('bound proxy sends v15 identities, scopes, pagination and rejects unbound t
   const calls=[];
   const host=sessionOperations('s','w',async(path,options)=>calls.push([path,options.body&&JSON.parse(options.body)]));
   await host.dispatch('state.query',{target:{scope:'run',runId:'a'},paths:[]},signal);
-  await host.dispatch('composer.regenerate',{},signal);
+  await host.dispatch('composer.stop',{runId:'r'},signal);
   await host.dispatch('runs.query',{limit:1,cursor:'abc'},signal);
-  assert.deepEqual(calls,[['v1/state/query',{scope:'run',sessionId:'s',runId:'a',paths:[]}],['v1/sessions/s/narrative/runs/regenerate',undefined],['v1/sessions/s/narrative/runs?limit=1&cursor=abc',undefined]]);
+  assert.deepEqual(calls,[['v1/state/query',{scope:'run',sessionId:'s',runId:'a',paths:[]}],['v1/sessions/s/narrative/runs/r/stop',{}],['v1/sessions/s/narrative/runs?limit=1&cursor=abc',undefined]]);
   for(const [name,data] of [['fetch',{}],['composer.regenerate',{runId:'old'}],['runs.query',{afterSeq:9}],['runs.get',{runId:'..'}],['state.query',{target:{scope:'global',worldId:'other'}}],['assist.stop',{requestId:'other'}]]){
     await assert.rejects(host.dispatch(name,data,signal));
   }
@@ -54,25 +55,6 @@ test('plugin KV routes use the bound package and session, with no implicit Run s
   runtime.close();
 });
 const page={items:[],activeRunId:null,hasMore:false,nextCursor:null,tipEntryId:'a0'};
-test('regenerate sends one bodyless POST even when the displayed run is older', async () => {
-  const calls = [];
-  const host = sessionOperations('s', 'w', async (path, options) => {
-    calls.push([path, options.method, options.body]);
-    if (options.method === 'POST') {
-      return {runId:'newer', assistantEntryId:'retry', userEntryId:'u2', tipEntryId:'u2'};
-    }
-    return {...page, items:[{id:'older', status:'completed', messages:[{id:'u1',role:'user'}]}]};
-  });
-  const runtime = new SessionRuntime((method, input) => host.dispatch(method, input, signal));
-  runtime.connection(true);
-  await new Promise(setImmediate);
-  assert.equal(runtime.canRegenerate, true);
-  calls.length = 0;
-  await runtime.regenerate();
-  assert.deepEqual(calls, [['v1/sessions/s/narrative/runs/regenerate', 'POST', undefined]]);
-  assert.deepEqual(runtime.active, {runId:'newer',assistantEntryId:'retry'});
-  runtime.close();
-});
 test('session calibrates without components, preserves raw events and ignores stale acceptance after settlement',async()=>{
   const pending=[],calls=[];
   const runtime=new SessionRuntime(async(name,data)=>{calls.push([name,data]);return new Promise(resolve=>pending.push(resolve));});
@@ -81,7 +63,7 @@ test('session calibrates without components, preserves raw events and ignores st
   const received=[];
   runtime.events.subscribe(['run.stopped','future.event'],e=>{received.push(e);});
   const send=runtime.send('继续');
-  const data={runId:'r',assistantEntryId:'a',tipEntryId:'u',messages:[{id:'u',role:'user'}],userEntryId:'u'};
+  const data={runId:'r',tipEntryId:'u',messages:[{id:'u',role:'user'}],userEntryId:'u'};
   runtime.accept({event:'run.created',data});
   runtime.accept({event:'run.stopped',data:{...data,stop_reason:'summary_failed',tipEntryId:'summary',savedMessageIds:['u']}});
   pending.shift()(data);await send;
@@ -93,13 +75,13 @@ test('session calibrates without components, preserves raw events and ignores st
   assert.deepEqual(calls.map(pair=>pair[0]),['runs.query','session.send','runs.query']);
   runtime.close();
 });
-test('latest Run follows calibration, live admission and regeneration across reconnects', async () => {
+test('latest Run follows calibration, consecutive runs across reconnects', async () => {
   const pending = [];
   const runtime = new SessionRuntime(() => new Promise(resolve => pending.push(resolve)));
   const snapshots = [];
   runtime.watch(() => snapshots.push([runtime.status, runtime.latestRunId]));
-  function created(runId, assistantEntryId) {
-    runtime.accept({event: 'run.created', data: {runId, assistantEntryId, messages: [{id: 'u'}], tipEntryId: 'u'}});
+  function created(runId) {
+    runtime.accept({event: 'run.created', data: {runId, messages: [{id: 'u'}], tipEntryId: 'u'}});
   }
   const snapshot = id => ({...page, items: [{id, status: 'completed', messages: []}]});
 
@@ -111,16 +93,16 @@ test('latest Run follows calibration, live admission and regeneration across rec
   runtime.connection(false);
   assert.deepEqual(snapshots.at(-1), ['unknown', null]);
   runtime.connection(true);
-  created('new', 'a');
+  created('new');
   pending.shift()(snapshot('opening'));
   await new Promise(setImmediate);
   assert.deepEqual(snapshots.at(-1), ['generating', 'new']);
-  runtime.accept({event: 'run.completed', data: {runId: 'new', assistantEntryId: 'a'}});
+  runtime.accept({event: 'run.completed', data: {runId: 'new'}});
   assert.deepEqual(snapshots.at(-1), ['idle', 'new']);
-  created('new', 'retry');
-  assert.deepEqual(snapshots.at(-1), ['generating', 'new']);
-  runtime.accept({event: 'run.stopped', data: {runId: 'new', assistantEntryId: 'retry'}});
-  assert.deepEqual(snapshots.at(-1), ['idle', 'new']);
+  created('next');
+  assert.deepEqual(snapshots.at(-1), ['generating', 'next']);
+  runtime.accept({event: 'run.stopped', data: {runId: 'next'}});
+  assert.deepEqual(snapshots.at(-1), ['idle', 'next']);
 
   // A fresh snapshot can change only the ID, without changing the session status.
   const calibration = runtime.calibrate();
@@ -130,7 +112,7 @@ test('latest Run follows calibration, live admission and regeneration across rec
   runtime.close();
 });
 test('readonly history retains exact stopped reasons',async()=>{
-  const run={id:'r',assistantEntryId:'a',status:'stopped',stopReason:'output_limit_reached',messages:[{id:'a',role:'assistant',status:'partial',reasoning_content:'想'}]};
+  const run={id:'r',status:'stopped',stopReason:'output_limit_reached',messages:[{id:'a',role:'assistant',status:'partial',content:'部分正文',timestamp:1}]};
   const runtime=new SessionRuntime(async(name)=>name==='runs.get'?run:{...page,items:[run]});
   assert.deepEqual((await runtime.runs.query({limit:1})).items[0],await runtime.runs.get('r'));
   runtime.close();assert.deepEqual(await runtime.setDraft(''),{ok:false,reason:'session_closed'});
@@ -215,4 +197,21 @@ test('a sessionless settings frame lists exact speech models and exposes only co
   await capabilities.models.list(query);
   assert.equal(requests.filter(path => path === 'v1/providers/models').length,1);
   assert.ok(requests.includes('v1/api-model-configs?task=text-to-speech&limit=2'));
+});
+
+test('WorldStory merges a concurrent snapshot and deltas per message in arrival order', () => {
+  const update = (id, offset, content, snapshot) => ({event:'run.delta', data:{
+    runId:'r', messageId:id, offset, timestamp:1, status:snapshot === undefined ? 'streaming' : 'complete',
+    messages:[{role:'assistant',delta:{content},...(snapshot === undefined ? {} : {snapshot:{content:snapshot}})}],
+  }});
+  let page = {items:[{id:'r',messages:[{id:'a',role:'assistant',status:'streaming',content:'门开',timestamp:1}]}]};
+  page = mergeOutput(page, update('a', 0, '门'));
+  page = mergeOutput(page, update('a', 1, '开了'));
+  assert.equal(page.items[0].messages[0].content, '门开了');
+  page = mergeOutput(page, update('a', 3, '', '开门'));
+  page = mergeOutput(page, update('b', 0, '第二句'));
+  page = mergeOutput(page, update('a', 2, '迟到'));
+  assert.deepEqual(page.items[0].messages.map(item => [item.id,item.content,item.status]), [
+    ['a','开门','complete'], ['b','第二句','streaming'],
+  ]);
 });
