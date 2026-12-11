@@ -40,6 +40,14 @@ function model() {
 }
 
 describe('world definitions and tags', () => {
+  it('reads sorting from older installed characters while rejecting the old field on writes', () => {
+    const world = worlds.create(content());
+    db.prepare("UPDATE worlds SET characters_json=json_set(characters_json,'$[0].order',11) WHERE id=?").run(world.id);
+    const character = worlds.require(world.id).characters[0];
+    expect(character).toMatchObject({load:{order:11}});
+    expect(character).not.toHaveProperty('order');
+    expect(() => worlds.update(world.id, {characters:[{...content().characters[0]!, order:5}]})).toThrow('order');
+  });
   it('rejects sprite declarations nested under a character', () => {
     const sprites = [
       { id: 'smile', asset: 'https://images.example/alice/smile.webp', prompt: '微笑' },

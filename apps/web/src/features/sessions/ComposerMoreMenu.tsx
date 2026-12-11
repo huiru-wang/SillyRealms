@@ -1,43 +1,38 @@
 import {useTranslation} from 'react-i18next';
-import {i18n} from '../../i18n/instance.ts';
-import {useEffect, useId, useRef, useState} from 'react';
-import {Ellipsis, Mic} from 'lucide-react';
+import {useLayoutEffect, useId, useRef, useState} from 'react';
+import {ChevronDown, Ellipsis} from 'lucide-react';
+import {useAnchoredPopover} from '../../components/ui/use-anchored-popover';
 import {Button} from '../../components/ui/Button';
 import styles from './Sessions.module.css';
 
-export function ComposerMoreMenu({voiceAnchor,onFocusVoice}: {voiceAnchor?: (node:HTMLButtonElement|null)=>void; onFocusVoice:()=>void}) {
-  useTranslation();
+export function ComposerMoreMenu({onCollapse}: {onCollapse:()=>void}) {
+  const {t} = useTranslation();
   const [open, setOpen] = useState(false);
-  const id = useId(), root = useRef<HTMLDivElement>(null);
+  const id = useId(), menu = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    root.current?.querySelector<HTMLButtonElement>('[role=menuitem]')?.focus({preventScroll: true});
-    const outside = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
+  const item = useRef<HTMLButtonElement>(null);
+  useAnchoredPopover(open, setOpen, trigger, menu, 'start', 140);
+  useLayoutEffect(() => {
+    if (open) item.current?.focus({preventScroll:true});
   }, [open]);
 
   const close = () => { setOpen(false); trigger.current?.focus({preventScroll: true}); };
-  return <div ref={root} className={styles.moreActions}
-    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget) && (event.relatedTarget || !voiceAnchor)) setOpen(false); }}
+  return <div className={styles.moreActions}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}
     onKeyDown={event => {
       if (open && event.key === 'Escape') { event.preventDefault(); close(); }
       if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
         event.preventDefault(); setOpen(true);
-        const items=Array.from(root.current?.querySelectorAll<HTMLButtonElement>('[role=menuitem]')??[]);
-        if(open && items.length){const index=items.indexOf(document.activeElement as HTMLButtonElement);items[(index+(event.key==='ArrowDown'?1:-1)+items.length)%items.length]?.focus();}
+        if (open) item.current?.focus({preventScroll:true});
       }
     }}>
-    <button ref={trigger} type="button" className={styles.collapse} aria-label={i18n.t("sessions:moreActions")} aria-haspopup="menu"
+    <button ref={trigger} type="button" className={styles.collapse} aria-label={t("sessions:moreActions")} aria-haspopup="menu"
       aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(value => !value)}>
       <Ellipsis size={19} aria-hidden="true"/>
     </button>
-    {open && <div id={id} role="menu" aria-label={i18n.t("sessions:moreActions")} className={styles.moreMenu}>
-      {voiceAnchor && <Button ref={voiceAnchor} role="menuitem" variant="ghost" icon={<Mic size={16}/>}
-        onClick={onFocusVoice}>{i18n.t("sessions:voiceContinue")}</Button>}
+    {open && <div ref={menu} popover="manual" id={id} role="menu" aria-label={t("sessions:moreActions")} className={styles.moreMenu}>
+      <Button ref={item} role="menuitem" variant="ghost" icon={<ChevronDown size={16}/>}
+        onClick={onCollapse}>{t('sessions:collapseComposer')}</Button>
     </div>}
   </div>;
 }

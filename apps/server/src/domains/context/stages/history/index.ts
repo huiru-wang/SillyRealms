@@ -47,7 +47,7 @@ export function restoreContextHistory(sessions: Pick<SessionService, 'getContext
   const restored = session.tipEntryId ? sessions.getContextHistory(session.id, session.tipEntryId) : null;
   const historyEntries = restored?.entries ?? [];
   return {
-    ...projectContextMessages(historyEntries), historyEntries,
+    ...projectContextMessages(historyEntries), historyEntries, scanMessages: restored?.scanMessages ?? [],
     summary: String(restored?.summary?.payload.summary ?? ''), summaryEntryId: restored?.summary?.id ?? null,
   };
 }

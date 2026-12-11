@@ -29,15 +29,20 @@ const authorContent = z.string().superRefine(authorTemplate);
 const authorLoreContent = nonblank.superRefine(authorTemplate);
 const id=z.string().trim().min(1);
 
-const rules={
-  mode:z.enum(['always','on_mention','never']).optional(), keywords:z.array(nonblank).optional(),
+const loadFields = z.object({
+  mode:z.enum(['always','on_mention','on_demand','never']).optional(), order:z.number().int().optional(),
+  description:nonblank.optional(), keywords:z.array(nonblank).optional(),
   keyword_logic:z.enum(['any','all']).optional(), exclude_keywords:z.array(nonblank).optional(),
-};
-function keywords(rule:{mode?:string;keywords?:string[]},ctx:z.RefinementCtx) {
+}).strict();
+function validateLoad(rule:z.infer<typeof loadFields>,ctx:z.RefinementCtx) {
+  if (rule.mode === 'on_demand' && !rule.description) ctx.addIssue({code:'custom',path:['description'],message:'Expected a reading hint'});
+  if (rule.mode !== 'on_demand' && rule.description !== undefined) ctx.addIssue({code:'custom',path:['description'],message:'Only on_demand uses a reading hint'});
+  for (const key of ['keywords','keyword_logic','exclude_keywords'] as const) {
+    if (rule.mode !== 'on_mention' && rule[key] !== undefined) ctx.addIssue({code:'custom',path:[key],message:'Only on_mention uses keywords'});
+  }
   if(rule.mode==='on_mention' && !rule.keywords?.length) ctx.addIssue({code:'custom',path:['keywords'],message:'Expected at least one keyword'});
 }
-const load=z.object(rules).strict().superRefine(keywords);
-const loreLoad=z.object({...rules,order:z.number().int().optional()}).strict().superRefine(keywords);
+const load = loadFields.superRefine(validateLoad);
 const assetReference = nonblank.superRefine((value, ctx) => {
   try {
     if (/^sr-asset:/i.test(value)) parseSRAssetUri(value, 'assets');
@@ -84,7 +89,9 @@ const presentationSchema=z.discriminatedUnion('type', [
   z.object({type:z.literal('markdown'),text:nonblank.refine(value=>Buffer.byteLength(value,'utf8')<=100000,'Exceeds 100000 bytes')}).strict(),
   componentView,
 ]);
-const character=z.object({id,name:nonblank,presentation:presentationSchema.optional(),prompt:authorContent.optional(),avatar:z.string().optional(),order:z.number().int().optional(),user_selectable:z.boolean().optional(),load:load.optional()}).strict();
+const character=z.object({id,name:nonblank,presentation:presentationSchema.optional(),prompt:authorContent.optional(),avatar:z.string().optional(),user_selectable:z.boolean().optional(),load:load.optional()}).strict().superRefine((item, ctx) => {
+  if (item.load?.mode === 'on_demand' && !item.prompt?.trim()) ctx.addIssue({code:'custom', path:['prompt'], message:'Expected on-demand material content'});
+});
 const openingItems = z.unknown().transform((value, ctx): StateItem[] => {
   try { validateStateItems(value); return value; }
   catch (error) {
@@ -93,7 +100,7 @@ const openingItems = z.unknown().transform((value, ctx): StateItem[] => {
   }
 });
 export const openingSchema=z.object({id,name:nonblank,user_character_ids:z.array(id).min(1).optional(),content:nonblank.refine(value => !invalidUserNameReference.test(value), userNameReferenceHint),state:openingItems.optional(),presentation:presentationSchema.optional()}).strict();
-const lore=z.object({id,title:z.string().optional(),prompt:authorLoreContent,enabled:z.boolean().optional(),load:loreLoad.optional()}).strict();
+const lore=z.object({id,title:z.string().optional(),prompt:authorLoreContent,enabled:z.boolean().optional(),load:load.optional()}).strict();
 function unique(items:{id:string}[],ctx:z.RefinementCtx) {
   const seen=new Set<string>();
   items.forEach((item,i)=>{if(seen.has(item.id)) ctx.addIssue({code:'custom',path:[i,'id'],message:'Duplicate ID'}); seen.add(item.id);});

@@ -2,6 +2,7 @@ import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useManagement} from '../app/ManagementData';
 import {usePagedResource} from '../data';
+import {Select} from '../components/ui/Select';
 import {useNotify} from '../components/ui/Notifications';
 import {updateSession} from '../features/sessions/client';
 import type {Session} from '../features/sessions/types';
@@ -29,7 +30,7 @@ export function ComposerModelSelect({port, ready, session, onSaved, disabled}: {
       if (data?.type !== 'model-anchor') return;
       const r = data.rect;
       setRect(r && [r.x,r.y,r.width,r.height].every(Number.isFinite) && r.x>=0 && r.y>=0 &&
-        r.width>=24 && r.width<=260 && r.height>=24 && r.height<=60 ? r : null);
+        r.width>=24 && r.width<=340 && r.height>=24 && r.height<=60 ? r : null);
     }
     port.addEventListener('message',position);
     port.postMessage({type:'model-locate'});
@@ -53,11 +54,13 @@ export function ComposerModelSelect({port, ready, session, onSaved, disabled}: {
   }
   if (!ready || !rect) return null;
   const style = {left:rect.x,top:rect.y,width:rect.width,height:rect.height};
-  if (models.error) return <button className={styles.modelSelect} style={style} title={models.error} onClick={models.reload}>{t('common:retry')}</button>;
-  return <select className={styles.modelSelect} style={style} aria-label={t('sessions:apiModel')}
-    value={selectedId} disabled={disabled || saving || models.loading || !choices.length}
-    onChange={e=>void select(e.currentTarget.value)}>
-    <option value="" disabled>{t(models.loading?'common:loading':choices.length?'sessions:chooseModel':'sessions:noTextModels')}</option>
-    {choices.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
-  </select>;
+  return <div className={styles.modelSelect} style={style}>
+    {models.error ? <button type="button" title={models.error} onClick={models.reload}>{t('common:retry')}</button> :
+      <Select variant="plain" align="end" aria-label={t('sessions:apiModel')}
+        value={selectedId} disabled={disabled || saving || models.loading || !choices.length}
+        onChange={e=>void select(e.currentTarget.value)}>
+        <option value="" disabled>{t(models.loading?'common:loading':choices.length?'sessions:chooseModel':'sessions:noTextModels')}</option>
+        {choices.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
+      </Select>}
+  </div>;
 }

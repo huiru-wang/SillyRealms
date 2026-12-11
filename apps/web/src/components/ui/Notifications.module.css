@@ -7,7 +7,7 @@
 .toast{
   pointer-events:auto;cursor:pointer;font-family:inherit;text-align:start;
   display:flex;align-items:center;gap:var(--space-2);min-width:0;max-width:100%;padding:var(--space-2) var(--space-3);
-  color:var(--text);background:var(--surface-raised);border:1px solid var(--stroke-strong);border-radius:var(--radius-sm);
+  color:var(--text);background:var(--surface-raised);border:1px solid var(--stroke);border-radius:var(--radius-sm);
   box-shadow:var(--shadow-popover);font-size:var(--font-13);line-height:var(--line-label);overflow-wrap:anywhere;
 }
 .toast:focus-visible{outline:2px solid var(--focus);outline-offset:2px}

@@ -107,7 +107,7 @@ describe('compiled context composition', () => {
     expect(captureContext(services, 'session').locale).toBe('zh-CN');
   });
 
-  it('recomputes visible character content for independent history inputs and retains all identities and sprites', async () => {
+  it('keeps Run-based character activation when compaction trims prompt history', async () => {
     services.worlds.update('world', { characters: [
       { id: 'traveler', name: 'Traveler', user_selectable: true, prompt: 'Known at the harbor',
         load: { mode: 'on_mention', keywords: ['harbor'] } },
@@ -117,11 +117,11 @@ describe('compiled context composition', () => {
     promptNode(snapshot.preset.config.nodes, 'main').prompt = '<%- user.id %>/<%- user.name %>';
     promptNode(snapshot.preset.config.nodes, 'characterInfo').prompt = '<%- JSON.stringify(characters, null, 4) %>';
     const evaluate = compileWithHistory(snapshot, model);
-    for (const [entries, content] of [[snapshot.historyEntries, true], [snapshot.historyEntries.slice(-1), false]] as const) {
+    for (const entries of [snapshot.historyEntries, snapshot.historyEntries.slice(-1)]) {
       const compiled = await evaluate(entries, '');
       expect(compiled.messages[0]?.content).toBe('traveler/Traveler');
       expect(JSON.parse(compiled.messages[1]!.content)).toEqual([]);
-      expect(compiled.messages.some(m => m.content.includes('Known at the harbor'))).toBe(content);
+      expect(compiled.messages.some(m => m.content.includes('Known at the harbor'))).toBe(true);
       expect(compiled.estimatedInputTokens).toBe(estimateInputTokens(compiled.messages));
     }
   });

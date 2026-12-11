@@ -260,8 +260,8 @@ export class SessionService {
   }
 
   getContextHistory(sessionId: string, tipId: string) {
-    const { entries, summary } = this.#repository.contextHistory(sessionId, tipId);
-    return { entries: entries.map(toSessionEntry), summary: summary ? toSessionEntry(summary) : null };
+    const { entries, summary, scanMessages } = this.#repository.contextHistory(sessionId, tipId);
+    return { scanMessages, entries: entries.map(toSessionEntry), summary: summary ? toSessionEntry(summary) : null };
   }
 
   publishContext(sessionId: string, runId: string, tipId: string,

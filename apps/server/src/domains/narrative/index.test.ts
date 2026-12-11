@@ -915,8 +915,8 @@ describe('chronological material entries', () => {
     const mention = {mode:'on_mention', keywords:['灯塔']};
     services.worlds.update('world', {
       characters:[
-        {id:'keeper', name:'守塔人', order:-2, load:mention, prompt:'守夜。'},
-        {id:'traveler', name:'Traveler', order:10, user_selectable:true},
+        {id:'keeper', name:'守塔人', load:{...mention,order:-2}, prompt:'守夜。'},
+        {id:'traveler', name:'Traveler', load:{order:10}, user_selectable:true},
         {id:'guide', name:'向导'},
       ],
       lorebook:{entries:[
@@ -948,6 +948,8 @@ describe('chronological material entries', () => {
     expect(request().filter(text=>text.startsWith('【世界书'))).toHaveLength(1);
     expect(services.sessions.getContextActivation('session').ids?.lorebook).toEqual(['tower','blank']);
     await submit('回家').finished;
+    expect(services.sessions.getContextActivation('session').ids?.lorebook).toEqual(['tower','blank']);
+    await submit('继续').finished;
     expect(services.sessions.getContextActivation('session').ids).toEqual({characters:['traveler'],lorebook:[]});
     expect(request()).toContain('【世界书 · 灯塔】\n暗号是白帆。');
   });

@@ -14,6 +14,20 @@ describe('world card protocol', () => {
       expect(()=>parse(character,{...lore,load:{when}})).toThrow('Unrecognized key: "when"');
     }
   });
+  it('uses the same load fields for characters and lore and requires a readable on-demand body', () => {
+    const {data, ...card} = worldCardFixture();
+    const character = {...data.characters[0]!, prompt:'Profile'};
+    const lore = {id:'tower', prompt:'History'};
+    const parse = (c: unknown, e: unknown) => parseCard({...card, data:{...data,characters:[c],lorebook:{entries:[e]}}});
+    const load = {mode:'on_demand',description:'When asked about its history',order:-5};
+    expect(parse({...character,load},{...lore,load}).data.characters[0]?.load).toEqual(load);
+    expect(() => parse({...character,order:5}, lore)).toThrow('order');
+    expect(() => parse({...character,load,prompt:' '}, lore)).toThrow('prompt');
+    for (const invalid of [{mode:'on_demand'}, {...load,keywords:['Tower']}, {...load,scan_depth:2}]) {
+      expect(() => parse({...character,load:invalid}, lore)).toThrow();
+      expect(() => parse(character, {...lore,load:invalid})).toThrow();
+    }
+  });
   it('accepts ordered current records and rejects ambiguous or obsolete state shapes', () => {
     const raw = worldCardFixture();
     const root = { id: '天气', type: 'json', value: { key: 0, initial: false }, description: '天气' };

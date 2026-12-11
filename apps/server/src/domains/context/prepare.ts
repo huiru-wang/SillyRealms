@@ -1,4 +1,4 @@
-import { createMaterialSearch } from './material-search.js';
+import { createMaterialReader } from './materials.js';
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../../platform/errors.js';
 import { restoreContextHistory } from './stages/history/index.js';
@@ -37,6 +37,8 @@ export async function prepareContext(dependencies: ContextDependencies, input: P
     const resolved = dependencies.modelClient.resolve(snapshot.modelConfig.providerId, snapshot.modelConfig.modelId);
     const model = snapshot.modelLimits ? { ...resolved, ...snapshot.modelLimits } : resolved;
     const materials = selectContextMaterials({ ...snapshot, userCharacterId: snapshot.session.userCharacterId });
+    const materialReader = createMaterialReader(snapshot, input.signal);
+    const toolTokens = input.estimateToolTokens?.(materialReader.catalog) ?? 0;
     const rendered = await renderContext(snapshot, materials, input.signal);
     assertRunning(input.signal);
     const result = await compactHistory(snapshot, rendered, materials, model, async request => {
@@ -46,14 +48,14 @@ export async function prepareContext(dependencies: ContextDependencies, input: P
 
         onStarted: () => notify({ type: 'summary_started' }),
       });
-    }, input.signal, input.toolTokens);
+    }, input.signal, toolTokens);
     assertRunning(input.signal);
     let compiled: ReturnType<typeof assembleContext> | undefined;
     let rejected = result.failure ? failure(result.failure) : undefined;
     if (!rejected) {
       try {
         compiled = assembleContext(snapshot, rendered, model);
-        compiled.estimatedInputTokens += input.toolTokens ?? 0;
+        compiled.estimatedInputTokens += toolTokens;
         if (compiled.estimatedInputTokens >= compiled.inputBudget) throw new AppError('CONTEXT_BUDGET_EXCEEDED');
         dependencies.modelClient.assertMessageOrder(model, compiled.messages);
       } catch (error) { rejected = failure(error); }
@@ -81,7 +83,7 @@ export async function prepareContext(dependencies: ContextDependencies, input: P
     assertRunning(input.signal);
     if (!compiled || rejected) return { ...receipt, ok: false, failure: rejected ?? { code: 'INTERNAL_ERROR' } };
     const { diagnostics, activation, ...request } = compiled;
-    return { ...receipt, ok: true, searchMaterials: createMaterialSearch(snapshot, input.signal), loadedMaterials: result.loadedMaterials ?? [], activation, diagnostics: {
+    return { ...receipt, ok: true, materialReader, loadedMaterials: result.loadedMaterials ?? [], activation, diagnostics: {
       ...diagnostics, estimatedInputTokens: compiled.estimatedInputTokens, compaction: {
         strategy: snapshot.preset.config.contextStrategy.strategy, initialInputTokens: result.initialInputTokens,
         fixedInputTokens: result.fixedInputTokens, removedRuns: result.removedRuns, firstRunId: result.firstRunId,

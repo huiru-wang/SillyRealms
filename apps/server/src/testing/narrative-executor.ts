@@ -6,7 +6,7 @@ import type { ModelFinishReason, ModelStopReason } from '../shared/model-result.
 
 /** Drives the orchestration tests with their scripted single-response streams. */
 export function scriptedExecutor(stream: ModelClient['stream']): NarrativeDependencies['executeAgent'] {
-  return async (request, apiKey, signal, _search, observer) => {
+  return async (request, apiKey, signal, _reader, observer) => {
     let text = '';
     const result = await collectModel({ stream }, request.model, request.messages,
       { apiKey, signal, maxTokens: request.maxTokens, thinkingEnabled: true, onDiagnostic: observer.diagnostic }, {

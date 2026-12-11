@@ -11,7 +11,7 @@ export type MaterialSources = {
   world: World;
   state: PreparedState;
   userCharacterId: string;
-  inputText: string;
+  scanMessages: readonly string[];
   history: readonly NarrativeHistoryMessage[];
   summary?: string;
 };
@@ -29,6 +29,7 @@ function activationGroup(source: { load?: LoadRule }): number {
 
 /** Keep the established case-sensitive, per-message keyword semantics and reuse these checks in diagnostics. */
 export function evaluateLoad(rule: LoadRule, scan: readonly string[]): LoadEvaluation {
+  if (rule.mode === 'on_demand') return { active: false, reason: 'on_demand' };
   if (rule.mode === 'never') return { active: false, reason: 'never' };
   if (rule.mode !== undefined && !['always', 'on_mention'].includes(rule.mode)) return { active: false, reason: 'invalid_rule' };
   const checks: Pick<LoadEvaluation, 'keywordMatch'> = {};
@@ -55,16 +56,14 @@ export function evaluateLoad(rule: LoadRule, scan: readonly string[]): LoadEvalu
 
 /** Select material from captured author data; this function never reads or writes storage. */
 export function selectContextMaterials(input: MaterialSources) {
-  const { world, state, userCharacterId, history, inputText } = input;
+  const { world, state, userCharacterId, history, scanMessages } = input;
   const { records, userName } = state;
-  const scan = history.slice(inputText ? -1 : -2).map(item => item.text);
-  if (inputText) scan.push(inputText);
   const diagnostics: { id: string; reason: string; path: string }[] = [];
   const selection: { characters: ContextMaterialDiagnostic[]; lore: ContextMaterialDiagnostic[] } = { characters: [], lore: [] };
   const active = (source: { id: string; enabled?: boolean; load?: LoadRule }, path: string,
     record: { target: ContextMaterialDiagnostic[]; name: string; role?: 'user' | 'character' }) => {
     const result: LoadEvaluation = source.enabled === false ? { active: false, reason: 'disabled' }
-      : evaluateLoad(source.load ?? {}, scan);
+      : evaluateLoad(source.load ?? {}, scanMessages);
     if (result.reason === 'invalid_rule') {
       diagnostics.push({ id: source.id, reason: result.reason, path });
     }
@@ -96,12 +95,12 @@ export function selectContextMaterials(input: MaterialSources) {
   const roster: {id:string; name:string; avatar?:string}[] = [];
   for (const { character, index } of characters.map((character,index) => ({character,index}))
     .sort((a, b) => activationGroup(a.character) - activationGroup(b.character)
-      || (a.character.order ?? 0) - (b.character.order ?? 0) || a.index - b.index)) {
+      || (a.character.load?.order ?? 0) - (b.character.load?.order ?? 0) || a.index - b.index)) {
     const { id, name, avatar, prompt } = character;
     if (!active(character, 'characters.' + id, { target: selection.characters, name, role: id === userCharacterId ? 'user' : 'character' })) continue;
     activeCharacters.push(id);
     if (character.load?.mode === 'on_mention') {
-      if (prompt) dynamic.push({ role: 'character', materialId: id, label: name, prompt, order: character.order ?? 0 });
+      if (prompt) dynamic.push({ role: 'character', materialId: id, label: name, prompt, order: character.load?.order ?? 0 });
     } else {
       if (prompt !== undefined) bodies.push({ group: 'characters', position: roster.length, id: 'characters[' + index + '].prompt (id: ' + JSON.stringify(id) + ')', prompt });
       roster.push({ id, name, ...(avatar === undefined ? {} : { avatar }) });

@@ -1,5 +1,5 @@
 import { ErrorNotification, ErrorReporterContext } from '../../../../packages/sr-sdk/src/error-notification';
-import { ChevronDown, ChevronUp, Mic, Send, Square } from 'lucide-react';
+import { ArrowRight, ChevronUp, Square } from 'lucide-react';
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ComposerMoreMenu } from '../features/sessions/ComposerMoreMenu';
@@ -25,9 +25,6 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
   const level = useRef(0);
   const [voice, setVoice] = useState<number|null>(null);
   const [voiceHint, setVoiceHint] = useState<'listening' | 'armed' | 'finishing'>('listening');
-  const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement|null>(null);
-  const openMenuAnchor = useRef(menuAnchor);
-  openMenuAnchor.current = menuAnchor;
   const modelAnchor = useRef<HTMLSpanElement>(null);
   const [modelAvailable,setModelAvailable] = useState(false);
   const modelReady = useRef(false);
@@ -45,7 +42,7 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
     if (expanded && modelAnchor.current) return trackComposerAnchor(modelAnchor.current,channel,'model');
   },[channel,expanded]);
   const idle = r.connected && r.status === 'idle' && !pending;
-  const showMic = expanded && !voice && !draft.trim() && !r.active;
+  const showMic = expanded && idle && !r.active;
   function cancelVoice() {
     if (!attempt.current) return;
     channel.postMessage({type:'voice-cancel', id:attempt.current.id});
@@ -53,15 +50,14 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
     setVoice(null);
   }
   useLayoutEffect(() => {
-    const anchor = showMic || voice ? mic.current : menuAnchor;
-    if (anchor && idle) return trackComposerAnchor(anchor, channel, 'voice', anchor === menuAnchor);
-  }, [channel, showMic, !!voice, idle, menuAnchor]);
+    if (showMic && mic.current) return trackComposerAnchor(mic.current, channel, 'voice');
+  }, [channel, showMic]);
   useEffect(() => {
     function receive({data}: MessageEvent) {
       if (data?.type !== 'voice' || typeof data.id !== 'string') return;
       if (data.phase === 'start') {
         const field = editor.current;
-        if (!field || (!mic.current && !openMenuAnchor.current) || !r.connected || r.status !== 'idle' || lock.current) {
+        if (!field || !mic.current || !r.connected || r.status !== 'idle' || lock.current) {
           channel.postMessage({type:'voice-cancel', id:data.id});
           return;
         }
@@ -117,8 +113,10 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
       shell.style.removeProperty('--sr-composer-inset');
     };
   }, []);
+  const expandButton = useRef<HTMLButtonElement>(null);
   const focusOnExpand = useRef(false);
   useLayoutEffect(() => {
+    if (!expanded) expandButton.current?.focus({preventScroll:true});
     if (expanded && focusOnExpand.current) {
       editor.current?.focus();
       focusOnExpand.current = false;
@@ -154,24 +152,14 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
       {voice && <ComposerVoiceMeter started={voice} amplitude={level} hint={voiceHint}/>}
       {expanded && !!buttons?.length && <div className={styles.composerButtons}>{buttons}</div>}
       <div className={expanded ? styles.composer+' sr-composer' : styles.collapsedActions}>
-        <button
-          type="button"
-          className={expanded ? styles.collapse : styles.expand}
-          aria-label={expanded ? '收起输入框' : '展开输入框'}
-          aria-expanded={expanded}
-          onClick={() => {
-            focusOnExpand.current = !expanded;
-            expand(!expanded);
-          }}
-        >
-          {expanded ? <ChevronDown size={19} /> : <ChevronUp size={19} />}
-        </button>
-        {expanded && (
+        {!expanded ? (
+          <button ref={expandButton} type="button" className={styles.expand}
+            aria-label={t('sessions:expandComposer')} aria-expanded={false}
+            onClick={() => { focusOnExpand.current = true; expand(true); }}>
+            <ChevronUp size={19} />
+          </button>
+        ) : (
           <>
-            {idle && draft.trim() && !voice && <ComposerMoreMenu
-              voiceAnchor={setMenuAnchor}
-              onFocusVoice={() => channel.postMessage({type:'voice-focus'})}
-            />}
             <textarea
               ref={editor}
               className={styles.editor+' sr-composer-editor'}
@@ -191,31 +179,27 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
                 }
               }}
             />
+            <ComposerMoreMenu onCollapse={() => expand(false)}/>
             <span ref={modelAnchor} className={styles.modelAnchor} aria-hidden="true"/>
+            {showMic && <span ref={mic} className={styles.voiceAnchor} aria-hidden="true"/>}
             {draft.length > 100000 && <ErrorNotification message="sessions:messageTooLong"/>}
             {r.active ? (
               <button
                 className={styles.send}
-                aria-label="停止生成"
+                aria-label={t('sessions:stopGeneration')}
                 disabled={pending}
                 onClick={() => void act(stop)}
               >
                 <Square size={16} />
               </button>
-            ) : voice ? (
-              <span ref={mic} className={styles.send} aria-hidden="true">
-                <Square size={16} fill="currentColor"/>
-              </span>
-            ) : showMic ? (
-              <span className={styles.send+' '+styles.voicePlaceholder} ref={mic} aria-hidden="true"><Mic size={18}/></span>
             ) : (
               <button
                 className={styles.send}
-                aria-label="发送"
-                disabled={!modelAvailable || pending || r.status !== 'idle' || !r.draft.trim() || r.draft.length > 100000}
+                aria-label={t('sessions:sendMessage')}
+                disabled={!!voice || !modelAvailable || pending || r.status !== 'idle' || !r.draft.trim() || r.draft.length > 100000}
                 onClick={() => submit(r.draft)}
               >
-                <Send size={18} />
+                <ArrowRight size={19} />
               </button>
             )}
           </>

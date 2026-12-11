@@ -116,7 +116,7 @@ function palette(mode: ThemeMode, overrides: Partial<Record<BaseToken, string>> 
     ...base,
     'text-muted': muted,
     'text-disabled': mix(base.text, base.canvas, 0.45),
-    'control-border': readable(base['stroke-strong'], base.canvas, 3),
+    'control-border': readable(base['stroke-strong'], base.canvas, 2),
     'action-primary-bg': base.accent,
     'action-primary-fg': readable(base.canvas, base.accent),
     'action-primary-hover': mix(base.accent, base.text, 0.86),
@@ -202,7 +202,7 @@ const pairs: Array<[ColorToken, ColorToken, number]> = [
   ['reading-speech', 'reading-surface', 4.5],
   ['focus', 'canvas', 3],
   ['focus', 'surface', 3],
-  ['control-border', 'canvas', 3],
+  ['control-border', 'canvas', 2],
 ];
 export function resolveTheme(input: unknown): ResolvedTheme {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('主题必须为对象');

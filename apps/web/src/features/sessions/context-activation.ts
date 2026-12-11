@@ -1,7 +1,8 @@
 import { api } from '../../api.ts';
 
 export type ActivationCondition = {
-  mode: 'always' | 'never' | 'on_mention';
+  mode: 'always' | 'never' | 'on_mention' | 'on_demand';
+  description?: string;
   enabled?: false;
   keywords?: string[];
   keywordLogic?: 'any' | 'all';
@@ -37,6 +38,8 @@ export function conditionLines(rule: ActivationCondition, t: (key: string) => st
     const label = t(rule.keywordLogic === 'all' ? 'activationAll' : 'activationAny');
     lines.push({ label, detail: format(rule.keywords ?? [], rule.keywordLogic === 'all') });
     if (rule.excludeKeywords?.length) lines.push({ label: t('activationExclude'), detail: format(rule.excludeKeywords) });
+  } else if (rule.mode === 'on_demand') {
+    lines.push({ label: t('worlds:onDemand'), detail: rule.description });
   } else {
     lines.push({ label: t(rule.mode === 'never' ? 'worlds:never' : 'worlds:always') });
   }

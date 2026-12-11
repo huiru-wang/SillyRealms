@@ -8,7 +8,7 @@ import {startDictation, type Dictation} from './dictation';
 import {holdToSendMs, VoicePress} from './push-to-talk';
 import styles from '../features/sessions/Sessions.module.css';
 
-type Rect = {x:number; y:number; width:number; height:number;menu:boolean};
+type Rect = {x:number; y:number; width:number; height:number};
 type Attempt = {id:string;engine?:Dictation;timeout?:number;holdTimer?:number;press:VoicePress;rect:Rect};
 export function VoiceControl({port,ready}: {port:MessagePort;ready:boolean}) {
   const {t} = useTranslation();
@@ -16,7 +16,6 @@ export function VoiceControl({port,ready}: {port:MessagePort;ready:boolean}) {
   const [rect, setRect] = useState<Rect|null>(null);
   const [busy, setBusy] = useState(false);
   const active = useRef<Attempt|null>(null);
-  const button = useRef<HTMLButtonElement>(null);
   function finish(textToSend?:string) {
     const prior = active.current;
     if (!prior) return;
@@ -40,11 +39,8 @@ export function VoiceControl({port,ready}: {port:MessagePort;ready:boolean}) {
     const receive = ({data}: MessageEvent) => {
       if (data?.type === 'voice-anchor') {
         const r = data.rect;
-        const menu = data.menu === true;
-        setRect(r && [r.x,r.y,r.width,r.height].every(Number.isFinite) && r.width >= 24 && r.width <= (menu ? 240 : 64) &&
-          r.height >= 24 && r.height <= 64 && r.x >= 0 && r.y >= 0 ? {...r,menu} : null);
-      } else if (data?.type === 'voice-focus' && navigator.userActivation?.isActive) {
-        button.current?.focus();
+        setRect(r && [r.x,r.y,r.width,r.height].every(Number.isFinite) && r.width >= 24 && r.width <= 64 &&
+          r.height >= 24 && r.height <= 64 && r.x >= 0 && r.y >= 0 ? r : null);
       } else if (active.current && data?.id === active.current.id) {
         if (data.type === 'voice-cancel') release();
         if (data.type === 'voice-stop') stop();
@@ -120,9 +116,8 @@ export function VoiceControl({port,ready}: {port:MessagePort;ready:boolean}) {
   }
   const position = rect ?? (busy ? active.current?.rect : null);
   if (!ready || !position) return null;
-  const menu = !busy && position.menu;
-  return <button ref={button} type="button" className={styles.voiceTrigger} data-menu={menu || undefined}
-    aria-label={t(busy ? 'sessions:voiceStop' : menu ? 'sessions:voiceContinue' : 'sessions:voiceStart')}
+  return <button type="button" className={styles.voiceTrigger}
+    aria-label={t(busy ? 'sessions:voiceStop' : 'sessions:voiceStart')}
     style={{left:position.x,top:position.y,width:position.width,height:position.height}}
     title={t(busy ? 'sessions:voiceStop' : 'sessions:voiceGesture')}
     onContextMenu={event => event.preventDefault()}
@@ -153,6 +148,5 @@ export function VoiceControl({port,ready}: {port:MessagePort;ready:boolean}) {
       if (event.nativeEvent.isTrusted && event.detail === 0) press(null,event.timeStamp);
     }}>
     {busy ? <Square size={16} fill="currentColor"/> : <Mic size={18} aria-hidden="true"/>}
-    {menu && t('sessions:voiceContinue')}
   </button>;
 }

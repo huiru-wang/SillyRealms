@@ -8,10 +8,10 @@ function renderMaterialNodes(materials: ReturnType<typeof select>, nodes: {id:st
 }
 import { selectContextMaterials as select, type MaterialSources as PreparedSources } from './index.js';
 
-type MaterialSources = Omit<PreparedSources, 'state'> & { views: StateViews };
+type MaterialSources = Omit<PreparedSources, 'state' | 'scanMessages'> & { views: StateViews; inputText: string };
 function selectContextMaterials(input: MaterialSources) {
   const state = prepareStateMaterial(input.world, input.views, input.userCharacterId);
-  return { ...select({ ...input, state }), state };
+  return { ...select({ ...input, state, scanMessages: [...input.history.map(row => row.text), input.inputText] }), state };
 }
 function sources(): MaterialSources {
   return {

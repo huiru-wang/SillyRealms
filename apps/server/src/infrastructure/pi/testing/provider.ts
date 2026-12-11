@@ -12,15 +12,16 @@ const message = (text: string): AssistantMessage => ({
   usage: { input: 7, output: 3, totalTokens: 10, cacheWrite: 0, cacheRead: 0, cost: { ...model.cost, total: 0 } },
 });
 
-type Output = { text(value: string): void; finish(value: string, reason?: 'length' | 'stop'): void; requestTool(text?: string): void };
+type Output = { text(value: string): void; finish(value: string, reason?: 'length' | 'stop'): void; requestTool(text?: string, ids?: string[]): void };
 export function createScriptedProvider() {
-  const calls: { modelId: string; messages: [string, unknown][]; maxTokens?: number; maxRetries?: number; apiKey?: string }[] = [];
+  const calls: { modelId: string; tools: {name:string; description:string}[]; messages: [string, unknown][]; maxTokens?: number; maxRetries?: number; apiKey?: string }[] = [];
   const scripts: ((output: Output) => void)[] = [];
   const models = createPiModels({
     getProviders: () => [], getAllModels: () => [model],
     getModel: (provider, id) => provider === model.provider ? { ...model, id } : undefined,
     streamSimple(selected, context, options) {
-      calls.push({ modelId: selected.id, messages: context.messages.map(m => [m.role, structuredClone(m.content)]),
+      const tools = context.messages.flatMap(message => message.role === 'system' ? message.toolsAdded ?? [] : []);
+      calls.push({ modelId: selected.id, tools, messages: context.messages.map(m => [m.role, structuredClone(m.content)]),
         maxTokens: options?.maxTokens, apiKey: options?.apiKey, maxRetries: options?.maxRetries });
       const script = scripts.shift();
       if (!script) throw new Error('Unexpected provider call');
@@ -32,9 +33,9 @@ export function createScriptedProvider() {
           void options?.onProviderStreamEvent?.({ usage: { prompt_tokens: 7 } }, model);
           stream.push({ type: 'done', reason, message: { ...message(value), stopReason: reason } });
         },
-        requestTool(text = '') {
+        requestTool(text = '', ids = ['tower']) {
           stream.push({ type: 'done', reason: 'toolUse', message: { ...message(''), stopReason: 'toolUse',
-            content: [{type:'text',text}, { type: 'toolCall', id: 't', name: 'search_materials', arguments: {query:'Tower'} }] } });
+            content: [{type:'text',text}, { type: 'toolCall', id: 't', name: 'read_materials', arguments: {ids} }] } });
         },
       });
       return stream;

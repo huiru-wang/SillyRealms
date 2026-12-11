@@ -4,3 +4,4 @@ export type {
   ContextDiagnostics, ContextMaterialDiagnostic, ContextNodeDiagnostic,
   PrepareContextInput, PreparedContext, SummaryModelRequest, SummaryModelResult, SummaryReceipt,
 } from './types.js';
+export type { MaterialListing, MaterialReader } from './materials.js';

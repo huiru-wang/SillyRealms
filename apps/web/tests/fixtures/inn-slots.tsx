@@ -38,7 +38,7 @@ async function run() {
   await act(() => runtime.accept({event:'run.delta',data:{runId:'run',messageId:'a',offset:1,
     status:'complete',messages:[{role:'assistant',delta:{content:'开了'},snapshot:{content:'门开了'}}]}}));
   await act(() => runtime.accept({event:'run.tool',data:{runId:'run',active:true}}));
-  check(story?.textContent?.includes('查询世界资料'), 'visible tool status between messages');
+  check(story?.textContent?.includes('读取世界资料'), 'visible tool status between messages');
   await act(() => runtime.accept({event:'run.tool',data:{runId:'run',active:false}}));
   await act(() => runtime.accept({event:'run.delta',data:{runId:'run',messageId:'b',offset:0,
     status:'streaming',timestamp:1,messages:[{role:'assistant',delta:{content:'有人进来。'}}]}}));

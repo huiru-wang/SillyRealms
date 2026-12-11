@@ -8,13 +8,20 @@
 .value,.optionLabel{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .value[data-placeholder="true"]{color:var(--text-muted)}
 .arrow{flex:none;color:var(--text-muted);transition:transform var(--motion-fast)}
-.trigger[aria-expanded="true"]{border-color:var(--accent)}
 .trigger[aria-expanded="true"] .arrow{transform:rotate(180deg)}
 .root .trigger:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
 .root .trigger:disabled{cursor:not-allowed;color:var(--text-disabled);background:var(--surface);border-color:var(--stroke)}
-@media(hover:hover){.root .trigger:not(:disabled):hover{background:var(--surface-hover);border-color:var(--accent)}}
+@media(hover:hover){.root .trigger:not(:disabled):hover{background:var(--surface-hover)}}
+.root[data-variant="plain"]{width:fit-content;max-width:100%}
+.root[data-variant="plain"] .trigger{
+ min-height:inherit;height:100%;padding:0 var(--space-2);border:0;background:transparent;
+ color:var(--text-secondary);font:500 var(--font-13)/1.4 var(--font-ui);
+}
+.root[data-variant="plain"] .optionLabel{white-space:normal;overflow-wrap:anywhere}
+.root[data-variant="plain"] .trigger:disabled{color:var(--text-muted)}
+@media(hover:hover){.root[data-variant="plain"] .trigger:not(:disabled):hover{background:var(--surface-hover);color:var(--text)}}
 .menu{
- position:fixed;inset:auto;margin:0;padding:var(--space-1);box-sizing:border-box;
+ width:max-content;position:fixed;inset:auto;margin:0;padding:var(--space-1);box-sizing:border-box;
  overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
  font:var(--font-13)/1.45 var(--font-ui);text-align:left;
 }

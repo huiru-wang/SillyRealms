@@ -1,4 +1,5 @@
 import type { ContextMaterials } from '../activation/index.js';
+import { materialSnapshot } from '../../materials.js';
 import { renderTemplates } from '../../../../infrastructure/template-runtime/index.js';
 import { AppError } from '../../../../platform/errors.js';
 import type { ModelInfo, ModelMessage } from '../../../../infrastructure/model/client.js';
@@ -42,8 +43,7 @@ function materialLoader(snapshot: ContextSnapshot, materials: ContextMaterials, 
       }, signal);
       fresh.forEach((m,i) => {
         const body = texts[i]!;
-        cache.set(m.materialId, body.trim() ? {role:m.role, materialId:m.materialId,
-          text:'【' + (m.role === 'character' ? '角色' : '世界书') + ' · ' + m.label + '】\n' + body} : null);
+        cache.set(m.materialId, body.trim() ? materialSnapshot(m.role, m.materialId, m.label, body) : null);
       });
     }
     return selected.flatMap(m => cache.get(m.materialId) ?? []);

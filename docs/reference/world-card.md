@@ -158,10 +158,9 @@ publication、authors 各项及 release 均拒绝未知键；其他作者扩展�
 | `prompt` | 可选字符串，进入人物/玩家身份材料 |
 | `avatar` | 可选图片地址 |
 | `user_selectable` | 可选布尔，是否可被玩家选择 |
-| `order` | 可选整数，角色材料排序；默认 0 |
 | `load` | 可选加载条件 |
 
-角色 prompt 与世界书共用[作者正文模板](#作者正文模板)。所选角色与其他角色同属预设的 characters 数组。
+角色 prompt 与世界书共用[作者正文模板](#作者正文模板)。常驻角色进入预设的 characters 数组，玩家身份另由 user.id 和 user.name 提供。
 
 ### 角色立绘
 
@@ -192,7 +191,7 @@ presentation 只影响世界详情中的开局预览，不能替代首条助手�
 | `prompt` | 必填非空字符串，模型可用资料 |
 | `title` | 可选字符串，用于阅读与管理 |
 | `enabled` | 可选布尔；false 关闭条目 |
-| `load` | 加载条件，额外允许整数 order |
+| `load` | 与角色共用的加载条件 |
 
 order 默认 0，同值保留原数组顺序。条目 prompt 与角色 prompt 一样支持作者变量和条件模板，通过 load 后，在预设实际读取该条目的整项或 prompt 时渲染。资料被加载不意味着故事中对应事件发生或人物已经知情。
 
@@ -202,13 +201,16 @@ order 默认 0，同值保留原数组顺序。条目 prompt 与角色 prompt �
 
 | 字段 | 含义 |
 | --- | --- |
-| `mode` | always / on_mention / never；省略与 always 相同 |
-| `keywords` | 非空字符串数组；on_mention 必须有至少一项 |
+| `mode` | always / on_mention / on_demand / never；省略与 always 相同 |
+| `description` | on_demand 必填的非空纯文本，说明模型何时需要读取该条目的 prompt |
+| `keywords` | on_mention 必填的非空关键词数组。三个关键词字段只属于此模式 |
 | `keyword_logic` | any / all，默认 any |
 | `exclude_keywords` | on_mention 中，命中任意项就排除 |
-| `order` | 仅世界书 load 支持的排序整数 |
+| `order` | 角色与世界书共用的排序整数，默认 0 |
 
-关键词区分大小写，扫描最近两条真实对白，含本轮输入。角色与世界书共用资料 ID 命名空间；同轮新增项按角色的 order 或世界书的 load.order 排序。相同顺序值先世界书后角色，同类型保留声明顺序。窗口内按 ID 去重。资料正文可用 EJS 读取状态。导入、替换和定义编辑拒绝 load.when 字段。
+关键词区分大小写。每次发送时扫描当前 Run 和紧邻的前一个 Run 的全部公开玩家、助手消息，包含部分回复和开场；摘要与工具结果不参与扫描。角色与世界书共用资料 ID 命名空间；同轮新增项按 load.order 排序。相同顺序值先世界书后角色，同类型保留声明顺序。关键词自动加载在保留窗口内按 ID 去重。资料正文可用 EJS 读取状态。导入、替换和定义编辑拒绝 load.when 字段。
+
+on_demand 要求非空 prompt。Agent 在工具说明中看到 ID、类别、名称和 description，再用 `read_materials({ids})` 按 ID 读取。每次成功读取都按请求顺序保存正文快照，重复读取生成多条快照，激活 ID 只记录一次。禁用条目和其他模式不进入目录。角色旧写法 `{"order":10,"load":{"mode":"always"}}` 改成 `{"load":{"mode":"always","order":10}}` 后再导入。已安装世界在读取时转换旧角色排序。
 
 ## 世界资源目录
 

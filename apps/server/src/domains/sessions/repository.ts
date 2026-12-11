@@ -260,7 +260,18 @@ export class SessionRepository {
     if (summary && (summary.type !== 'compaction' || typeof summary.payload.summary !== 'string' || summary.seq > tip.seq)) {
       throw new AppError('INVALID_NARRATIVE_HISTORY');
     }
-    return { entries, summary };
+    // Activation has a fixed Run window independent of the adopted prompt checkpoint.
+    const scanMessages = this.#db.prepare(`
+      SELECT json_extract(payload, '$.message.content') AS content FROM entries INDEXED BY idx_entries_run
+      WHERE session_id=? AND seq<=? AND type='message' AND role IN ('user','assistant')
+        AND run_id IN (SELECT id FROM runs WHERE session_id=? AND seq<=
+          (SELECT seq FROM runs WHERE session_id=? AND id=?) ORDER BY seq DESC LIMIT 2)
+      ORDER BY seq
+    `).all(sessionId, tip.seq, sessionId, sessionId, tip.run_id).map(row => {
+      if (typeof row.content !== 'string') throw new AppError('INVALID_NARRATIVE_HISTORY');
+      return row.content;
+    });
+    return { entries, summary, scanMessages };
   }
 
   publishContext(sessionId: string, runId: string, tipId: string,

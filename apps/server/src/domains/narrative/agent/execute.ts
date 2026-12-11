@@ -5,8 +5,9 @@ import { emitModelDiagnostic } from '../../../infrastructure/model/diagnostics.j
 import { raceAbort, startModelRequest, type ModelCallMetrics } from '../../../infrastructure/model/collect.js';
 import { AppError } from '../../../platform/errors.js';
 import { cancellationReason, failureReason, type NarrativeStopReason } from '../../../shared/turn-outcome.js';
-import type { ContextModelRequest } from '../../context/index.js';
-import { materialTool } from './tools/materials.js';
+import type { ContextModelRequest, MaterialReader } from '../../context/index.js';
+import type { LoadedMaterial } from '../../sessions/index.js';
+import { materialTools, projectMaterialMessage } from './tools/materials.js';
 
 import type { ModelDiagnostic } from '../../../infrastructure/model/client.js';
 
@@ -14,27 +15,30 @@ type Observer = {
   diagnostic(event: ModelDiagnostic): void;
   text(content: string, status: 'streaming' | 'complete' | 'partial'): void;
   tool(active: boolean): void;
+  materials(materials: readonly LoadedMaterial[]): void;
 };
 
 export function createNarrativeAgent(bind: BindPiRequest) {
   return async (request: ContextModelRequest, apiKey: string, signal: AbortSignal,
-    search: (query: string) => Promise<string>, observer: Observer) => {
+    reader: MaterialReader, observer: Observer) => {
     const native = bind(request.model, request.messages, { apiKey, signal, maxTokens: request.maxTokens, thinkingEnabled: true, onDiagnostic: observer.diagnostic });
     const requests: ModelCallMetrics['requests'] = [];
     let meter: ReturnType<typeof startModelRequest> | undefined;
     let reason: NarrativeStopReason | undefined, closed = false, content = '';
-    const tool = materialTool(search);
     let estimatedTokens = request.estimatedInputTokens;
     const assertActive = () => { if (closed || signal.aborted) throw new AppError('RUN_STOPPED'); };
     try {
-      await raceAbort(runAgentLoop([], { messages: native.messages, tools: [tool] }, {
+      await raceAbort(runAgentLoop([], { messages: native.messages, tools: materialTools(reader) }, {
         model: native.model, toolExecution: 'sequential', reasoning: native.reasoning,
-        convertToLlm: transcript => [...transcript],
+        convertToLlm: transcript => transcript.flatMap(projectMaterialMessage),
         finishTurn: () => reason ? { action: 'end' } : undefined,
       }, event => {
         assertActive();
         if (event.type === 'message_end' && (event.message.role === 'assistant' || event.message.role === 'toolResult')) {
-          estimatedTokens += messageOverheadTokens + estimateTextTokens(JSON.stringify(event.message.content));
+          for (const message of projectMaterialMessage(event.message)) {
+            const body = typeof message.content === 'string' ? message.content : JSON.stringify(message.content);
+            estimatedTokens += messageOverheadTokens + estimateTextTokens(body);
+          }
         }
         if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
           content += event.assistantMessageEvent.delta;
@@ -55,6 +59,9 @@ export function createNarrativeAgent(bind: BindPiRequest) {
           if (body.trim() || content.trim()) observer.text(body, reason ? 'partial' : 'complete');
           content = '';
         } else if (event.type === 'tool_execution_start' || event.type === 'tool_execution_end') {
+          if (event.type === 'tool_execution_end' && event.toolName === 'read_materials' && !event.isError) {
+            observer.materials(event.result.details);
+          }
           observer.tool(event.type === 'tool_execution_start');
         }
       }, signal, (_model, context) => {

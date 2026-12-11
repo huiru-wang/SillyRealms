@@ -4,16 +4,16 @@ import {Children,isValidElement,useId,useEffect,useLayoutEffect,useMemo,useRef,u
 import {Check,ChevronDown,X} from 'lucide-react';
 import {IconButton} from './Button';
 import {Input} from './Field';
-import {menuPlacement} from './menu-placement';
+import {useAnchoredPopover} from './use-anchored-popover';
 import {matchingOptionIndices} from './select-options';
 import styles from './Select.module.css';
 
 type OptionAction = {label:string; icon:ReactNode; run:()=>void};
-type Props=Omit<SelectHTMLAttributes<HTMLSelectElement>,'multiple'|'size'|'defaultValue'> & {value:string|number;'aria-label':string;valueIcon?:ReactNode;searchable?:boolean;clearLabel?:string;optionAction?:(value:string,label:string)=>OptionAction|undefined};
+type Props=Omit<SelectHTMLAttributes<HTMLSelectElement>,'multiple'|'size'|'defaultValue'> & {value:string|number;'aria-label':string;variant?:'default'|'plain';align?:'start'|'end';valueIcon?:ReactNode;searchable?:boolean;clearLabel?:string;optionAction?:(value:string,label:string)=>OptionAction|undefined};
 const text=(node:ReactNode):string=>Children.toArray(node).map(child=>isValidElement<{children?:ReactNode}>(child)?text(child.props.children):String(child)).join('');
 
 /** Themed picker with optional catalog search. The native control retains form/change semantics only. */
-export function Select({children,value,valueIcon,disabled,searchable=false,clearLabel,optionAction,id:providedId,className,'aria-label':label,'aria-labelledby':labelledBy,'aria-describedby':description,...props}:Props){
+export function Select({children,value,variant='default',align='start',valueIcon,disabled,searchable=false,clearLabel,optionAction,id:providedId,className,'aria-label':label,'aria-labelledby':labelledBy,'aria-describedby':description,...props}:Props){
   useTranslation();
  const generated=useId(),id=providedId??generated;
  const wrapper=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null),native=useRef<HTMLSelectElement>(null),menu=useRef<HTMLDivElement>(null);
@@ -102,38 +102,17 @@ export function Select({children,value,valueIcon,disabled,searchable=false,clear
    if(match!==undefined)show(match);
   }
  }
+ useAnchoredPopover(expanded,setOpen,trigger,menu,align,168);
  useLayoutEffect(()=>{
-  const panel=menu.current,button=trigger.current;if(!expanded||!panel||!button)return;
-  function place(){
-   if(!panel||!button)return;
-   const rect=button.getBoundingClientRect(),viewport=window.visualViewport;
-   const x=viewport?.offsetLeft??0,y=viewport?.offsetTop??0,w=viewport?.width??innerWidth,h=viewport?.height??innerHeight;
-   const width=Math.min(Math.max(168,rect.width),w-20);
-   panel.style.width=width+'px';
-   const list=panel.querySelector('[data-select-list]');
-   const contentHeight=panel.scrollHeight+(list?list.scrollHeight-list.clientHeight:0);
-   const limit=Math.min(320,h*.6),bounds={top:y,bottom:y+h};
-   const placement=menuPlacement(rect,bounds,bounds,Math.min(limit,contentHeight));
-   if(!placement){setOpen(false);return;}
-   panel.style.maxHeight=Math.min(limit,placement.maxHeight)+'px';
-   panel.style.left=Math.max(x+10,Math.min(rect.left,x+w-width-10))+'px';
-   panel.style.top=(placement.above?rect.top-4-panel.offsetHeight:rect.bottom+4)+'px';
-  }
-  panel.showPopover();place();
-  panel.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({block:'nearest'});
+  if(!expanded)return;
+  menu.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({block:'nearest'});
   input.current?.focus({preventScroll:true});
-  const outside=(event:PointerEvent)=>{if(!wrapper.current?.contains(event.target as Node))setOpen(false);};
-  const scroll=(event:Event)=>{if(!panel.contains(event.target as Node))place();};
-  const observer=new ResizeObserver(place);observer.observe(button);observer.observe(panel);
-  document.addEventListener('pointerdown',outside,true);window.addEventListener('resize',place);window.addEventListener('scroll',scroll,true);
-  window.visualViewport?.addEventListener('resize',place);window.visualViewport?.addEventListener('scroll',place);
-  return()=>{observer.disconnect();document.removeEventListener('pointerdown',outside,true);window.removeEventListener('resize',place);window.removeEventListener('scroll',scroll,true);window.visualViewport?.removeEventListener('resize',place);window.visualViewport?.removeEventListener('scroll',place);if(panel.matches(':popover-open'))panel.hidePopover();};
  },[expanded]);
  useLayoutEffect(()=>{if(expanded&&keyboard)menu.current?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView({block:'nearest'});},[expanded,keyboard,highlighted,query]);
- return <div ref={wrapper} className={[styles.root,className].filter(Boolean).join(' ')} data-select-root onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setOpen(false);}}>
+ return <div ref={wrapper} className={[styles.root,className].filter(Boolean).join(' ')} data-select-root data-variant={variant} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setOpen(false);}}>
   <button ref={trigger} id={id} type="button" role={searchable?undefined:"combobox"} aria-label={label} aria-labelledby={labelledBy} aria-describedby={description} aria-required={props.required} aria-invalid={props['aria-invalid']} aria-expanded={expanded} aria-controls={expanded?id+'-list':undefined} aria-haspopup={popupRole} aria-activedescendant={searchable?undefined:activeId} disabled={disabled}
    className={styles.trigger+' sr-select-trigger'} data-clearable={canClear||undefined} onClick={event=>expanded?setOpen(false):show(selected,'',event.detail===0)} onKeyDown={key}>
-   {valueIcon}<span className={styles.value} title={options[selected]?.label} data-placeholder={selected<0||options[selected]?.value===''}>{options[selected]?.label??i18n.t("common:select")}</span><ChevronDown size={16} className={styles.arrow} aria-hidden="true"/>
+   {valueIcon}<span className={styles.value} title={options[selected]?.label} data-placeholder={selected<0||options[selected]?.value===''}>{options[selected]?.label??i18n.t("common:select")}</span>{variant!=='plain'&&<ChevronDown size={16} className={styles.arrow} aria-hidden="true"/>}
   </button>
   {canClear&&<IconButton className={styles.clear} size="compact" inset disabled={disabled} aria-label={clearLabel!}
    onClick={event=>{event.preventDefault();choose(emptyOption);}}><X size={16} aria-hidden="true"/></IconButton>}

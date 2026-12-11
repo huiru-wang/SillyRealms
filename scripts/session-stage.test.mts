@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createApp } from '../apps/server/src/app/create-app.ts';
 import { createServices } from '../apps/server/src/app/services.ts';
 import { createUsecases } from '../apps/server/src/app/usecases.ts';
+import type { WorldCard } from '../apps/server/src/domains/worlds/index.ts';
 import { openDatabase } from '../apps/server/src/infrastructure/database/connection.ts';
 import { bindTransaction } from '../apps/server/src/infrastructure/database/transaction.ts';
 import { EventHub } from '../apps/server/src/infrastructure/events/event-hub.ts';
@@ -37,6 +38,11 @@ test(
     try {
       await usecases.initialize();
       const worldId = 'sr-world-xiaofanguan';
+      const installed = services.worlds.require(worldId);
+      const entries = (installed.lorebook as WorldCard['data']['lorebook'])?.entries ?? [];
+      services.worlds.update(worldId, { lorebook: { entries: [
+        ...entries, { id:'tower', title:'账本', load:{mode:'on_demand',description:'需要核账时读取'}, prompt:'月末核账。' },
+      ] } });
       assert.equal(services.worlds.require(worldId).stageComponent, null);
       assert.deepEqual(services.worlds.require(worldId).stageExtensions?.map(item=>item.slot), ['header','sidebar']);
       services.presets.create({ ...narrativePreset(), id: 'test-preset' });

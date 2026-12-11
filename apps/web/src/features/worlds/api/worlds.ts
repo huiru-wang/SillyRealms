@@ -21,14 +21,16 @@ export type WorldVersionsView=WorldVersionSummary & {
 export type WorldVersionApplication={version:string;expectedSha256:string;expectedRevision:number};
 export type WorldListItem=WorldVersionSummary & {id:string;contentKey:string;name:string;publication:WorldPublication;cover:string|null;coverMosaicEnabled:boolean;tags:string[];sessionCount:number;createdAt:number;updatedAt:number};
 type ContentLoad = {
- mode?: 'always' | 'on_mention' | 'never';
+ mode?: 'always' | 'on_mention' | 'on_demand' | 'never';
+ order?: number;
+ description?: string;
  keywords?: string[];
  keyword_logic?: 'any' | 'all';
  exclude_keywords?: string[];
 };
-export type Character={id:string;name:string;presentation?:Presentation;prompt?:string;avatar?:string;user_selectable?:boolean;order?:number;load?:ContentLoad};
+export type Character={id:string;name:string;presentation?:Presentation;prompt?:string;avatar?:string;user_selectable?:boolean;load?:ContentLoad};
 export type Opening={user_character_ids?:string[];presentation?:Presentation;id:string;name:string;content:string;state?:Array<{id:string;value:unknown}>};
-export type LoreEntry={id:string;title?:string;prompt:string;enabled?:boolean;load?:ContentLoad & {order?:number}};
+export type LoreEntry={id:string;title?:string;prompt:string;enabled?:boolean;load?:ContentLoad};
 export type WorldDetail=WorldVersionSummary & {id:string;contentKey:string;revision:number;specVersion:string;publication:WorldPublication;name:string;cover:string|null;coverMosaicEnabled:boolean;tags:string[];
  presentation:Presentation|null;characters:Character[];openings:Opening[];
  resources:ResourceGroup[]|null;

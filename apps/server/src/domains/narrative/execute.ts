@@ -25,14 +25,15 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
       const key = await getApiKey(context.request.credentialRef);
       signal.throwIfAborted();
       let messageId: string | null = null, previous = '';
-      let materials = context.loadedMaterials;
-      const result = await dependencies.executeAgent(context.request, key, signal, context.searchMaterials, {
+      let pendingMaterials = context.loadedMaterials;
+      let committedReadActivation: ContextActivation | undefined;
+      const result = await dependencies.executeAgent(context.request, key, signal, context.materialReader, {
         diagnostic(event) { log('model.' + event.type, { purpose: 'narrative', provider, model, source: event.source }); },
         text(content, status) {
           let id: string;
           try {
             id = dependencies.transaction(() => {
-              if (materials.length) sessions.appendMaterials(writePermit, materials);
+              if (pendingMaterials.length) sessions.appendMaterials(writePermit, pendingMaterials);
               if (messageId) return sessions.updateAssistant(writePermit, messageId, content, status);
               const timestamp = Date.now();
               return sessions.appendAssistant(writePermit, {
@@ -41,16 +42,32 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
               }, status);
             });
           } catch {
-            activation = undefined;
+            activation = committedReadActivation;
             throw new AppError('MESSAGE_PERSIST_FAILED');
           }
-          materials = [];
+          pendingMaterials = [];
           const offset = previous.length;
           const final = status !== 'streaming';
           publish({ event: 'run.delta', data: { ...fields(), messageId: id, offset, status,
             messages: [{ role: 'assistant', delta: { content: content.slice(offset) }, ...(final ? { snapshot: { content } } : {}) }] } });
           messageId = final ? null : id;
           previous = final ? '' : content;
+        },
+        materials(reads) {
+          if (!reads.length) return;
+          try {
+            // A pure tool call may precede any assistant text. Commit the initial keyword snapshots first.
+            sessions.appendMaterials(writePermit, [...pendingMaterials, ...reads]);
+          } catch {
+            activation = committedReadActivation;
+            throw new AppError('MESSAGE_PERSIST_FAILED');
+          }
+          pendingMaterials = [];
+          for (const material of reads) {
+            const ids = context.activation[material.role === 'character' ? 'characters' : 'lorebook'];
+            if (!ids.includes(material.materialId)) ids.push(material.materialId);
+          }
+          committedReadActivation = context.activation;
         },
         tool(active) { publish({ event: 'run.tool', data: { ...fields(), active } }); },
       });

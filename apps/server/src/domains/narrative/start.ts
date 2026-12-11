@@ -1,8 +1,7 @@
 import { AppError } from '../../platform/errors.js';
 import { prepareContext } from '../context/index.js';
 import type { PreparedContext, SummaryModelRequest } from '../context/index.js';
-import { materialDeclaration } from './agent/tools/materials.js';
-import { estimateTextTokens } from '../../infrastructure/model/token-estimate.js';
+import { materialToolTokens } from './agent/tools/materials.js';
 import type { RunWritePermit } from '../../infrastructure/cache/index.js';
 import { collectModel, assertNotAborted as assertRunning, raceAbort as whileRunning } from '../../infrastructure/model/collect.js';
 import { executeNarrative } from './execute.js';
@@ -71,7 +70,7 @@ export function startNarrative(dependencies: NarrativeDependencies, sessionId: s
     settings: dependencies.settings, sessions: dependencies.sessions, worlds: dependencies.worlds, presets: dependencies.presets,
     models: dependencies.models, state: dependencies.state, modelClient: { resolve: resolveModel, assertMessageOrder: (model, messages) => dependencies.modelClient.assertMessageOrder(model, messages) }, summarize,
   }, {
-    sessionId, writePermit, toolTokens: estimateTextTokens(JSON.stringify(materialDeclaration)), signal: run.controller.signal,
+    sessionId, writePermit, estimateToolTokens: materialToolTokens, signal: run.controller.signal,
     onProgress(progress) {
       const fields = { sessionId, runId, provider, model, timestamp: Date.now() };
       if (progress.type === 'summary_started') {

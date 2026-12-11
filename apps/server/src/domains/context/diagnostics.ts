@@ -6,7 +6,7 @@ export type ContextMaterialDiagnostic = {
   condition: {
     enabled: boolean;
     load: {
-      mode?: 'always' | 'on_mention' | 'never';
+      mode?: 'always' | 'on_mention' | 'on_demand' | 'never';
       keywords?: string[];
       keyword_logic?: 'any' | 'all';
       exclude_keywords?: string[];
@@ -14,7 +14,7 @@ export type ContextMaterialDiagnostic = {
     };
   };
   matched: boolean;
-  reason: 'matched' | 'disabled' | 'never' | 'invalid_rule' | 'excluded' | 'keyword_unmatched';
+  reason: 'on_demand' | 'matched' | 'disabled' | 'never' | 'invalid_rule' | 'excluded' | 'keyword_unmatched';
   /** Present only when keyword matching was actually evaluated. */
   keywordMatch?: { logic: 'any' | 'all'; matchedKeywords: string[]; excludedKeywords: string[]; result: boolean };
 };

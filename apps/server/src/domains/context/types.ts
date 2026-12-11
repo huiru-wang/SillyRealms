@@ -1,3 +1,4 @@
+import type { MaterialListing, MaterialReader } from './materials.js';
 import type { RunWritePermit } from '../../infrastructure/cache/index.js';
 import type { ErrorCode } from '../../platform/errors.js';
 import type { ModelClient, ModelInfo, ModelMessage } from '../../infrastructure/model/client.js';
@@ -13,7 +14,7 @@ export type ContextProgress = { type: 'summary_started' } | { type: 'summary_sav
 export type PrepareContextInput = {
   /** Internal run ownership, used only when saving a generated summary. */
   writePermit?: RunWritePermit;
-  toolTokens?: number;
+  estimateToolTokens?: (catalog: readonly MaterialListing[]) => number;
   sessionId: string;
   signal: AbortSignal;
   onProgress?: (progress: ContextProgress) => void;
@@ -45,6 +46,6 @@ export type ContextFailure = {
 export type SummaryReceipt = { entryId: string; metrics: RequestMetrics | null };
 type ContextReceipt = { parentEntryId: string | null; summary?: SummaryReceipt };
 export type PreparedContext = ContextReceipt & (
-  | { ok: true; searchMaterials: (query: string) => Promise<string>; loadedMaterials: LoadedMaterial[]; request: ContextModelRequest; diagnostics: ContextDiagnostics; activation: ContextActivation }
+  | { ok: true; materialReader: MaterialReader; loadedMaterials: LoadedMaterial[]; request: ContextModelRequest; diagnostics: ContextDiagnostics; activation: ContextActivation }
   | { ok: false; failure: ContextFailure }
 );

@@ -305,7 +305,7 @@ function Messages() {
             {r.status === 'stopped' && <small>{r.stopReason}</small>}
           </React.Fragment>
         ))}
-        {toolActive && waitingText('查询世界资料')}
+        {toolActive && waitingText('读取世界资料')}
       </div>
     </section>
     {slots.after}

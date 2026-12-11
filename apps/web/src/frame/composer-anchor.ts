@@ -1,5 +1,5 @@
 // The isolated composer reserves geometry. The host owns the interactive controls.
-export function trackComposerAnchor(element: HTMLElement, port: MessagePort, kind:'voice'|'model', menu=false) {
+export function trackComposerAnchor(element: HTMLElement, port: MessagePort, kind:'voice'|'model') {
   let last = '';
   const measure = () => {
     const {x,y,width,height} = element.getBoundingClientRect();
@@ -7,7 +7,7 @@ export function trackComposerAnchor(element: HTMLElement, port: MessagePort, kin
     const rect = hit && element.contains(hit) ? {x,y,width,height} : null;
     const key = JSON.stringify(rect);
     if (key !== last) {
-      port.postMessage({type:kind+'-anchor',rect,menu});
+      port.postMessage({type:kind+'-anchor',rect});
       last = key;
     }
   };

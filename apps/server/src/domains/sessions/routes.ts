@@ -27,7 +27,7 @@ function projectContextActivation(ids: ContextActivation, world: World) {
       const rule = entry.load;
       const mode = rule?.mode ?? 'always';
       return { id, title: entry.title ?? null, condition: {
-        mode, ...(entry.enabled === false && { enabled: false }),
+        mode, ...(mode === 'on_demand' && { description: rule?.description }), ...(entry.enabled === false && { enabled: false }),
         ...(mode === 'on_mention' && { keywords: rule?.keywords ?? [], keywordLogic: rule?.keyword_logic ?? 'any',
           excludeKeywords: rule?.exclude_keywords ?? [] }),
       } };

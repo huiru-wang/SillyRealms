@@ -44,6 +44,17 @@ function contentValues(input: WorldContentRow): SQLInputValue[] {
   });
 }
 
+/** Normalize previously installed world definitions on read. Imports use the strict author schema. */
+function storedCharacters(json: string): JsonValue[] {
+  const characters: JsonValue[] = JSON.parse(json);
+  return characters.map(character => {
+    if (!character || typeof character !== 'object' || Array.isArray(character) || !Object.hasOwn(character, 'order')) return character;
+    const { order, load, ...fields } = character;
+    if (typeof order !== 'number' || (load != null && (typeof load !== 'object' || Array.isArray(load)))) return character;
+    return { ...fields, load: { order, ...load } };
+  });
+}
+
 /** Module-private persistence; each transaction contains only worlds and world_tags SQL. */
 export class WorldRepository {
   constructor(private readonly db: DatabaseSync) {}
@@ -91,7 +102,7 @@ export class WorldRepository {
       name: String(row.name),
       presentation_json: nullableJson('presentation_json') as WorldPresentation | null,
       cover: row.cover === null ? null : String(row.cover),
-      characters_json: JSON.parse(String(row.characters_json)) as JsonValue[],
+      characters_json: storedCharacters(String(row.characters_json)),
       openings_json: JSON.parse(String(row.openings_json)) as JsonValue[],
       resources_json: parseStoredResources(nullableJson('resources_json')),
       lorebook_json: nullableJson('lorebook_json'),
