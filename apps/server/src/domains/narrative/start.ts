@@ -44,7 +44,7 @@ export function startNarrative(dependencies: NarrativeDependencies, sessionId: s
   };
   // The accepted run exists now; synchronous stop/shutdown logs must follow its creation.
   const timestamp = Date.now();
-  log('run.created', { runId, assistantEntryId, sessionId, provider, model, timestamp,
+  log('run.created', { runId, assistantEntryId, bodyExecutor: run.bodyExecutor, sessionId, provider, model, timestamp,
     messages: [{ ...userMessage }] }, timestamp);
   // Queue run.created first, then synchronously capture through the sole context entry below.
   run.completion = Promise.resolve().then(() => {
@@ -53,6 +53,7 @@ export function startNarrative(dependencies: NarrativeDependencies, sessionId: s
       try { dependencies.events.publish(sessionId, event); } catch { /* Committed changes remain committed. */ }
     }
     return executeNarrative(dependencies, {
+      executeBody: run.executeBody,
       sessionId, runId, userEntryId, assistantEntryId, userMessage, tipEntryId: ready.tipEntryId,
       deletedMessageIds: ready.deletedMessageIds, provider, model, prepared, getApiKey,
       signal: run.controller.signal, log, writePermit,

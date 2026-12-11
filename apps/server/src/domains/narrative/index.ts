@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { AppError } from '../../platform/errors.js';
 import type { ModelInfo } from '../../infrastructure/model/client.js';
 import { requireNarrativeModelId } from '../../shared/narrative-model.js';
+import { createModelExecutor } from './model-call.js';
 import { startNarrative } from './start.js';
 import { prepareRegeneration } from './regenerate.js';
 import type { AcceptedNarrative, ActiveNarrative, NarrativeDependencies, SubmitInput, ReadyNarrative } from './types.js';
@@ -20,6 +21,7 @@ const submitSchema = z.object({
 
 /** One lock spans admission, all generation stages and settlement. */
 export function createNarrativeUsecases(dependencies: NarrativeDependencies) {
+  const executeModel = createModelExecutor(dependencies.modelClient);
   const active = new Map<string, ActiveNarrative>();
   let shuttingDown = false;
   let storageFailed = false;
@@ -34,8 +36,10 @@ export function createNarrativeUsecases(dependencies: NarrativeDependencies) {
   const begin = (session: Session, runId: string,
     prepare: (permit: RunWritePermit, assistantEntryId: string) => ReadyNarrative): AcceptedNarrative => {
     const assistantEntryId = randomUUID(), sessionId = session.id;
+    const agent = dependencies.agentForSession?.(sessionId);
     const permit = dependencies.cache.acquireRun({ sessionId, worldId: session.worldId, runId });
-    const run: ActiveNarrative = { runId, assistantEntryId, controller: new AbortController(),
+    const run: ActiveNarrative = { runId, assistantEntryId, bodyExecutor: agent ? 'pi-agent' : 'model',
+      executeBody: agent ?? executeModel, controller: new AbortController(),
       completion: Promise.resolve(), log: createRunLogger({ runId, sessionId }, dependencies.logSink) };
     active.set(sessionId, run);
     const release = () => {

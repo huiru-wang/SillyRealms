@@ -16,7 +16,7 @@ const tables = {
 const businessTables = new Set(Object.values(tables).flat());
 const sourcePath = file => relative(sourceRoot, file).split(sep).join('/');
 const domainOwner = path => /^domains\/([^/]+)(?:\/|$)/.exec(path)?.[1] ?? null;
-const flowDomains = new Set(['narrative', 'context', 'capabilities', 'initialize', 'world-updates']);
+const flowDomains = new Set(['agent', 'narrative', 'context', 'capabilities', 'initialize', 'world-updates']);
 const isOperation = path => flowDomains.has(domainOwner(path)) || /^domains\/[^/]+\/operations\//.test(path);
 const isRoutes = path => /^domains\/[^/]+\/routes\.ts$/.test(path);
 const isHttp = path => path.startsWith('platform/http/') || isRoutes(path) || path === 'domains/narrative/narrative-query.ts';
@@ -86,6 +86,7 @@ const boundaries = {
     const adapters = 'infrastructure/model/adapters/';
     const isAdapter = localPath.startsWith(adapters);
     const isPi = localPath.startsWith(adapters + 'pi/');
+    const isAgentPi = localPath.startsWith('domains/agent/pi/');
     const isModel = localPath.startsWith('infrastructure/model/');
     const isServer = localPath === 'app/server.ts';
     const privateImports = new Set();
@@ -94,7 +95,8 @@ const boundaries = {
       if (typeof source !== 'string') return;
       const typesOnly = explicitTypes !== undefined || typeOnly(node);
       const names = explicitTypes ?? node.specifiers?.map(importedName) ?? [];
-      if (!isPi && (source === '@earendil-works/pi-ai' || source.startsWith('@earendil-works/pi-ai/'))) {
+      if ((!isPi && /^@earendil-works\/pi-ai(?:\/|$)/.test(source))
+        || (!isAgentPi && /^@earendil-works\/pi-agent-core(?:\/|$)/.test(source))) {
         context.report({ node, messageId: 'sdk' });
         return;
       }
@@ -134,7 +136,9 @@ const boundaries = {
       if (repository && node.specifiers) {
         for (const specifier of node.specifiers) privateImports.add(specifier.local.name);
       }
-      if (target.startsWith(adapters) && !isAdapter && !composition(localPath)) {
+      const piBindingType = isAgentPi && typesOnly && target === adapters + 'pi/binding.ts';
+      const adapterTestFixture = isTest && target.startsWith(adapters + 'pi/testing/');
+      if (target.startsWith(adapters) && !isAdapter && !composition(localPath) && !piBindingType && !adapterTestFixture) {
         context.report({ node, messageId: 'adapter' });
         return;
       }
@@ -159,7 +163,7 @@ const boundaries = {
         return;
       }
       if (isTest) return;
-      if (target.startsWith('testing/') || target.endsWith('.test.ts')) {
+      if (target.startsWith('testing/') || target.includes('/testing/') || target.endsWith('.test.ts')) {
         context.report({ node, messageId: 'reverse' });
         return;
       }

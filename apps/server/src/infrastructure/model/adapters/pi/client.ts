@@ -1,19 +1,17 @@
-import { resolveRequestOptions } from './request-options.js';
+import { PiRequest } from './request.js';
+export { providerErrorCode } from './request.js';
 import { builtinModels } from '@earendil-works/pi-ai/providers/all';
 import { isModelType, getSupportedThinkingLevels } from '@earendil-works/pi-ai/models';
 import type {
   AnyModel, Api, AssistantMessageEvent, Context, Message, Model, SimpleStreamOptions, ToolCall,
 } from '@earendil-works/pi-ai';
-import { AppError, type ErrorCode } from '../../../../platform/errors.js';
+import { AppError } from '../../../../platform/errors.js';
 import type {
-  ModelClient, ModelEvent, ModelFinishReason, ModelInfo, ModelMessage, ModelOptions,
-  ModelStopReason, ModelThinkingLevel, ModelThinkingLevelMap, ProviderInfo,
+  ModelClient, ModelEvent, ModelInfo, ModelMessage, ModelOptions,
+  ModelThinkingLevel, ModelThinkingLevelMap, ProviderInfo,
 } from '../../client.js';
-import { emitModelDiagnostic } from '../../diagnostics.js';
 import { modelTaskTags, type ModelTaskTag } from '../../../../shared/model-task-tags.js';
 import type { ModelCatalog } from '../../catalog.js';
-import { PiContent } from './stream-content.js';
-import { hasInputUsageReport, normalizeUsage } from './usage.js';
 
 type SdkModel = Model<Api>;
 const thinkingLevelNames: readonly ModelThinkingLevel[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
@@ -57,52 +55,6 @@ function modelInfo(model: SdkModel): ModelInfo {
       : { short: model.promptCache.short ?? null, long: model.promptCache.long ?? null },
     supportsMidConversationSystemMessages: ordered,
   };
-}
-
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === 'object' ? value as Record<string, unknown> : undefined;
-}
-
-/** Classify structured codes only. Neither arbitrary provider prose nor credentials leave this boundary. */
-export function providerErrorCode(error: unknown, depth = 0): ErrorCode {
-  if (error instanceof AppError) return error.code;
-  if (depth > 3) return 'PROVIDER_ERROR';
-  const value = record(error);
-  if (!value) return 'PROVIDER_ERROR';
-  const nested = record(value.error);
-  const candidates = [value.code, value.type, nested?.code, nested?.type, value.errorMessage];
-  if (candidates.some(code => code === 'PROVIDER_CONTEXT_WINDOW_EXCEEDED'
-    || code === 'context_length_exceeded' || code === 'context_window_exceeded')) {
-    return 'PROVIDER_CONTEXT_WINDOW_EXCEEDED';
-  }
-  if (nested && providerErrorCode(nested, depth + 1) === 'PROVIDER_CONTEXT_WINDOW_EXCEEDED') {
-    return 'PROVIDER_CONTEXT_WINDOW_EXCEEDED';
-  }
-  // Pi keeps some structured HTTP bodies in errorMessage as "400: {json}".
-  if (typeof value.errorMessage === 'string') {
-    const body = value.errorMessage.replace(/^[45]\d{2}:?\s+(?=\{)/u, '');
-    try {
-      if (providerErrorCode(JSON.parse(body), depth + 1) === 'PROVIDER_CONTEXT_WINDOW_EXCEEDED') {
-        return 'PROVIDER_CONTEXT_WINDOW_EXCEEDED';
-      }
-    } catch { /* Never pass through untrusted error text. */ }
-  }
-  return 'PROVIDER_ERROR';
-}
-
-function modelStopReason(error: unknown): ModelStopReason {
-  switch (providerErrorCode(error)) {
-    case 'RUN_STOPPED': return 'aborted';
-    case 'PROVIDER_CONTEXT_WINDOW_EXCEEDED': return 'context_window_exceeded';
-    case 'MODEL_OUTPUT_INVALID': return 'invalid_output';
-    case 'MODEL_OUTPUT_INCOMPLETE': return 'incomplete_output';
-    default: return 'provider_error';
-  }
-}
-
-function finishReason(reason: string): ModelFinishReason | undefined {
-  if (reason === 'toolUse') return 'tool_calls';
-  return reason === 'stop' || reason === 'length' || reason === 'deferred' ? reason : undefined;
 }
 
 function sdkContext(model: SdkModel, messages: readonly ModelMessage[]): Context {
@@ -194,17 +146,17 @@ export class PiClient implements ModelClient, ModelCatalog {
     }
   }
 
-  /** One SDK request. Cancellation releases the consumer even if the provider ignores its signal. */
-  async *stream(model: ModelInfo, messages: readonly ModelMessage[], options: ModelOptions): AsyncGenerator<ModelEvent> {
+  prepareRequest(model: ModelInfo, messages: readonly ModelMessage[], options: ModelOptions): PiRequest {
     if (!options.apiKey?.trim()) throw new AppError('CREDENTIAL_NOT_CONFIGURED');
     const selected = this.sdkModel(model.providerId, model.modelId);
     this.assertMessageOrder(modelInfo(selected), messages);
-    const { sdkOptions, diagnostics } = resolveRequestOptions(selected, options);
-    const context = sdkContext(selected, messages);
-    const content = new PiContent();
-    let reported = false;
-    let providerFailure: ModelStopReason | undefined;
-    let attempted = false, announced = false, observing = true;
+    return new PiRequest(selected, sdkContext(selected, messages), options);
+  }
+
+  /** One SDK request. Cancellation releases the consumer even if the provider ignores its signal. */
+  async *stream(model: ModelInfo, messages: readonly ModelMessage[], options: ModelOptions): AsyncGenerator<ModelEvent> {
+    const request = this.prepareRequest(model, messages, options);
+    let attempted = false, announced = false;
     let iterator: AsyncIterator<AssistantMessageEvent> | undefined;
     const marker = Symbol('aborted');
     let cancel!: () => void;
@@ -213,23 +165,8 @@ export class PiClient implements ModelClient, ModelCatalog {
     if (options.signal.aborted) cancel();
     try {
       if (options.signal.aborted) throw new AppError('RUN_STOPPED');
-      for (const diagnostic of diagnostics) emitModelDiagnostic(options, diagnostic);
       attempted = true;
-      iterator = this.sdk.streamSimple(selected, context, {
-        apiKey: options.apiKey, signal: options.signal, ...sdkOptions,
-        maxRetries: 0,
-        onPayload: payload => {
-          if (observing && !options.signal.aborted) {
-            emitModelDiagnostic(options, { type: 'request', source: 'provider_payload', data: payload });
-          }
-          // Returning a value replaces the SDK request; diagnostics must never do so.
-          return undefined;
-        },
-        onProviderStreamEvent: raw => {
-          reported ||= hasInputUsageReport(raw);
-          if (providerErrorCode(raw) === 'PROVIDER_CONTEXT_WINDOW_EXCEEDED') providerFailure = 'context_window_exceeded';
-        },
-      })[Symbol.asyncIterator]();
+      iterator = this.sdk.streamSimple(request.model, request.context, request.streamOptions)[Symbol.asyncIterator]();
       announced = true;
       yield { type: 'request_started' };
 
@@ -238,41 +175,20 @@ export class PiClient implements ModelClient, ModelCatalog {
         const next = await Promise.race([iterator.next(), aborted]);
         if (next === marker || options.signal.aborted) throw new AppError('RUN_STOPPED');
         if (next.done) {
-          emitModelDiagnostic(options, { type: 'response', source: 'adapter_error', data: { reason: 'incomplete_output' } });
-          yield { type: 'error', snapshot: content.snapshot(), stopReason: 'incomplete_output', usage: null };
+          yield request.incomplete();
           return;
         }
-        const event = next.value;
-        if (event.type === 'done') {
-          emitModelDiagnostic(options, { type: 'response', source: 'sdk_message', data: event.message });
-          const snapshot = content.finish(event.message, false);
-          const reason = finishReason(event.message.stopReason);
-          if (!reason || content.invalidArguments) {
-            yield { type: 'error', snapshot, stopReason: event.message.stopReason === 'aborted' ? 'aborted' : 'invalid_output',
-              usage: normalizeUsage(event.message.usage, reported) };
-          } else {
-            yield { type: 'done', snapshot, finishReason: reason, usage: normalizeUsage(event.message.usage, reported) };
-          }
-          return;
+        const output = request.accept(next.value);
+        if (output) {
+          yield output;
+          if (output.type === 'error' || output.type === 'done') return;
         }
-        if (event.type === 'error') {
-          emitModelDiagnostic(options, { type: 'response', source: 'sdk_error', data: event.error });
-          yield { type: 'error', snapshot: content.finish(event.error, true),
-            stopReason: event.reason === 'aborted' ? 'aborted' : providerFailure ?? modelStopReason(event.error),
-            usage: normalizeUsage(event.error.usage, reported) };
-          return;
-        }
-        const delta = content.accept(event);
-        if (delta) yield { type: 'delta', delta };
       }
     } catch (error) {
-      if (attempted) emitModelDiagnostic(options, { type: 'response', source: 'adapter_error',
-        data: { reason: options.signal.aborted ? 'aborted' : providerFailure ?? modelStopReason(error), error } });
       if (attempted && !announced) yield { type: 'request_started' };
-      yield { type: 'error', snapshot: content.snapshot(),
-        stopReason: options.signal.aborted ? 'aborted' : providerFailure ?? modelStopReason(error), usage: null };
+      yield request.failure(error, attempted);
     } finally {
-      observing = false;
+      request.close();
       options.signal.removeEventListener('abort', cancel);
       // An uncooperative return() must not delay releasing the run.
       if (iterator?.return) {

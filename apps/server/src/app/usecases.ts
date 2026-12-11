@@ -1,7 +1,8 @@
+import { createNarrativeAgent } from '../domains/agent/index.js';
 import type { TransactionRunner } from '../infrastructure/database/transaction.js';
 import type { Services } from './services.js';
 import type { EventHub } from '../infrastructure/events/event-hub.js';
-import { PiClient } from '../infrastructure/model/adapters/pi/client.js';
+import { createPiModels } from '../infrastructure/model/adapters/pi/binding.js';
 import { mosiModels } from '../infrastructure/model/adapters/mosi.js';
 import { minimaxCnModels } from '../infrastructure/model/adapters/minimax-cn.js';
 import { novelAiModels } from '../infrastructure/model/adapters/novelai.js';
@@ -21,10 +22,13 @@ import { createWorldUpdates } from '../domains/world-updates/index.js';
 import { createSessionUsecase } from '../domains/sessions/index.js';
 
 /** Application flows are composed here; no usecase opens or retains a database connection. */
-export function createUsecases({ services, transaction, events, modelClient: suppliedClient }: {
+export function createUsecases({ services, transaction, events, modelClient: suppliedClient,
+  piModels = createPiModels(), narrativeAgentSessionId }: {
   services: Services; transaction: TransactionRunner; events: EventHub; modelClient?: ModelClient;
+  piModels?: ReturnType<typeof createPiModels>; narrativeAgentSessionId?: string;
 }) {
-  const pi = new PiClient();
+  const pi = piModels.client;
+  const agent = narrativeAgentSessionId ? createNarrativeAgent(piModels.bindRequest) : undefined;
   const modelClient = suppliedClient ?? pi;
   const catalog = createModelCatalog(pi, [mosiModels, minimaxCnModels, ...speechModels.declarations, novelAiModels]);
   const { worlds, sessions, presets, settings } = services;
@@ -35,7 +39,9 @@ export function createUsecases({ services, transaction, events, modelClient: sup
   return {
     storageFailure: storageFailure.signal, worldUpdates,
     createSession: createSessionUsecase({ worlds, sessions, state: services.state, transaction, events }),
-    narrative: createNarrativeUsecases({ ...services, events, modelClient, transaction, onStorageFailure: error => storageFailure.abort(error) }),
+    narrative: createNarrativeUsecases({ ...services, events, modelClient, transaction,
+      agentForSession: sessionId => sessionId === narrativeAgentSessionId ? agent : undefined,
+      onStorageFailure: error => storageFailure.abort(error) }),
     capabilities: {tts},
     testModel: createTestModel({...services, modelClient, speech: {probe: speechModels.probe, synthesize: tts.synthesize}}),
     listProviders: catalog.listProviders,

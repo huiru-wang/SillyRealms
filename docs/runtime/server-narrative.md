@@ -16,7 +16,7 @@ Server 在现有会话上提供按预设整理上下文、可选一次摘要调�
 | `src/domains/narrative/index.ts` | 普通提交/重新生成准入、运行锁和执行身份、查询、停止与关闭 |
 | `src/domains/narrative/start.ts` | 用户就绪后的公共生命周期、唯一上下文入口、通知与释放锁 |
 | `src/domains/narrative/regenerate.ts` | 最新目标校验、删除及清除终态事务、提交后删除与状态回执 |
-| `src/domains/narrative/execute.ts` | 等待上下文结果、主模型调用、助手保存、通知和总 usage/终态 |
+| `src/domains/narrative/execute.ts` | 调用正文执行器、发布增量与最终快照、保存助手及提交终态 |
 | `src/domains/context/index.ts` | prepareContext 唯一公开入口及显式公开类型 |
 | `src/domains/context/stages/capture/` | 首次异步等待前通过公开 Service 冻结 session 当前消息、当前轮次状态及配置 |
 | `src/domains/context/prepare.ts` | 会话上下文阶段编排、成功摘要保存、准备结果与已提交回执 |
@@ -24,9 +24,10 @@ Server 在现有会话上提供按预设整理上下文、可选一次摘要调�
 | `src/domains/context/stages/history/`、`activation/` | 恢复前轮采用的历史，投影本轮输入，执行一次角色和世界书激活 |
 | `src/domains/context/stages/compact/` | 预算判定、Run 边界选择、可选一次摘要及消息级替换 |
 | `src/domains/context/stages/assemble/` | 按节点顺序组装最终消息、复算整份输入、生成下标和用量诊断 |
-| `src/domains/narrative/model-call.ts` | 将模型公开增量和最终快照映射为叙事事件 |
+| `src/domains/agent/index.ts` | 正文执行契约和 Agent 工厂，汇总回合输出、请求计量及停止原因 |
+| `src/domains/agent/pi/run.ts` | 调用 Pi Agent Core，选择工具集和回合结束条件，将 Pi 事件映射为正文输出 |
 | `src/infrastructure/model/client.ts`、`collect.ts` | SDK 无关模型契约、collectModel/raceAbort、快照复制和调用指标；不依赖业务或事件传输 |
-| `src/infrastructure/model/adapters/pi/` | 固定版本 pi 的 ModelClient 实现，内部转换 SDK 消息与结果 |
+| `src/infrastructure/model/adapters/pi/` | 解析模型、绑定单次供应商请求，转换请求参数及公开结果 |
 | `src/infrastructure/database/`、`events/` | 数据库连接/同步事务及 EventHub/SSE 传输 |
 | `src/domains/sessions/` | entries、线性历史、计量、激活记录与轮次结算 |
 | `src/domains/state/` | 状态读取、继承、字段候选 |
@@ -36,6 +37,20 @@ Server 在现有会话上提供按预设整理上下文、可选一次摘要调�
 业务域通过 `index.ts` 显式公开能力；叙事用例不读取 Repository、存储行或 SQL，不接收数据库连接；装配注入同步 TransactionRunner，事务分别覆盖受理、上下文发布和最终结算，不包含模型/网络等待。用例、路由和编译器依赖自有 ModelClient/ModelInfo/ModelMessage，不接触 SDK Model、StopReason 或具体 PiClient；只在装配入口选择 PiClient 实现。pi 不依赖业务模块、会话、entry、EventHub 或 HTTP。装配方为叙事与 SSE 注入同一个 EventHub。context 生产代码不依赖 narrative、其他 usecase 或事件传输，只通过进度通知交由外层映射 run 事件；外部代码和类型只能从 context/index.ts 导入。
 
 主叙事与滚动摘要请求均携带本轮接受时捕获的 modelParameters，包含可选温度、Top P、频率惩罚、存在惩罚，以及 thinkingEnabled 和可选 thinkingLevel。标准深度为 minimal、low、medium、high、xhigh、max；开启思考且未指定深度时沿用 SR 的默认行为，传 medium 给 Pi，由对应路由处理。叙事与滚动摘要共用 Pi 请求适配入口。对于显式档位，适配器直接用 Pi 的 clampThinkingLevel 解析原始选择：优先保留该档，其次向上选择第一个可用档位，没有更高档时向下选择。关闭思考或模型不支持思考时省略 SDK reasoning 选项。对开启思考后的显式档位调整，诊断 reasoning_adjusted 记录请求档位 requested、解析档位 effective 及原因 reason。
+
+### 正文执行器
+
+源码 Server 在受理发送或重生成时按会话 ID 选择本次正文执行器。可用已有会话的精确 ID 启动试用：
+
+```sh
+SERVER_NARRATIVE_AGENT_SESSION_ID='<会话 ID>' pnpm dev
+```
+
+从该会话的 Web 舞台发送或重生成一次，查看 Server 对应的 `run.created` 日志。命中的会话记录 `"bodyExecutor":"pi-agent"`，未配置或未命中的会话记录 `"bodyExecutor":"model"`。移除环境变量并重启源码 Server 即恢复默认选路。Agent 请求失败按原始停止原因结算，同一次尝试不会切换执行器重新请求。
+
+`domains/narrative` 捕获本轮有效的预设与模型配置，调用 `domains/context` 准备完整有序消息，然后将消息交给选定的正文执行器。世界书、角色材料及位于 context 标记之后的预设节点均保留原位置。滚动摘要单独调用模型。默认正文执行器使用 `ModelClient.stream`。试用执行器在每次发送和重生成时启动独立的 `runAgentLoop`，只在打开供应商请求时计量。两条路径共用 Pi 模型目录、采样选项与结果转换。[会话选路](../../apps/server/src/domains/narrative/index.ts) · [Pi 循环](../../apps/server/src/domains/agent/pi/run.ts) · [单次模型请求绑定](../../apps/server/src/infrastructure/model/adapters/pi/binding.ts)
+
+本期工具集为空，循环在第一个回合结束。收到意外工具请求时，以 `tool_execution_unsupported` 结算。停止时保留已收到的公开正文。SR 的叙事流程持有写许可、发布会话事件，并将消息、请求计量和终态写入原有 Run。重生成从 SR 恢复上下文，为本次尝试创建新的循环。
 
 ### 采样参数发送规则
 
@@ -169,7 +184,7 @@ maxOutputTokens 交给 pi 既有预算映射，供应商实际输出参数可能
 
 ## 模型与连通性
 
-PiClient 实现项目自有 ModelClient，固定使用 `@earendil-works/pi-ai@1.5.0`。SDK 导入限制在 infrastructure/model/adapters/pi 内，原始 Model 不离开适配器；resolve 对外返回自有安全 ModelInfo，调用时在适配器内按 providerId/modelId 精确解析。未知模型失败；显式传入凭据与 AbortSignal，maxRetries=0，不传 tools。
+PiClient 实现项目自有 ModelClient，固定使用 `@earendil-works/pi-ai@1.5.0`。pi-ai 导入位于 `infrastructure/model/adapters/pi/`。组合根为 Agent 的 Pi 驱动绑定原生模型和单次流调用。模型目录的 resolve 对外返回自有 ModelInfo，调用时在适配器内按 providerId/modelId 精确解析。未知模型失败；显式传入凭据与 AbortSignal，maxRetries=0，不传 tools。
 
 适配器将 SDK text/thinking/toolcall 事件转换为自有 delta。contentIndex 映射为消息内工具序号；工具 ID/名称允许晚到，最终参数由 SDK 权威结果转换为字符串，不能把 partial 参数对象反复 stringify 后追加。done/error 返回独立公开快照；SDK partial 是可变对象，不直接跨边界暴露。公开 reasoning 不包含内部签名或 redacted 数据；工具执行循环与 SDK 私有回放数据的持久化不在本期。
 

@@ -72,6 +72,18 @@ export type ModelCallMetrics = {
     durationMs: number; firstTextMs?: number }[];
 };
 
+export function startModelRequest(model: ModelInfo, startedAt = performance.now()) {
+  const requestId = randomUUID();
+  let firstTextMs: number | undefined;
+  return {
+    firstText() { firstTextMs ??= performance.now() - startedAt; },
+    finish(usage: ModelUsage | null): ModelCallMetrics['requests'][number] {
+      return { requestId, provider: model.providerId, modelId: model.modelId, usage,
+        durationMs: performance.now() - startedAt, ...(firstTextMs === undefined ? {} : { firstTextMs }) };
+    },
+  };
+}
+
 /** SDK-independent collection and accounting; observers own any presentation or transport policy. */
 export async function collectModel(modelClient: Pick<ModelClient, 'stream'>, selected: ModelInfo,
   messages: readonly ModelMessage[], options: ModelOptions, observer: CollectionObserver = {}) {
@@ -80,13 +92,10 @@ export async function collectModel(modelClient: Pick<ModelClient, 'stream'>, sel
   let usage: ModelUsage | null = zeroUsage();
   let attempted = false, failed = false;
   let error: unknown;
-  let requestId: string | undefined, startedAt: number | undefined, firstTextMs: number | undefined;
+  let meter: ReturnType<typeof startModelRequest> | undefined;
   let finishReason: ModelFinishReason | undefined, stopReason: ModelStopReason | undefined;
   let receivedTerminal = false, receivedDelta = false, observingAttempt = true;
   let iterator: AsyncIterator<ModelEvent> | undefined;
-  const markFirstText = () => {
-    if (firstTextMs === undefined && startedAt !== undefined) firstTextMs = performance.now() - startedAt;
-  };
   try {
     assertNotAborted(signal);
     const invocationStartedAt = performance.now();
@@ -98,8 +107,7 @@ export async function collectModel(modelClient: Pick<ModelClient, 'stream'>, sel
         if (observingAttempt && !next.done && next.value.type === 'request_started') {
           if (attempted) throw new AppError('MODEL_OUTPUT_INVALID');
           attempted = true;
-          requestId = randomUUID();
-          startedAt = invocationStartedAt;
+          meter = startModelRequest(selected, invocationStartedAt);
           usage = null;
         }
         return next;
@@ -112,7 +120,7 @@ export async function collectModel(modelClient: Pick<ModelClient, 'stream'>, sel
       if (event.type === 'delta') {
         const delta = copyDelta(event.delta);
         appendDelta(snapshot, delta);
-        if (delta.content) markFirstText();
+        if (delta.content) meter?.firstText();
         if (Object.keys(delta).length) {
           receivedDelta = true;
           observer.onDelta?.(copyDelta(delta));
@@ -121,7 +129,7 @@ export async function collectModel(modelClient: Pick<ModelClient, 'stream'>, sel
       }
       receivedTerminal = true;
       snapshot = copySnapshot(event.snapshot);
-      if (snapshot.content) markFirstText();
+      if (snapshot.content) meter?.firstText();
       if (attempted) usage = event.usage === null ? null : { ...event.usage };
       if (event.type === 'error') stopReason = event.stopReason;
       else finishReason = event.finishReason;
@@ -138,12 +146,6 @@ export async function collectModel(modelClient: Pick<ModelClient, 'stream'>, sel
     }
   }
   if (signal.aborted) stopReason = 'aborted';
-  const metrics: ModelCallMetrics | null = attempted && requestId ? {
-    requests: [{
-      requestId, provider: selected.providerId, modelId: selected.modelId, usage,
-      durationMs: performance.now() - startedAt!,
-      ...(firstTextMs === undefined ? {} : { firstTextMs }),
-    }],
-  } : null;
+  const metrics = meter ? { requests: [meter.finish(usage)] } : null;
   return { snapshot, usage, attempted, metrics, finishReason, stopReason, receivedTerminal, receivedDelta, failed, error };
 }

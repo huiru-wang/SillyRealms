@@ -1,3 +1,4 @@
+import type { NarrativeExecutor } from '../agent/index.js';
 import type { RuntimeCache, RunWritePermit } from '../../infrastructure/cache/index.js';
 import type { RunLogger, RunLogSink } from '../../infrastructure/logging/run-logger.js';
 import type { TransactionRunner } from '../../infrastructure/database/transaction.js';
@@ -29,6 +30,7 @@ export type AcceptedNarrative = {
 };
 
 export type NarrativeDependencies = {
+  agentForSession?: (sessionId: string) => NarrativeExecutor | undefined;
   plugins?: Pick<PluginService, 'reset' | 'clearOldLogs'>;
   settings: Pick<SettingsReader, 'getOptional'>;
   cache: RuntimeCache;
@@ -49,6 +51,7 @@ export type NarrativeDependencies = {
 };
 
 export type NarrativeExecution = {
+  executeBody: NarrativeExecutor;
   writePermit: RunWritePermit;
   sessionId: string;
   runId: string;
@@ -69,5 +72,6 @@ export type ReadyNarrative = Pick<AcceptedNarrative, 'userMessage' | 'tipEntryId
   notifications: Array<MessageDeletedEvent | StateEvent>;
 };
 export type ActiveNarrative = {
+  bodyExecutor: 'model' | 'pi-agent'; executeBody: NarrativeExecutor;
   runId: string; assistantEntryId: string; controller: AbortController; completion: Promise<void>; log: RunLogger;
 };

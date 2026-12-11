@@ -3,11 +3,11 @@ import type { ModelFinishReason, ModelSnapshot } from '../../infrastructure/mode
 import type { ContextActivation, LoadedMaterial, RequestMetrics } from '../sessions/index.js';
 import type { NarrativeEvent, NarrativeSettlement, NarrativeStopReason, RunEventFields } from './events.js';
 import type { NarrativeDependencies, NarrativeExecution } from './types.js';
-import { assertRunning, callModel, cancellationReason, copySnapshot, failureReason, hasPublicOutput } from './model-call.js';
+import { assertRunning, cancellationReason, copySnapshot, failureReason, hasPublicOutput } from './model-call.js';
 
 /** User-first execution, optional single summary, then narrative and one settlement. */
 export async function executeNarrative(dependencies: NarrativeDependencies, execution: NarrativeExecution): Promise<NarrativeSettlement | null> {
-  const { sessions, modelClient, events } = dependencies;
+  const { sessions, events } = dependencies;
   const { sessionId, runId, userEntryId, assistantEntryId, userMessage, tipEntryId: acceptedTipEntryId, deletedMessageIds, provider, model, prepared, getApiKey, signal, log, writePermit } = execution;
   let snapshot: ModelSnapshot = { role: 'assistant', content: '', reasoning_content: '', tool_calls: [] };
   let materials: LoadedMaterial[] = [];
@@ -40,18 +40,20 @@ export async function executeNarrative(dependencies: NarrativeDependencies, exec
       const apiKey = await getApiKey(compiled.credentialRef);
       assertRunning(signal);
       materials = context.loadedMaterials;
-      const result = await callModel(modelClient, selected, compiled.messages, {
+      const result = await execution.executeBody(selected, compiled.messages, {
         apiKey, signal, maxTokens: compiled.maxTokens,
         ...compiled.modelParameters,
         onDiagnostic(event) {
           log('model.' + event.type, { purpose: 'narrative', provider: selected.providerId,
             model: selected.modelId, source: event.source, raw: event.data });
         },
-      }, { events, fields: fields(), messageId: assistantEntryId });
+      }, delta => publish({ event: 'run.delta', data: {
+        ...fields(), messageId: assistantEntryId, messages: [{ role: 'assistant', delta }],
+      } }));
       ({ snapshot, attempted, metrics, finishReason, stopReason, receivedTerminal, receivedDelta } = result);
       if (!stopReason && !hasPublicOutput(snapshot)) stopReason = 'model_output_invalid';
       if (metrics && metrics.requests.length) {
-        metrics = { ...metrics, context: { ...compiled.context, requestId: metrics.requests.at(-1)!.requestId } };
+        metrics = { ...metrics, context: { ...compiled.context, requestId: metrics.requests[0]!.requestId } };
       }
     }
   } catch (error) {
