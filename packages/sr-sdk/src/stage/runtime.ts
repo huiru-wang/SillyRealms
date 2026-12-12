@@ -22,12 +22,12 @@ export class SessionRuntime {
   private retry?: ReturnType<typeof setTimeout>;
   private closed = false;
   connected = false;
-  tip: string | null = null;
   active: { runId: string } | null = null;
   status: SessionView['status'] = 'unknown';
   latestRunId: string | null = null;
   draft = '';
   draftRevision = 0;
+  draftGeneration = 0;
   stateRevision = 0;
   readonly command: Command;
   readonly state: ReturnType<typeof stateAPI>;
@@ -97,7 +97,6 @@ export class SessionRuntime {
       )
         throw Error('RUN_ID_MISMATCH');
       this.latestRunId = run?.id ?? null;
-      this.tip = page.tipEntryId;
       this.active = page.activeRunId ? { runId: run.id } : null;
       this.status = this.active ? 'generating' : 'idle';
       this.changed();
@@ -109,10 +108,9 @@ export class SessionRuntime {
       }
     }
   }
-  private accepted(runId: string, tip: string | null) {
+  private accepted(runId: string) {
     this.latestRunId = runId;
     this.active = { runId };
-    this.tip = tip;
     this.status = 'generating';
     this.executionRevision++;
     this.changed();
@@ -122,13 +120,7 @@ export class SessionRuntime {
     const e = event as StageEvent;
     switch (e.event) {
       case 'run.created':
-        this.accepted(e.data.runId, e.data.tipEntryId);
-        break;
-      case 'run.summarized':
-        if (this.active?.runId === e.data.runId) {
-          this.tip = e.data.entryId;
-          this.changed();
-        }
+        this.accepted(e.data.runId);
         break;
       case 'run.completed':
       case 'run.stopped':
@@ -137,7 +129,6 @@ export class SessionRuntime {
           break;
         }
         if (this.active?.runId === e.data.runId) {
-          this.tip = e.data.tipEntryId;
           this.active = null;
           this.status = 'idle';
           this.executionRevision++;
@@ -159,13 +150,13 @@ export class SessionRuntime {
     try {
       const result = await this.command<Accepted>(method, input);
       if (!this.closed && this.executionRevision === revision)
-        this.accepted(result.runId, result.tipEntryId);
+        this.accepted(result.runId);
     } catch (reason) {
       if (!this.closed && this.connected) void this.calibrate();
       throw reason;
     }
   }
-  send = (text: string) => this.submit('session.send', { text, expectedTipEntryId: this.tip });
+  send = (text: string) => this.submit('session.send', { text });
   edit = (text: string) => {
     this.draft = text;
     this.draftRevision++;
@@ -174,6 +165,7 @@ export class SessionRuntime {
   setDraft = async (text: string): Promise<SetDraftResult> => {
     if (this.closed) return { ok: false, reason: 'session_closed' };
     if (typeof text !== 'string' || text.length > 100000) return { ok: false, reason: 'draft_too_long' };
+    this.draftGeneration++;
     this.edit(text);
     return { ok: true };
   };

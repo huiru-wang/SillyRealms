@@ -9,7 +9,7 @@ const tables = {
   presets: ['presets'],
   models: ['api_model_configs'],
   settings: ['app_settings'],
-  worlds: ['worlds', 'world_tags', 'world_tag_order'],
+  worlds: ['worlds', 'world_tags', 'tags'],
   sessions: ['sessions', 'entries', 'runs'],
   state: [],
 };
@@ -18,16 +18,16 @@ const sourcePath = file => relative(sourceRoot, file).split(sep).join('/');
 const domainOwner = path => /^domains\/([^/]+)(?:\/|$)/.exec(path)?.[1] ?? null;
 const flowDomains = new Set(['narrative', 'context', 'capabilities', 'initialize', 'world-updates']);
 const isOperation = path => flowDomains.has(domainOwner(path)) || /^domains\/[^/]+\/operations\//.test(path);
-const isRoutes = path => /^domains\/[^/]+\/routes\.ts$/.test(path);
-const isHttp = path => path.startsWith('platform/http/') || isRoutes(path) || path === 'domains/narrative/narrative-query.ts';
+const isRoutes = path => /^(?:domains|module)\/[^/]+\/routes\.ts$/.test(path);
+const isHttp = path => path.startsWith('platform/http/') || isRoutes(path) || path === 'domains/sessions/run-query.ts';
 // Named public contracts that a service may consume without acquiring a writer.
 // Readers are structural interfaces with compile-time negative tests in testing/reader-contracts.
 const pureExports = new Set(['worlds:narrativeResourceVariables']);
 const readerTypes = new Set(['models:ModelReader', 'presets:PresetReader', 'settings:SettingsReader',
   'sessions:SessionReader', 'worlds:WorldReader', 'worlds:World', 'worlds:WorldCard', 'sessions:Session']);
-const contextValues = new Set(['worlds:narrativeResourceVariables']);
+const contextValues = new Set(['worlds:narrativeResourceVariables', 'models:supportsMidConversationSystemMessages']);
 const contextTypes = new Set([
-  'models:ModelConfig', 'models:ModelService', 'presets:Preset', 'presets:PresetNode', 'presets:PresetService',
+  'models:ChatModel', 'models:ModelConfig', 'models:ModelService', 'presets:Preset', 'presets:PresetNode', 'presets:PresetReader', 'presets:PresetService',
   'sessions:LoadedMaterial', 'sessions:ContextActivation', 'sessions:RequestMetrics', 'sessions:Session', 'sessions:SessionEntry', 'sessions:SessionService',
   'settings:SettingsReader', 'state:StateService', 'state:StateViews', 'worlds:World', 'worlds:WorldCard', 'worlds:WorldService',
 ]);
@@ -47,14 +47,12 @@ const boundaries = {
     type: 'problem',
     schema: [],
     messages: {
-      root: 'Server production files belong to app, domains, infrastructure, shared or platform.',
+      root: 'Server production files belong to app, domains, module, infrastructure, shared or platform.',
       routeEntry: 'Only app/mount.ts mounts domain routes.',
       leaf: 'Shared and platform utilities must remain independent of higher layers.',
       repository: 'Repository and stored row types are private to the owning module.',
       infrastructure: 'Infrastructure cannot depend on business modules, usecases, HTTP or composition.',
-      pi: 'Model infrastructure cannot depend on database or events infrastructure, and modules cannot perform model execution.',
-      sdk: 'Only the pi adapter may import pi SDK types or implementations.',
-      adapter: 'Business and transport code depend on the SDK-neutral model contract; concrete adapters belong in composition.',
+      sdk: 'Import Pi SDKs at their model, agent or composition boundary.',
       module: 'Cross-domain imports must use the explicit domain index.ts.',
       worldUpdatesEntry: 'World update consumers must import only domains/world-updates/index.ts, including public types.',
       contextEntry: 'Context consumers must import only domains/context/index.ts, including public types.',
@@ -83,12 +81,11 @@ const boundaries = {
     const isPlatform = localPath.startsWith('platform/');
     const isDatabase = localPath.startsWith('infrastructure/database/');
     const isInfrastructure = localPath.startsWith('infrastructure/');
-    const adapters = 'infrastructure/model/adapters/';
-    const isAdapter = localPath.startsWith(adapters);
-    const piRoot = 'infrastructure/pi/';
-    const isPi = localPath.startsWith(piRoot);
-    const isAgentPi = localPath.startsWith('domains/narrative/agent/');
-    const isModel = localPath.startsWith('infrastructure/model/');
+    const isNarrativeRuntime = owner === 'narrative' && !isTransport;
+    const isNarrativeTool = localPath.startsWith('domains/narrative/tools/');
+    const agentRuntime = localPath.startsWith('module/agent/') || ['domains/capabilities/agent.ts', 'domains/capabilities/agent.test.ts'].includes(localPath);
+    const readsPiModels = agentRuntime || isNarrativeRuntime || owner === 'models' || localPath === 'app/usecases.ts'
+      || localPath === 'domains/capabilities/action-suggestions.test.ts';
     const isServer = localPath === 'app/server.ts';
     const privateImports = new Set();
 
@@ -96,8 +93,10 @@ const boundaries = {
       if (typeof source !== 'string') return;
       const typesOnly = explicitTypes !== undefined || typeOnly(node);
       const names = explicitTypes ?? node.specifiers?.map(importedName) ?? [];
-      if ((!isPi && /^@earendil-works\/pi-ai(?:\/|$)/.test(source))
-        || (!isAgentPi && /^@earendil-works\/pi-agent-core(?:\/|$)/.test(source))) {
+      const transcriptTypes = typesOnly && ['domains/sessions/repository.ts', 'domains/context/stages/render/index.ts'].includes(localPath);
+      if ((!readsPiModels && !transcriptTypes && /^@earendil-works\/pi-ai(?:\/|$)/.test(source))
+        || (!isNarrativeRuntime && /^@earendil-works\/pi-coding-agent(?:\/|$)/.test(source))
+        || (!isNarrativeRuntime && !agentRuntime && !(isNarrativeTool && typesOnly) && /^@earendil-works\/pi-agent-core(?:\/|$)/.test(source))) {
         context.report({ node, messageId: 'sdk' });
         return;
       }
@@ -137,12 +136,6 @@ const boundaries = {
       if (repository && node.specifiers) {
         for (const specifier of node.specifiers) privateImports.add(specifier.local.name);
       }
-      const piBindingType = isAgentPi && typesOnly && target === piRoot + 'binding.ts';
-      const adapterTestFixture = isTest && target.startsWith(piRoot + 'testing/');
-      if ((target.startsWith(adapters) || target.startsWith(piRoot)) && !isPi && !isAdapter && !composition(localPath) && !piBindingType && !adapterTestFixture) {
-        context.report({ node, messageId: 'adapter' });
-        return;
-      }
       const contextImportsFlow = targetOwner && targetOwner !== owner && (
         isOperation(target) || (targetIndex && (!names.length || names.some((name, i) => {
           const specifier = node.specifiers?.[i];
@@ -163,14 +156,15 @@ const boundaries = {
         context.report({ node, messageId });
         return;
       }
-      if (isTest) return;
-      if (target.startsWith('testing/') || target.includes('/testing/') || target.endsWith('.test.ts')) {
+      const usesAgentRuntime = target.startsWith('module/agent/') && (isNarrativeRuntime || owner === 'capabilities');
+      if (!isTest && ((target.startsWith('module/') && !usesAgentRuntime && (owner || isShared || isPlatform || isInfrastructure)) ||
+          (localPath.startsWith('module/') && composition(target)))) {
         context.report({ node, messageId: 'reverse' });
         return;
       }
-      if (((isModel || isPi) && /^infrastructure\/(?:database|events)\//.test(target))
-        || (isModule && target.startsWith('infrastructure/model/') && (!typesOnly || names.includes('ModelClient')))) {
-        context.report({ node, messageId: 'pi' });
+      if (isTest) return;
+      if (target.startsWith('testing/') || target.includes('/testing/') || target.endsWith('.test.ts')) {
+        context.report({ node, messageId: 'reverse' });
         return;
       }
       if ((owner && !isTransport && (isHttp(target) || composition(target)))
@@ -238,7 +232,7 @@ const boundaries = {
 
     return {
       Program(node) {
-        if (!/^(app|domains|infrastructure|platform|shared|testing)\//.test(localPath)) {
+        if (!/^(app|domains|module|infrastructure|platform|shared|testing)\//.test(localPath)) {
           context.report({ node, messageId: 'root' });
         }
       },

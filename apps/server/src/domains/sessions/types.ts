@@ -13,6 +13,7 @@ export type Session = {
 };
 export type LoadedMaterial = { role: 'lorebook' | 'character'; materialId: string; text: string };
 export type EntryKind = { type: 'message'; role: 'user' | 'assistant' }
+  | { type: 'model_message'; role: 'assistant' | 'toolResult' }
   | { type: 'compaction'; role: null }
   | { type: 'material'; role: LoadedMaterial['role']; materialId: string };
 export type SessionEntry = {

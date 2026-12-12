@@ -5,6 +5,7 @@ button,textarea,input{font:inherit}
 .frame-shell{position:relative;display:flex;flex-direction:column;overflow:hidden}
 .frame-content{flex:1;min-height:0;position:relative;isolation:isolate;contain:paint;overflow:auto}
 .frame-composer{position:absolute;z-index:1;bottom:0;left:50%;transform:translateX(-50%);width:min(680px,calc(100% - 24px));pointer-events:none;padding:0 0 max(16px,env(safe-area-inset-bottom));--composer-glass-bg:color-mix(in srgb,var(--surface) 72%,transparent);--composer-glass-edge:color-mix(in srgb,var(--stroke) 75%,transparent);--composer-glass-shadow:inset 0 1px 0 rgb(255 255 255 / 8%),var(--glass-shadow);--session-toolbar-height:0px;--composer-width:680px;--composer-padding:12px}
+.frame-composer[data-collapsed]{left:max(var(--space-4),env(safe-area-inset-left));transform:none;width:max-content}
 @media(max-width:760px){.frame-composer{--composer-padding:10px}}
 .stage-body,.stage-main{position:relative;display:flex;flex:1;min-height:0;min-width:0}
 .stage-main{flex-direction:column}

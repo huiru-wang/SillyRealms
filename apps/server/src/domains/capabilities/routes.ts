@@ -1,39 +1,15 @@
 import { Hono } from 'hono';
-import { bodyLimit } from 'hono/body-limit';
-import { z } from 'zod';
-import { AppError } from '../../platform/errors.js';
-import { readJson } from '../../platform/http/response.js';
-import { speechInput, speechOption } from '../../infrastructure/model/speech.js';
-import type { createTts } from './index.js';
+import { submission } from './request.js';
+import { assertAccepting, type RequireSessionAccess } from '../../platform/http/admission.js';
+import { readJson, success } from '../../platform/http/response.js';
+import type { RunAgent } from './agent.js';
 
-type Tts = ReturnType<typeof createTts>;
-const limit = bodyLimit({maxSize: 15 * 1024 * 1024, onError: () => {throw new AppError('PAYLOAD_TOO_LARGE');}});
-const request = z.strictObject({modelConfigId: z.string().min(1), input: speechInput, option: speechOption.optional(),
-  expectedModel: z.strictObject({providerId:z.string().min(1), modelId:z.string().min(1)}).optional()});
-export function createCapabilityRoutes(tts: Tts, shutdown: AbortSignal) {
-  const routes = new Hono();
-  routes.post('/capabilities/tts/synthesize', limit, async c => {
-    const {modelConfigId, input, option, expectedModel} = request.parse(await readJson(c));
-    const stopped = new AbortController();
-    const signal = AbortSignal.any([stopped.signal, c.req.raw.signal, shutdown]);
-    const result = await tts.synthesize(modelConfigId, input, {...option, signal, expectedModel});
-    const headers = new Headers({'Content-Type': result.format.mimeType, 'Cache-Control': 'no-store, no-transform',
-      'X-Accel-Buffering': 'no', 'X-SR-Source-Mode': result.sourceMode, 'X-SR-Audio-Format': result.format.format});
-    if (result.format.sampleRateHz) headers.set('X-SR-Sample-Rate', String(result.format.sampleRateHz));
-    if (result.format.channels) headers.set('X-SR-Channels', String(result.format.channels));
-    if (result.mode === 'sync') return new Response(result.audio, {headers});
-    const iterator = result.audio[Symbol.asyncIterator]();
-    const first = await iterator.next();
-    const body = new ReadableStream<Uint8Array>({
-      start(controller) { if (!first.done) controller.enqueue(first.value); else controller.close(); },
-      async pull(controller) {
-        const next = await iterator.next();
-        if (next.done) controller.close();
-        else controller.enqueue(next.value);
-      },
-      async cancel() { stopped.abort(); await iterator.return?.(); },
-    }, {highWaterMark: 0});
-    return new Response(body, {headers});
+export function createAgentRoutes(run: RunAgent, access: RequireSessionAccess, shutdown: AbortSignal) {
+  return new Hono().post('/agent', async c => {
+    const {sessionId, binding, timeoutMs, trace, ...request} = submission.parse(await readJson(c));
+    await access(sessionId, c.req.raw);
+    assertAccepting(shutdown);
+    const signal = AbortSignal.any([shutdown, c.req.raw.signal, AbortSignal.timeout(timeoutMs)]);
+    return success(c, await run(sessionId, binding, request, signal, trace));
   });
-  return routes;
 }

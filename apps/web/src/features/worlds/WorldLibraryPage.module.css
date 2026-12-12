@@ -12,15 +12,30 @@
   transition:column-gap var(--motion-layout) var(--ease-layout);
 }
 .tagBar{display:flex;flex-direction:column;align-items:flex-start;min-height:0;min-width:0}
-.categories{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-3);min-width:0;max-width:100%;overflow:auto;padding:var(--space-2)}
-.tagItem{position:relative;flex:none;max-width:100%}
-.tagItem .tagChip{max-width:100%;border-radius:var(--radius-xs);user-select:none;-webkit-touch-callout:none}
+.categories{position:relative;display:flex;flex-direction:column;align-items:flex-start;align-self:stretch;gap:var(--space-2);min-width:0;max-width:100%;overflow:auto;padding:var(--space-2)}
+.tagItem{
+  position:relative;display:inline-flex;align-items:stretch;flex:none;min-width:0;max-width:100%;
+  border:1px solid var(--control-border);border-radius:var(--radius-md);color:var(--text-secondary);
+  background:linear-gradient(to bottom,var(--surface-raised),var(--surface));
+  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text) 7%,transparent),0 1px 3px var(--shadow-color);
+  user-select:none;-webkit-touch-callout:none;
+}
+.tagItem[data-selected]{border-color:var(--selection-border);background:var(--selection-bg);color:var(--selection-fg)}
+.tagItem .tagChip{--button-hover:transparent;--button-pressed:transparent;--button-fg:inherit;min-width:0;max-width:100%;min-height:var(--control-compact-height);padding-inline:var(--space-3);border:0;border-radius:inherit;background:transparent;color:inherit;font-size:var(--font-13)}
 .tagChip :global(.sr-button-label){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tagChip[aria-pressed=true]{--button-border:var(--selection-border);--button-hover:var(--selection-bg)}
+.tagItem .tagChip[aria-pressed=true]{font-weight:var(--weight-strong)}
+.tagItem:has(.tagRemove) .tagChip{padding-inline-end:var(--space-1)}
+.tagItem:focus-within{z-index:1}
+@media(hover:hover){.tagItem:not([data-lifted]):hover{border-color:var(--stroke-strong)}}
 .categories[data-editing] .tagChip{cursor:grab;touch-action:none}
 .categories[data-editing] .tagChip:active{cursor:grabbing}
-.tagItem[data-target] .tagChip{outline:2px solid var(--focus);outline-offset:1px}
-.tagRemove{position:absolute;top:-8px;right:-8px;width:24px;height:24px;padding:2px;display:grid;place-items:center;border:2px solid var(--canvas);border-radius:50%;background:var(--danger-action-bg);color:var(--danger-action-fg);cursor:pointer}
+.tagRemove{display:grid;place-items:center;flex:none;align-self:center;width:24px;height:var(--control-compact-height);margin-inline-end:2px;padding:0;border:0;border-radius:var(--radius-control);background:transparent;color:var(--text-muted);cursor:pointer}
+.tagNameInput{box-sizing:border-box;min-width:0;width:12ch;max-width:100%;min-height:var(--control-compact-height);padding:0 var(--space-2);border:0;border-radius:inherit;background:var(--surface);color:var(--text);font:inherit;font-size:var(--font-13);outline:2px solid var(--focus);outline-offset:-1px;user-select:text}
+.tagRemove:hover,.tagRemove:focus-visible{color:var(--danger)}
+.tagRemove:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.tagItem[data-lifted]{background:var(--surface);border:1px dashed var(--stroke-strong);box-shadow:none}
+.tagItem[data-lifted]>*{opacity:0}
+.tagItem[data-tag-ghost]{position:fixed;z-index:var(--z-popover);max-width:none;pointer-events:none;box-sizing:border-box;transform-origin:center;box-shadow:inset 0 1px 0 var(--stroke),var(--shadow-popover)}
 .galleryArea{min-width:0;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;padding-bottom:max(var(--space-6),env(safe-area-inset-bottom))}
 .galleryArea button:focus-visible{outline-offset:-3px}
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,min(240px,calc((100% - 18px) / 2)));gap:18px;max-width:1040px;align-items:start}
@@ -41,7 +56,6 @@
  .body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
  .tagBar{flex-direction:row;align-items:center}
  .categories{flex:1;flex-direction:row;align-items:center;scrollbar-width:none}
- .tagBar>button{flex:none}
  .tagItem{max-width:min(100%,18rem)}
  .categories::-webkit-scrollbar{display:none}
  .gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}

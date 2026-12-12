@@ -21,7 +21,7 @@ export default function WorldTitle() {
 | useSRState(path, target?) | 单字段订阅。例：useSRState(path, {scope:'run',runId})，返回 value/loading/error、refresh() 和异步 set(value)。省略 target 跟随最新轮，历史消息用其 props.runId。 |
 | useSRStateAPI() | await api.query(target, paths?, {signal}?) 批读，省略路径返回全部根；await api.update(target, [{path,value}]) 返回逐项回执。检查 success 和 errorCode；增删对象键或数组项时替换完整父值。生成时可能遇到写锁。 |
 | useSRUIState(key, initial) | const [open,setOpen] = useSRUIState('ledger',false)。同来源组件在当前 frame 共享临时状态，控制标签页或面板；各条历史消息若需独立展开可用 React 局部状态。 |
-| useSRCapabilities() | 三种组件环境都可用。await caps.models.list({task:'text-to-speech',limit:10}) 列连接，按 nextCursor 翻页；await caps.tts.synthesize(connection.id,text,options) 依据该型号规格传参数，结果对象含 mode、audio、format、sourceMode；用 result.mode 分支，result.audio 为同步 Blob 或 ReadableStream。 |
+| useSRCapabilities() | 三种组件环境都可调用 `caps.models.list({task:'text-generation',limit:10})` 读取模型连接，按 nextCursor 翻页。 |
 | useSRPlugin() | 由组件加载器绑定到插件包。plugin.kv.get(key)、set(key,value)、delete(key)、list('view/*') 读写或列出私有键；组件顶层 kv.use(key,fallback) 取得响应值及 setter。会话内 runData.getRecord(runId) 取该插件的指定轮记录。 |
 
 | 组件 | 基本用法 |

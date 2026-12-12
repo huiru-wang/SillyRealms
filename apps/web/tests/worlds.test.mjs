@@ -1,3 +1,5 @@
+import {fileURLToPath} from 'node:url';
+import {chrome,runBrowserFixture} from './browser-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {worldAssetBaseUrl,safeImage} from '../src/features/worlds/resources.ts';
@@ -64,8 +66,8 @@ test('opening state previews preserve complete defaults and reject undeclared ov
 
 test('world detail keeps the selected playable role and explicit empty defaults',async()=>{
  const {initialSessionSelection}=await import('../src/features/sessions/creation.ts');
- const world={openings:[{id:'start'}],characters:[{id:'first',user_selectable:true},{id:'chosen',user_selectable:true},{id:'npc'}],defaultPresetId:null,defaultReplyAssistPresetId:null,defaultApiModelConfigId:null};
- assert.deepEqual(initialSessionSelection(world,'chosen'),{opening:'start',character:'chosen',preset:'',model:''});
+ const world={openings:[{id:'start'}],characters:[{id:'first',user_selectable:true},{id:'chosen',user_selectable:true},{id:'npc'}],defaultPresetId:null,defaultReplyAssistPresetId:null};
+ assert.deepEqual(initialSessionSelection(world,'chosen'),{opening:'start',character:'chosen',preset:''});
  assert.equal(initialSessionSelection(world).character,'first');
  assert.equal(initialSessionSelection(world,'npc').character,'');
  assert.equal(initialSessionSelection(world,'missing').character,'');
@@ -116,9 +118,9 @@ test('isolated build includes a single renderer document while management builds
 
 test('creation requires an explicit choice for multiple openings and never substitutes a missing selection',async()=>{
  const {initialSessionSelection}=await import('../src/features/sessions/creation.ts');
- const world={openings:[{id:'one'},{id:'two'}],characters:[{id:'traveler',user_selectable:true}],defaultPresetId:'preset',defaultReplyAssistPresetId:'reply',defaultApiModelConfigId:'model'};
+ const world={openings:[{id:'one'},{id:'two'}],characters:[{id:'traveler',user_selectable:true}],defaultPresetId:'preset',defaultReplyAssistPresetId:'reply'};
  assert.equal(initialSessionSelection(world).opening,'');
- assert.deepEqual(initialSessionSelection(world,'traveler','two'),{opening:'two',character:'traveler',preset:'preset',model:'model'});
+ assert.deepEqual(initialSessionSelection(world,'traveler','two'),{opening:'two',character:'traveler',preset:'preset'});
  assert.equal(initialSessionSelection(world,'traveler','missing').opening,'');
  assert.equal(initialSessionSelection({...world,openings:[]}).opening,'');
 });
@@ -138,4 +140,11 @@ test('both session entry points respect the current opening and locked role',asy
  assert.equal(initialSessionSelection(world,'lina','owner-only').character,'');
  assert.equal(initialSessionSelection(world).character,'');
  assert.deepEqual(roles(undefined),[]);
+});
+
+test('world tags preview a drag slot and persist only the final order', {
+  skip: chrome ? false : 'Set CHROME_PATH to run the browser component test',
+}, async () => {
+  const entry = fileURLToPath(new URL('./fixtures/world-tag-bar.tsx', import.meta.url));
+  for (const size of ['1280,800','375,700']) await runBrowserFixture(entry, {}, size);
 });

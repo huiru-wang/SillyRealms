@@ -38,14 +38,6 @@
 :global(:where(.sr-composer-button[aria-pressed="true"])){border-color:var(--accent);color:var(--accent)}
 :global(:where(.sr-composer-button:focus-visible)){outline:2px solid var(--focus);outline-offset:-2px}
 .composer{width:100%;max-width:var(--composer-width);min-width:0;margin:0 auto;display:grid;grid-template-columns:var(--touch-target) minmax(0,1fr) auto var(--control-prominent-height);align-items:center;gap:6px;padding:var(--composer-padding);border-radius:var(--radius-composer)}
-.moreActions{grid-row:2;grid-column:1;position:relative;display:flex}
-.moreMenu{position:fixed;inset:auto;margin:0;width:max-content;overflow:auto;overscroll-behavior:contain;padding:6px;border:1px solid var(--stroke);border-radius:12px;color:var(--text);background:var(--surface-raised);box-shadow:var(--shadow-popover)}
-.moreMenu button{width:100%;justify-content:flex-start;white-space:nowrap}
-.editor{grid-column:1/-1;grid-row:1;width:100%;min-width:0;align-self:end;field-sizing:content;resize:none;box-sizing:border-box;min-height:44px;max-height:min(184px,var(--composer-editor-room,184px),max(44px,calc((var(--session-viewport-height,100dvh) - var(--session-toolbar-height)) * .34)));overflow-y:auto;overscroll-behavior:contain;padding:10px 12px;background:transparent;border:0;outline:0;color:var(--text);font:inherit;font-size:15px;line-height:24px;overflow-wrap:anywhere;white-space:pre-wrap;scrollbar-width:thin;scrollbar-color:var(--stroke-strong) transparent}
-.editor:focus,.editor:focus-visible{outline:none;box-shadow:none}
-.editor::placeholder{color:var(--text-muted)}
-.editor:disabled{opacity:.45}
-
 .collapse,.send,.expand{display:grid;place-items:center;width:var(--control-prominent-height);height:var(--control-prominent-height);min-width:var(--control-prominent-height);min-height:44px;flex:none;padding:0;border-radius:var(--radius-item);color:var(--text-secondary)}
 .composer>.send{grid-row:2;grid-column:4}
 .modelAnchor{grid-row:2;grid-column:2;justify-self:end;width:min(100%,340px);height:var(--control-height)}
@@ -54,14 +46,20 @@
 .modelSelect>*{pointer-events:auto}
 .modelSelect>button{padding:0 var(--space-2);border-radius:var(--radius-control);color:var(--text-secondary)}
 .collapse,.expand,.send{cursor:pointer}
-.collapse{width:var(--touch-target);min-width:var(--touch-target);border:0;background:transparent}
+.collapse{grid-row:2;grid-column:1;width:var(--touch-target);min-width:var(--touch-target);border:0;background:transparent}
 .collapse:hover,.modelSelect>button:hover{background:var(--surface-hover);color:var(--text)}
-.send{border:0;border-radius:50%;background:var(--text);color:var(--canvas)}
-.send:not(:disabled):hover{background:var(--text-secondary)}
-.send:disabled{background:transparent;color:var(--text-muted);cursor:default}
-.collapsedActions{display:flex;align-items:center;justify-content:center;gap:8px;pointer-events:none}
-.expand{border-radius:18px}
-.expand:hover{color:var(--text)}
+.send{border:0;border-radius:50%;background:transparent;color:var(--text-muted)}
+.send:disabled{cursor:default}
+.expand{
+  border-radius:var(--radius-panel);
+  color:var(--text);
+  border-color:color-mix(in srgb,var(--text) 22%,transparent);
+  background:linear-gradient(145deg,color-mix(in srgb,var(--surface-raised) 60%,transparent),color-mix(in srgb,var(--glass-bg) 38%,transparent));
+  box-shadow:inset 0 1px 0 rgb(255 255 255 / 30%),inset 0 -1px 0 var(--shadow-color),var(--glass-shadow);
+}
+@media(hover:hover){.expand:hover{background-color:color-mix(in srgb,var(--surface-hover) 40%,transparent)}}
+.expand:active{scale:.96}
+.collapse:focus-visible,.expand:focus-visible,.send:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .previewError{box-sizing:border-box;width:fit-content;max-width:min(740px,100%);max-height:clamp(32px,calc(var(--session-viewport-height,100dvh) - var(--session-toolbar-height) - 180px),80px);overflow-y:auto;overscroll-behavior:contain;margin:0 auto 8px;padding:5px 12px;border:1px solid var(--stroke-strong);border-radius:12px;background:var(--surface);color:var(--text-secondary);font-size:12px;line-height:1.6;pointer-events:auto}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
   .composer,.expand,:global(:where(.sr-composer-button)){background:var(--sidebar-bg)}
@@ -100,7 +98,6 @@
   .contextBar{width:48px;height:6px}
   .status{font-size:11px;gap:5px}
   .contextButton{min-width:var(--touch-target)}
-  .editor{font-size:16px;max-height:min(168px,var(--composer-editor-room,168px),max(44px,calc((var(--session-viewport-height,100dvh) - var(--session-toolbar-height)) * .34)))}
 }
 /* When native controls and session actions cannot share a row, keep the actions below them. */
 @media(max-width:480px){
@@ -120,4 +117,32 @@
 .voiceMeter time{font-size:12px;font-variant-numeric:tabular-nums}
 
 .voiceTrigger{touch-action:none;user-select:none;-webkit-touch-callout:none;position:absolute;z-index:1;display:grid;place-items:center;border:0;border-radius:50%;color:var(--text-secondary);background:transparent;cursor:pointer}
-@media(hover:hover){.voiceTrigger:hover{color:var(--text);background:var(--surface-hover)}}
+.voiceTrigger:disabled{color:var(--text-muted);cursor:default}
+@media(hover:hover){.voiceTrigger:not(:disabled):hover{color:var(--text);background:var(--surface-hover)}}
+
+.composer{position:relative}
+.commandEditor{grid-column:1/-1;grid-row:1;min-width:0;--editor-height:184px;--editor-font:15px}
+@media(max-width:760px){.commandEditor{--editor-height:168px;--editor-font:16px}}
+.commandEditor :global(.cm-editor){color:var(--text);font:inherit;font-size:var(--editor-font)}
+.commandEditor :global(.cm-editor.cm-focused){outline:none}
+.commandEditor :global(.cm-scroller){font:inherit;line-height:24px;max-height:min(var(--editor-height),var(--composer-editor-room,184px),max(44px,calc((var(--session-viewport-height,100dvh) - var(--session-toolbar-height,0px)) * .34)));overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.commandEditor :global(.cm-content){min-height:44px;padding:10px 12px;caret-color:var(--text)}
+.commandEditor :global(.cm-line){padding:0}
+.commandEditor :global(.cm-cursor){border-left-color:var(--text)}
+.commandEditor :global(.cm-placeholder){color:var(--text-muted)}
+.commandToken{display:inline-block;position:relative;vertical-align:top;max-width:calc(100% - 2em);padding-inline-end:4px}
+.commandChip{display:block;overflow:hidden;text-overflow:ellipsis;line-height:24px;background:var(--surface-raised);border-radius:99px;padding:0 8px;color:var(--text);font:inherit;white-space:nowrap}
+.commandToken[data-hint]::after{content:attr(data-hint);position:absolute;inset-block-start:0;inset-inline-start:100%;color:var(--text-muted);font:inherit;pointer-events:none;white-space:nowrap}
+.commandMenu{position:absolute;z-index:5;bottom:calc(100% + 5px);inset-inline:0;max-height:min(320px,40dvh,var(--command-room,320px));overflow:auto;overscroll-behavior:contain;padding:6px;background:var(--surface-raised);color:var(--text);border:1px solid var(--stroke);border-radius:12px;box-shadow:0 4px 14px var(--shadow-color);pointer-events:auto}
+.commandMenu strong,.commandMenu>span{display:block;padding:5px 9px;color:var(--text-muted);font-size:12px}
+.commandMenu button{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 8px;width:100%;min-height:36px;padding:7px 10px;border:0;border-radius:8px;text-align:start;font:inherit;font-size:14px;line-height:22px;color:inherit;background:transparent;cursor:pointer}
+.commandMenu button[aria-selected=true]{background:var(--surface-hover)}
+.commandMenu button span{min-width:0;overflow-wrap:anywhere}
+.commandMenu small{font-size:13px;color:var(--text-secondary);overflow-wrap:anywhere}
+.commandMenu button[aria-disabled=true]{color:var(--text-muted)}
+@media(prefers-reduced-motion:no-preference){
+  .commandMenu{animation:command-menu-in 140ms cubic-bezier(.2,.7,.2,1)}
+  .commandMenu button{transition:background-color 90ms ease-out}
+}
+@keyframes command-menu-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+.executeCommand{font:inherit;border:0;color:var(--text);background:var(--surface-raised);border-radius:99px;padding:3px 8px;cursor:pointer;pointer-events:auto}

@@ -1,46 +1,65 @@
-import type { ModelMessage } from '../../../../infrastructure/model/client.js';
-import type { ContextSnapshot } from '../capture/index.js';
-import type { ContextNodeDiagnostic } from '../../diagnostics.js';
+import type { AssistantMessage, ToolResultMessage } from '@earendil-works/pi-ai';
+import type { LoadedMaterial } from '../../../sessions/index.js';
+import type { PresetNode } from '../../../presets/index.js';
+import type { SessionContext } from '../capture/index.js';
+import type { ContextNodeDiagnostic, MessageSource } from '../../diagnostics.js';
 import { renderPresetPrompts } from './preset-prompts.js';
 import { narrativeMessage } from '../history/index.js';
 import type { ContextMaterials } from '../activation/index.js';
 
 export type RenderedMessage = {
-  message: ModelMessage;
-  source: 'system' | 'input' | 'history' | 'summary' | 'material';
+  message: { role: 'system' | 'user' | 'assistant'; content: string; timestamp: number } | AssistantMessage | ToolResultMessage;
+  source: MessageSource;
   entryId?: string;
   runId?: string;
+  tokensBefore?: number;
 };
 export type RenderedNode = {
   id: string; kind: ContextNodeDiagnostic['kind']; name: string; enabled: boolean;
   role?: ContextNodeDiagnostic['role']; messages: RenderedMessage[];
 };
 
-export function summaryMessage(content: string): RenderedMessage {
-  return { source: 'summary', message: { role: 'system', content, timestamp: 0 } };
+export function summaryMessage(content: string, timestamp = 0): RenderedMessage {
+  return { source: 'summary', message: { role: 'system', content, timestamp } };
 }
 
-export async function renderContext(snapshot: ContextSnapshot, materials: ContextMaterials, signal?: AbortSignal) {
-  const config = snapshot.preset.config;
-  const texts = await renderPresetPrompts(config.nodes, materials,
+type RenderInput = Pick<SessionContext, 'historyEntries' | 'summaryEntryId' | 'summaryTimestamp' | 'tokensBefore'> & {
+  inputText: string;
+  inputEntryId?: string;
+};
+
+export async function renderContext(snapshot: RenderInput, materials: ContextMaterials, loaded: LoadedMaterial[], presetNodes: readonly PresetNode[], signal?: AbortSignal) {
+  const texts = await renderPresetPrompts(presetNodes, materials,
     { input: snapshot.inputText }, signal);
 
   const nodes = new Map<string, RenderedNode>();
-  for (const node of config.nodes) {
+  for (const node of presetNodes) {
     const messages: RenderedMessage[] = [];
     if (node.kind === 'context') {
-      if (materials.context.summary) messages.push({ ...summaryMessage(materials.context.summary), entryId: snapshot.summaryEntryId ?? undefined });
+      if (materials.context.summary) messages.push({ ...summaryMessage(materials.context.summary, snapshot.summaryTimestamp), tokensBefore: snapshot.tokensBefore, entryId: snapshot.summaryEntryId ?? undefined });
       for (const entry of snapshot.historyEntries) {
-        if (entry.id === snapshot.inputEntryId) continue;
+        const native = entry.type === 'model_message' ? entry.payload.modelMessage : entry.extData.modelMessage;
+        if (native && typeof native === 'object' && !Array.isArray(native) && native.role === entry.role
+          && (native.role === 'assistant' || native.role === 'toolResult') && Array.isArray(native.content)) {
+          messages.push({ source: 'history', entryId: entry.id, runId: entry.runId,
+            message: native as unknown as AssistantMessage | ToolResultMessage });
+          continue;
+        }
         if (entry.type === 'material') {
           messages.push({ source: 'material', entryId: entry.id, runId: entry.runId,
             message: { role: 'user', content: String(entry.payload.text), timestamp: entry.timestamp } });
           continue;
         }
         const item = narrativeMessage(entry);
-        if (item) messages.push({ source: 'history', entryId: item.id, runId: entry.runId,
+        if (item) messages.push({ source: item.id === snapshot.inputEntryId ? 'input' : 'history', entryId: item.id, runId: entry.runId,
           message: { role: item.role, content: item.text, timestamp: item.timestamp } });
       }
+      if (snapshot.inputText && snapshot.inputEntryId === undefined) messages.push({
+        source: 'input',
+        message: { role: 'user', content: snapshot.inputText, timestamp: 0 },
+      });
+      for (const material of loaded) messages.push({ source: 'material',
+        message: { role: 'user', content: material.text, timestamp: 0 } });
       nodes.set(node.id, { id: node.id, kind: node.kind, name: '上下文', enabled: true, messages });
     } else {
       const content = texts.get(node.id);
@@ -49,11 +68,6 @@ export async function renderContext(snapshot: ContextSnapshot, materials: Contex
       nodes.set(node.id, { id: node.id, kind: node.kind, name: node.name, role: node.role, enabled: node.enabled, messages });
     }
   }
-  const input: RenderedMessage | undefined = snapshot.inputEntryId ? {
-    source: 'input', entryId: snapshot.inputEntryId, runId: snapshot.runId ?? undefined,
-    message: { role: 'user', content: snapshot.inputText, timestamp: 0 },
-  } : undefined;
-  return { nodes, input, activation: materials.activation,
-    selection: materials.selection };
+  return { nodes, activation: materials.activation, selection: materials.selection };
 }
 export type RenderedContext = Awaited<ReturnType<typeof renderContext>>;

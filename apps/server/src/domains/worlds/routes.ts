@@ -54,7 +54,7 @@ function worldDetail(world: World) {
     openings: world.openings, resources: world.resources, lorebook: world.lorebook, stateDefinition: world.stateDefinition,
     messageRender: world.messageRender, components: world.components, stageComponent: world.stageComponent, stageExtensions:world.stageExtensions,
     extensions: world.extensions, defaultPresetId: world.defaultPresetId,
-    defaultApiModelConfigId: world.defaultApiModelConfigId, createdAt: world.createdAt, updatedAt: world.updatedAt,
+    createdAt: world.createdAt, updatedAt: world.updatedAt,
   };
 }
 
@@ -126,6 +126,11 @@ export function createWorldRoutes({ worlds, sessions, importWorld, exportWorld, 
   routes.post('/tags/move', async c => {
     const { name, target, after } = z.object({ name: tagName, target: tagName, after: z.boolean() }).strict().parse(await readJson(c));
     worlds.moveTag(name, target, after);
+    return success(c, { items: worlds.listTags() });
+  });
+  routes.post('/tags/rename', async c => {
+    const { name, newName } = z.object({ name: tagName, newName: tagName }).strict().parse(await readJson(c));
+    worlds.renameTag(name, newName);
     return success(c, { items: worlds.listTags() });
   });
   routes.post('/tags/delete', async c => {

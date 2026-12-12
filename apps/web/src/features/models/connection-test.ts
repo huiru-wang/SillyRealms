@@ -13,9 +13,9 @@ function readUsage(value:unknown):ModelConnectionUsage|null {
   return Object.fromEntries(usageFields.map(field=>[field,value[field]])) as ModelConnectionUsage;
 }
 /** Explicit user action only: the server loads this saved config and its credential. */
-export async function testModelConnection(modelConfigId:string,signal?:AbortSignal,request:Request=defaultRequest,probe?:{voiceId?:string;referenceAudio?:string}):Promise<ModelConnectionResult> {
+export async function testModelConnection(modelConfigId:string,signal?:AbortSignal,request:Request=defaultRequest):Promise<ModelConnectionResult> {
   signal?.throwIfAborted();
-  const result=await request<unknown>('v1/api-model-configs/'+encodeURIComponent(modelConfigId)+'/test',{method:'POST',signal,...(probe?{headers:{'Content-Type':'application/json'},body:JSON.stringify(probe)}:{})});
+  const result=await request<unknown>('v1/api-model-configs/'+encodeURIComponent(modelConfigId)+'/test',{method:'POST',signal});
   signal?.throwIfAborted();
   if(!record(result)||result.connected!==true||typeof result.providerId!=='string'||!result.providerId||
     typeof result.modelId!=='string'||!result.modelId||!count(result.durationMs))throw Error(i18n.t('models:invalidModelTestResponse'));

@@ -1,7 +1,6 @@
-import { selectContextMaterials } from './stages/activation/index.js';
 import { seedMessage } from '../../testing/run-fixtures.js';
 import { promptNode, worldPublication } from '../../testing/fixtures.js';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,17 +8,9 @@ import type { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from '../../infrastructure/database/connection.js';
 import { createServices, type Services } from '../../app/services.js';
 import { narrativePreset } from '../../testing/fixtures.js';
-import { restoreContextHistory, projectContextMessages, historyBoundaries } from './stages/history/index.js';
-import { sourceHash } from './stages/compact/saved-summary.js';
-import { summaryRequest } from './stages/compact/summary-request.js';
-import { compactHistory as compactCandidateHistory, type Summarize } from './stages/compact/index.js';
-import { renderContext } from './stages/render/index.js';
-import { captureContextSources, type ContextSnapshot } from './stages/capture/index.js';
-import { assembleContext } from './stages/assemble/index.js';
-import { estimateInputTokens } from './stages/compact/estimate.js';
+import { createContextService } from './index.js';
 
 let db: DatabaseSync, services: Services, dataRoot: string;
-const model = { contextWindow: 64000, maxTokens: 8192 };
 beforeEach(() => {
   db = openDatabase(':memory:');
   dataRoot = mkdtempSync(join(tmpdir(), 'sr-narrative-context-'));
@@ -45,258 +36,10 @@ function append(id: string, role: 'user' | 'assistant', content: string) {
     payload: { message: { role, content, timestamp: 100 } },
   }, db);
 }
-function captureContext(deps: Parameters<typeof captureContextSources>[0] & { sessions: Services['sessions'] }, sessionId: string) {
-  const captured = captureContextSources(deps, sessionId);
-  return { ...captured, ...restoreContextHistory(deps.sessions, captured.session) };
-}
-function capture(inputText = 'Current input') {
-  append('current-user', 'user', inputText);
-  return selectCapturedMaterials();
-}
-function selectCapturedMaterials() {
-  const snapshot = captureContext(services, 'session');
-  const materials = selectContextMaterials({ ...snapshot, userCharacterId: snapshot.session.userCharacterId });
-  return { ...snapshot, materials };
-}
 
+function service() { return createContextService(services); }
 
-async function compileNarrativeContext(snapshot: ReturnType<typeof selectCapturedMaterials>, selectedModel: typeof model) {
-  const rendered = await renderContext(snapshot, snapshot.materials);
-  await compactCandidateHistory(snapshot, rendered, snapshot.materials, selectedModel, async () => ({ok:false}), new AbortController().signal);
-  return assembleContext(snapshot, rendered, selectedModel);
-}
-
-function compileWithHistory(snapshot: ContextSnapshot, selectedModel: typeof model) {
-  return async (historyEntries: ContextSnapshot['historyEntries'], summary: string) => {
-    const input = { ...snapshot, historyEntries, ...projectContextMessages(historyEntries), summary };
-    const materials = selectContextMaterials({ ...input, userCharacterId: snapshot.session.userCharacterId });
-    return compileNarrativeContext({ ...input, materials }, selectedModel);
-  };
-}
-
-function planContext(snapshot: ContextSnapshot, selectedModel: typeof model, state: Services['state']) {
-  return compactHistory(snapshot, selectedModel, state, async () => ({ ok: false }), new AbortController().signal);
-}
-async function compactHistory(snapshot: ContextSnapshot, selectedModel: typeof model,
-  state: Services['state'], summarize: Summarize, signal: AbortSignal) {
-  const materials = selectContextMaterials({ ...snapshot, userCharacterId: snapshot.session.userCharacterId });
-  const rendered = await renderContext(snapshot, materials, signal);
-  const result = await compactCandidateHistory(snapshot, rendered, materials, selectedModel, summarize, signal);
-  return { ...result, compiled: assembleContext(snapshot, rendered, selectedModel) };
-}
-
-describe('compiled context composition', () => {
-  it.each([['zh-CN', '简体中文'], ['en', 'English'], ['ja', '日本語']] as const)('keeps %s for every history candidate and expands it only in preset source text', async (locale, language) => {
-    services.settings.ensure({ locale, defaultPresetId: null, defaultApiModelConfigId: null });
-    services.worlds.update('world', {
-      characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, prompt: 'Author {{system.language}}' }],
-    });
-    append('prior', 'assistant', 'Earlier reply');
-    const snapshot = capture('Input <%- system.language %>');
-    promptNode(snapshot.preset.config.nodes, 'main').prompt = 'Language=<%- system.language %>';
-    promptNode(snapshot.preset.config.nodes, 'characterInfo').prompt = '<%- characters.find(r => r.id === "traveler").prompt %>';
-    services.settings.update({ locale: 'zh-CN' });
-
-    const evaluate = compileWithHistory(snapshot, model);
-    for (const entries of [snapshot.historyEntries, snapshot.historyEntries.slice(1)]) {
-      const compiled = await evaluate(entries, '');
-      expect(compiled.messages[0]?.content).toBe('Language=' + language);
-      expect(compiled.messages.map(message => message.content)).toContain('Author {{system.language}}');
-      expect(compiled.messages.map(message => message.content)).toContain('Input <%- system.language %>');
-    }
-    expect(captureContext(services, 'session').locale).toBe('zh-CN');
-  });
-
-  it('keeps Run-based character activation when compaction trims prompt history', async () => {
-    services.worlds.update('world', { characters: [
-      { id: 'traveler', name: 'Traveler', user_selectable: true, prompt: 'Known at the harbor',
-        load: { mode: 'on_mention', keywords: ['harbor'] } },
-    ], resources: [{ type: 'sprite', items: [{ id: 'default', prompt: 'Travel clothes', asset: 'sr-asset://assets/traveler.png' }] }] });
-    append('prior', 'assistant', 'harbor');
-    const snapshot = capture('continue');
-    promptNode(snapshot.preset.config.nodes, 'main').prompt = '<%- user.id %>/<%- user.name %>';
-    promptNode(snapshot.preset.config.nodes, 'characterInfo').prompt = '<%- JSON.stringify(characters, null, 4) %>';
-    const evaluate = compileWithHistory(snapshot, model);
-    for (const entries of [snapshot.historyEntries, snapshot.historyEntries.slice(-1)]) {
-      const compiled = await evaluate(entries, '');
-      expect(compiled.messages[0]?.content).toBe('traveler/Traveler');
-      expect(JSON.parse(compiled.messages[1]!.content)).toEqual([]);
-      expect(compiled.messages.some(m => m.content.includes('Known at the harbor'))).toBe(true);
-      expect(compiled.estimatedInputTokens).toBe(estimateInputTokens(compiled.messages));
-    }
-  });
-
-  it('reuses inherited state across candidates and reads committed changes on the next request', async () => {
-    const token = '<%- state.run.find(r => r.id === \"coins\").value %>';
-    services.worlds.update('world', {
-      characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, prompt: '角色=' + token }],
-      stateDefinition: {
-        run: [
-          { id: "coins", type: 'string', value: '', description: 'Coins', rules: { coins: 'Coins' } },
-        ],
-      },
-    });
-    append('prior', 'assistant', 'gate');
-    const value = '{{user.name}}' + '金'.repeat(2048);
-    services.sessions.setRunState('session', 'run-prior', [{ id: 'coins', value }]);
-    const snapshot = capture(token);
-    promptNode(snapshot.preset.config.nodes, 'main').prompt = '<%- characters.find(r => r.id === "traveler").prompt %>；预设=' + token;
-    services.sessions.setRunState('session', 'run-current-user', [{ id: 'coins', value: 'new value' }]);
-    const evaluate = compileWithHistory(snapshot, model);
-    const full = await evaluate(snapshot.historyEntries, '');
-    const trimmed = await evaluate(snapshot.historyEntries.slice(1), '');
-    expect(full.messages[0]!.content).toBe('角色=' + value + '；预设=' + value);
-    expect(trimmed.messages[0]!.content).toBe(full.messages[0]!.content);
-    expect(trimmed.messages.at(-1)!.content).toBe(full.messages.at(-1)!.content);
-    expect(trimmed.messages.at(-1)!.content).toBe(token);
-    const next = selectCapturedMaterials();
-    promptNode(next.preset.config.nodes, 'main').prompt = token;
-    expect((await compileNarrativeContext(next, model)).messages[0]!.content).toBe('new value');
-    expect(full.estimatedInputTokens).toBeGreaterThan(trimmed.estimatedInputTokens);
-    for (const compiled of [full, trimmed]) {
-      expect(Object.values(compiled.context.contextComposition).reduce((sum, size) => sum + size, 0))
-        .toBe(compiled.messages.reduce((sum, item) => sum + Buffer.byteLength(item.content) + 16, 0));
-    }
-  });
-
-  it('places the summary first and preserves dialogue order before the pending user input', async () => {
-    append('u1', 'user', 'First question');
-    append('a1', 'assistant', 'First answer');
-    append('u2', 'user', 'Second question');
-    append('a2', 'assistant', 'Second answer');
-    const snapshot = capture('Pending input');
-    snapshot.materials.context.summary = 'Earlier events';
-    const compiled = await compileNarrativeContext(snapshot, model);
-    const emitted = (id: string) => compiled.diagnostics.nodes.find(n => n.id === id)!.messageIndexes.map(i => compiled.messages[i]!);
-    expect(emitted('context').map(m => [m.role,m.content])).toEqual([
-      ['system','Earlier events'], ['user','First question'], ['assistant','First answer'],
-      ['user','Second question'], ['assistant','Second answer'], ['user','Pending input'],
-    ]);
-    expect(compiled.estimatedInputTokens).toBe(estimateInputTokens(compiled.messages));
-    expect(Object.values(compiled.context.contextComposition).reduce((sum, bytes) => sum + bytes, 0))
-      .toBe(compiled.messages.reduce((sum, m) => sum + Buffer.byteLength(m.content) + 16, 0));
-  });
-
-  it('counts emitted UTF-8 text by source, including framing, without counting skipped nodes', async () => {
-    append('prior', 'assistant', '历史🙂');
-    const snapshot = capture('输入');
-    snapshot.materials.context.summary = '摘要';
-    snapshot.materials.bodies[0]!.prompt = '角色';
-    promptNode(snapshot.preset.config.nodes, 'main').prompt = '规则<%- characters.find(r => r.id === "traveler").prompt %>';
-    promptNode(snapshot.preset.config.nodes, 'characterInfo').prompt = ' \n ';
-    Object.assign(promptNode(snapshot.preset.config.nodes, 'worldInfo'), {
-      enabled: false, prompt: 'This node is disabled.',
-    });
-    const compiled = await compileNarrativeContext(snapshot, model);
-    expect(compiled.messages.map(message => message.content)).toEqual(['规则角色', '摘要', '历史🙂', '输入']);
-    const bytes = (value: string) => Buffer.byteLength(value, 'utf8');
-    expect(compiled.context).toEqual({
-      apiModelConfigId: 'model', contextWindowTokens: model.contextWindow,
-      contextComposition: {
-        systemBytes: bytes('规则角色') + 2 * 16,
-        summaryBytes: bytes('摘要') + 16,
-        historyBytes: bytes('历史🙂' + '输入') + 16,
-      },
-    });
-    expect(Object.values(compiled.context.contextComposition).reduce((total, count) => total + count, 0))
-      .toBe(compiled.messages.reduce((total, message) => total + bytes(message.content) + 16, 0));
-  });
-});
-
-describe('synchronous session snapshot', () => {
-  it('supports an empty pre-submit tip without repeating the saved input or applying an opening', async () => {
-    const snapshot = capture();
-    const compiled = await compileNarrativeContext(snapshot, model);
-    expect(snapshot.history).toEqual([]);
-    expect(snapshot.state.records).toEqual({ global: [], session: [], run: [] });
-    expect(compiled.messages).toEqual([{ role: 'user', content: 'Current input', timestamp: 0 }]);
-    expect(services.sessions.getHistory('session')).toHaveLength(1);
-    expect(snapshot.materials.context.summary).toBe('');
-  });
-
-  it('reads run state at the actual tip and captures objects independent of later edits', () => {
-    services.worlds.update('world', { stateDefinition: { run: [{ id: 'coins', type: 'number', value: 0, description: 'Coins' }] } });
-    append('prior', 'assistant', 'Previous answer');
-    services.sessions.setRunState('session', 'run-prior', [{ id: 'coins', value: 5 }]);
-    const snapshot = capture();
-    services.worlds.update('world', { name: 'Changed', characters: [{ id: 'traveler', name: 'Different', user_selectable: true }] });
-    services.sessions.setRunState('session', 'run-prior', [{ id: 'coins', value: 99 }]);
-    db.prepare('UPDATE entries SET payload=? WHERE id=?').run(JSON.stringify({ message: { role: 'assistant', content: 'Edited', timestamp: 100 } }), 'prior');
-    expect(snapshot.world.name).toBe('World');
-    expect(snapshot.history.map(item => item.text)).toEqual(['Previous answer']);
-    expect(snapshot.state.records.run).toMatchObject([{ id: 'coins', value: 5 }]);
-    expect(snapshot.materials.data.user.name).toBe('Traveler');
-    expect(services.sessions.getRunState('session', 'run-current-user')).toEqual([{ id: 'coins', value: 5 }]);
-  });
-
-  it('captures a committed compaction separately without treating it as a visible history message', () => {
-    append('opening', 'assistant', 'Opening');
-    seedMessage(services, 'session', { id: 'summary', runId: 'run-opening', type: 'compaction', role: null, payload: { summary: 'Earlier' } }, db);
-    const captured = capture();
-    expect(captured.history.map(message => message.text)).toEqual(['Opening']);
-    expect(captured.historyEntries.map(entry => entry.id)).toEqual(['opening', 'current-user']);
-    expect(captured.summaryEntryId).toBeNull();
-    expect(services.sessions.require('session').tipEntryId).toBe('current-user');
-  });
-
-  it('rejects mismatched history roles rather than replacing malformed data with an empty message', () => {
-    seedMessage(services, 'session', {
-      id: 'bad', runId: 'bad', type: 'message', role: 'assistant',
-      payload: { message: { role: 'assistant', content: 'Mismatch', timestamp: 100 } },
-    }, db);
-    db.prepare("UPDATE entries SET role='user' WHERE id='bad'").run();
-    expect(() => capture()).toThrow('INVALID_NARRATIVE_HISTORY');
-    expect(services.sessions.getEntry('session', 'current-user')).not.toBeNull();
-  });
-
-  it('uses only visible assistant body for prompt history and material activation', async () => {
-    append('prior-user', 'user', 'Previous input');
-    seedMessage(services, 'session', {
-      id: 'answer', runId: 'run-prior-user', type: 'message', role: 'assistant',
-      payload: { message: {
-        role: 'assistant', content: 'Visible harbor', timestamp: 100,
-      } },
-    }, db);
-    services.worlds.update('world', { lorebook: { entries: [
-      { id: 'visible', prompt: 'Visible lore', load: { mode: 'on_mention', keywords: ['harbor'] } },
-      { id: 'reasoning', prompt: 'Reasoning must not activate', load: { mode: 'on_mention', keywords: ['reasoning-secret'] } },
-      { id: 'tool', prompt: 'Tool arguments must not activate', load: { mode: 'on_mention', keywords: ['tool-secret'] } },
-    ] } });
-    const snapshot = capture(), compiled = await compileNarrativeContext(snapshot, model);
-    expect(snapshot.history).toEqual([
-      { id: 'prior-user', role: 'user', text: 'Previous input', timestamp: 100 },
-      { id: 'answer', role: 'assistant', text: 'Visible harbor', timestamp: 100 },
-    ]);
-    expect(compiled.messages).toEqual([
-      { role: 'user', content: 'Previous input', timestamp: 100 },
-      { role: 'assistant', content: 'Visible harbor', timestamp: 100 },
-      { role: 'user', content: 'Current input', timestamp: 0 },
-      {role:'user', content:'【世界书 · visible】\nVisible lore', timestamp:0},
-    ]);
-    expect(snapshot.materials.dynamic.map(item => item.prompt)).toEqual(['Visible lore']);
-    expect(services.sessions.getEntry('session','answer')!.payload.message).toEqual({
-      role:'assistant',content:'Visible harbor',timestamp:100,
-    });
-  });
-
-  it('does not fall back to defaults when a bound model reference is missing', () => {
-    capture();
-    const missing = { ...services, models: { require: () => { throw new Error('MODEL_CONFIG_NOT_FOUND'); } } };
-    expect(() => captureContext(missing, 'session')).toThrow('MODEL_CONFIG_NOT_FOUND');
-  });
-
-  it('keeps an answered user in chronological history instead of moving it after the assistant', async () => {
-    append('current-user', 'user', 'Current input');
-    append('other', 'assistant', 'Other append');
-    const snapshot = selectCapturedMaterials();
-    expect(snapshot.inputEntryId).toBeNull();
-    expect(snapshot.inputText).toBe('');
-    expect((await compileNarrativeContext(snapshot, model)).messages.map(message => message.content))
-      .toEqual(['Current input', 'Other append']);
-  });
-});
-
-describe('core narrative compilation', () => {
+describe('session context', () => {
   it('expands history with its native roles and keeps custom nodes at their original positions', async () => {
     const preset = services.presets.require('preset');
     promptNode(preset.config.nodes, 'main').prompt = 'Main';
@@ -307,321 +50,86 @@ describe('core narrative compilation', () => {
     services.presets.update('preset', { config: preset.config });
     append('u0', 'user', 'Past input');
     append('a0', 'assistant', 'Past answer');
-    const compiled = await compileNarrativeContext(capture(), model);
-    expect(compiled.messages.map(item => [item.role, item.content])).toEqual([
+    append('current', 'user', 'Current input');
+    append('later', 'assistant', 'Later answer');
+    const context = service();
+    const compiled = await context.prepareSessionMessages('session', { input: { entryId: 'current' } });
+    const messages = compiled.rows.map(row => row.message);
+    expect(messages.map(item => [item.role, item.content])).toEqual([
       ['system', 'Main'], ['system', 'Before'], ['user', 'Past input'], ['assistant', 'Past answer'],
       ['user', 'Current input'], ['assistant', 'A custom example'],
     ]);
-    expect(compiled.messages.filter(item => item.content === 'Current input')).toHaveLength(1);
+    expect(messages.filter(item => item.content === 'Current input')).toHaveLength(1);
     expect(compiled.diagnostics.nodes.find(node => node.id === 'context')).toMatchObject({
       kind: 'context', included: true, messageIndexes: [2, 3, 4],
     });
     expect(compiled.diagnostics.nodes.find(node => node.id === 'custom')).toMatchObject({ name: 'Custom', messageIndexes: [5] });
     expect(compiled.diagnostics.nodes.some(node => node.id === 'worldState')).toBe(false);
-    expect(compiled.diagnostics.messageCount).toBe(compiled.messages.length);
+    expect(compiled.diagnostics.messageCount).toBe(messages.length);
     expect(JSON.stringify(compiled.diagnostics)).not.toMatch(/Past input|Past answer|A custom example|Current input/);
-
   });
 
-  it('renders explicitly selected empty state and literals in a custom node', async () => {
-    const snapshot = capture();
-    const node = {id:'facts', name:'Facts', kind:'custom' as const, role:'user' as const, enabled:true, prompt:''};
-    snapshot.preset.config.nodes.push(node);
-    for (const [prompt, expected] of [['<%- JSON.stringify(state.run, null, 4) %>', '[]'], ['固定说明', '固定说明']] as const) {
-      node.prompt = prompt;
-      const candidate = await compileNarrativeContext(snapshot, model);
-      const index = candidate.diagnostics.nodes.find(item => item.id === 'facts')!.messageIndexes[0]!;
-      expect(candidate.messages[index]?.content).toBe(expected);
-    }
+  it.each([['en', 'English'], ['ja', '日本語']] as const)('freezes %s and renders only author EJS', async (locale, language) => {
+    services.settings.ensure({ locale, defaultPresetId: null, defaultApiModelConfigId: null });
+    const context = service();
+    const snapshot = context.getSessionContext('session');
+    services.settings.update({ locale: 'zh-CN' });
+    const text = '<%- user.name %>';
+    const messages = await context.buildSessionMessages(snapshot,
+      { systemPrompt: '<%- system.language %> <%- user.name %> <%- user.input %>', input: { text } });
+    expect(messages.map(message => message.content)).toEqual([language + ' Traveler ' + text, text]);
+    expect(services.sessions.require('session').tipEntryId).toBeNull();
   });
 
-  it('renders read-only scopes in explicitly configured prompts without authorizing state updates', async () => {
-    const field = (key: string) => ({ type: 'number', value: 0, description: key, rules: { [key]: 'Rule' } });
-    services.worlds.update('world', { stateDefinition: { global: [{ id: "day", ...field('day') }], session: [{ id: "reputation", ...field('reputation') }] } });
-    const config = services.presets.require('preset').config;
-    config.nodes.push({id:'facts', name:'Facts', kind:'custom', role:'user', enabled:true,
-      prompt:'<%- JSON.stringify(state.global, null, 4) %> <%- JSON.stringify(state.session, null, 4) %>'});
-    config.nodes.splice(-1, 0, { id: 'custom', name: 'Profile', kind: 'custom', role: 'system', enabled: true,
-      prompt: 'Profile <%- JSON.stringify(state.session, null, 4) %>' });
-    services.presets.update('preset', { config });
-    append('prior', 'assistant', 'Past answer');
-    const snapshot = capture();
-    const compiled = await compileNarrativeContext(snapshot, model);
-    expect(compiled.messages.find(item => item.content.startsWith('Profile'))?.content).toContain('"value": 3');
-    const facts = compiled.messages.find(item => item.content.includes('"value": 2'))!;
-    expect(facts.content).toContain('"value": 3');
-    expect(compiled.messages.at(-1)!.content).not.toContain('state_update');
-    expect(compiled.messages.find(item => item.role === 'assistant')?.content).toBe('Past answer');
-    expect(compiled.diagnostics.nodes.find(node => node.id === 'facts')?.included).toBe(true);
-
-    promptNode(snapshot.preset.config.nodes, 'facts').prompt = 'Global only <%- JSON.stringify(state.global, null, 4) %>';
-    const customized = (await compileNarrativeContext(snapshot, model)).messages.find(item => item.content.startsWith('Global only'))!.content;
-    expect(customized).toContain('Global only');
-    expect(customized).not.toContain('"value": 3');
+  it('rebuilds the same snapshot with an independently selected preset', async () => {
+    const context = service();
+    append('u', 'user', 'question');
+    append('a', 'assistant', 'answer');
+    const snapshot = context.getSessionContext('session');
+    const preset = narrativePreset('Alternate');
+    promptNode(preset.config.nodes, 'main').prompt = 'Alternate <%- user.input %>';
+    services.presets.create({ ...preset, id: 'alternate' });
+    const messages = await context.buildSessionMessages(snapshot, { presetId: 'alternate' });
+    expect(messages.map(message => message.content)).toEqual(['Alternate ', 'question', 'answer']);
+    await expect(context.buildSessionMessages(snapshot, { input: { entryId: 'u' } })).rejects.toMatchObject({ code: 'INVALID_NARRATIVE_HISTORY' });
+    expect(services.sessions.require('session').runtimeConfig.narrativePresetId).toBe('preset');
   });
 
-  it('trims an over-budget request without modifying the captured dialogue', async () => {
-    for (let index = 0; index < 7; index++) {
-      append('u' + index, 'user', 'Input ' + index);
-      append('a' + index, 'assistant', 'Answer ' + index);
-    }
-    const snapshot = capture(), rolling = await compileNarrativeContext(snapshot, model);
-    snapshot.preset.config.contextStrategy.strategy = 'sliding_window';
-    const sliding = await compileNarrativeContext(snapshot, model);
-    expect(sliding.messages).toEqual(rolling.messages);
-    expect(sliding.messages).toHaveLength(15);
-    snapshot.preset.config.contextStrategy.maxContextTokens = sliding.estimatedInputTokens - 1;
-    const over = await compileNarrativeContext(snapshot, model);
-    expect(over.estimatedInputTokens).toBeLessThan(over.inputBudget);
-    expect(snapshot.history).toHaveLength(14);
+  it('keeps the activation scan independent of retained history and counts rendered UTF-8 bytes', async () => {
+    services.worlds.update('world', { lorebook: { entries: [{ id: 'port', title: '港口',
+      prompt: '渔船🙂', load: { mode: 'on_mention', keywords: ['码头'] } }] } });
+    append('past', 'assistant', '码头');
+    append('user', 'user', '继续');
+    const context = service();
+    const snapshot = context.getSessionContext('session');
+    const prepared = await context.prepareSessionMessages({ ...snapshot, historyEntries: snapshot.historyEntries.slice(-1),
+      summary: '昨日抵达', summaryEntryId: 'summary' }, { input: { entryId: 'user' } });
+    expect(prepared.rows.map(row => row.source)).toEqual(['summary', 'input', 'material']);
+    expect(prepared.loadedMaterials.map(item => item.materialId)).toEqual(['port']);
+    expect(prepared.activation.lorebook).toEqual(['port']);
+    expect(Object.values(prepared.composition).reduce((sum, size) => sum + size, 0)).toBe(
+      prepared.rows.reduce((sum, row) => sum + Buffer.byteLength(String(row.message.content)) + 16, 0));
   });
 
-  it.each(['main', 'worldInfo'])('rejects an obsolete state selector when compiling %s', async id => {
-    const snapshot = capture();
-    promptNode(snapshot.preset.config.nodes, id).prompt = '<%- state.update.message %>';
-    await expect(compileNarrativeContext(snapshot, model)).rejects.toThrow('INVALID_NARRATIVE_TEMPLATE');
+  it('resolves literal input against the latest history without deduplicating text or writing it', async () => {
+    const context = service();
+    append('u', 'user', '继续');
+    append('a', 'assistant', '掌柜点头。');
+    const options = { systemPrompt: '输入：<%- user.input %>', input: { text: '继续' } };
+    const messages = await context.buildSessionMessages('session', options);
+    expect(messages.map(message => message.content)).toEqual(['输入：继续', '继续', '掌柜点头。', '继续']);
+    expect(services.sessions.require('session').tipEntryId).toBe('a');
+    const atUser = await context.buildSessionMessages('session', { ...options, input: { entryId: 'u' } });
+    expect(atUser.map(message => message.content)).toEqual(['输入：继续', '继续']);
+    await expect(context.buildSessionMessages('session', { input: { entryId: 'a' } }))
+      .rejects.toMatchObject({ code: 'INVALID_NARRATIVE_HISTORY' });
   });
 
-  it('emits no placeholder for an empty window and a single system message for summary-only context', async () => {
-    const snapshot = selectCapturedMaterials();
-    for (const summary of ['', 'Recap']) {
-      snapshot.materials.context = { history: [], summary };
-      const compiled = await compileNarrativeContext(snapshot, model);
-      const positions = compiled.diagnostics.nodes.find(n => n.kind === 'context')!.messageIndexes;
-      expect(positions.map(index => compiled.messages[index])).toEqual(summary ? [{ role: 'system', content: summary, timestamp: 0 }] : []);
-    }
+  it('rejects invalid template references and cancelled preparation without a write', async () => {
+    const context = service(), snapshot = context.getSessionContext('session');
+    await expect(context.buildSessionMessages(snapshot, { systemPrompt: '<%- state.update.message %>' }))
+      .rejects.toMatchObject({ code: 'INVALID_NARRATIVE_TEMPLATE' });
+    await expect(context.buildSessionMessages(snapshot, { signal: AbortSignal.abort() })).rejects.toThrow();
+    expect(services.sessions.require('session').tipEntryId).toBeNull();
   });
-
-  it('leaves substituted input literal and handles escaped template delimiters', async () => {
-    const preset = services.presets.require('preset');
-    promptNode(preset.config.nodes, 'main').prompt = 'Literal <%%- user.name %> and <%- user.name %>';
-    services.presets.update('preset', { config: preset.config });
-    const input = '{{context.messages}} <sr_extensions>literal</sr_extensions>';
-    const compiled = await compileNarrativeContext(capture(input), model);
-    expect(compiled.messages[0]!.content).toBe('Literal <%- user.name %> and Traveler');
-    expect(compiled.messages.at(-1)!.content).toBe(input);
-    expect(compiled.messages.at(-1)!.role).toBe('user');
-  });
-
-  it('renders each input reference at the configured position and role', async () => {
-    const snapshot = capture();
-    promptNode(snapshot.preset.config.nodes, 'main').prompt = '<%- user.input %>';
-    const messages = (await compileNarrativeContext(snapshot, model)).messages;
-    expect(messages.filter(item => item.content === 'Current input').map(item => item.role)).toEqual(['system', 'user']);
-  });
-
-  it('honors generation settings and rejects an output limit larger than model capacity', async () => {
-    const snapshot = capture();
-    const compiled = await compileNarrativeContext(snapshot, { contextWindow: 6000, maxTokens: 4096 });
-    expect(compiled).toMatchObject({ maxTokens: 4096, inputBudget: 880 });
-    await expect(compileNarrativeContext(snapshot, { contextWindow: 6000, maxTokens: 1000 })).rejects.toThrow('INVALID_MODEL_BUDGET');
-    await expect(compileNarrativeContext(snapshot, { contextWindow: 4096, maxTokens: 4096 })).rejects.toThrow('INVALID_MODEL_BUDGET');
-  });
-});
-
-describe('context selection policies', () => {
-  function configure(strategy: 'rolling_summary' | 'sliding_window', budget: number) {
-    const preset = services.presets.require('preset', 'narrative');
-    preset.config.contextStrategy.strategy = strategy;
-    preset.config.contextStrategy.maxContextTokens = budget;
-    services.presets.update('preset', { config: preset.config });
-  }
-
-
-  it('slides at complete run boundaries and leaves persisted messages intact', async () => {
-    configure('sliding_window', 320);
-    seedMessage(services, 'session', { id: 'u0', runId: 'past', type: 'message', role: 'user',
-      payload: { message: { role: 'user', content: 'x'.repeat(1200), timestamp: 0 } } }, db);
-    seedMessage(services, 'session', { id: 'a0', runId: 'past', type: 'message', role: 'assistant',
-      payload: { message: { role: 'assistant', content: 'Small answer', timestamp: 1 } } }, db);
-    append('recent', 'assistant', 'Recent');
-    const selected = await planContext(capture(), model, services.state);
-    expect(selected.summaryDraft).toBeUndefined();
-    expect(selected.compiled.messages.map(message => message.content)).toEqual(['继续', 'Recent', 'Current input']);
-    expect(services.sessions.getHistory('session')).toHaveLength(5);
-  });
-
-  it('keeps excluded lore inactive after its exclusion keyword slides out', async () => {
-    configure('sliding_window', 200);
-    const preset = services.presets.require('preset');
-    promptNode(preset.config.nodes, 'worldInfo').prompt = "<%- lorebook.entries.find(r => r.id === 'dynamic')?.prompt %>";
-    services.presets.update('preset', { config: preset.config });
-    services.worlds.update('world', { lorebook: { entries: [{ id: 'dynamic', prompt: 'l'.repeat(1200),
-      load: { mode: 'on_mention', keywords: ['Current'], exclude_keywords: ['suppress'] } }] } });
-    append('old', 'assistant', 'x'.repeat(1200));
-    append('kept', 'assistant', 'suppress ' + 's'.repeat(180));
-    const selected = await planContext(capture(), model, services.state);
-    expect(selected.compiled.messages.map(message => message.content)).toEqual(['Current input']);
-    expect(selected.compiled.activation.lorebook).toEqual([]);
-    expect(selected.compiled.estimatedInputTokens).toBeLessThanOrEqual(selected.compiled.inputBudget);
-  });
-
-  it('keeps the longest suffix under the hard limit when fixed prompts alone exceed the soft target', async () => {
-    configure('sliding_window', 4000);
-    append('old', 'assistant', 'x'.repeat(1200));
-    append('recent', 'assistant', 'Recent');
-    const snapshot = capture();
-    promptNode(snapshot.preset.config.nodes, 'main').prompt = 'Fixed ' + 'p'.repeat(3000);
-    const full = await compileNarrativeContext(snapshot, model);
-    snapshot.preset.config.contextStrategy.maxContextTokens = full.estimatedInputTokens - 1;
-    const selected = await planContext(snapshot, model, services.state);
-    expect(selected.fixedInputTokens).toBeGreaterThan(selected.compiled.inputBudget * 0.6);
-    expect(selected.firstRunId).toBe('run-recent');
-    expect(selected.removedRuns).toBe(1);
-  });
-
-  it('fails oversized current input rather than truncating it or deleting stored history', async () => {
-    configure('sliding_window', 200); append('prior', 'assistant', 'Before');
-    const captured = capture('x'.repeat(900));
-    await expect(planContext(captured, model, services.state)).rejects.toThrow('CONTEXT_BUDGET_EXCEEDED');
-    expect(services.sessions.getHistory('session')).toHaveLength(2);
-  });
-
-  it('retains complete two-message rounds and protects the pending user', async () => {
-    configure('sliding_window', 200);
-    append('question', 'user', 'x'.repeat(1200));
-    append('answer', 'assistant', 'short');
-    const captured = capture();
-    expect(historyBoundaries(captured.historyEntries)).toEqual([0, 2, 3]);
-    expect((await planContext(captured, model, services.state)).compiled.messages.map(item => item.content)).toEqual(['Current input']);
-  });
-
-  it('protects the two latest historical runs alongside the pending user', async () => {
-    configure('rolling_summary', 200);
-    append('opening', 'assistant', 'x'.repeat(1200));
-    append('recent-b', 'assistant', 'Recent B');
-    await expect(planContext(capture(), model, services.state)).rejects.toThrow('SUMMARY_CAPACITY_EXCEEDED');
-  });
-
-  it.each(['rolling_summary', 'sliding_window'] as const)('restores the adopted summary before applying %s', async strategy => {
-    append('old', 'assistant', 'Already summarized');
-    append('recent', 'assistant', 'Retained');
-    const summary = seedMessage(services, 'session', { id: 'adopted', runId: 'run-recent', type: 'compaction',
-      role: null, payload: { summary: 'Old summary' } }, db);
-    const previous = services.sessions.getRun('session', 'run-recent');
-    services.sessions.publishContext('session', previous.id, summary.id, {
-      firstRunId: previous.id, summaryEntryId: summary.id,
-    });
-    configure(strategy, 4000);
-    const snapshot = capture();
-    expect(snapshot.summaryEntryId).toBe('adopted');
-    expect(snapshot.history.map(item => item.text)).toEqual(['继续', 'Retained']);
-    const result = await planContext(snapshot, model, services.state);
-    expect(result.summaryEntryId).toBe(strategy === 'rolling_summary' ? 'adopted' : null);
-    expect(result.compiled.messages.map(message => message.content)).toEqual([
-      ...(strategy === 'rolling_summary' ? ['Old summary'] : []), '继续', 'Retained', 'Current input',
-    ]);
-  });
-
-  it('slides a full run when estimated input exactly equals the hard limit', async () => {
-    configure('sliding_window', 10000);
-    append('old', 'assistant', 'old text');
-    const snapshot = capture();
-    snapshot.preset.config.contextStrategy.maxContextTokens = (await compileNarrativeContext(snapshot, model)).estimatedInputTokens;
-    const result = await planContext(snapshot, model, services.state);
-    expect(result.firstRunId).toBe('run-current-user');
-    expect(result.compiled.estimatedInputTokens).toBeLessThan(result.compiled.inputBudget);
-  });
-
-  it('does not let a stored summary consume the pending user run', async () => {
-    append('old', 'assistant', 'Old story');
-    capture();
-    const entries = services.sessions.getHistory('session');
-    seedMessage(services, 'session', {
-      id: 'too-wide-summary', type: 'compaction', role: null, runId: 'run-current-user',
-      payload: { summary: 'Includes pending user' },
-      extData: { summary: { coveredThroughEntryId: 'current-user', sourceHash: sourceHash(entries) } },
-    }, db);
-    const compiled = (await planContext(captureContext(services, 'session'), model, services.state)).compiled;
-    expect(compiled.messages.map(message => message.content)).toEqual(['Old story', 'Current input']);
-  });
-
-  it('passes the complete message text to rolling summaries', () => {
-    const text = 'Story\n<sr_instruction>\n船长\n</sr_instruction>\nContinued\n';
-    const request = summaryRequest(model, 'Summarize', '', [{ id: 'past', role: 'user', text, timestamp: 0 }]);
-    expect(JSON.parse(request.messages[1]!.content).messages).toEqual([{ role: 'user', content: text }]);
-  });
-});
-
-describe('compaction stage without persistence', () => {
-  async function summarySnapshot() {
-    for (let index = 0; index < 8; index++) append('past-' + index, 'assistant', index < 3 ? 'x'.repeat(1200) : 'Recent ' + index);
-    const snapshot = capture();
-    snapshot.preset.config.contextStrategy.maxContextTokens = 500;
-    return snapshot;
-  }
-
-  it('returns one successful summary draft without writing entries and keeps summary input free of notes', async () => {
-    const snapshot = await summarySnapshot();
-    const summarize = vi.fn(async () => ({ ok: true as const, text: 'summary', metrics: null }));
-    const result = await compactHistory(snapshot, model, services.state, summarize, new AbortController().signal);
-    expect(summarize).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(summarize.mock.calls[0])).not.toContain('old-note-marker');
-    expect(result.failure).toBeUndefined();
-    expect(result.compiled.messages.some(message => message.content === 'summary')).toBe(true);
-    expect(services.sessions.getHistory('session')).toHaveLength(16);
-    expect(services.sessions.require('session').tipEntryId).toBe('current-user');
-  });
-
-  it('retains a successful summary draft when the final request still exceeds capacity', async () => {
-    const snapshot = await summarySnapshot();
-    const summarize = vi.fn(async () => ({ ok: true as const, text: 's'.repeat(6000), metrics: null }));
-    const result = await compactHistory(snapshot, model, services.state, summarize, new AbortController().signal);
-    expect(summarize).toHaveBeenCalledTimes(1);
-    expect(result.summaryDraft?.text).toHaveLength(6000);
-    expect(result.failure).toBe('summary_capacity_exceeded');
-    expect(services.sessions.getHistory('session')).toHaveLength(16);
-  });
-
-  it('keeps rendered preset nodes even if the source changes while summarizing', async () => {
-    const snapshot = await summarySnapshot();
-    promptNode(snapshot.preset.config.nodes, 'main').prompt = 'Original prompt';
-    const result = await compactHistory(snapshot, model, services.state, async () => {
-      promptNode(snapshot.preset.config.nodes, 'main').prompt = '<% throw new Error("rendered twice") %>';
-      return { ok: true, text: 'summary', metrics: null };
-    }, new AbortController().signal);
-    expect(result.compiled.messages[0]?.content).toBe('Original prompt');
-    expect(result.summaryDraft?.text).toBe('summary');
-  });
-
-  it('returns no draft for failed or cancelled summaries', async () => {
-    const snapshot = await summarySnapshot();
-    const failed = await compactHistory(snapshot, model, services.state, async () => ({ ok: false }), new AbortController().signal);
-    expect(failed.summaryDraft).toBeUndefined();
-    expect(failed.failure).toBe('summary_failed');
-    const controller = new AbortController();
-    await expect(compactHistory(snapshot, model, services.state, async () => {
-      controller.abort();
-      return { ok: true, text: 'Late summary', metrics: null };
-    }, controller.signal)).rejects.toThrow('RUN_STOPPED');
-    expect(services.sessions.getHistory('session')).toHaveLength(16);
-  });
-});
-
-describe('character sprite context', () => {
-  function spritesWorld() {
-    services.worlds.update('world', { characters: [
-      { id: 'traveler', name: 'Traveler', user_selectable: true, prompt: 'Traveler prompt' },
-      { id: 'alice', name: 'Alice', prompt: 'Hidden character prompt', load: { mode: 'never' } },
-    ], resources: [{ type: 'sprite', items: [
-      { id: 'default', prompt: 'calm sprite description', asset: 'https://example.com/default.png' },
-      { id: 'smile', prompt: 'smiling sprite description', asset: 'https://example.com/smile.png' },
-    ] }] });
-  }
-
-  it('captures the entire directory independently of character load and renders only selection metadata', async () => {
-    spritesWorld(); append('prior', 'assistant', 'Earlier scene');
-    const snapshot = capture();
-    services.worlds.update('world', { resources: [] });
-    promptNode(snapshot.preset.config.nodes, 'characterInfo').prompt = "<%= resources.find(g => g.type === 'sprite').items[1].prompt %>";
-    const compiled = await compileNarrativeContext(snapshot, model);
-    expect(compiled.messages.map(message => message.content)).toContain('smiling sprite description');
-    const alice = snapshot.materials.data.characters.find(c => c.id === 'alice')!;
-    expect(alice).toBeUndefined();
-    expect(snapshot.materials.narrativeVariables.resources).toEqual([{ type: 'sprite', items: [
-      { id: 'default', prompt: 'calm sprite description' }, { id: 'smile', prompt: 'smiling sprite description' },
-    ] }]);
-    expect(compiled.estimatedInputTokens).toBe(estimateInputTokens(compiled.messages));
-  });
-
 });

@@ -1,7 +1,5 @@
-export { prepareContext } from './prepare.js';
-export type {
-  ContextDependencies, ContextFailure, ContextModelRequest, ContextProgress,
-  ContextDiagnostics, ContextMaterialDiagnostic, ContextNodeDiagnostic,
-  PrepareContextInput, PreparedContext, SummaryModelRequest, SummaryModelResult, SummaryReceipt,
-} from './types.js';
+export { createContextService, type ContextService, type SessionInput, type SessionMessage, type SessionMessageOptions, type PreparedSessionMessages, type PromptSource } from './session-messages.js';
+export type { SessionContext } from './stages/capture/index.js';
+export { createMaterialReader } from './materials.js';
 export type { MaterialListing, MaterialReader } from './materials.js';
+export { measureContext, type MessageSource } from './diagnostics.js';

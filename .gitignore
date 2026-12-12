@@ -35,7 +35,7 @@ coverage/
 # Local design-check reports, screenshots, and disposable browser profiles
 .taste-skill/
 log/
-resources/
+resource/
 .codex*/
 plan/demos/
 # Android local toolchain, credentials and generated intermediates

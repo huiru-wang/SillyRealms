@@ -101,7 +101,7 @@ JSON 中的反斜线需要转义；可先复制示例规则再改场景键。完
 
 ## 4. 在正文下方提供行动
 
-将按钮组件登记到 `story.after`，在点击处理器里调用 `useSRSession().setDraft(text)`。行动建议插件自带此声明，世界卡只需使用官方正文。小饭馆在 header 与 sidebar 间通过 useSRUIState 共享账页开关。[完整示例](../../data/initial/worlds/xiaofanguan/world.json)
+将按钮组件登记到 `story.after`，在点击处理器里调用 `useSRSession().setDraft(text)`。小饭馆在 header 与 sidebar 间通过 useSRUIState 共享账页开关。[完整示例](../../data/initial/worlds/xiaofanguan/world.json)
 
 ## 组件编写约束
 

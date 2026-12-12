@@ -207,7 +207,7 @@ describe('world update orchestration', () => {
   it('upgrades and rolls back the same world while retaining local management, all sessions and state', async () => {
     const preset = services.presets.create(narrativePreset());
     const model = services.models.create({ name: 'Model', providerId: 'test', modelId: 'test', credentialRef: 'never-used' });
-    world = services.worlds.updateManagement(world.id, { expectedRevision: world.revision, name: '本地名称', tags: ['本地标签'], coverMosaicEnabled: true, defaultPresetId: preset.id, defaultApiModelConfigId: model.id });
+    world = services.worlds.updateManagement(world.id, { expectedRevision: world.revision, name: '本地名称', tags: ['本地标签'], coverMosaicEnabled: true, defaultPresetId: preset.id });
     services.worlds.setState(world.id, { coins: 99, extra: true });
     const session = services.sessions.create({ worldId: world.id, userCharacterId: 'traveler', runtimeConfig: { narrativePresetId: preset.id, apiModelConfigId: model.id }, state: { personal: 'keep' } });
     const entry = seedMessage(services, session.id, { type: 'message', role: 'user', runId: 'run', payload: { message: { role: 'user', content: 'keep history', timestamp: 1 } } }, db);
@@ -219,7 +219,7 @@ describe('world update orchestration', () => {
     const cached = await services.worlds.readReleaseIndex(world.id);
     const upgraded = await apply();
     expect(upgraded).toMatchObject({ id: world.id, revision: world.revision + 1, name: '本地名称', tags: ['本地标签'], coverMosaicEnabled: true,
-      defaultPresetId: preset.id, defaultApiModelConfigId: model.id, state: { coins: 99, extra: true }, publication: { release: { version: '2.0.0' }, update_url: updateUrl } });
+      defaultPresetId: preset.id, state: { coins: 99, extra: true }, publication: { release: { version: '2.0.0' }, update_url: updateUrl } });
     expect(upgraded.characters[0]).toMatchObject({ prompt: 'Prompt 2.0.0' });
     expect(services.sessions.require(session.id)).toEqual(originalSession);
     expect(services.sessions.getRun(session.id,entry.runId)).toEqual(originalRun);

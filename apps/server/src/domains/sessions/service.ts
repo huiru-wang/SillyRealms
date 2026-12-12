@@ -11,10 +11,10 @@ import type { WorldReader } from '../worlds/index.js';
 import { SessionRepository, type EntryRow, type SessionRow } from './repository.js';
 import { createSessionSchema, identifier, sessionGroupPageSchema, sessionListSchema, updateSessionSchema } from './schema.js';
 import type { CreateSessionInput, RequestMetrics, SessionEntry, SessionListOptions, SessionGroupOptions, WorldSessionGroup, SessionPage, Session, UpdateSessionInput, NarrativeStopReason } from './types.js';
-import { aggregateUsage, publicMessage, runOptionsSchema, type MessageInput, type RunOptions, type SummaryInput, type ContextCheckpoint, type RunContextConfig } from './run.js';
+import { aggregateUsage, publicMessage, runOptionsSchema, type decodeRun, type RunMessage, type MessageInput, type RunOptions, type SummaryInput, type CompactionInput } from './run.js';
 
 export type { CreateSessionInput, RequestMetrics, SessionEntry, SessionListOptions, SessionGroupOptions, WorldSessionGroup, SessionPage, Session, UpdateSessionInput, NarrativeStopReason } from './types.js';
-export type { RunUsage, RunOptions, MessageInput, RunMessage, ContextCheckpoint, RunContextConfig } from './run.js';
+export type { RunUsage, RunOptions, MessageInput, RunMessage } from './run.js';
 
 export type { ContextActivation } from './context-activation.js';
 import type { ContextActivation } from './context-activation.js';
@@ -32,7 +32,9 @@ function toSession(row: SessionRow): Session {
 }
 
 function toSessionEntry(row: EntryRow): SessionEntry {
-  const kind = row.type === 'message'
+  const kind = row.type === 'model_message'
+    ? { type: 'model_message' as const, role: row.role }
+    : row.type === 'message'
     ? { type: 'message' as const, role: row.role }
     : row.type === 'material' ? { type: 'material' as const, role: row.role, materialId: row.materialId }
     : { type: 'compaction' as const, role: null };
@@ -42,6 +44,14 @@ function toSessionEntry(row: EntryRow): SessionEntry {
     timestamp: row.timestamp, payload: row.payload,
     extData: row.ext_data, status: row.status,
     createdAt: row.created_at, updatedAt: row.updated_at,
+  };
+}
+
+function projectRun(run: ReturnType<typeof decodeRun>, messages: RunMessage[]) {
+  return {
+    id: run.id, status: run.status, stopReason: run.stopReason,
+    ...(run.metrics.main?.budgetFailure ? { budgetFailure: run.metrics.main.budgetFailure } : {}),
+    createdAt: run.createdAt, finishedAt: run.finishedAt, usage: aggregateUsage([run.metrics]), messages,
   };
 }
 
@@ -137,7 +147,8 @@ export class SessionService {
   update(id: string, input: UpdateSessionInput): Session {
     this.#assertSessionWrite(identifier.parse(id));
     const patch = updateSessionSchema.parse(input);
-    this.require(id);
+    const current = this.require(id);
+    if (patch.onlyIfModelUnset && current.runtimeConfig.apiModelConfigId !== null) return current;
     if (patch.runtimeConfig) this.#validateConfigReferences(patch.runtimeConfig);
     return toSession(this.#repository.update(id, patch));
   }
@@ -166,6 +177,14 @@ export class SessionService {
     return publicMessage(toSessionEntry(this.#repository.createRun(sessionId, runId, entry, 'assistant', state)));
   }
 
+  createRun(permit: RunWritePermit, text: string) {
+    const { sessionId, runId } = permit;
+    this.#assertRunWrite(sessionId, runId, permit);
+    if (!text.trim() || text.length > 100_000) throw new AppError('INVALID_REQUEST');
+    const entry = this.#repository.createPlayerRun(sessionId, runId, text);
+    return { runId, userEntryId: entry.id, tipEntryId: entry.id, userMessage: publicMessage(toSessionEntry(entry)) };
+  }
+
   beginRun(sessionId: string, runId: string, user: MessageInput, permit: RunWritePermit) {
     this.#assertRunWrite(sessionId, runId, permit);
     return toSessionEntry(this.#repository.createRun(sessionId, runId, user, 'user'));
@@ -189,7 +208,25 @@ export class SessionService {
 
   appendMaterials(permit: RunWritePermit, materials: readonly LoadedMaterial[]) {
     this.#assertRunWrite(permit.sessionId, permit.runId, permit);
-    this.#repository.appendMaterials(permit.sessionId, permit.runId, materials);
+    return this.#repository.appendMaterials(permit.sessionId, permit.runId, materials);
+  }
+
+  saveModelMessage(permit: RunWritePermit, id: string, message: Parameters<SessionRepository['saveModelMessage']>[3],
+    status?: 'complete' | 'partial') {
+    this.#assertRunWrite(permit.sessionId, permit.runId, permit);
+    this.#repository.saveModelMessage(permit.sessionId, permit.runId, id, message, status);
+  }
+
+  latestMainRequest(sessionId: string) { return this.#repository.latestMain(sessionId); }
+
+  recordSummaryAttempt(permit: RunWritePermit, id: string, metrics: RequestMetrics) {
+    this.#assertRunWrite(permit.sessionId, permit.runId, permit);
+    this.#repository.recordSummaryAttempt(permit.sessionId, permit.runId, id, metrics);
+  }
+
+  saveCompaction(permit: RunWritePermit, input: Omit<CompactionInput, 'runId'>) {
+    this.#assertRunWrite(permit.sessionId, permit.runId, permit);
+    return toSessionEntry(this.#repository.appendSummary(permit.sessionId, { ...input, runId: permit.runId }));
   }
 
   settleRun(permit: RunWritePermit, reason: NarrativeStopReason | null, metrics: RequestMetrics | null, activation?: ContextActivation) {
@@ -205,29 +242,26 @@ export class SessionService {
 
 
   listRuns(sessionId: string, options: RunOptions = {}) {
-    return this.#readRuns(identifier.parse(sessionId), runOptionsSchema.parse(options));
+    const { selected, entries, ...page } = this.#repository.readRuns(identifier.parse(sessionId), runOptionsSchema.parse(options));
+    const messages = new Map<string, RunMessage[]>(selected.map(run => [run.id, []]));
+    for (const entry of entries) messages.get(entry.run_id)!.push(publicMessage(toSessionEntry(entry)));
+    return { ...page, items: selected.map(run => projectRun(run, messages.get(run.id)!)) };
   }
 
   hasRun(sessionId:string,runId:string) { return this.#repository.hasRun(sessionId,runId); }
 
   getRun(sessionId: string, id: string) {
-    return this.#readRuns(sessionId, {}, identifier.parse(id)).items[0]!;
-  }
-
-  #readRuns(sessionId: string, options: RunOptions, id?: string) {
-    const { selected, entries, ...page } = this.#repository.readRuns(sessionId, options, id);
-    return { ...page, items: selected.map(run => ({
-      id: run.id, status: run.status, stopReason: run.stopReason,
-      createdAt: run.createdAt, finishedAt: run.finishedAt, usage: aggregateUsage([run.metrics]),
-      messages: entries.filter(entry => entry.run_id === run.id).map(entry => publicMessage(toSessionEntry(entry))),
-    })) };
+    const { run, entries } = this.#repository.readRun(sessionId, identifier.parse(id));
+    return projectRun(run, entries.map(entry => publicMessage(toSessionEntry(entry))));
   }
 
   recordedUsage(sessionId: string) {
     const session = this.require(sessionId);
-    const usage = aggregateUsage(this.#repository.sessionMetrics(sessionId));
+    const records = this.#repository.sessionMetrics(sessionId);
+    const usage = aggregateUsage(records);
+    const budgetFailure = records.at(-1)?.main?.budgetFailure;
     let latestContext: {
-      inputTokens: number | null; contextWindowTokens: number | null; modelId: string; stale: boolean;
+      inputTokens: number | null; contextWindowTokens: number | null; maxContextTokens: number | null; modelId: string; stale: boolean; legacyLimit?: true;
       contextComposition?: { systemBytes: number; summaryBytes: number; historyBytes: number };
     } | null = null;
     const latest = this.#repository.latestMain(sessionId);
@@ -243,33 +277,18 @@ export class SessionService {
       latestContext = {
         inputTokens: request.usage?.inputTokens ?? null,
         contextWindowTokens: snapshot?.contextWindowTokens ?? null,
+        maxContextTokens: request.effectiveInputLimit ?? latest.legacyMaxInputTokens ?? null,
         modelId: request.modelId, stale,
+        ...(latest.legacyMaxInputTokens ? { legacyLimit: true as const } : {}),
         ...(snapshot?.requestId === request.requestId ? { contextComposition: snapshot.contextComposition } : {}),
       };
     }
-    return { ...usage, latestContext };
-  }
-
-  setContextConfig(permit: RunWritePermit, config: RunContextConfig) {
-    this.#assertRunWrite(permit.sessionId, permit.runId, permit);
-    this.#repository.setContextConfig(permit.sessionId, permit.runId, config);
-  }
-
-  getRunContextForEntry(sessionId: string, tipId: string) {
-    return this.#repository.runContextForEntry(sessionId, tipId);
+    return { ...usage, latestContext, ...(budgetFailure ? { budgetFailure } : {}) };
   }
 
   getContextHistory(sessionId: string, tipId: string) {
-    const { entries, summary, scanMessages } = this.#repository.contextHistory(sessionId, tipId);
-    return { scanMessages, entries: entries.map(toSessionEntry), summary: summary ? toSessionEntry(summary) : null };
-  }
-
-  publishContext(sessionId: string, runId: string, tipId: string,
-    checkpoint: ContextCheckpoint | null, draft?: SummaryInput, permit?: RunWritePermit) {
-    if (permit) this.#assertRunWrite(sessionId, runId, permit);
-    else this.#assertSessionWrite(sessionId);
-    const entry = this.#repository.publishContext(sessionId, runId, tipId, checkpoint, draft);
-    return entry ? toSessionEntry(entry) : null;
+    const { entries, summary, scanMessages, runId } = this.#repository.contextHistory(sessionId, tipId);
+    return { runId, scanMessages, entries: entries.map(toSessionEntry), summary: summary ? toSessionEntry(summary) : null };
   }
 
   getHistory(sessionId: string): SessionEntry[] {

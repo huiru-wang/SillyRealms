@@ -1,58 +1,20 @@
-import type { RenderedContext } from '../render/index.js';
-import type { ModelInfo, ModelMessage } from '../../../../infrastructure/model/client.js';
-import type { ContextActivation } from '../../../sessions/index.js';
-import type { ContextSnapshot } from '../capture/index.js';
-import type { ContextDiagnostics, ContextNodeDiagnostic } from '../../diagnostics.js';
-import { contextBudget } from '../compact/budget.js';
-import { estimateInputTokens } from '../compact/estimate.js';
+import type { RenderedContext, RenderedMessage } from '../render/index.js';
+import { measureContext, type ContextDiagnostics, type ContextNodeDiagnostic } from '../../diagnostics.js';
 
-export type ContextComposition = { systemBytes: number; summaryBytes: number; historyBytes: number };
-const emptyComposition = (): ContextComposition => ({ systemBytes: 0, summaryBytes: 0, historyBytes: 0 });
-const byteLength = (value: string) => Buffer.byteLength(value, 'utf8');
-// Keep composition comparable across runs; this framing is a convention, not billed tokens.
-const messageOverhead = 16;
-
-export type CompiledNarrativeContext = {
-  messages: ModelMessage[];
-  maxTokens: number;
-  estimatedInputTokens: number;
-  inputBudget: number;
-  context: {
-    apiModelConfigId: string;
-    contextWindowTokens: number;
-    contextComposition: ContextComposition;
-  };
-  diagnostics: Omit<ContextDiagnostics, 'compaction'>;
-  activation: ContextActivation;
-};
-
-export function assembleContext(snapshot: ContextSnapshot, rendered: RenderedContext,
-  model: Pick<ModelInfo, 'contextWindow' | 'maxTokens'>): CompiledNarrativeContext {
-  const nodes: ContextNodeDiagnostic[] = [], messages: ModelMessage[] = [];
-  const composition = emptyComposition();
+export function assembleContext(rendered: RenderedContext) {
+  const nodes: ContextNodeDiagnostic[] = [], messages: RenderedMessage[] = [];
   for (const { messages: rows, ...node } of rendered.nodes.values()) {
     const indexes: number[] = [];
     for (const row of rows) {
       indexes.push(messages.length);
-      messages.push(row.message);
-      const bytes = byteLength(row.message.content);
-      if (row.source === 'summary') composition.summaryBytes += bytes + messageOverhead;
-      else if (row.source === 'history') composition.historyBytes += bytes + messageOverhead;
-      else if (row.source === 'input') {
-        composition.historyBytes += bytes;
-        composition.systemBytes += messageOverhead;
-      } else composition.systemBytes += bytes + messageOverhead;
+      messages.push(row);
     }
     nodes.push({ ...node, included: Boolean(indexes.length), reason: !node.enabled ? 'disabled' : indexes.length ? 'included' : 'empty',
       source: 'preset', messageIndexes: indexes });
   }
-  const { maxTokens, inputBudget } = contextBudget(snapshot.preset.config, model);
-  const estimatedInputTokens = estimateInputTokens(messages);
   const { activation, selection } = rendered;
   return {
-    messages, maxTokens, estimatedInputTokens, inputBudget,
-    activation,
-    context: { apiModelConfigId: snapshot.modelConfig.id, contextWindowTokens: model.contextWindow, contextComposition: composition },
-    diagnostics: { nodes, ...selection, messageCount: messages.length, estimatedInputTokens, inputBudget },
+    rows: messages, composition: measureContext(messages.map(row => ({ source: row.source, content: row.message.content }))), activation,
+    diagnostics: { nodes, ...selection, messageCount: messages.length } satisfies ContextDiagnostics,
   };
 }

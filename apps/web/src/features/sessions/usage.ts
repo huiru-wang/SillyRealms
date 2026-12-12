@@ -1,3 +1,4 @@
+import type { BudgetFailure } from '../../../../../packages/sr-sdk/src/stage-contract.ts';
 import {i18n} from '../../i18n/instance.ts';
 export type TokenTotals = {
   inputTokens: number; outputTokens: number; totalTokens: number;
@@ -5,10 +6,11 @@ export type TokenTotals = {
 };
 export type ContextComposition = { systemBytes: number; summaryBytes: number; historyBytes: number };
 export type LatestContext = {
-  inputTokens: number | null; contextWindowTokens: number | null; modelId: string;
-  stale: boolean; contextComposition?: ContextComposition | null;
+  inputTokens: number | null; maxContextTokens: number | null; modelId: string;
+  stale: boolean; legacyLimit?: boolean; contextComposition?: ContextComposition | null;
 };
 export type RecordedUsage = {
+  budgetFailure?: BudgetFailure;
   knownUsage: TokenTotals;
   recordedRequestCount: number;
   unknownUsageRequestCount: number;
@@ -48,13 +50,13 @@ export function cacheHitRate(usage: RecordedUsage): number | null {
     ? usage.knownUsage.cacheReadTokens / usage.knownUsage.inputTokens : null;
 }
 export function contextRatio(context?: LatestContext | null): number | null {
-  return context && context.inputTokens !== null && context.contextWindowTokens !== null && context.contextWindowTokens > 0
-    ? context.inputTokens / context.contextWindowTokens : null;
+  return context && context.inputTokens !== null && context.maxContextTokens != null && context.maxContextTokens > 0
+    ? context.inputTokens / context.maxContextTokens : null;
 }
 export function contextSummary(context?: LatestContext | null): string {
   if (!context) return i18n.t("sessions:none");
   const input = context.inputTokens === null ? i18n.t("sessions:unknownUsage") : fullTokens(context.inputTokens);
-  const window = context.contextWindowTokens === null ? i18n.t("sessions:unknownWindow") : compactTokens(context.contextWindowTokens);
+  const inputLimit = context.maxContextTokens == null ? i18n.t("sessions:unknownInputLimit") : compactTokens(context.maxContextTokens);
   const ratio = contextRatio(context);
-  return input + ' / ' + window + (ratio === null ? '' : ' · ' + usagePercent(ratio));
+  return input + ' / ' + inputLimit + (ratio === null ? '' : ' · ' + usagePercent(ratio));
 }

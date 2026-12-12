@@ -2,13 +2,13 @@
 
 ## 调用边界
 
-HTTP 工厂位于 `apps/server/src/domains/<name>/routes.ts`，由 `app/mount.ts` 按顺序挂载。其他域通过 `index.ts` 使用公开业务接口。Service 跨域读取依赖 Reader，Repository 仅由本域 Service 使用。单域 CRUD 可从路由调用 Service。跨域写入由属主域的 operations 或独立流程编排，通过注入的同步 TransactionRunner、写许可和属主 Service 完成。叙事受理和结算分属两个事务，提交后按锁的生命周期发布事件。
+领域路由位于 `apps/server/src/domains/<name>/routes.ts`，跨域舞台查询的路由位于 `apps/server/src/module/stage/routes.ts`。两者由 `app/mount.ts` 挂载。其他域通过 `index.ts` 使用公开业务接口。Service 跨域读取依赖 Reader，Repository 仅由本域 Service 使用。单域 CRUD 可从路由调用 Service。跨域写入由属主域的 operations 或独立流程编排，通过注入的同步 TransactionRunner、写许可和属主 Service 完成。
 
-数据库连接与结构、EventHub/SSE、pi 模型适配分别位于 `src/infrastructure/database/`、`src/infrastructure/events/`、`src/infrastructure/pi/`。叙事生命周期位于 `src/domains/narrative/`，不进入 transport 或基础设施；pi 适配不读写业务存储、不发布业务事件。
+数据库和 EventHub/SSE 分别位于 `src/infrastructure/database/` 和 `src/infrastructure/events/`。`src/domains/models/` 负责 Pi 模型目录查询、连接配置和连通性检测。`src/domains/narrative/` 提供进程内的单轮叙事调用和叙事工具。
 
 Service 公共输入输出采用显式驼峰领域类型，存储行到领域对象的转换位于 Service，存储行及列名留在模块内部。HTTP 使用 V2 管理接口契约；跨模块展示字段由 route 调属主 Service 组合，不放回 Repository JOIN 或相互依赖的 Service 展示逻辑。作者 JSON、状态键及文档协议里的键不做递归改名。
 
-业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=35`。旧库启动时被拒绝，使用新版需选择空目录。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
+业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=41`。v36 至 v40 数据库在启动时迁移。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
 
 ## 普通 JSON 响应
 
@@ -41,13 +41,13 @@ Service 公共输入输出采用显式驼峰领域类型，存储行到领域对
 
 - 常规单项读取、创建及更新的 data 为 `{ item }`，包括会话详情和预设默认模板；删除为 `{ id }`。
 - 世界、预设、模型、会话列表返回 `{ items, hasMore, nextCursor }`；标签、条目和线性历史返回 `{ items }`。
-- 资源创建返回 201，叙事受理返回 202，普通成功返回 200。删除也返回 200 包络，不使用无正文的 204。
+- 资源创建返回 201，普通成功返回 200。删除也返回 200 包络，不使用无正文的 204。
 - 健康检查返回成功包络，data 为 `{ ok: true }`。
 - 失败保留正确的 HTTP 4xx/5xx 状态，不用 200 表示失败。
 - 错误码、中文描述及 HTTP 状态统一定义在 `src/platform/errors.ts`。可公开的参数详情并入 errorMessage，不新增 detail/error 等字段。
 - 未知异常统一为 INTERNAL_ERROR/500，不暴露原始 SQL、路径、堆栈或回调异常内容。
 
-普通JSON写入请求使用 `Content-Type: application/json`（也接受 application/*+json），正文必须是 JSON 对象。普通结构字段使用 Service 的 camelCase 命名。世界卡 data 保留作者协议。预设文件和 CRUD 使用相同的 config。业务校验由对应 Service 或用例完成。叙事 stop 与模型 test 不要求请求正文。
+普通JSON写入请求使用 `Content-Type: application/json`（也接受 application/*+json），正文必须是 JSON 对象。普通结构字段使用 Service 的 camelCase 命名。世界卡 data 保留作者协议。预设文件和 CRUD 使用相同的 config。业务校验由对应 Service 或用例完成。模型 test 不要求请求正文。
 
 | 情况 | HTTP | 常用 errorCode |
 |---|---|---|
@@ -81,11 +81,10 @@ Service 公共输入输出采用显式驼峰领域类型，存储行到领域对
 | GET / POST | /api-model-configs | 模型配置列表 / 创建 |
 | GET / PATCH / DELETE | /api-model-configs/:id | 模型配置读取 / 修改 / 删除 |
 | POST | /api-model-configs/:id/test | 使用已保存配置执行一次短文本连通性检测 |
-| POST | /capabilities/tts/synthesize | 按已保存模型配置合成语音，返回音频字节或音频流 |
 | GET | /providers/models | 按 provider 分组的应用模型目录、能力参数与消息顺序兼容性 |
 | GET / PATCH | /app-settings | 读取 / 更新应用默认预设、模型、语言和封面马赛克密度 |
 
-应用语言由 `AppSettings.locale` 保存，只接受 `zh-CN`、`en` 和 `ja`，新安装默认 `zh-CN`，重新打开当前格式数据库时保留已保存的语言。GET 返回 `data.item.locale`；PATCH `{"locale":"en"}` 只更新语言，未提交的默认预设/模型保持原值，其他字段更新也不重置语言。不接受 null、空字符串或未知语言。设置为应用实例共享值；切换成功后开始的新请求使用新语言，已捕获上下文的运行继续使用原语言。叙事提交从应用设置读取 locale。
+应用语言由 `AppSettings.locale` 保存，只接受 `zh-CN`、`en` 和 `ja`，新安装默认 `zh-CN`，重新打开当前格式数据库时保留已保存的语言。GET 返回 `data.item.locale`；PATCH `{"locale":"en"}` 只更新语言，未提交的默认预设/模型保持原值，其他字段更新也不重置语言。不接受 null、空字符串或未知语言。设置为应用实例共享值；切换成功后开始的新请求使用新语言，已捕获上下文的运行继续使用原语言。
 
 `AppSettings.coverMosaicDensity` 为 8–64 的整数，默认 24，表示列表封面短边的采样格数。PATCH 只更新提交的值，拒绝 null、小数和越界值；保存语言或默认项不重置密度。密度为应用实例设置，不随世界卡导出。
 
@@ -97,7 +96,7 @@ Service 公共输入输出采用显式驼峰领域类型，存储行到领域对
 
 旧版 v6 便携文件导入时丢弃 modelParameters。创建和更新预设使用严格校验，提交模型绑定或参数会返回校验错误。
 
-`GET /api/v1/api-model-configs/options/text` 按名称和 ID 分页返回文本模型的 `{id,name}`。兼容缺少能力标签的旧连接，包含文本生成及图文转文本连接。
+`GET /api/v1/api-model-configs/options/text` 分页返回文本模型的 `{id,name}`，按创建时间倒序，同一时间按 ID 倒序。兼容缺少能力标签的旧连接，包含文本生成及图文转文本连接。
 
 创建接收 `{name,description,type,config}`（可提供 id）。PATCH 接收修改字段及必填 expectedRevision，成功后 revision 加一；版本过期返回 PRESET_REVISION_CONFLICT/409，保持服务端内容不变。温度可省略，表示未指定；summaryPrompt 只有 rolling_summary 策略要求非空。
 
@@ -107,29 +106,9 @@ Service 公共输入输出采用显式驼峰领域类型，存储行到领域对
 
 模型创建接收 `{name,providerId,modelId,apiKey}`，ID 由服务端生成；PATCH 接收上述字段的非空子集，省略 apiKey 保留原值，更换 providerId 必须同时提供新 apiKey。客户端不能传 credentialRef。响应为 `{id,name,providerId,modelId,taskTags,credentialStatus,createdAt,updatedAt}`，不返回密钥或引用。credentialStatus 为 configured（凭据存在）、missing（未保存或不属于当前存储）、unavailable（存储不可访问），不代表已验证模型调用。
 
-`GET /providers/models` 返回 `data.items: ProviderModelGroup[]`，应用目录将 Pi 的公开元数据与随版本发布的服务商声明按 providerId 分组，保留已有分组名和顺序。Pi 内同一 modelId 优先展示聊天元数据。MOSI 新增 moss-image-sft-1.0，MiniMax 国内在原 minimax-cn 分组下提供 MiniMax-H3-Image。纯生图或分类器条目仅显示标识、名称、协议与输入模态。前端先选 provider，再从该组 models 选择模型。
+`GET /providers/models` 返回 `data.items: ProviderModelGroup[]`，目录按 providerId 分组展示 Pi 原生模型。同一 modelId 优先展示聊天元数据。纯生图或分类器条目仅显示标识、名称、协议与输入模态。前端先选 provider，再从该组 models 选择模型。
 
-配置写入时从同一应用目录按 providerId/modelId 读取只读 taskTags，取值为 `text-generation`、`image-text-to-text`、`text-to-image`、`image-text-to-image`、`text-to-speech`。其中 `text-to-speech` 表示文本转语音。兼收图文的生图条目只有已确认可省略参考图的路由才附加 text-to-image。列表和详情直接读取保存的数组，未知新模型拒绝创建；原身份下架后可保留标签并修改名称或凭据。
-
-#### NovelAI 生图模型
-
-在模型配置中选择 `NovelAI`（`providerId: novelai`），在 API Key 栏填写账户的 Persistent API Token。目录协议为 `novelai-images`。下表列出可保存的 API 标识。V5 Curated 局部重绘复用 V4.5 Curated 的条目。官方列为退役的 V1 Anime Full / Curated、Furry Beta V1.3 和 Anime V2 已从可选范围排除。[官方模型目录](https://docs.novelai.net/en/image/models/) · [模型 ID 对照](https://github.com/Nya-Foundation/NekoAI-JS#models)
-
-| 型号 | 文生图 / 图生图 ID | 局部重绘 ID |
-| --- | --- | --- |
-| V5 Full | `nai-diffusion-5-full` | `nai-diffusion-5-full-inpainting` |
-| V5 Full (Medium Effort) | `nai-diffusion-5-full-medium` | `nai-diffusion-5-full-medium-inpainting` |
-| V5 Curated | `nai-diffusion-5-curated` | 复用 `nai-diffusion-4-5-curated-inpainting` |
-| V4.5 Full | `nai-diffusion-4-5-full` | `nai-diffusion-4-5-full-inpainting` |
-| V4.5 Curated | `nai-diffusion-4-5-curated` | `nai-diffusion-4-5-curated-inpainting` |
-| V4 Full | `nai-diffusion-4-full` | `nai-diffusion-4-full-inpainting` |
-| V4 Curated | `nai-diffusion-4-curated-preview` | `nai-diffusion-4-curated-inpainting` |
-| Anime V3 | `nai-diffusion-3` | `nai-diffusion-3-inpainting` |
-| Furry V3 | `nai-diffusion-furry-3` | `nai-diffusion-furry-3-inpainting` |
-
-**上游调用方式。** NovelAI 在 `https://image.novelai.net` 接收 JSON POST，使用 `Authorization: Bearer <Persistent API Token>`。请求体包含提示词 `input`、精确的 `model`、`action` 和 `parameters`。文生图用 `generate`，图生图用 `img2img` 并提供 Base64 原图、强度和噪声，局部重绘用 `infill` 并提供原图和遮罩。[官方 API](https://image.novelai.net/docs/index.html) · [图生图说明](https://docs.novelai.net/en/image/controltools/) · [局部重绘说明](https://docs.novelai.net/en/image/inpaint/)
-
-公开客户端对 V3 使用 `POST /ai/generate-image` 并从 ZIP 读取图片，对 V4、V4.5、V5 使用 `POST /ai/generate-image-stream` 并解码 MessagePack 结果流。V4 起通过 `v4_prompt` 和 `v4_negative_prompt` 组织画面和角色提示。V5 使用 `params_version: 4`，其中 Medium Effort 固定为 14 步、Euler Ancestral 采样器，且限制自定义负面提示。SR 在模型配置中登记这些协议能力；保存配置只验证目录身份并保存凭据。[公开客户端调用参考](https://github.com/xinvxueyuan/NovelAI-Image-MCP/blob/main/skills/novelai-mcp-tools/SKILL.md) · [Medium Effort 官方说明](https://docs.novelai.net/en/image/effort/)
+配置写入时从同一应用目录按 providerId/modelId 读取只读 taskTags，取值为 `text-generation`、`image-text-to-text`、`text-to-image`、`image-text-to-image`。历史配置可以保留 `text-to-speech` 标签用于识别旧记录。查询参数 task 只接受前述四种类型。兼收图文的生图条目只有已确认可省略参考图的路由才附加 text-to-image。列表和详情直接读取保存的数组，未知新模型拒绝创建；原身份下架后可保留标签并修改名称或凭据。
 
 | ModelInfo 字段 | 含义 |
 | --- | --- |
@@ -147,28 +126,11 @@ promptCache 是 SDK 提供的最佳估计保留时长，缺失表示未提供，
 
 `supportsMidConversationSystemMessages` 为 false 的模型，在实际编译结果没有中途 system 消息时仍可调用。未知模型不会自动替换。
 
-### 通用语音合成
-
-`POST /api/v1/capabilities/tts/synthesize` 接受已保存连接和输入。可选 expectedModel 对象指定 providerId 与 modelId，当前连接与快照不匹配时返回 422。该路由遵循平台管理 API 的访问策略，可以独立于世界、会话和 Run 使用。
-
-```json
-{"modelConfigId":"<已保存的 MiniMax 连接 ID>","input":"你好。","option":{"mode":"stream","voiceId":"male-qn-qingse","output":{"format":"mp3"}}}
-```
-
-- `input` 接受字符串或 `{kind,value}`。型号的 `tts.inputKinds` 声明支持的输入形式。豆包 1.0 可传 `{kind:"ssml",value:"<speak>你好</speak>"}`，实际发音能力取决于音色。仅 `modelConfigId`、`input` 为平台必填。
-- 可选 `option` 支持 `mode`、`voiceId`、`language`、`speed`、`output` 和 `extensions`。目录的 `tts.parameters` 是该型号的选声与控制参数 JSON Schema；`tts.outputs` 按原生模式列出编码、采样率、声道与可指定的比特率组合。显式参数不匹配时在上游请求之前返回 400。MiniMax 可在 `extensions["minimax.speech.v1"]` 指定 volume、pitch 或 timbreWeights。
-- 默认 `sync` 等待完整音频。请求 `stream` 时，通过同一次 POST 响应体增量读取音频。缺少对应原生模式时，收集一次原生流或一次性交付同步结果。显式编码始终参与模式匹配。MiMo 预置音色的默认同步输出为 WAV，原生流式输出为 24 kHz 单声道有符号 16 位小端 PCM。
-- 成功响应的 `Content-Type` 标明 MIME 类型，`X-SR-Audio-Format` 标明具体编码，`X-SR-Source-Mode` 标明实际使用的上游模式。已知采样率和声道通过 `X-SR-Sample-Rate`、`X-SR-Channels` 返回。客户端可以用 `fetch` 读取 `response.body` 并用 AbortSignal 取消。此次音频只回给调用方。
-- 首段音频之前的失败使用标准 JSON 错误包络。流中途失败使响应体读取失败。服务端设置 120 秒执行截止时间、32 MiB 单次音频上限，处理取消、提前退出和应用关闭；不会因上游错误重发。模型检测沿用独立的 30 秒截止时间。
-- `GET /api/v1/api-model-configs?task=text-to-speech` 按任务精确筛选后分页。游标与 task 绑定。
-- 通过 `GET /api/v1/providers/models` 查找含 `tts` 的型号，通过 `POST /api/v1/api-model-configs` 保存连接。TTS 连接检测按目录的 `probe` 设置合成短句，成功响应沿用 `connected:true` 和 `usage:null`。当目录指定 `probeInput` 时，检测正文提供账号可用的 `{"voiceId":"…"}` 或 MiMo 克隆用的 `{"referenceAudio":"data:audio/wav;base64,…"}`。参考录音仅用于该次调用。
-
-
-文本模型的 `POST /api-model-configs/:id/test` 只读取已保存模型配置及其凭据，发起一次短文本调用，传给 pi 的 maxTokens 为 min(64, model.maxTokens)，整体等待上限 30 秒，不自动重试。成功返回 `data:{connected:true,providerId,modelId,durationMs,usage}`；usage 为标准 token 字段或 null。失败使用普通错误包络，不返回 `connected:false`、供应商原文、模型回复或凭据引用。此接口不创建会话、entry 或 run，也不修改 credentialStatus；检测成功不保证任意叙事消息顺序都兼容。
+文本模型的 `POST /api-model-configs/:id/test` 只读取已保存模型配置及其凭据，通过 Pi 注册表的 `completeSimple` 发起一次短文本调用，传给 pi 的 maxTokens 为 min(64, model.maxTokens)，整体等待上限 30 秒，不自动重试。成功返回 `data:{connected:true,providerId,modelId,durationMs,usage}`；usage 为标准 token 字段或 null。失败使用普通错误包络，不返回 `connected:false`、供应商原文、模型回复或凭据引用。此接口不创建会话、entry 或 run，也不修改 credentialStatus；检测成功不保证任意叙事消息顺序都兼容。
 
 凭据由独立 credentials 模块保存，默认适配 macOS Keychain，引用按 V2 dataRoot 隔离，数据库只存引用。其他平台默认返回存储不可用，可由启动装配注入 CredentialStore。模型用例协调凭据和配置：写入数据库失败时补偿凭据；删除先检查数据库引用并删记录，再删凭据。凭据清理失败返回 CREDENTIAL_DELETE_FAILED/503，可重试相同 DELETE；补偿失败返回 CREDENTIAL_COMPENSATION_FAILED/500。跨资源流程不是数据库强事务，未提供进程崩溃恢复保证。
 
-默认设置为 `{defaultPresetId,defaultApiModelConfigId}`。PATCH 只更新提交字段，显式 null 清除默认，不存在的引用由属主 Service 报错。叙事预设和模型默认值在世界导入时复制一次，不批量覆盖已有世界或会话。被默认设置、世界或会话引用的预设/模型不能直接删除。
+默认设置为 `{defaultPresetId,defaultApiModelConfigId}`。PATCH 只更新提交字段，显式 null 清除默认，不存在的引用由属主 Service 报错。导入世界时复制默认叙事预设。创建会话时，服务端将选定的模型写入会话 runtimeConfig。更改应用默认模型后，已有会话保留已保存的选择。应用设置和会话引用的模型受删除保护，世界也可引用叙事预设。
 
 ## 世界与文件
 
@@ -181,8 +143,8 @@ promptCache 是 SDK 提供的最佳估计保留时长，缺失表示未提供，
 | GET / PATCH / DELETE | /worlds/:id | 领域详情 / 管理字段修改 / 删除世界及确认后的关联会话 |
 | GET | /worlds/tags | 按工作区展示顺序返回已绑定标签 `{name,worldCount}`，尚未排序的标签按名称追加 |
 | POST | /worlds/tags/move | `{name,target,after}` 将标签移到目标标签之前或之后，返回当前标签列表 |
+| POST | /worlds/tags/rename | `{name,newName}` 在事务内修改标签名称，保留位置及世界绑定，递增受影响世界的 revision，返回标签列表。空名称返回 400，已使用的名称返回 409 |
 | POST | /worlds/tags/delete | `{name}` 在同一事务中从所有世界移除该标签，递增受影响世界的 revision，返回当前标签列表 |
-| GET | /sessions/:id/narrative/stage | {session, world, deployment}，按当前会话授权读取 |
 | GET | /worlds/:id/components | 已解析组件源码及按组件 ID 返回的错误 |
 | GET / HEAD | /worlds/:id/original | 下载或检查已保存原件 |
 | GET / HEAD | /worlds/:id/resources/* | 读取或检查包内组件、素材等资源 |
@@ -191,11 +153,13 @@ promptCache 是 SDK 提供的最佳估计保留时长，缺失表示未提供，
 
 世界列表支持 q（名称包含匹配，最多 200 字符）、tag（可重复，精确匹配全部所选标签）、limit（1–200，默认 24）、cursor；不接受 offset/tagId。按 createdAt/id 倒序进行 keyset 分页，编辑内容或状态不改变顺序。游标绑定名称及标签筛选，不能挪到其他查询。Repository 读取摘要、正式发行信息并批量读取本页标签，不逐世界读取作者正文；sessionCount 由 route 调 SessionService 批量组合，版本摘要由同一 worldUpdates.getSummaries 读取本地目录后批量聚合，不跨模块 JOIN，也不访问远端。
 
-列表及详情的 contentKey 用于使同版本覆盖后的渲染缓存失效。列表项为 `{id,contentKey,name,cover,coverMosaicEnabled,tags:string[],sessionCount,createdAt,updatedAt,currentVersion,latestVersion,updateStatus}`。详情为 `data.item`，顶层字段包括 id、revision、specVersion、name、presentation、cover、coverMosaicEnabled、tags、characters、resources、openings、lorebook、stateDefinition、messageRender、components、stageComponent、extensions、publication、currentVersion、latestVersion、updateStatus、defaultPresetId、defaultApiModelConfigId、createdAt、updatedAt。不再包装 item.data 或返回空 warnings；stateDefinition 是作者声明，详情不包含运行 state。presentation 为 null 或 `{type:"markdown",text:string}` / `{type:"component",component:string}`；不接受字符串简写。角色和开局的 presentation 使用相同结构，角色正文为 prompt；作者对象内部协议键不递归转换。publication 为严格 WorldPublication 对象，内部沿用 creator_notes、release.published_at、update_url 等作者协议键；不是任意 metadata 字典。
+列表及详情的 contentKey 用于使同版本覆盖后的渲染缓存失效。列表项为 `{id,contentKey,name,cover,coverMosaicEnabled,tags:string[],sessionCount,createdAt,updatedAt,currentVersion,latestVersion,updateStatus}`。详情为 `data.item`，顶层字段包括 id、revision、specVersion、name、presentation、cover、coverMosaicEnabled、tags、characters、resources、openings、lorebook、stateDefinition、messageRender、components、stageComponent、extensions、publication、currentVersion、latestVersion、updateStatus、defaultPresetId、createdAt、updatedAt。不再包装 item.data 或返回空 warnings；stateDefinition 是作者声明，详情不包含运行 state。presentation 为 null 或 `{type:"markdown",text:string}` / `{type:"component",component:string}`；不接受字符串简写。角色和开局的 presentation 使用相同结构，角色正文为 prompt；作者对象内部协议键不递归转换。publication 为严格 WorldPublication 对象，内部沿用 creator_notes、release.published_at、update_url 等作者协议键；不是任意 metadata 字典。
 
-会话舞台通过 `GET /api/v1/sessions/:id/narrative/stage` 获取会话配置、部署信息和世界投影。世界投影含发行版本、内容标识、舞台入口和扩展、消息渲染规则、组件标识和路径，以及 SDK 使用的世界名称、角色和资源引用。组件源码单独从 `/components` 加载。
+会话舞台通过 `GET /api/v1/sessions/:id/stage` 获取会话配置、部署信息和世界投影。`module/stage` 在会话鉴权后读取会话，检查关联世界可读，再取该世界及内容标识。两个投影复用同一份世界数据，部署配置按请求来源解析。响应设置 `Cache-Control: no-store`。世界投影含发行版本、内容标识、舞台入口和扩展、消息渲染规则、组件标识和路径，以及 SDK 使用的世界名称、角色和资源引用。组件源码单独从 `/components` 加载。
 
-PATCH 仅接受 name、tags、coverMosaicEnabled、defaultPresetId、defaultApiModelConfigId 的非空子集，以及必填 expectedRevision。只写提交的管理列；标签 trim、去重并保留顺序，与 revision 更新在同一事务中完成。成功 revision 加一；过期返回 WORLD_REVISION_CONFLICT/409，引用不存在或校验失败不部分保存。显式 null 清除世界默认引用。默认预设和模型引用是本机配置，不随世界卡导出。不提供 POST /worlds、PUT /worlds/:id/tags 或旧 /tags 别名；除上述马赛克保留键外，作者内容与运行状态不通过管理 PATCH 更新。
+标签定义按类型和名称唯一。世界库标签栏使用世界类型标签的工作区排序，只显示有关联的标签。首次导入和导入副本按卡内名称复用或创建标签，关联表保存卡内顺序。覆盖及版本更新保留本地关联。导出时按卡内顺序写回名称数组，标签 ID 仅在本地数据库中使用。
+
+PATCH 仅接受 name、tags、coverMosaicEnabled、defaultPresetId 的非空子集，以及必填 expectedRevision。只写提交的管理列；标签 trim、去重并保留顺序，与 revision 更新在同一事务中完成。成功 revision 加一；过期返回 WORLD_REVISION_CONFLICT/409，引用不存在或校验失败不部分保存。显式 null 清除世界默认引用。默认预设引用是本机配置，不随世界卡导出。不提供 POST /worlds、PUT /worlds/:id/tags 或旧 /tags 别名；除上述马赛克保留键外，作者内容与运行状态不通过管理 PATCH 更新。
 
 `coverMosaicEnabled` 是 `extensions.cover_mosaic_enabled` 的布尔投影，缺省 false。管理写入只合并这一键到 `worlds.extensions_json`，保留其他扩展项，并复用 expectedRevision 的原子更新；不接受任意 extensions 覆盖。列表摘要仅投影该键，不逐世界读取完整内容。正式卡协议为 `data.extensions.cover_mosaic_enabled`，只接受布尔值，普通导出和再次导入保留 true/false；下载原件返回当前安装版保存的原始字节，管理修改不改写原件；OTA 成功后原件为选定发行文件。
 
@@ -217,7 +181,7 @@ DELETE `/worlds/:id` 在 `deleteSessions=true` 时一并删除关联会话；省
 
 启动安装内置 ZIP 和手动上传共用世界导入流程。启动时只要清单 ID 或名称匹配便跳过。手动首次导入使用 data.id，选择继续导入时生成独立 UUID，覆盖保留目标 worldId。已有数据库升级到 v32 时保留所有 worldId 和会话，仅迁移旧发行元数据。副本在本机继续跟踪原更新源；导出时若本机 ID 与更新源 ID 不同，则省略该源的 update_url。
 
-导入由用例读取应用默认预设/模型引用，调用WorldService暂存、校验、发布文件并写入世界及标签；失败清理本次操作产生的数据和文件。数据库事务不包围异步文件操作；清理失败显式返回WORLD_IMPORT_CLEANUP_FAILED。
+导入由用例读取应用默认预设引用，调用WorldService暂存、校验、发布文件并写入世界及标签；失败清理本次操作产生的数据和文件。数据库事务不包围异步文件操作；清理失败显式返回WORLD_IMPORT_CLEANUP_FAILED。
 
 当前世界导出从DB读取世界卡与标签，结合package/当前资源重新构建ZIP，忽略原始上传字节与package中旧world.json。文件名为当前world.name.zip，非法文件名字符做安全替换，中文使用标准下载头编码；导出使用no-store。导出产物先完整生成，再打开下载流，完成/取消/HEAD后清理临时文件。
 
@@ -270,7 +234,7 @@ SHA-256 示例需替换为所选目录记录真实值。服务端校验当前目
 
 下载和导入准备在世界占用前进行。最后应用前重新检查绑定与 expectedRevision、已有玩家角色和状态兼容性；短暂占用覆盖区与该世界叙事、新会话、状态写入及冲突管理操作互斥，其他世界不受影响。失败按阶段清理或补偿，当前版保持或恢复，不能只改版本号。
 
-成功替换作者定义、publication 与 source/package，保留 worldId、消息、global/session/run 运行状态、本地名称/标签/马赛克和默认预设/模型绑定。保持当前 update_url，不使用旧包中的来源回退；已有 releases.json 原文及 mtime 不因覆盖改变，包括下载期间刚刷新的目录。
+成功替换作者定义、publication 与 source/package，保留 worldId、消息、global/session/run 运行状态、本地名称、标签、马赛克设置和默认叙事预设。保持当前 update_url，不使用旧包中的来源回退；已有 releases.json 原文及 mtime 不因覆盖改变，包括下载期间刚刷新的目录。
 
 无更新源、目录缺失/非法、目标不存在、不支持格式、同版哈希冲突、下载或校验失败、世界忙、revision 冲突、玩家角色或状态不兼容均返回标准错误；不得以旧结果伪装本次成功。本地路径和原始网络凭据不作为公共错误内容返回。成功提交后才向关联会话发布[world.updated](server-events.md#世界内容更新)。
 
@@ -283,12 +247,13 @@ SHA-256 示例需替换为所选目录记录真实值。服务端校验当前目
 | GET | /sessions/groups/worlds | 按世界分页，含组内全部可见会话的基础信息 |
 | GET / POST | /sessions | 会话列表 / 创建 |
 | GET / PATCH / DELETE | /sessions/:id | 会话读取 / 修改 / 删除 |
-| POST | /sessions/:id/narrative/runs | 保存用户消息并受理一次叙事生成 |
-| POST | /sessions/:id/narrative/runs/:runId/stop | 显式停止当前匹配的叙事生成 |
-| GET | /sessions/:id/narrative/runs | 按游标读取 1–5 轮及已保存消息 |
-| GET | /sessions/:id/narrative/runs/:runId | 单轮详情 |
-| GET | /sessions/:id/narrative/usage | 已记录的模型用量汇总 |
+| GET | /sessions/:id/stage | {session, world, deployment}，按当前会话授权读取 |
+| GET | /sessions/:id/runs | 按游标读取 1–5 轮及已保存消息 |
+| GET | /sessions/:id/runs/:runId | 单轮详情 |
+| GET | /sessions/:id/usage | 已记录的模型用量汇总 |
 | GET / HEAD | /sessions/:id/events | SSE 事件连接 / 仅检查响应头 |
+
+Run 列表、详情和已记录用量直接由 `domains/sessions` 提供。列表在同一读事务中取会话末端、Run 分页及活动 Run，批量读取本页消息并按 Run 分组。详情以会话 ID 和 Run ID 定位，在同一读事务中读取该轮消息。两者使用相同的公开 Run 投影。
 
 会话列表支持 worldId、limit、cursor，不提供关键词搜索。route 解析游标位置后调用 SessionService；列表项的 worldName/cover 通过 WorldService 在 route 组合，同一请求缓存重复世界读取。SessionService 只返回自身的 Session 领域对象。已保存消息通过轮次游标分页读取。整数 query 必须是合法安全整数，再由 Service 校验允许范围。
 
@@ -299,32 +264,33 @@ SHA-256 示例需替换为所选目录记录真实值。服务端校验当前目
 | API 字段 | JSON 存储键 | 含义 |
 |---|---|---|
 | narrativePresetId | narrative_preset_id | 必填，叙事预设 |
-| apiModelConfigId | api_model_config_id | 可空，创建时省略默认为 null，表示尚待选择模型 |
+| apiModelConfigId | api_model_config_id | 可空。创建时省略或传 null，由服务端选定初始模型 |
 | replyAssistGoal | reply_assist_goal | 帮答目标，最多 2000 字符，默认空字符串 |
 | fontSize | font_size | 故事正文字号，13–21 的整数，默认 16 |
 
 PATCH /sessions/:id 接受 title 和部分 runtimeConfig，例如 {"runtimeConfig":{"fontSize":18,"replyAssistGoal":"找到客人"}}。其他字段在同一事务内保留。
 
-创建会话允许模型为空。发送在写入前检查会话模型，缺失返回 NARRATIVE_MODEL_NOT_CONFIGURED（400）。
+创建会话时，显式指定模型 ID 则校验并保存该模型。自动选择时优先使用支持文本生成的应用默认配置，其次选择最新创建的文本模型配置，同一创建时间按 ID 倒序。没有候选时保存 null，仍可进入开场。
+
+旧会话可用 `{"onlyIfModelUnset":true,"runtimeConfig":{"apiModelConfigId":"模型配置 ID"}}` 补选。此请求只接受一个非空模型 ID。事务中若已存在选择，直接返回当前会话。手动切换使用普通 PATCH，模型改变后发布 `session.configuration.updated`。
 
 开场、用户和助手消息经轮次查询读取。摘要 entry 在服务内部维护覆盖边界与原文指纹。savedMessageIds 只列普通消息，tipEntryId 可以指向摘要。
 
 ### 运行期间写入锁
 
-本地单进程使用 `infrastructure/cache/RuntimeCache`，与所有 Session/World Service 和叙事用例共享。锁在保存本轮 user 前取得，覆盖上下文、摘要、主模型及结束结果保存。失败、取消和正常关闭均释放；结算完成先解锁，再发布激活通知、usage 与终态。内部持有者令牌按对象身份校验，不接受客户端提供，旧 run 的 finally 不会释放下一轮锁。
+会话、世界和状态写入通过 `infrastructure/cache/RuntimeCache` 检查写许可。下表列出已有 Run 许可时的保护行为。
 
 | 被拦截的写入 | HTTP | errorCode |
 |---|---|---|
 | 当前会话 PATCH/DELETE，以及服务内部的无持有者计量/结果写入 | 409 | `SESSION_WRITE_LOCKED` |
 | 当前会话 session/run 状态 update，包括空更新、同值和原本会忽略的缺失路径 | 409 | `STATE_WRITE_LOCKED` |
 | 该世界任意会话运行期间，global 状态 update | 409 | `STATE_WRITE_LOCKED` |
-| 同会话再次提交 run | 409 | `RUN_ALREADY_ACTIVE` |
 
-错误继续使用标准 `{success,errorCode,errorMessage,data}` 包络。读取、事件连接和显式 stop 可以正常使用；其他会话的独立状态及其他世界不受影响。新建不同 ID 的会话不受阻断，因为不修改已有会话或 global 快照。`GET /sessions/:id/history` 已删除，不保留别名；内部 `getHistory` 仍用于上下文构建。
+错误继续使用标准 `{success,errorCode,errorMessage,data}` 包络。读取和事件连接可以正常使用；其他会话的独立状态及其他世界不受影响。新建不同 ID 的会话不受阻断，因为不修改已有会话或 global 快照。`GET /sessions/:id/history` 已删除，不保留别名；内部 `getHistory` 仍用于上下文构建。
 
 ### 创建可用会话
 
-`POST /sessions` 接收 `{worldId,openingId,userCharacterId,runtimeConfig,id?,title?}`，不接受客户端 state。配置必须明确提交，不隐式替换；title 省略时使用开局名称，显式 null 保留无标题。不存在或不属于该世界的开局返回 INVALID_SESSION_OPENING/422；角色必须属于该世界且 user_selectable=true；若该开局声明 user_character_ids，角色还须在名单中，否则返回 INVALID_SESSION_CHARACTER/422。模型和预设通过本域服务检查引用。
+`POST /sessions` 接收 `{worldId,openingId,userCharacterId,runtimeConfig,id?,title?}`，不接受客户端 state。runtimeConfig 必须提供叙事预设，模型可省略并由服务端选定。title 省略时使用开局名称，显式 null 保留无标题。不存在或不属于该世界的开局返回 INVALID_SESSION_OPENING/422；角色必须属于该世界且 user_selectable=true；若该开局声明 user_character_ids，角色还须在名单中，否则返回 INVALID_SESSION_CHARACTER/422。模型和预设通过本域服务检查引用。
 
 create-session 用例在同一个同步事务中校验选择、计算初始快照、创建会话、保存第一条 assistant 消息、写入该 run 的完成结果并推进 tip。任一步失败整体回滚，不留空会话。初始化直接调用属主 Service，不嵌套发布状态事件的用例，不调用模型、凭据服务或作者组件。
 
@@ -346,24 +312,11 @@ create-session 用例在同一个同步事务中校验选择、计算初始快�
 
 ## 叙事提交与停止
 
-`POST /sessions/:id/narrative/runs` 正文为：
+`POST /sessions/:id/narrative/runs` 接收 `{"input":{"text":"推开门。"}}`。服务端取存储最新末端，事务提交后返回 202，data 包含 runId、userEntryId、userMessage、tipEntryId。空白输入或超过 100,000 个 UTF-16 码元返回 400。活动轮占用会话时返回 RUN_ALREADY_ACTIVE。
 
-```json
-{
-  "input": { "text": "走进庭院，观察门口的守卫。" },
-  "expectedTipEntryId": null
-}
-```
+`POST /sessions/:id/narrative/runs/:runId/stop` 返回 `{runId,stopping:true}`。以 SSE 终态或 Run 查询确认实际停止和已保存的消息。已结束或不属于该会话的 Run 返回 RUN_NOT_FOUND。
 
-`expectedTipEntryId` 必填；没有历史时为 null，有历史时传最后读取的 tip。输入必须有非空白内容，保存原始文本。请求不接受模型或预设覆盖、requestId、工具列表、prepare 参数。会话存在性、权限、输入、tip 与同会话并发校验失败时，使用 HTTP 错误包络且不追加用户消息；同会话已有运行返回 RUN_ALREADY_ACTIVE/409，tip 过期返回 TIP_CONFLICT/409。
-
-受理时同时保存 Run 和玩家输入。202 返回 `{runId,userEntryId,userMessage,tipEntryId}`。上下文、凭据和模型执行错误通过 `run.stopped` 返回。助手有公开输出时才分配消息 ID，流中刷新可以读取 `streaming` 状态及已提交正文。
-
-`POST /sessions/:id/narrative/runs/:runId/stop` 无需请求体，返回 `{runId,stopping:true}`。目标不属于当前会话或已结束时返回 RUN_NOT_FOUND/404。
-
-客户端应先连接 `/sessions/:id/events` 再提交；事件可能早于 POST 响应，按 runId/messageId 关联。断线后重新读取 narrative/runs 判断已保存内容，不自动重发提交。没有事件回放、重启续跑、自动重试或请求去重接口；Web 按这些约束接入会话运行，详见 [Web 运行接入](web-runtime.md)。
-
-## 叙事查询与用量
+## 会话 Run 查询与用量
 
 GET /runs 接受 limit（默认 5，范围 1–5）及绑定会话的 cursor。按创建轮次的稳定分页键倒序，翻页期间追加或摘要均不移动旧轮。尾页 nextCursor 为 null。未知参数、afterSeq、旧游标和跨会话游标返回 400 INVALID_REQUEST。GET /runs/:runId 返回同一 Run 对象，跨会话或缺失返回 404 RUN_NOT_FOUND。以下为一轮被截断时的页响应 data。
 
@@ -384,9 +337,9 @@ GET /runs 接受 limit（默认 5，范围 1–5）及绑定会话的 cursor。�
 
 运行中的 finishedAt 和 stopReason 为 null，completed 的 stopReason 也为 null。stop 接受后可查询 stopping。重连读最新一页，收到终态可按 runId 立即读详情。Run.usage 与同一执行的 run.usage.data.usage 完全相同。
 
-metrics.requests 每项为 `{requestId,provider,modelId,usage,durationMs?,firstTextMs?}`。provider 必须是本次实际调用的 providerId。读取和写入使用同一 schema。
+metrics.requests 每项为 `{requestId,provider,modelId,usage,effectiveInputLimit?,durationMs?,firstTextMs?}`。provider 必须是本次实际调用的 providerId。读取和写入使用同一 schema。
 
-`GET /sessions/:id/narrative/usage` 返回 `data:{knownUsage,recordedRequestCount,unknownUsageRequestCount,latestContext}`。knownUsage 包含 inputTokens/outputTokens/totalTokens/cacheReadTokens/cacheWriteTokens，是已有 metrics 中可信 usage 的合计；unknownUsageRequestCount 统计 usage:null 的已记录请求，不将其视为零。只有用户消息的轮同样可计入主请求。统计按保留的 Run 汇总。
+`GET /sessions/:id/usage` 返回 `data:{knownUsage,recordedRequestCount,unknownUsageRequestCount,latestContext,budgetFailure?}`。knownUsage 包含 inputTokens/outputTokens/totalTokens/cacheReadTokens/cacheWriteTokens，是已有 metrics 中可信 usage 的合计；unknownUsageRequestCount 统计 usage:null 的已记录请求，不将其视为零。只有用户消息的轮同样可计入主请求。统计按保留的 Run 汇总。
 
 主叙事调用在实际请求发生后将最终编译快照写入本轮 `metrics_json.main.context`：
 
@@ -395,6 +348,7 @@ metrics.requests 每项为 `{requestId,provider,modelId,usage,durationMs?,firstT
   requestId: string; // 对应同一 metrics.requests 内的实际调用
   apiModelConfigId: string;
   contextWindowTokens: number;
+  baseline?: { throughEntryId: string; digest: string };
   contextComposition: { systemBytes: number; summaryBytes: number; historyBytes: number };
 }
 ```
@@ -405,15 +359,19 @@ metrics.requests 每项为 `{requestId,provider,modelId,usage,durationMs?,firstT
 {
   inputTokens: number | null;
   contextWindowTokens: number | null;
+  maxContextTokens: number | null;
   modelId: string;
   stale: boolean;
+  legacyLimit?: true;
   contextComposition?: { systemBytes: number; summaryBytes: number; historyBytes: number };
 }
 ```
 
-最近一次包含主请求的 Run 按会话内 `runs.seq DESC` 选取。返回最后一次模型调用的实际 inputTokens，未知为 null。contextWindowTokens 使用本轮的模型窗口，只有编译组成与该次调用匹配时才返回 contextComposition。切换模型配置或变更其模型时 stale 为 true。
+最近一次包含主请求的 Run 按会话内 `runs.seq DESC` 选取。返回最后一次模型调用的实际 inputTokens，未知为 null。contextWindowTokens 使用本轮的模型窗口。maxContextTokens 为该请求的有效输入上限，历史记录若只知道当时的预设值，会返回该值并带 legacyLimit: true；未知时为 null。只有编译组成与该次调用匹配时才返回 contextComposition。切换模型配置或变更其模型时 stale 为 true。
 
-组成按最终发给模型的 UTF-8 消息计算。原生摘要和对话各自计入 summary、history，并计入每条 16 B 的约定开销。userInput 节点渲染后的整段文字归 history，该节点开销和其他提示词节点归 system。自定义节点通过 EJS 引用用户输入时，输出随自定义节点计入 system。上下文窗口使用率取实际 inputTokens/contextWindowTokens。
+组成按最终发给模型的 UTF-8 消息计算。原生摘要和对话各自计入 summary、history，并计入每条 16 B 的约定开销。userInput 节点渲染后的整段文字归 history，该节点开销和其他提示词节点归 system。自定义节点通过 EJS 引用用户输入时，输出随自定义节点计入 system。用量面板以这次调用的实际 inputTokens 除以该请求记录的 maxContextTokens 显示占比。缺少任一数值时省略占比。
+
+Run 列表和详情可带 `budgetFailure: { kind, estimatedInput, inputLimit, fixedTokens, nodes: [{name,tokens}] }`。kind 为 fixed（受保护内容超限）、boundary（无合适的历史边界）或 summary（摘要后超限）。用量接口单独返回最后一轮的 budgetFailure。latestContext 始终对应最近一次实际主请求，两者可来自不同轮次。
 
 ## 舞台部署配置
 
@@ -529,3 +487,9 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 `POST /api/v1/plugins/:publisher/:name/run-data/query` 接受 `{sessionId, runId}`。服务端验证会话访问权、插件启用状态、插件清单的舞台组件导出以及 Run 归属。所有世界均可引用已启用插件的公开组件。成功信封的 data 为 `{runId, dataVersion, data}` 或 null。无权访问的会话和跨会话 Run 返回 404；插件已停用或未导出舞台组件时返回 409 `PLUGIN_RUN_DATA_UNAVAILABLE`。
 
 `GET /api/v1/plugins` 列出当前登记的插件。每个成功加载的条目保留默认 name、description，有 locales 声明时同时返回按语言索引的 translations。首次目录读取按需加载并缓存翻译，客户端切换语言时逐字段回退。插件级路径前缀为 `/api/v1/plugins/:publisher/:name`。PATCH /enabled 接受 `{"enabled":true|false}`，POST /retry 显式重试安装未完成或加载失败的已登记插件。GET /setting 读取设置组件源码。GET /kv?key= 读取单键，GET /kv?pattern= 按 GLOB 匹配并列出键值，PUT /kv 写入单键，DELETE /kv?key= 删除单键。设置宿主绑定当前插件；舞台宿主附加 sessionId，服务端验证会话访问权及插件启用状态和舞台组件。实时业务事件通过既有会话 SSE 投递。见[服务端插件契约](server-plugins.md)。
+
+## 临时 Agent
+
+`POST /api/v1/capabilities/agent` 接收 sessionId、宿主绑定 binding、context、options，以及可选的 modelConfigId 和 timeoutMs。会话访问校验适用于两种 context。能力请求沿用普通 JSON 响应。参数与返回值见 [SDK 临时 Agent 调用](../sdk/02-session.md#临时-agent-调用)。
+
+系统客户端使用 `{kind:"system"}`。舞台宿主按加载模块派发仅对该 frame 有效的调用令牌，依据令牌生成世界绑定（worldId、componentId）或插件绑定（packageId、instance、componentId）。Server 校验会话归属，插件须为已启用的当前实例并包含该组件。frame 不能通过 SDK 请求体覆盖绑定。包身份用于事件归因；同一 JS realm 的组件共享运行环境。命令注册功能独立于本接口。

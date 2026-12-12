@@ -14,6 +14,7 @@ export function VoiceControl({port,ready}: {port:MessagePort;ready:boolean}) {
   const {t} = useTranslation();
   const notify = useNotify();
   const [rect, setRect] = useState<Rect|null>(null);
+  const [available, setAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const active = useRef<Attempt|null>(null);
   function finish(textToSend?:string) {
@@ -41,6 +42,9 @@ export function VoiceControl({port,ready}: {port:MessagePort;ready:boolean}) {
         const r = data.rect;
         setRect(r && [r.x,r.y,r.width,r.height].every(Number.isFinite) && r.width >= 24 && r.width <= 64 &&
           r.height >= 24 && r.height <= 64 && r.x >= 0 && r.y >= 0 ? r : null);
+      } else if (data?.type === 'voice-availability') {
+        setAvailable(data.available === true);
+        if (data.available !== true) release();
       } else if (active.current && data?.id === active.current.id) {
         if (data.type === 'voice-cancel') release();
         if (data.type === 'voice-stop') stop();
@@ -70,7 +74,7 @@ export function VoiceControl({port,ready}: {port:MessagePort;ready:boolean}) {
   }, [port]);
   useLayoutEffect(() => { if (!ready) release(); },[ready]);
   function start(input:number | 'space' | null, since:number) {
-    if (!ready || !rect || active.current) return;
+    if (!ready || !available || !rect || active.current) return;
     const id = randomId();
     const session: Attempt = {id,rect,press:new VoicePress(input,since)};
     active.current = session;
@@ -116,7 +120,7 @@ export function VoiceControl({port,ready}: {port:MessagePort;ready:boolean}) {
   }
   const position = rect ?? (busy ? active.current?.rect : null);
   if (!ready || !position) return null;
-  return <button type="button" className={styles.voiceTrigger}
+  return <button type="button" className={styles.voiceTrigger} disabled={!available}
     aria-label={t(busy ? 'sessions:voiceStop' : 'sessions:voiceStart')}
     style={{left:position.x,top:position.y,width:position.width,height:position.height}}
     title={t(busy ? 'sessions:voiceStop' : 'sessions:voiceGesture')}

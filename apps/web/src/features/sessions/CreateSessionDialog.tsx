@@ -33,7 +33,7 @@ export function CreateSessionDialog({onClose,world,worldContext}:{onClose:()=>vo
  const valid=!!selectedOpening&&!!selectedRole&&!!selectedPreset;
  const submit=async()=>{
   if(!valid||pending.current)return;pending.current=true;setBusy(true);
-  const input={worldId,openingId:opening,userCharacterId:character,runtimeConfig:{narrativePresetId:preset,apiModelConfigId:world.defaultApiModelConfigId},...(title.trim()?{title:title.trim()}: {})};
+  const input={worldId,openingId:opening,userCharacterId:character,runtimeConfig:{narrativePresetId:preset},...(title.trim()?{title:title.trim()}: {})};
   const key=JSON.stringify(input);
   if(creationRequest.current?.key!==key)creationRequest.current={key,id:randomId()};
   const body={...input,id:creationRequest.current.id};
@@ -43,7 +43,7 @@ export function CreateSessionDialog({onClose,world,worldContext}:{onClose:()=>vo
    catch(reason){
     if(!(reason instanceof ApiError)||!['SERVER_UNAVAILABLE','INVALID_RESPONSE','RESOURCE_CONFLICT'].includes(reason.errorCode))throw reason;
     const recovered=await api<{item:Session}>('v1/sessions/'+encodeURIComponent(body.id)).catch(()=>null);
-    if(!recovered||recovered.item.worldId!==body.worldId||recovered.item.userCharacterId!==body.userCharacterId||recovered.item.runtimeConfig.narrativePresetId!==preset||recovered.item.runtimeConfig.apiModelConfigId!==body.runtimeConfig.apiModelConfigId||!recovered.item.tipEntryId)throw reason;
+    if(!recovered||recovered.item.worldId!==body.worldId||recovered.item.userCharacterId!==body.userCharacterId||recovered.item.runtimeConfig.narrativePresetId!==preset||!recovered.item.tipEntryId)throw reason;
     result=recovered;
    }
    refreshSessions();onClose();navigate('/sessions/'+encodeURIComponent(result.item.id));

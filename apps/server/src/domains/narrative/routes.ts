@@ -1,56 +1,25 @@
-import { assertAccepting, type RequireSessionAccess } from '../../platform/http/admission.js';
-import { narrativeQuery } from './narrative-query.js';
 import { Hono } from 'hono';
-import { encodeCursor } from '../../platform/http/pagination.js';
-import { AppError } from '../../platform/errors.js';
+import { z } from 'zod';
+import { assertAccepting, type RequireSessionAccess } from '../../platform/http/admission.js';
 import { readJson, success } from '../../platform/http/response.js';
-import type { NarrativeUsecases, SubmitInput } from './index.js';
+import type { Narrative } from './index.js';
 
-export type NarrativeRouteOptions = {
-  stage: (sessionId: string, origin: string) => object;
-  narrative: NarrativeUsecases;
-  access: RequireSessionAccess;
-  shutdownSignal: AbortSignal;
-};
+const submission = z.object({ input: z.object({ text: z.string().max(100_000).refine(text => Boolean(text.trim())) }).strict() }).strict();
 
-export function createNarrativeRoutes({ narrative, stage, access, shutdownSignal }: NarrativeRouteOptions) {
+export function createNarrativeRoutes(narrative: Pick<Narrative, 'submit' | 'stop'>, access: RequireSessionAccess, shutdown: AbortSignal) {
   const routes = new Hono();
-  routes.get('/:sessionId/narrative/stage', async c => {
-    const id = c.req.param('sessionId');
+  routes.post('/:id/narrative/runs', async c => {
+    const id = c.req.param('id');
     await access(id, c.req.raw);
-    c.header('Cache-Control', 'no-store');
-    return success(c, stage(id, new URL(c.req.url).origin));
+    const { input } = submission.parse(await readJson(c));
+    assertAccepting(shutdown);
+    return success(c, narrative.submit(id, input.text), 202);
   });
-  routes.post('/:sessionId/narrative/runs', async c => {
-    const sessionId = c.req.param('sessionId');
-    await access(sessionId, c.req.raw);
-    const body = await readJson<Omit<SubmitInput, 'sessionId'>>(c);
-    assertAccepting(shutdownSignal);
-    if (Object.hasOwn(body, 'sessionId')) throw new AppError('INVALID_REQUEST');
-    return success(c, narrative.submit({ ...body, sessionId }), 202);
-  });
-  routes.post('/:sessionId/narrative/runs/:runId/stop', async c => {
-    const sessionId = c.req.param('sessionId');
-    await access(sessionId, c.req.raw);
-    assertAccepting(shutdownSignal);
-    return success(c, narrative.stop(sessionId, c.req.param('runId')));
-  });
-  routes.get('/:sessionId/narrative/runs', async c => {
-    const sessionId = c.req.param('sessionId');
-    await access(sessionId, c.req.raw);
-    const scope = 'runs:' + sessionId;
-    const { nextSeq, ...page } = narrative.list(sessionId, narrativeQuery(sessionId, c.req.query()));
-    return success(c, { ...page, nextCursor: nextSeq === null ? null : encodeCursor(scope, { beforeSeq: nextSeq }) });
-  });
-  routes.get('/:sessionId/narrative/runs/:runId', async c => {
-    const sessionId = c.req.param('sessionId');
-    await access(sessionId, c.req.raw);
-    return success(c, narrative.get(sessionId, c.req.param('runId')));
-  });
-  routes.get('/:sessionId/narrative/usage', async c => {
-    const sessionId = c.req.param('sessionId');
-    await access(sessionId, c.req.raw);
-    return success(c, narrative.usage(sessionId));
+  routes.post('/:id/narrative/runs/:runId/stop', async c => {
+    const id = c.req.param('id');
+    await access(id, c.req.raw);
+    assertAccepting(shutdown);
+    return success(c, narrative.stop(id, c.req.param('runId')));
   });
   return routes;
 }

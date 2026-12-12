@@ -1,15 +1,18 @@
+import {bindCommandHook, type CommandDirectory} from '../../../../packages/sr-sdk/src/stage/commands';
+import {randomId} from '../random-id';
 import React from 'react';
 import * as ReactDOMClient from 'react-dom/client';
 import * as JSXRuntime from 'react/jsx-runtime';
 import * as SDK from '@sillyrealms/sdk';
 import type {CompiledComponents} from '@sillyrealms/ui-compiler';
 import {createModuleLoader} from '../../../../packages/sr-ui-compiler/src/loader';
+import {createCapabilities} from '../../../../packages/sr-sdk/src/stage/capabilities';
 import {pluginView} from '../../../../packages/sr-sdk/src/stage/component-api';
 import type {Command} from '../../../../packages/sr-sdk/src/stage-contract';
 import {UIState,useBoundState} from '../../../../packages/sr-sdk/src/stage/ui-state';
 
 export function componentLoader(modules:CompiledComponents,command:Command,store:(owner:string)=>UIState,
-  importedPlugin?:(id:string)=>unknown) {
+  importedPlugin?:(id:string)=>unknown, scopes:Record<string,string> = {}, session?:{worldId:string; commands:CommandDirectory}) {
   return createModuleLoader(
       modules.code,
       modules.errors,
@@ -24,6 +27,15 @@ export function componentLoader(modules:CompiledComponents,command:Command,store
       {
         owners: modules.pluginOwners ?? {},
         importedComponent: importedPlugin,
+        sdkForComponent(sdk,id) {
+          const capabilities = createCapabilities(command,scopes[id]);
+          const plugin = modules.pluginOwners?.[id];
+          const useSRCommand = session ? bindCommandHook(session.commands,
+            plugin ? {kind:'plugin',id:plugin} : {kind:'world',id:session.worldId},
+            (commandId, signal) => createCapabilities(command,scopes[id],{commandId,commandExecutionId:randomId(),signal})
+          ) : SDK.useSRCommand;
+          return {...sdk as typeof SDK, useSRCapabilities: () => capabilities, useSRCommand};
+        },
         sdkForPlugin(pluginId) {
           const state = store(pluginId);
           const view = pluginView(command,pluginId);

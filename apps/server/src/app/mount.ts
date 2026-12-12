@@ -1,6 +1,8 @@
+import { createAgentRoutes } from '../domains/capabilities/routes.js';
+import { createNarrativeRoutes } from '../domains/narrative/routes.js';
 import { AppError } from '../platform/errors.js';
-import { projectStage } from '../domains/worlds/index.js';
-import { projectSession } from '../domains/sessions/index.js';
+import { createStageQuery } from '../module/stage/index.js';
+import { createStageRoutes } from '../module/stage/routes.js';
 import type { Hono } from 'hono';
 import type { RuntimeConfig } from '../platform/http/runtime-config.js';
 import { success } from '../platform/http/response.js';
@@ -9,9 +11,7 @@ import type { AppOptions } from './create-app.js';
 import { createPluginRoutes } from '../domains/plugins/routes.js';
 import { createThemeRoutes } from '../domains/themes/routes.js';
 import { createMarkdownStyleRoutes } from '../domains/markdown-styles/routes.js';
-import { createCapabilityRoutes } from '../domains/capabilities/routes.js';
 import { createModelRoutes, createProviderRoutes } from '../domains/models/routes.js';
-import { createNarrativeRoutes } from '../domains/narrative/routes.js';
 import { createPresetRoutes } from '../domains/presets/routes.js';
 import { createSessionRoutes } from '../domains/sessions/routes.js';
 import { createSettingsRoutes } from '../domains/settings/routes.js';
@@ -41,21 +41,13 @@ export function mountRoutes(
       events.publish(id, { event: 'session.configuration.updated', data: { sessionId: id } });
     }
   }));
-  app.route('/api/v1', createCapabilityRoutes(usecases.capabilities.tts, shutdownSignal));
   app.route('/api/v1/api-model-configs', createModelRoutes(
     services.models, services.credentials, usecases.modelConfigs, usecases.testModel, shutdownSignal,
   ));
   app.route('/api/v1/providers', createProviderRoutes({ listProviders: usecases.listProviders }));
-  app.route('/api/v1/sessions', createNarrativeRoutes({
-    narrative: usecases.narrative, access, shutdownSignal,
-    stage(id, origin) {
-      const session = services.sessions.require(id);
-      services.cache.assertWorldRead(session.worldId);
-      const world = services.worlds.require(session.worldId);
-      return { session: projectSession(session, world), world: projectStage(world, services.worlds.contentKey(world.id)),
-        deployment: deploymentFor(origin) };
-    },
-  }));
+  app.route('/api/v1/capabilities', createAgentRoutes(usecases.runAgent, access, shutdownSignal));
+  app.route('/api/v1/sessions', createNarrativeRoutes(usecases.narrative, access, shutdownSignal));
+  app.route('/api/v1/sessions', createStageRoutes(createStageQuery(services, deploymentFor), access));
   app.route('/api/v1/themes', createThemeRoutes(services.themes, usecases.importTheme));
   app.route('/api/v1/markdown-styles', createMarkdownStyleRoutes(services.markdownStyles));
   app.route('/api/v1/app-settings', createSettingsRoutes(services.settings));

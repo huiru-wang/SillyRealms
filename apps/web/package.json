@@ -15,6 +15,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
     "@sillyrealms/sdk": "workspace:*",
     "@sillyrealms/ui-compiler": "workspace:*",
     "@tailwindcss/browser": "4.1.17",

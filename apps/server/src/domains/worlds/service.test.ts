@@ -159,10 +159,8 @@ describe('world definitions and tags', () => {
 
   it('validates references through services before changing world content or tags', () => {
     preset('story');
-    model();
-    const world = worlds.create({ ...content(), tags: ['keep'], defaultPresetId: 'story', defaultApiModelConfigId: 'model' });
+    const world = worlds.create({ ...content(), tags: ['keep'], defaultPresetId: 'story' });
     expect(() => worlds.update(world.id, { name: 'lost', tags: ['lost'], defaultPresetId: 'missing' })).toThrow('PRESET_NOT_FOUND');
-    expect(() => worlds.update(world.id, { name: 'lost', tags: ['lost'], defaultApiModelConfigId: 'missing' })).toThrow();
     expect(worlds.get(world.id)).toEqual(world);
     expect(() => worlds.create({ ...content(), id: 'failed', defaultPresetId: 'missing', tags: ['orphan'] })).toThrow('PRESET_NOT_FOUND');
     expect(worlds.get('failed')).toBeNull();

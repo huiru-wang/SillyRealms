@@ -39,11 +39,17 @@ const usageSchema = z.object({
 });
 
 export const metricsSchema = z.object({
+  budgetFailure: z.object({
+    kind: z.enum(['fixed', 'boundary', 'summary']), estimatedInput: tokenCount, inputLimit: tokenCount.positive(),
+    fixedTokens: tokenCount, nodes: z.array(z.object({ name: z.string(), tokens: tokenCount }).strict()),
+  }).strict().optional(),
+  legacyMaxInputTokens: tokenCount.positive().optional(),
   requests: z.array(z.object({
     requestId: identifier,
     modelId: identifier,
     provider: identifier,
     usage: usageSchema.nullable(),
+    effectiveInputLimit: tokenCount.positive().optional(),
     durationMs: duration.optional(),
     firstTextMs: duration.optional(),
   }).strict()),
@@ -52,6 +58,7 @@ export const metricsSchema = z.object({
     requestId: identifier,
     apiModelConfigId: identifier,
     contextWindowTokens: tokenCount.positive(),
+    baseline: z.object({ throughEntryId: identifier, digest: z.string().length(64) }).strict().optional(),
     contextComposition: z.object({
       systemBytes: tokenCount, summaryBytes: tokenCount, historyBytes: tokenCount,
     }).strict(),
@@ -89,9 +96,12 @@ export const createSessionSchema = z.object({
   title: z.string().nullable().optional(), state: jsonObject.optional(),
 }).strict();
 export const updateSessionSchema = z.object({
+  onlyIfModelUnset: z.literal(true).optional(),
   runtimeConfig: runtimeConfigSchema.partial().optional(),
   title: z.string().nullable().optional(),
-}).strict();
+}).strict().refine(patch => !patch.onlyIfModelUnset || (
+  patch.title === undefined && !!patch.runtimeConfig?.apiModelConfigId && Object.keys(patch.runtimeConfig).length === 1
+), 'Conditional model selection only accepts a model ID');
 export const sessionListSchema = z.object({
   worldId: identifier.optional(),
   limit: z.number().int().min(1).max(1000).default(100),

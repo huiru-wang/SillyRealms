@@ -73,6 +73,32 @@ describe('export world use case', () => {
     }
   });
 
+  it('shares tag IDs while keeping library order, card order and other tag types independent', async () => {
+    db.prepare("INSERT INTO tags(type,name,position) VALUES('other','A',9)").run();
+    const source = worldCardFixture();
+    const orders = [['A','B'], ['B','A']];
+    const ids: string[] = [];
+    for (const tags of orders) {
+      const bytes = Buffer.from(JSON.stringify({ ...source, data: { ...source.data, tags } }));
+      const world = await importWorld({format:'json', bytes}, randomUUID());
+      ids.push(world.id);
+    }
+    services.worlds.moveTag('B', 'A', false);
+    expect(services.worlds.listTags()).toEqual([{name:'B', worldCount:2}, {name:'A', worldCount:2}]);
+    for (const [index, id] of ids.entries()) {
+      const exported = await exportWorld(id);
+      const bytes = new Uint8Array(await new Response(exported.body).arrayBuffer());
+      const files = await unzipBytes(bytes);
+      expect(JSON.parse(files['world.json']!.toString()).data.tags).toEqual(orders[index]);
+      const imported = await importWorld({format:'zip', bytes}, randomUUID());
+      expect(imported.tags).toEqual(orders[index]);
+    }
+    expect(db.prepare("SELECT count(*) AS total FROM tags WHERE type='world'").get()?.total).toBe(2);
+    services.worlds.deleteTag('A');
+    expect(services.worlds.listTags()).toEqual([{name:'B', worldCount:4}]);
+    expect(db.prepare("SELECT position FROM tags WHERE type='other' AND name='A'").get()?.position).toBe(9);
+  });
+
   it('builds ZIP from current definition, tags and package while retaining the unchanged original', async () => {
     const raw = worldCardFixture();
     const original = await zipBytes([

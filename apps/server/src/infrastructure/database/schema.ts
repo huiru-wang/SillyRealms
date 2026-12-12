@@ -1,3 +1,99 @@
+export const ENTRIES_SQL = `CREATE TABLE entries (
+    id           TEXT PRIMARY KEY NOT NULL,
+    session_id   TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    parent_id    TEXT,
+    run_id       TEXT NOT NULL,
+    seq          INTEGER NOT NULL,
+    type         TEXT NOT NULL CHECK(type IN ('message', 'compaction', 'material', 'model_message')),
+    role         TEXT,
+    material_id  TEXT,
+    timestamp    INTEGER NOT NULL,
+    payload      TEXT NOT NULL CHECK(json_valid(payload) AND json_type(payload) = 'object'),
+    ext_data     TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(ext_data) AND json_type(ext_data) = 'object'),
+    status       TEXT,
+    created_at   INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    FOREIGN KEY(session_id,run_id) REFERENCES runs(session_id,id) ON DELETE CASCADE,
+    UNIQUE(session_id, seq),
+    CHECK (
+      (type = 'material' AND role IS NOT NULL AND role IN ('lorebook','character') AND material_id IS NOT NULL AND length(trim(material_id)) > 0 AND status IS NULL) OR
+      (type = 'model_message' AND role IS NOT NULL AND role IN ('assistant','toolResult') AND material_id IS NULL AND status IS NULL) OR
+      (type = 'compaction' AND role IS NULL AND material_id IS NULL AND status IS NULL) OR
+      (type = 'message' AND material_id IS NULL AND role IS NOT NULL AND status IS NOT NULL AND (
+        (role = 'user' AND status = 'complete') OR
+        (role = 'assistant' AND status IN ('streaming','complete','partial'))
+      ))
+    )
+);`;
+
+export const ENTRY_INDEXES_SQL = `CREATE INDEX idx_entries_parent ON entries(session_id, parent_id);
+CREATE UNIQUE INDEX idx_entries_run_user ON entries(session_id,run_id) WHERE type='message' AND role='user';
+CREATE INDEX idx_entries_run ON entries(session_id, run_id, seq);
+CREATE INDEX idx_entries_role ON entries(session_id, role, seq);`;
+
+export const RUNS_SQL = `CREATE TABLE runs (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT NOT NULL UNIQUE,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  status TEXT NOT NULL CHECK (status IN ('running','stopping','completed','stopped')),
+  stop_reason TEXT,
+  state TEXT CHECK(state IS NULL OR (json_valid(state) AND json_type(state) = 'array')),
+  context_checkpoint_json TEXT CHECK(context_checkpoint_json IS NULL OR (json_valid(context_checkpoint_json) AND json_type(context_checkpoint_json) = 'object')),
+  metrics_json TEXT NOT NULL DEFAULT '{"main":null,"summaries":{}}'
+    CHECK (json_valid(metrics_json) AND json_type(metrics_json) = 'object'),
+  created_at INTEGER NOT NULL,
+  finished_at INTEGER,
+  CHECK ((status IN ('running','stopping') AND finished_at IS NULL AND stop_reason IS NULL)
+      OR (status = 'completed' AND finished_at IS NOT NULL AND stop_reason IS NULL)
+      OR (status = 'stopped' AND finished_at IS NOT NULL AND stop_reason IS NOT NULL))
+);
+CREATE INDEX idx_runs_session_page ON runs(session_id, seq DESC);
+CREATE UNIQUE INDEX idx_runs_session_active ON runs(session_id)
+  WHERE status IN ('running','stopping');
+CREATE UNIQUE INDEX idx_runs_session_id ON runs(session_id, id);`;
+
+export const WORLDS_SQL = `CREATE TABLE worlds (
+    id                          TEXT PRIMARY KEY NOT NULL,
+    spec_version                TEXT NOT NULL,
+    publication_json            TEXT NOT NULL CHECK(json_valid(publication_json) AND json_type(publication_json) = 'object'),
+    revision                    INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
+    name                        TEXT NOT NULL,
+    presentation_json           TEXT CHECK(presentation_json IS NULL OR (json_valid(presentation_json) AND json_type(presentation_json) = 'object')),
+    cover                       TEXT,
+    characters_json             TEXT NOT NULL
+                                CHECK(json_valid(characters_json) AND json_type(characters_json) = 'array'),
+    openings_json               TEXT NOT NULL
+                                CHECK(json_valid(openings_json) AND json_type(openings_json) = 'array'),
+    lorebook_json                TEXT CHECK(lorebook_json IS NULL OR json_valid(lorebook_json)),
+    state_definition_json       TEXT CHECK(state_definition_json IS NULL OR json_valid(state_definition_json)),
+    message_render_json         TEXT CHECK(message_render_json IS NULL OR json_valid(message_render_json)),
+    components                  TEXT CHECK(components IS NULL OR (json_valid(components) AND json_type(components) = 'array')),
+    resources_json TEXT CHECK(resources_json IS NULL OR (json_valid(resources_json) AND json_type(resources_json) = 'array')),
+    stage_component             TEXT,
+    stage_extensions_json       TEXT CHECK(stage_extensions_json IS NULL OR (json_valid(stage_extensions_json) AND json_type(stage_extensions_json) = 'array')),
+    update_source_id            TEXT,
+    extensions_json             TEXT CHECK(extensions_json IS NULL OR json_valid(extensions_json)),
+    default_preset_id           TEXT REFERENCES presets(id) ON DELETE RESTRICT,
+    state                       TEXT NOT NULL CHECK(json_valid(state) AND json_type(state) = 'object'),
+    created_at                  INTEGER NOT NULL,
+    updated_at                  INTEGER NOT NULL
+)`;
+
+export const TAGS_SQL = `CREATE TABLE tags (
+    id       INTEGER PRIMARY KEY,
+    type     TEXT NOT NULL CHECK(length(trim(type)) > 0),
+    name     TEXT NOT NULL CHECK(length(trim(name)) > 0),
+    position INTEGER,
+    UNIQUE(type, name)
+);
+CREATE TABLE world_tags (
+    world_id   TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
+    tag_id     INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(world_id, tag_id)
+);
+CREATE INDEX idx_world_tags_tag ON world_tags(tag_id, world_id);`;
+
 export const SCHEMA_SQL = `
 CREATE TABLE api_model_configs (
     id             TEXT PRIMARY KEY NOT NULL,
@@ -23,40 +119,9 @@ CREATE TABLE presets (
     UNIQUE(type, name)
 );
 
-CREATE TABLE worlds (
-    id                          TEXT PRIMARY KEY NOT NULL,
-    spec_version                TEXT NOT NULL,
-    publication_json            TEXT NOT NULL CHECK(json_valid(publication_json) AND json_type(publication_json) = 'object'),
-    revision                    INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
-    name                        TEXT NOT NULL,
-    presentation_json           TEXT CHECK(presentation_json IS NULL OR (json_valid(presentation_json) AND json_type(presentation_json) = 'object')),
-    cover                       TEXT,
-    characters_json             TEXT NOT NULL
-                                CHECK(json_valid(characters_json) AND json_type(characters_json) = 'array'),
-    openings_json               TEXT NOT NULL
-                                CHECK(json_valid(openings_json) AND json_type(openings_json) = 'array'),
-    lorebook_json                TEXT CHECK(lorebook_json IS NULL OR json_valid(lorebook_json)),
-    state_definition_json       TEXT CHECK(state_definition_json IS NULL OR json_valid(state_definition_json)),
-    message_render_json         TEXT CHECK(message_render_json IS NULL OR json_valid(message_render_json)),
-    components                  TEXT CHECK(components IS NULL OR (json_valid(components) AND json_type(components) = 'array')),
-    resources_json TEXT CHECK(resources_json IS NULL OR (json_valid(resources_json) AND json_type(resources_json) = 'array')),
-    stage_component             TEXT,
-    stage_extensions_json       TEXT CHECK(stage_extensions_json IS NULL OR (json_valid(stage_extensions_json) AND json_type(stage_extensions_json) = 'array')),
-    update_source_id            TEXT,
-    extensions_json             TEXT CHECK(extensions_json IS NULL OR json_valid(extensions_json)),
-    default_preset_id           TEXT REFERENCES presets(id) ON DELETE RESTRICT,
-    default_api_model_config_id TEXT REFERENCES api_model_configs(id) ON DELETE RESTRICT,
-    state                       TEXT NOT NULL CHECK(json_valid(state) AND json_type(state) = 'object'),
-    created_at                  INTEGER NOT NULL,
-    updated_at                  INTEGER NOT NULL
-);
+${WORLDS_SQL};
 
-CREATE TABLE world_tags (
-    world_id   TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
-    name       TEXT NOT NULL CHECK(length(trim(name)) > 0),
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY(world_id, name)
-);
+${TAGS_SQL}
 
 CREATE TABLE sessions (
     id                  TEXT PRIMARY KEY NOT NULL,
@@ -73,53 +138,9 @@ CREATE TABLE sessions (
     updated_at          INTEGER NOT NULL
 );
 
-CREATE TABLE runs (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  id TEXT NOT NULL UNIQUE,
-  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-  status TEXT NOT NULL CHECK (status IN ('running','stopping','completed','stopped')),
-  stop_reason TEXT,
-  state TEXT CHECK(state IS NULL OR (json_valid(state) AND json_type(state) = 'array')),
-  context_config_json TEXT CHECK(context_config_json IS NULL OR (json_valid(context_config_json) AND json_type(context_config_json) = 'object')),
-  context_checkpoint_json TEXT CHECK(context_checkpoint_json IS NULL OR (json_valid(context_checkpoint_json) AND json_type(context_checkpoint_json) = 'object')),
-  metrics_json TEXT NOT NULL DEFAULT '{"main":null,"summaries":{}}'
-    CHECK (json_valid(metrics_json) AND json_type(metrics_json) = 'object'),
-  created_at INTEGER NOT NULL,
-  finished_at INTEGER,
-  CHECK ((status IN ('running','stopping') AND finished_at IS NULL AND stop_reason IS NULL)
-      OR (status = 'completed' AND finished_at IS NOT NULL AND stop_reason IS NULL)
-      OR (status = 'stopped' AND finished_at IS NOT NULL AND stop_reason IS NOT NULL))
-);
-CREATE INDEX idx_runs_session_page ON runs(session_id, seq DESC);
-CREATE UNIQUE INDEX idx_runs_session_active ON runs(session_id)
-  WHERE status IN ('running','stopping');
+${RUNS_SQL}
 
-CREATE TABLE entries (
-    id           TEXT PRIMARY KEY NOT NULL,
-    session_id   TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-    parent_id    TEXT,
-    run_id       TEXT NOT NULL,
-    seq          INTEGER NOT NULL,
-    type         TEXT NOT NULL CHECK(type IN ('message', 'compaction', 'material')),
-    role         TEXT,
-    material_id  TEXT,
-    timestamp    INTEGER NOT NULL,
-    payload      TEXT NOT NULL CHECK(json_valid(payload) AND json_type(payload) = 'object'),
-    ext_data     TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(ext_data) AND json_type(ext_data) = 'object'),
-    status       TEXT,
-    created_at   INTEGER NOT NULL,
-    updated_at   INTEGER NOT NULL,
-    FOREIGN KEY(session_id,run_id) REFERENCES runs(session_id,id) ON DELETE CASCADE,
-    UNIQUE(session_id, seq),
-    CHECK (
-      (type = 'material' AND role IS NOT NULL AND role IN ('lorebook','character') AND material_id IS NOT NULL AND length(trim(material_id)) > 0 AND status IS NULL) OR
-      (type = 'compaction' AND role IS NULL AND material_id IS NULL AND status IS NULL) OR
-      (type = 'message' AND material_id IS NULL AND role IS NOT NULL AND status IS NOT NULL AND (
-        (role = 'user' AND status = 'complete') OR
-        (role = 'assistant' AND status IN ('streaming','complete','partial'))
-      ))
-    )
-);
+${ENTRIES_SQL}
 
 CREATE TABLE app_settings (
     locale                      TEXT NOT NULL DEFAULT 'zh-CN' CHECK(locale IN ('zh-CN','en','ja')),
@@ -133,17 +154,12 @@ CREATE TABLE app_settings (
 
 CREATE INDEX idx_worlds_updated ON worlds(updated_at, id);
 CREATE INDEX idx_world_preset ON worlds(default_preset_id);
-CREATE INDEX idx_world_model ON worlds(default_api_model_config_id);
-CREATE INDEX idx_world_tags_name ON world_tags(name, world_id);
 CREATE INDEX idx_presets_type_created ON presets(type, created_at, id);
 CREATE INDEX idx_sessions_world_updated ON sessions(world_id, updated_at, id);
 CREATE INDEX idx_sessions_updated ON sessions(updated_at, id);
 CREATE INDEX idx_session_preset ON sessions(narrative_preset_ref);
 CREATE INDEX idx_session_model ON sessions(model_ref);
-CREATE INDEX idx_entries_parent ON entries(session_id, parent_id);
-CREATE UNIQUE INDEX idx_entries_run_user ON entries(session_id,run_id) WHERE type='message' AND role='user';
-CREATE INDEX idx_entries_run ON entries(session_id, run_id, seq);
-CREATE INDEX idx_entries_role ON entries(session_id, role, seq);
+${ENTRY_INDEXES_SQL}
 
 CREATE INDEX idx_worlds_created ON worlds(created_at, id);
 
@@ -164,7 +180,6 @@ CREATE TABLE plugin_kv (
   PRIMARY KEY (plugin_id, key)
 );
 
-CREATE UNIQUE INDEX idx_runs_session_id ON runs(session_id, id);
 CREATE TABLE plugin_run_data (
   session_id TEXT NOT NULL,
   run_id TEXT NOT NULL,
@@ -176,5 +191,4 @@ CREATE TABLE plugin_run_data (
   FOREIGN KEY (session_id, run_id) REFERENCES runs(session_id, id) ON DELETE CASCADE
 );
 CREATE INDEX idx_plugin_run_data_session_plugin ON plugin_run_data(session_id, plugin_id);
-CREATE TABLE world_tag_order (name TEXT PRIMARY KEY NOT NULL, position INTEGER NOT NULL);
 `;

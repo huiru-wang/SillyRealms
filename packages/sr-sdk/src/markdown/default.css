@@ -12,9 +12,10 @@
 :root { --sr-story-dialogue: #f4d563; }
 :root[data-theme="light"] { --sr-story-dialogue: #806000; }
 .sr-markdown :where(q, [data-md-part="quote-mark"], [data-md-part="quote-text"]) {
-  color: var(--sr-story-dialogue);
+  color: var(--_story-dialogue);
 }
 .sr-markdown {
+  --_story-dialogue: var(--sr-story-dialogue);
   --_story-surface: var(--sr-story-surface, var(--reading-surface, Canvas));
   --_story-muted: var(--sr-story-muted, var(--reading-muted, GrayText));
   --_story-accent: var(--sr-story-accent, var(--accent, LinkText));
@@ -28,11 +29,18 @@
   line-height: 1.75;
   overflow-wrap: anywhere;
 }
+.sr-markdown[data-md-role="assistant"] {
+  font-family: "PingFang SC", "Microsoft YaHei", var(--font-ui, sans-serif);
+}
+:root:not([data-theme="light"]) .sr-markdown[data-md-role="assistant"] {
+  --_story-dialogue: #d58a6c;
+}
 .sr-markdown > :first-child,
 .sr-markdown :where(blockquote, ul, ol, li) > :first-child { margin-top: 0; }
 .sr-markdown > :last-child,
 .sr-markdown :where(blockquote, ul, ol, li) > :last-child { margin-bottom: 0; }
 .sr-markdown p { margin: 0 0 .8em; }
+.sr-markdown[data-md-role="assistant"] > p:not(:last-child) { margin-bottom: 1.1em; }
 .sr-markdown em { font-style: italic; }
 .sr-markdown strong { font-weight: 600; }
 .sr-markdown h1,

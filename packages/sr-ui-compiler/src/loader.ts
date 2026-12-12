@@ -4,7 +4,7 @@ import { isStageImport } from './stage-package.ts';
 export function createModuleLoader(
   code:Record<string,string>, errors:Record<string,string>, externals:Record<string,unknown>,
   evaluate:(source:string,module:{exports:any},require:(name:string)=>unknown)=>void,
-  pluginBindings?: { owners: Readonly<Record<string, string>>; sdkForPlugin: (pluginId: string) => unknown; importedComponent?:(id:string)=>unknown },
+  pluginBindings?: { owners: Readonly<Record<string, string>>; sdkForPlugin: (pluginId: string) => unknown; sdkForComponent?: (sdk:unknown, id:string) => unknown; importedComponent?:(id:string)=>unknown },
   worldNpmBundle?: string,
 ) {
   const modules=new Map<string,unknown>(),active=new Set<string>(),failures=new Map<string,Error>();
@@ -36,10 +36,14 @@ export function createModuleLoader(
     try {
       const module={exports:{} as any};
       evaluate(code[id]!,module,name=>{
-        if (name === '@sillyrealms/sdk' && pluginBindings && Object.hasOwn(pluginBindings.owners, id)) {
-          const owner = pluginBindings.owners[id]!;
-          if (!pluginSdks.has(owner)) pluginSdks.set(owner, pluginBindings.sdkForPlugin(owner));
-          return pluginSdks.get(owner);
+        if (name === '@sillyrealms/sdk' && pluginBindings) {
+          let sdk = externals[name];
+          if (Object.hasOwn(pluginBindings.owners,id)) {
+            const owner = pluginBindings.owners[id]!;
+            if (!pluginSdks.has(owner)) pluginSdks.set(owner,pluginBindings.sdkForPlugin(owner));
+            sdk = pluginSdks.get(owner);
+          }
+          return pluginBindings.sdkForComponent ? pluginBindings.sdkForComponent(sdk,id) : sdk;
         }
         if(Object.hasOwn(externals,name))return externals[name];
         const prefix = id.slice(0, id.lastIndexOf('/') + 1);

@@ -6,6 +6,8 @@ import type { TransactionRunner } from '../../../infrastructure/database/transac
 import type { EventHub } from '../../../infrastructure/events/event-hub.js';
 import { createSessionSchema, type RunMessage, type SessionService } from '../service.js';
 import { StateValidationError, type StateService } from '../../state/index.js';
+import type { ModelService } from '../../models/index.js';
+import type { SettingsReader } from '../../settings/index.js';
 import type { WorldService } from '../../worlds/index.js';
 
 const inputSchema = createSessionSchema.omit({ state: true }).extend({ openingId: createSessionSchema.shape.worldId });
@@ -16,9 +18,11 @@ export type SessionCreatedEvent = {
 };
 
 /** One local transaction: ready session, initialized state and its first saved message. */
-export function createSessionUsecase({ worlds, sessions, state, transaction, events }: {
+export function createSessionUsecase({ worlds, sessions, state, models, settings, transaction, events }: {
   worlds: Pick<WorldService, 'require' | 'requireOpening'>;
   sessions: Pick<SessionService, 'create' | 'require' | 'createOpening'>;
+  models: Pick<ModelService, 'initialTextModelId'>;
+  settings: Pick<SettingsReader, 'getOptional'>;
   state: Pick<StateService, 'prepareInitialSnapshots'>;
   transaction: TransactionRunner;
   events: EventHub;
@@ -40,9 +44,11 @@ export function createSessionUsecase({ worlds, sessions, state, transaction, eve
         if (error instanceof StateValidationError) throw new AppError(error.code, error.scope + (error.path ? '.' + error.path : ''));
         throw error;
       }
+      const apiModelConfigId = value.runtimeConfig.apiModelConfigId
+        ?? models.initialTextModelId(settings.getOptional()?.defaultApiModelConfigId ?? null);
       const session = sessions.create({
         id: value.id, worldId: world.id, userCharacterId: value.userCharacterId,
-        runtimeConfig: value.runtimeConfig,
+        runtimeConfig: { ...value.runtimeConfig, apiModelConfigId },
         title: value.title === undefined ? opening.name : value.title, state: snapshots.session,
       });
       const timestamp = Date.now();

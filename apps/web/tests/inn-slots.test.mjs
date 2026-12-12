@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { chrome, runBrowserFixture } from './browser-fixture.mjs';
 
-import {readInnFixture} from '../../../plugins/tests/inn-fixture.mjs';
+import {readInnFixture} from './fixtures/inn-package.mjs';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';

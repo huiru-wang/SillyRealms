@@ -1,4 +1,4 @@
-import {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {useEffect, useEffectEvent, useLayoutEffect, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useManagement} from '../app/ManagementData';
 import {usePagedResource} from '../data';
@@ -15,7 +15,8 @@ export function ComposerModelSelect({port, ready, session, onSaved, disabled}: {
 }) {
   const {t} = useTranslation();
   const notify = useNotify();
-  const {modelsRevision} = useManagement();
+  const {modelsRevision, settings} = useManagement();
+  const defaultId = settings.value?.item.defaultApiModelConfigId;
   const models = usePagedResource<{id:string;name:string}>('v1/api-model-configs/options/text?limit=100',modelsRevision,true);
   const choices = models.page?.items ?? [];
   const selected = session.runtimeConfig.apiModelConfigId;
@@ -23,7 +24,21 @@ export function ComposerModelSelect({port, ready, session, onSaved, disabled}: {
   const [saving,setSaving] = useState(false);
   const pending = useRef(false);
   const selectedId = choices.find(item=>item.id===selected)?.id ?? '';
-  const available = !saving && !!selectedId;
+  const [filling,setFilling] = useState(false);
+  const available = !saving && !filling && !!selectedId;
+  const fillId = ready && !disabled && selected === null && !models.loading && !models.error
+    ? (choices.find(item => item.id === defaultId) ?? choices[0])?.id : undefined;
+  const filled = useEffectEvent(onSaved);
+  useEffect(() => {
+    if (!fillId) { setFilling(false); return; }
+    const controller = new AbortController();
+    setFilling(true);
+    void updateSession(session.id, {onlyIfModelUnset:true, runtimeConfig:{apiModelConfigId:fillId}}, controller.signal)
+      .then(item => { if (!controller.signal.aborted) filled(item); })
+      .catch(error => { if (!controller.signal.aborted) notify({error}); })
+      .finally(() => { if (!controller.signal.aborted) setFilling(false); });
+    return () => controller.abort();
+  },[session.id,fillId,notify]);
   useLayoutEffect(() => {
     if (!port) return;
     function position({data}:MessageEvent) {
@@ -45,7 +60,7 @@ export function ComposerModelSelect({port, ready, session, onSaved, disabled}: {
     return () => port.removeEventListener('message',listen);
   },[port,available]);
   async function select(id:string) {
-    if (disabled || pending.current || !choices.some(item=>item.id===id) || selected===id) return;
+    if (disabled || filling || pending.current || !choices.some(item=>item.id===id) || selected===id) return;
     pending.current = true;
     setSaving(true);
     try {onSaved(await updateSession(session.id,{runtimeConfig:{apiModelConfigId:id}}));}
@@ -57,9 +72,9 @@ export function ComposerModelSelect({port, ready, session, onSaved, disabled}: {
   return <div className={styles.modelSelect} style={style}>
     {models.error ? <button type="button" title={models.error} onClick={models.reload}>{t('common:retry')}</button> :
       <Select variant="plain" align="end" aria-label={t('sessions:apiModel')}
-        value={selectedId} disabled={disabled || saving || models.loading || !choices.length}
+        value={selectedId} disabled={disabled || saving || filling || models.loading || !choices.length}
         onChange={e=>void select(e.currentTarget.value)}>
-        <option value="" disabled>{t(models.loading?'common:loading':choices.length?'sessions:chooseModel':'sessions:noTextModels')}</option>
+        <option value="" disabled>{t(models.loading||filling?'common:loading':choices.length?'sessions:chooseModel':'sessions:noTextModels')}</option>
         {choices.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
       </Select>}
   </div>;

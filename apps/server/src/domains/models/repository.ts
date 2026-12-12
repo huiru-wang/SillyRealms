@@ -31,13 +31,13 @@ export class ModelRepository {
     return row ? decode(row) : null;
   }
 
-  textOptions(limit: number, offset: number) {
+  textOptions(limit: number, offset: number, preferredId: string | null = null) {
     const rows = this.db.prepare(`
       SELECT id,name FROM api_model_configs
       WHERE json_array_length(task_tags_json)=0 OR EXISTS (
         SELECT 1 FROM json_each(task_tags_json) WHERE value IN ('text-generation','image-text-to-text')
-      ) ORDER BY name,id LIMIT ? OFFSET ?
-    `).all(limit, offset);
+      ) ORDER BY (id = ?) DESC, created_at DESC, id DESC LIMIT ? OFFSET ?
+    `).all(preferredId, limit, offset);
     return rows.map(row => ({id:String(row.id), name:String(row.name)}));
   }
 

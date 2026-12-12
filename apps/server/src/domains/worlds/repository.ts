@@ -1,3 +1,4 @@
+import { AppError } from '../../platform/errors.js';
 import { parseStoredResources } from './validation.js';
 import { transaction } from '../../infrastructure/database/transaction.js';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
@@ -22,7 +23,6 @@ export type WorldContentRow = {
   stage_component: string | null;
   extensions_json: JsonValue | null;
   default_preset_id: string | null;
-  default_api_model_config_id: string | null;
 };
 export type WorldRow = WorldContentRow & {
   id: string; updateSourceId?: string; revision: number; state: JsonObject; tags: string[]; created_at: number; updated_at: number;
@@ -30,7 +30,7 @@ export type WorldRow = WorldContentRow & {
 const contentColumns = [
   'spec_version', 'publication_json', 'name', 'presentation_json', 'cover', 'characters_json', 'openings_json', 'resources_json',
   'lorebook_json', 'state_definition_json', 'message_render_json', 'components',
-  'stage_component', 'stage_extensions_json', 'extensions_json', 'default_preset_id', 'default_api_model_config_id',
+  'stage_component', 'stage_extensions_json', 'extensions_json', 'default_preset_id',
 ] as const;
 const nullableJsonFields = new Set(['publication_json', 'presentation_json', 'lorebook_json', 'state_definition_json', 'message_render_json', 'extensions_json']);
 
@@ -55,7 +55,7 @@ function storedCharacters(json: string): JsonValue[] {
   });
 }
 
-/** Module-private persistence; each transaction contains only worlds and world_tags SQL. */
+/** World definitions and their tag bindings share a transaction. */
 export class WorldRepository {
   constructor(private readonly db: DatabaseSync) {}
 
@@ -113,9 +113,9 @@ export class WorldRepository {
       stage_component: row.stage_component === null ? null : String(row.stage_component),
       extensions_json: nullableJson('extensions_json'),
       default_preset_id: row.default_preset_id === null ? null : String(row.default_preset_id),
-      default_api_model_config_id: row.default_api_model_config_id === null ? null : String(row.default_api_model_config_id),
       state: JSON.parse(String(row.state)) as JsonObject,
-      tags: this.db.prepare('SELECT name FROM world_tags WHERE world_id = ? ORDER BY sort_order, name').all(id)
+      tags: this.db.prepare(`SELECT t.name FROM world_tags w JOIN tags t ON t.id=w.tag_id
+        WHERE w.world_id=? AND t.type='world' ORDER BY w.sort_order, t.name`).all(id)
         .map(tag => String(tag.name)),
       created_at: Number(row.created_at),
       updated_at: Number(row.updated_at),
@@ -141,7 +141,8 @@ export class WorldRepository {
     if (q) { conditions.push('instr(w.name, ?) > 0'); args.push(q); }
     const selected = [...new Set(typeof tag === 'string' ? [tag] : tag)];
     if (selected.length) {
-      conditions.push(`w.id IN (SELECT world_id FROM world_tags WHERE name IN (SELECT value FROM json_each(?))
+      conditions.push(`w.id IN (SELECT world_id FROM world_tags
+        JOIN tags t ON t.id=world_tags.tag_id WHERE t.type='world' AND t.name IN (SELECT value FROM json_each(?))
         GROUP BY world_id HAVING count(*) = ?)`);
       args.push(JSON.stringify(selected), selected.length);
     }
@@ -150,14 +151,15 @@ export class WorldRepository {
     const rows = this.db.prepare("SELECT w.id,w.name,w.update_source_id,w.publication_json,w.cover,CASE WHEN json_type(w.extensions_json,'$.cover_mosaic_enabled')='true' THEN 1 ELSE 0 END AS cover_mosaic_enabled,w.created_at,w.updated_at FROM worlds w" + filter + ' ORDER BY w.created_at DESC,w.id DESC LIMIT ? OFFSET ?').all(...args, limit, offset);
     const tags = new Map<string, string[]>();
     if (rows.length) {
-      for (const row of this.db.prepare('SELECT world_id,name FROM world_tags WHERE world_id IN (' + rows.map(() => '?').join(',') + ') ORDER BY world_id,sort_order,name').all(...rows.map(row => String(row.id)))) {
+      for (const row of this.db.prepare(`SELECT w.world_id, t.name FROM world_tags w JOIN tags t ON t.id=w.tag_id
+        WHERE t.type='world' AND w.world_id IN (SELECT value FROM json_each(?)) ORDER BY w.world_id, w.sort_order, t.name`).all(JSON.stringify(rows.map(row => row.id)))) {
         const id = String(row.world_id); const values = tags.get(id) ?? []; values.push(String(row.name)); tags.set(id, values);
       }
     }
     return rows.map(row => ({ ...(row.update_source_id ? {updateSourceId: String(row.update_source_id)} : {}), id: String(row.id), name: String(row.name), publication: JSON.parse(String(row.publication_json)) as WorldPublication, cover: row.cover === null ? null : String(row.cover), cover_mosaic_enabled: Number(row.cover_mosaic_enabled) === 1, tags: tags.get(String(row.id)) ?? [], created_at: Number(row.created_at), updated_at: Number(row.updated_at) }));
   }
 
-  updateManagement(id: string, patch: { name?: string; extensions_json?: JsonObject; default_preset_id?: string | null; default_api_model_config_id?: string | null }, tags: string[] | undefined, revision: number): WorldRow | null {
+  updateManagement(id: string, patch: { name?: string; extensions_json?: JsonObject; default_preset_id?: string | null }, tags: string[] | undefined, revision: number): WorldRow | null {
     return transaction(this.db, () => {
       const changes = Object.entries(patch);
       const assignments = changes.map(([key]) => key + '=?');
@@ -203,9 +205,9 @@ export class WorldRepository {
   }
 
   listTags(): { name: string; world_count: number }[] {
-    return this.db.prepare(`SELECT t.name, count(*) AS world_count FROM world_tags t
-      LEFT JOIN world_tag_order o ON o.name=t.name
-      GROUP BY t.name ORDER BY o.position IS NULL, o.position, t.name`).all()
+    return this.db.prepare(`SELECT t.name, count(*) AS world_count FROM tags t
+      JOIN world_tags w ON w.tag_id=t.id WHERE t.type='world'
+      GROUP BY t.id ORDER BY t.position IS NULL, t.position, t.name`).all()
       .map(row => ({ name: String(row.name), world_count: Number(row.world_count) }));
   }
 
@@ -216,21 +218,48 @@ export class WorldRepository {
       if (from < 0 || to < 0 || from === to) return;
       names.splice(from, 1);
       names.splice(names.indexOf(target) + Number(after), 0, name);
-      this.db.exec('DELETE FROM world_tag_order');
-      const insert = this.db.prepare('INSERT INTO world_tag_order(name,position) VALUES (?,?)');
-      names.forEach((tag, position) => insert.run(tag, position));
+      this.saveTagOrder(names);
+    });
+  }
+
+  private saveTagOrder(names: string[]): void {
+    this.db.exec(`UPDATE tags SET position=NULL WHERE type='world' AND position IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM world_tags WHERE tag_id=tags.id)`);
+    const update = this.db.prepare("UPDATE tags SET position=? WHERE type='world' AND name=?");
+    names.forEach((tag, position) => update.run(position, tag));
+  }
+
+  renameTag(name: string, newName: string, assertWritable: (worldId: string) => void): void {
+    transaction(this.db, () => {
+      const tag = this.db.prepare(`SELECT id,position FROM tags WHERE type='world' AND name=?
+        AND EXISTS (SELECT 1 FROM world_tags WHERE tag_id=tags.id)`).get(name);
+      if (tag?.id === undefined) throw new AppError('REFERENCE_CONFLICT');
+      if (name === newName) return;
+      // An unused dictionary row has no visible tag or bindings to merge.
+      this.db.prepare(`DELETE FROM tags WHERE type='world' AND name=?
+        AND NOT EXISTS (SELECT 1 FROM world_tags WHERE tag_id=tags.id)`).run(newName);
+      if (this.db.prepare("SELECT 1 FROM tags WHERE type='world' AND name=?").get(newName))
+        throw new AppError('RESOURCE_CONFLICT');
+      this.touchTaggedWorlds(tag.id, assertWritable);
+      if (tag.position === null) this.saveTagOrder(this.listTags().map(item => item.name));
+      this.db.prepare('UPDATE tags SET name=? WHERE id=?').run(newName, tag.id);
     });
   }
 
   deleteTag(name: string, assertWritable: (worldId: string) => void): void {
     transaction(this.db, () => {
-      const affected = this.db.prepare('SELECT world_id FROM world_tags WHERE name=?').all(name);
-      for (const row of affected) assertWritable(String(row.world_id));
-      this.db.prepare(`UPDATE worlds SET revision=revision+1,updated_at=?
-        WHERE id IN (SELECT world_id FROM world_tags WHERE name=?)`).run(Date.now(), name);
-      this.db.prepare('DELETE FROM world_tags WHERE name=?').run(name);
-      this.db.prepare('DELETE FROM world_tag_order WHERE name=?').run(name);
+      const tagId = this.db.prepare("SELECT id FROM tags WHERE type='world' AND name=?").get(name)?.id;
+      if (tagId === undefined) return;
+      this.touchTaggedWorlds(tagId, assertWritable);
+      this.db.prepare('DELETE FROM tags WHERE id=?').run(tagId);
     });
+  }
+
+  private touchTaggedWorlds(tagId: SQLInputValue, assertWritable: (worldId: string) => void): void {
+    const affected = this.db.prepare('SELECT world_id FROM world_tags WHERE tag_id=?').all(tagId);
+    for (const row of affected) assertWritable(String(row.world_id));
+    this.db.prepare(`UPDATE worlds SET revision=revision+1,updated_at=?
+        WHERE id IN (SELECT world_id FROM world_tags WHERE tag_id=?)`).run(Date.now(), tagId);
   }
 
   delete(id: string): boolean {
@@ -251,7 +280,11 @@ export class WorldRepository {
 
   private writeTags(id: string, tags: readonly string[]): void {
     this.db.prepare('DELETE FROM world_tags WHERE world_id = ?').run(id);
-    const insert = this.db.prepare('INSERT INTO world_tags (world_id, name, sort_order) VALUES (?, ?, ?)');
-    tags.forEach((name, index) => insert.run(id, name, index));
+    const names = JSON.stringify(tags);
+    this.db.prepare(`INSERT INTO tags(type, name) SELECT 'world', value FROM json_each(?) WHERE true
+      ON CONFLICT(type, name) DO NOTHING`).run(names);
+    this.db.prepare(`INSERT INTO world_tags(world_id, tag_id, sort_order)
+      SELECT ?, t.id, entry.key FROM json_each(?) entry
+      JOIN tags t ON t.type='world' AND t.name=entry.value`).run(id, names);
   }
 }

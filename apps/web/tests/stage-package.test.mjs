@@ -1,7 +1,5 @@
-import {readActionPackage} from '../../../plugins/tests/inn-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import React from 'react';
 import ts from 'typescript';
 import {compileGraph,inspectModule} from '@sillyrealms/ui-compiler/modules';
 import {createModuleLoader} from '../../../packages/sr-ui-compiler/src/loader.ts';
@@ -52,31 +50,6 @@ test('settings permit package-local UI and exclude host and stage imports in nes
   assert.equal(compile().length,2);
   files['Form.tsx']="import Item from 'sillyrealms/stage-components/WorldStory'; export default Item";
   assert.throws(compile,/不支持的依赖/);
-});
-
-test('the action settings render one ordered input per slot using the saved KV example', async () => {
-  const {pluginComponents} = await import('@sillyrealms/ui-compiler/modules');
-  const {renderToStaticMarkup} = await import('react-dom/server');
-  const files=await readActionPackage();
-  const modules=pluginComponents([{id:'Setting',path:'components/Setting.tsx'}],path=>files[path].toString());
-  const code = Object.fromEntries(modules.map(({id, component}) => [id, ts.transpileModule(component, {
-    fileName: id + '.tsx',
-    compilerOptions: {jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS, esModuleInterop: true},
-  }).outputText]));
-  let count = 1;
-  const sdk = {useSRPlugin:()=>({kv:{use(key) {
-    if (key === 'maxItems') return [count, () => {}];
-    assert.equal(key, 'formatExample.' + Math.min(count,4));
-    return [['一条已保存的行动'], () => {}];
-  }}})};
-  const Setting = createModuleLoader(code, {}, {react: React, '@sillyrealms/sdk': sdk},
-    (source, module, require) => Function('module', 'exports', 'require', source)(module, module.exports, require))('Setting');
-  for (count = 1; count <= 5; count++) {
-    const html = renderToStaticMarkup(React.createElement(Setting));
-    assert.equal([...html.matchAll(/type="text"/g)].length, Math.min(count,4));
-    assert.equal([...html.matchAll(/type="radio"/g)].length, 4);
-    assert.match(html, /value="一条已保存的行动"/);
-  }
 });
 
 test('SDK ownership follows each module including private imports, independent of its caller', () => {

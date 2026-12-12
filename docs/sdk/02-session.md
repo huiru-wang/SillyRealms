@@ -74,25 +74,38 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 
 ## 发送、草稿
 
-`send(text)` 要求会话为 `idle`，文本去除两端空白后非空，原字符串长度最多 100,000 个 UTF-16 码元。Promise 成功表示提交已受理；最终结果通过事件或 Run 查询读取。状态、输入或服务端校验失败时捕获异常。直接发送不会修改现有草稿。
+`send(text)` 要求会话为 `idle`，文本去除两端空白后非空，原字符串长度最多 100,000 个 UTF-16 码元。Promise 成功表示提交已受理；最终结果通过事件或 Run 查询读取。状态、输入或服务端校验失败时捕获异常。发送只提交文本，服务端从存储最新末端开始。草稿由当前 frame 管理。
 
 `setDraft(text)` 只替换本 frame 的草稿，允许空串。调用者可等待结果：成功为 `{ ok: true }`，失败为 `{ ok: false, reason }`。`draft_too_long` 表示长度超过 100,000 或运行时传入非字符串，`session_closed` 表示 frame 会话运行时已关闭。
 
 [会话类型](../../packages/sr-sdk/src/stage-contract.ts) · [运行时实现](../../packages/sr-sdk/src/stage/runtime.ts) · 下一章：[03 事件与流式输出](03-events.md)
 
-## 模型目录与语音合成
+## 模型目录
 
-世界预览、插件设置和会话舞台共用 `useSRCapabilities()`。组件从 `models.list({task, limit, cursor, signal})` 获取当前工作区的模型连接、名称和精确型号。按 `text-to-speech` 查询时，结果还包含型号的 `tts` 参数和输出规格。按返回的 nextCursor 加载下一页。
+世界预览、插件设置和会话舞台共用 `useSRCapabilities()`。组件通过 `models.list({task, limit, cursor, signal})` 读取当前工作区已保存的模型连接，按返回的 nextCursor 加载下一页。
 
-```tsx
-const {models, tts} = useSRCapabilities();
-async function audition(options: import('@sillyrealms/sdk').SpeechOption, signal: AbortSignal) {
-  const page = await models.list({task:'text-to-speech', signal});
-  const connection = page.items[0];
-  if (!connection?.tts) return;
-  // 选择已保存的适用音色后，将该型号所需参数传入 options。
-  return tts.synthesize(connection.id, '欢迎来到码头。', {...options, signal});
-}
+## 临时 Agent 调用
+
+会话舞台中的世界组件和插件组件通过 `useSRCapabilities().runAgent(request, controls?)` 获取一次文本生成结果。
+
+```ts
+const capabilities = useSRCapabilities()
+
+// 在按钮或命令的处理函数中调用。
+const result = await capabilities.runAgent({
+  context: { kind: 'session', input: '给出三个调查后院的办法。' },
+  options: { maxOutputTokens: 400 },
+}, { signal })
+
+showSuggestions(result.text)
 ```
 
-输入支持文本或 `{kind,value}`。options 可包含 mode、voiceId、language、speed、output、extensions、signal，以及可选的 expectedModel（providerId、modelId）。保存配置的组件可以用 expectedModel 检测已改型的连接。默认返回包含 Blob 的同步结果，stream 返回 ReadableStream，两种结果均包含实际编码和 sourceMode。音频仅交付给发起调用的文档。模型调用独立于会话和插件授权。
+- `context.kind: 'session'` 按已结算会话和可选的 `presetId` 编译消息。临时 input 供 EJS 的 user.input 使用，并参与关键词匹配。正式 Run 活动期间返回忙碌。
+- `context.kind: 'messages'` 接受可选的 systemPrompt 和显式的非空 user/assistant 文本数组，末条为 user。提示与消息按原文使用。正式剧情生成期间也可执行。
+- 显式 modelConfigId 优先，省略时取绑定会话选中的模型。options.maxOutputTokens 必填，temperature 和 thinkingLevel 按模型支持情况传入。两种输入均省略工具。Server 直接请求模型，超窗时返回错误。
+- 结果字段为 invocationId、text、finishReason、usage、model 和 effective。length 表示带输出上限标记的部分文本。组件决定展示或保存。两种调用都不写剧情历史。
+- controls 支持 signal 与 timeoutMs，默认 120 秒，最长 300 秒。过程可通过已有 session.events.subscribe 精确订阅。帧关闭或插件实例被替换时，宿主取消对应绑定的请求。
+
+在 `useSRCommand` 的回调中使用 `call.capabilities.runAgent(request)`，模型请求会继承命令的取消信号和追踪标识。组件可以用 `session.setDraft(text)` 将建议填入草稿，或用 `session.send(text)` 把指定建议直接提交为正式叙事。send 按原文提交，即使文本以斜杠开头。组件可以通过同一包的 KV 从会话中读取设置面板保存的提示词。
+
+[行动建议插件包](../../resource/plugins/action-suggestions-1.2.1.zip) 可手动导入。启用后在包含 WorldStory 的会话中输入 `/行动建议`。设置页可模拟输入并直接编辑提示词模板。高亮片段代表 `{{args}}`，保存时保留原占位符。模拟输入仅作用于预览，恢复默认后点击保存才生效；建议显示在正文下方。点击建议文字填入草稿，点击同行箭头直接发送该建议并保留已有草稿。推进剧情后清除建议。

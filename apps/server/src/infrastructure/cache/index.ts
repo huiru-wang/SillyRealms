@@ -10,6 +10,8 @@ export class RuntimeCache {
   readonly #worldUpdates = new Map<string, WorldUpdatePermit>();
   readonly #worldReadEpochs = new Map<string, number>();
 
+  hasActiveRun(sessionId: string) { return this.#runs.has(sessionId); }
+
   acquireRun(owner: RunWritePermit): RunWritePermit {
     this.assertWorldWrite(owner.worldId);
     if (this.#runs.has(owner.sessionId)) throw new AppError('RUN_ALREADY_ACTIVE');

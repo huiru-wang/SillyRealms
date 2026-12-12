@@ -1,4 +1,3 @@
-import {speechFacts} from './tts-facts.ts';
 import {formatNumber} from '../../i18n/format.ts';
 import {i18n} from '../../i18n/instance.ts';
 import type { CatalogModel, ModelConfig, ModelDraft, ProviderModelGroup } from './types.ts';
@@ -64,7 +63,6 @@ export function modelFacts(model: CatalogModel): ModelFact[] {
     { field: 'input', label: i18n.t('models:inputModalities'), value: modalities },
     { field: 'api', label: i18n.t('models:apiProtocol'), value: model.api || i18n.t('models:notProvided') },
   ];
-  if (model.tts) return [...commonFacts.filter(fact => fact.field !== 'input'), ...speechFacts(model.tts)];
   if (model.contextWindow === undefined || model.maxTokens === undefined) return commonFacts;
   return [
     { field: 'contextWindow', label: i18n.t('models:contextWindow'), value: tokenCount(model.contextWindow) },

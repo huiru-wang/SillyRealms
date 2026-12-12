@@ -1,28 +1,26 @@
+import type { AgentRequest, AgentControls, TextResult } from '../agent-contract.ts';
 import type {Command} from '../stage-contract.ts';
-import {stageSpeech} from './speech.ts';
 
-export type ModelTask = 'text-generation' | 'image-text-to-text' | 'text-to-image' | 'image-text-to-image' | 'text-to-speech';
-export type SpeechParameter = {
-  type?: string; properties?: Record<string, SpeechParameter>; required?: string[]; description?: string;
-  enum?: string[]; minimum?: number; maximum?: number; exclusiveMinimum?: number; items?: SpeechParameter;
-};
-export type SpeechSpecification = {
-  inputKinds: string[]; maxCharacters: number; parameters: SpeechParameter;
-  outputs: Partial<Record<'sync' | 'stream', {format: string; sampleRateHz?: number; bitrateBps?: number}[]>>;
-  probe: Record<string, unknown>; probeInput?: 'voiceId' | 'referenceAudio';
-};
+export type ModelTask = 'text-generation' | 'image-text-to-text' | 'text-to-image' | 'image-text-to-image';
 export type ModelConnection = {
-  id: string; name: string; providerId: string; modelId: string; taskTags: string[]; tts?: SpeechSpecification;
+  id: string; name: string; providerId: string; modelId: string; taskTags: string[];
 };
 export type ModelConnectionPage = {items: ModelConnection[]; hasMore: boolean; nextCursor: string | null};
 
-export function createCapabilities(read: Command, execute: Command) {
+export function createCapabilities(read: Command, scope?: string, invocation?: {commandId:string; commandExecutionId:string; signal:AbortSignal}) {
   return {
+    runAgent(request: AgentRequest, {signal, timeoutMs}: AgentControls = {}): Promise<TextResult> {
+      if (!invocation) return read('capabilities.runAgent', { request, scope, timeoutMs }, signal);
+      const {signal: lifetime, ...trace} = invocation;
+      lifetime.throwIfAborted();
+      return read('capabilities.runAgent', {request, scope, timeoutMs, trace}, signal ? AbortSignal.any([signal, lifetime]) : lifetime);
+    },
     models: {
       list({signal, ...query}: {task?: ModelTask; limit?: number; cursor?: string; signal?: AbortSignal} = {}) {
-        return read<ModelConnectionPage>('models.list', query, signal);
+        invocation?.signal.throwIfAborted();
+        const lifetime = invocation?.signal;
+        return read<ModelConnectionPage>('models.list', query, lifetime && signal ? AbortSignal.any([lifetime,signal]) : lifetime ?? signal);
       },
     },
-    tts: stageSpeech(execute),
   };
 }

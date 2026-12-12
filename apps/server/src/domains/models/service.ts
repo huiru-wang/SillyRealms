@@ -61,6 +61,10 @@ export class ModelService {
     return value;
   }
 
+  initialTextModelId(preferredId: string | null): string | null {
+    return this.#repository.textOptions(1, 0, preferredId)[0]?.id ?? null;
+  }
+
   textOptions(limit: number, offset: number) {
     const items = this.#repository.textOptions(limit + 1, offset);
     return {items:items.slice(0,limit), hasMore:items.length > limit};

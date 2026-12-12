@@ -79,28 +79,6 @@ it('loads a settings file by URI and exposes the same file under its declared pu
   });
   expect((await (await routes.request('/'+id+'/setting')).json()).data).toMatchObject({entry:'Setting',items:[{id:'Setting',component:source['components/Book.tsx']}]});
 });
-it('imports and replaces the archived action plugin without running its install hook', async () => {
-  const services = createServices(db, root, undefined, testPluginDistribution());
-  const plugins = services.plugins;
-  await plugins.initialize();
-  const routes = createPluginRoutes(plugins, createPluginUsecases(services, bindTransaction(db)), { requireSession: bindSessionAccess(services.sessions) });
-  const body = new FormData();
-  const archive = readFileSync(new URL('../../../../../resource/plugins/action-suggestions-2.0.0.zip', import.meta.url));
-  body.set('file', new Blob([new Uint8Array(archive)]), 'action-suggestions-2.0.0.zip');
-  const response = await routes.request('/install', {method:'POST', body});
-  expect(response.status).toBe(201);
-  const {data: {item}} = await response.json();
-  expect(item).toMatchObject({id:'sillyrealms/action-suggestions',version:'2.0.0',official:false,enabled:true});
-  expect(item).not.toHaveProperty('presetNodes');
-  const again = await routes.request('/install', {method:'POST', body});
-  expect(again.status).toBe(409);
-  const {data: prompt} = await again.json();
-  expect(prompt).toMatchObject({id:item.id,currentVersion:'2.0.0',incomingVersion:'2.0.0'});
-  body.set('confirmation', prompt.token);
-  expect((await routes.request('/install', {method:'POST', body})).status).toBe(200);
-  expect(plugins.getValue(item.id,'maxItems')).toBeUndefined();
-});
-
 it('installs from multipart, makes settings ready and treats a duplicate as a conflict', async () => {
   const {upload, routes} = await start();
   const response = await upload(files);

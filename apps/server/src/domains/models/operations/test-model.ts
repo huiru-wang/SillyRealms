@@ -1,109 +1,54 @@
-import type { ProbeInput, SpeechOption } from '../../../infrastructure/model/speech.js';
-import type { createTts } from '../../capabilities/index.js';
-import { AppError, type ErrorCode } from '../../../platform/errors.js';
-import type { ModelClient, ModelEvent, ModelMessage, ModelStopReason, ModelUsage } from '../../../infrastructure/model/client.js';
+import type { Models } from '@earendil-works/pi-ai';
+import { hasInputUsageReport, normalizeUsage } from '../usage.js';
+import { providerErrorCode } from '../provider-error.js';
+import { AppError } from '../../../platform/errors.js';
+import { raceAbort } from '../../../platform/race-abort.js';
 import type { CredentialService } from '../../credentials/index.js';
+import type { ModelCatalog } from '../catalog.js';
 import type { ModelService } from '../service.js';
 
-const TEST_TIMEOUT_MS = 30_000;
-const TEST_MAX_TOKENS = 64;
-const modelFailureCodes: Record<ModelStopReason, ErrorCode> = {
-  aborted: 'RUN_STOPPED', provider_error: 'PROVIDER_ERROR',
-  context_window_exceeded: 'PROVIDER_CONTEXT_WINDOW_EXCEEDED',
-  invalid_output: 'MODEL_OUTPUT_INVALID', incomplete_output: 'MODEL_OUTPUT_INCOMPLETE',
-};
-
-export type ModelConnectionResult = {
-  providerId: string;
-  modelId: string;
-  connected: true;
-  durationMs: number;
-  usage: ModelUsage | null;
-};
-export type TestModel = (modelConfigId: string, signal?: AbortSignal, probe?: ProbeInput) => Promise<ModelConnectionResult>;
-export type TestModelDependencies = {
-  speech?: {probe(provider: string, model: string, input: ProbeInput): {text: string; option: SpeechOption} | undefined;
-    synthesize: ReturnType<typeof createTts>['synthesize']};
+export function createTestModel({ models, credentials, catalog, registry }: {
   models: Pick<ModelService, 'require'>;
   credentials: Pick<CredentialService, 'get'>;
-  modelClient: Pick<ModelClient, 'resolve' | 'assertMessageOrder' | 'stream'>;
-};
-
-/** Tests one saved configuration without creating narrative entries or execution records. */
-export function createTestModel({ models, credentials, modelClient, speech }: TestModelDependencies): TestModel {
-  return async (modelConfigId, signal, probe = {}) => {
-    const startedAt = performance.now();
-    const controller = new AbortController();
-    let timedOut = false;
-    const stop = () => controller.abort();
-    signal?.addEventListener('abort', stop, { once: true });
-    if (signal?.aborted) stop();
-    const timer = setTimeout(() => { timedOut = true; stop(); }, TEST_TIMEOUT_MS);
+  catalog: Pick<ModelCatalog, 'requireChat'>;
+  registry: Pick<Models, 'completeSimple'>;
+}) {
+  return async (id: string, signal?: AbortSignal) => {
+    const started = performance.now();
+    const deadline = new AbortController();
+    const timer = setTimeout(() => deadline.abort(), 30_000);
     timer.unref();
-    const cancelled = Symbol('cancelled');
-    let cancel!: () => void;
-    const aborted = new Promise<typeof cancelled>(resolve => { cancel = () => resolve(cancelled); });
-    controller.signal.addEventListener('abort', cancel, { once: true });
-    if (controller.signal.aborted) cancel();
-    let iterator: AsyncIterator<ModelEvent> | undefined;
-    const throwIfAborted = () => {
-      if (controller.signal.aborted) throw new AppError(timedOut ? 'PROVIDER_ERROR' : 'RUN_STOPPED');
-    };
-    const waitFor = async <T>(pending: PromiseLike<T> | T): Promise<T> => {
-      const result = await Promise.race([pending, aborted]);
-      throwIfAborted();
-      if (result === cancelled) throw new AppError('RUN_STOPPED');
-      return result as T;
-    };
-
+    const active = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
     try {
-      throwIfAborted();
-      const config = models.require(modelConfigId);
-      const sample = speech?.probe(config.providerId, config.modelId, probe);
-      if (sample && speech) {
-        await waitFor(speech.synthesize(modelConfigId, sample.text, {...sample.option, mode: 'sync', signal: controller.signal}));
-        return {providerId: config.providerId, modelId: config.modelId, connected: true, usage: null,
-          durationMs: Math.max(0, Math.round(performance.now() - startedAt))};
-      }
-      const model = modelClient.resolve(config.providerId, config.modelId);
-      if (!Number.isSafeInteger(model.maxTokens) || model.maxTokens <= 0) {
-        throw new AppError('MODEL_CAPABILITY_UNSUPPORTED');
-      }
-      const messages: ModelMessage[] = [{ role: 'user', content: 'Reply with OK.' }];
-      modelClient.assertMessageOrder(model, messages);
-      const apiKey = await waitFor(credentials.get(config.credentialRef));
+      active.throwIfAborted();
+      const config = models.require(id);
+      const model = catalog.requireChat(config.providerId, config.modelId);
+      const apiKey = await raceAbort(credentials.get(config.credentialRef), active);
+      active.throwIfAborted();
       if (!apiKey?.trim()) throw new AppError('CREDENTIAL_NOT_CONFIGURED');
-      iterator = modelClient.stream(model, messages, {
-        apiKey, signal: controller.signal, maxTokens: Math.min(TEST_MAX_TOKENS, model.maxTokens),
-        thinkingEnabled: false,
-      })[Symbol.asyncIterator]();
-      while (true) {
-        const next = await waitFor(iterator.next());
-        if (next.done) throw new AppError('MODEL_OUTPUT_INCOMPLETE');
-        const event = next.value;
-        if (event.type === 'request_started' || event.type === 'delta') continue;
-        if (event.type === 'error') throw new AppError(modelFailureCodes[event.stopReason]);
-        if (event.finishReason !== 'stop') throw new AppError('MODEL_OUTPUT_INCOMPLETE');
-        if (event.snapshot.tool_calls.length || !event.snapshot.content.trim()) {
-          throw new AppError('MODEL_OUTPUT_INVALID');
-        }
-        return {
-          providerId: config.providerId, modelId: config.modelId, connected: true,
-          durationMs: Math.max(0, Math.round(performance.now() - startedAt)), usage: event.usage,
-        };
-      }
+      let reported = false, overflow = false;
+      const message = await raceAbort(registry.completeSimple(model, {
+        messages: [{ role: 'user', content: 'Reply with OK.', timestamp: Date.now() }],
+      }, {
+        apiKey, signal: active, maxTokens: Math.min(64, model.maxTokens), maxRetries: 0,
+        onProviderStreamEvent(raw) {
+          reported ||= hasInputUsageReport(raw);
+          overflow ||= providerErrorCode(raw) === 'PROVIDER_CONTEXT_WINDOW_EXCEEDED';
+        },
+      }), active);
+      if (message.stopReason === 'error') throw new AppError(overflow ? 'PROVIDER_CONTEXT_WINDOW_EXCEEDED' : providerErrorCode(message));
+      if (message.stopReason === 'aborted') throw new AppError('RUN_STOPPED');
+      if (message.stopReason === 'toolUse' || message.content.some(block => block.type === 'toolCall')) throw new AppError('MODEL_OUTPUT_INVALID');
+      if (message.stopReason !== 'stop') throw new AppError('MODEL_OUTPUT_INCOMPLETE');
+      if (!message.content.some(block => block.type === 'text' && block.text.trim())) throw new AppError('MODEL_OUTPUT_INVALID');
+      return { providerId: model.provider, modelId: model.id, connected: true as const,
+        durationMs: Math.round(performance.now() - started), usage: normalizeUsage(message.usage, reported) };
     } catch (error) {
-      throwIfAborted();
-      // Stable codes only: do not echo provider text, the reply, credential references or secrets.
-      throw new AppError(error instanceof AppError ? error.code : 'PROVIDER_ERROR');
+      if (active.aborted) throw new AppError(signal?.aborted ? 'RUN_STOPPED' : 'PROVIDER_ERROR');
+      throw new AppError(providerErrorCode(error));
     } finally {
       clearTimeout(timer);
-      signal?.removeEventListener('abort', stop);
-      controller.signal.removeEventListener('abort', cancel);
-      controller.abort();
-      if (iterator?.return) {
-        try { void Promise.resolve(iterator.return()).catch(() => {}); } catch { /* Best-effort cleanup. */ }
-      }
     }
   };
 }
+export type TestModel = ReturnType<typeof createTestModel>;

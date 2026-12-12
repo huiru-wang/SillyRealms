@@ -1,4 +1,3 @@
-import type {SpeechParameter, SpeechSpecification} from '../../../../../packages/sr-sdk/src/stage/capabilities';
 export type ModelConfig = {
   id: string;
   name: string;
@@ -13,14 +12,11 @@ export type ModelConfig = {
 export function supportsTextBinding(model: ModelConfig) {
   return !model.taskTags?.length || model.taskTags.includes('text-generation') || model.taskTags.includes('image-text-to-text');
 }
-export type ParameterSchema = SpeechParameter;
-export type SpeechSpec = SpeechSpecification;
 export type ThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type CatalogModel = {
   providerId: string;
   modelId: string;
   name: string;
-  tts?: SpeechSpec;
   contextWindow?: number;
   maxTokens?: number;
   reasoning?: boolean;

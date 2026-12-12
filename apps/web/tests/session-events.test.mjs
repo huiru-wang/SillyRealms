@@ -27,7 +27,7 @@ test('host and a late frame share calibration until a new Run event',async t=>{
   t.mock.method(globalThis,'fetch',async path=>{
     if(path.endsWith('/events')) return new Response(new ReadableStream({start(controller){stream=controller;}}),
       {headers:{'content-type':'text/event-stream'}});
-    assert.ok(path.endsWith('/narrative/runs?limit=1'));
+    assert.ok(path.endsWith('/runs?limit=1'));
     return Response.json({success:true,errorCode:null,errorMessage:'',data:{items:[],tipEntryId:String(++reads)}});
   });
   const ready=Promise.withResolvers();

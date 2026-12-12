@@ -168,13 +168,19 @@ function Messages() {
   const viewport = React.useContext(ReadingContext)!;
   const slots = React.useContext(StorySlots);
   const { runs, events, status } = useSRSession();
-  const [page, setPage] = React.useState(emptyPage),
+  const [page, renderPage] = React.useState(emptyPage),
     [toolActive, setToolActive] = React.useState(false);
   const [error, setError] = React.useState(''),
     [attempt, retry] = React.useState(0),
     [loading, setLoading] = React.useState(false);
   const pending = React.useRef<AbortController | null>(null),
     list = React.useRef<HTMLDivElement>(null);
+  const currentPage = React.useRef(emptyPage);
+  const setPage = React.useCallback((update: (previous: RunPage) => RunPage) => {
+    const next = update(currentPage.current);
+    currentPage.current = next;
+    renderPage(next);
+  }, []);
   const anchor = React.useRef<{ id: string; offset: number } | null>(null);
   const refreshRef = React.useRef<(() => void) | null>(null);
   const online = status !== 'unknown';
@@ -182,7 +188,39 @@ function Messages() {
     let closed = false;
     setToolActive(false);
     let buffered: StageEvent<'run.delta'>[] | null = null;
+    type Delta = StageEvent<'run.delta'>;
+    const repairs = new Map<string, { controller: AbortController; events: Delta[] }>();
+    function cancelRepairs() {
+      for (const repair of repairs.values()) repair.controller.abort();
+      repairs.clear();
+    }
+    function applyDelta(event: Delta) {
+      const { runId } = event.data;
+      const repair = repairs.get(runId);
+      if (repair) { repair.events.push(event); return; }
+      const before = currentPage.current;
+      const next = mergeOutput(before, event);
+      if (next !== before) { setPage(() => next); return; }
+      const run = before.items.find(item => item.id === runId);
+      const message = run?.messages.find(item => item.id === event.data.messageId);
+      if (!run || (message && message.status !== 'streaming')
+        || event.data.offset <= (message?.content.length ?? 0)) return;
+      const controller = new AbortController();
+      const events = [event];
+      repairs.set(runId, { controller, events });
+      void runs.get(runId, controller).then(saved => {
+        if (controller.signal.aborted) return;
+        setPage(page => events.reduce(mergeOutput, {
+          ...page, items: page.items.map(item => item.id === runId ? saved : item),
+        }));
+      }).catch(() => {
+        if (!controller.signal.aborted) void recent(false);
+      }).finally(() => {
+        if (repairs.get(runId)?.controller === controller) repairs.delete(runId);
+      });
+    }
     async function recent(reset: boolean) {
+      cancelRepairs();
       pending.current?.abort();
       buffered = [];
       const ac = new AbortController();
@@ -194,7 +232,7 @@ function Messages() {
         setError('');
         const updates = buffered ?? [];
         buffered = null;
-        const snapshot = updates.reduce(mergeOutput, result);
+        const snapshot = result;
         setPage((previous) => {
           if (reset || !snapshot.items.some((item) => previous.items.some((old) => old.id === item.id)))
             return snapshot;
@@ -207,6 +245,7 @@ function Messages() {
             hasMore: previous.hasMore,
           };
         });
+        for (const update of updates) applyDelta(update);
       } catch (reason) {
         if (!ac.signal.aborted) {
           buffered = null;
@@ -220,8 +259,8 @@ function Messages() {
       ['run.created', 'run.delta', 'run.completed', 'run.stopped', 'run.tool'],
       (e) => {
         if (e.event === 'run.delta') {
-          buffered?.push(e);
-          setPage(previous => mergeOutput(previous, e));
+          if (buffered) buffered.push(e);
+          else applyDelta(e);
         } else if (e.event === 'run.tool') {
           setToolActive(e.data.active);
         } else {
@@ -235,10 +274,11 @@ function Messages() {
     return () => {
       refreshRef.current = null;
       closed = true;
+      cancelRepairs();
       off();
       pending.current?.abort();
     };
-  }, [runs, events, online, attempt]);
+  }, [runs, events, online, attempt, setPage]);
   React.useEffect(() => {
     if (status === 'generating') refreshRef.current?.();
   }, [status]);
@@ -302,7 +342,11 @@ function Messages() {
         {page.items.map((r) => (
           <React.Fragment key={r.id}>
             {r.messages.map((m) => message(m, r.id))}
-            {r.status === 'stopped' && <small>{r.stopReason}</small>}
+            {r.status === 'stopped' && <small>{r.budgetFailure ? <>
+              {{ fixed: '预设、当前输入与本轮必要资料超出预算', boundary: '可压缩的旧历史不足', summary: '摘要后仍超出预算' }[r.budgetFailure.kind]}
+              {'（估算 '}{r.budgetFailure.estimatedInput}{' / 上限 '}{r.budgetFailure.inputLimit}{' tokens）'}
+              {r.budgetFailure.nodes.length > 0 && <span>{' · 预设节点：'}{r.budgetFailure.nodes.map(n => n.name + ' ' + n.tokens).join('、')}</span>}
+            </> : r.stopReason === 'context_budget_exceeded' ? '当前上下文超出输入预算' : r.stopReason}</small>}
           </React.Fragment>
         ))}
         {toolActive && waitingText('读取世界资料')}

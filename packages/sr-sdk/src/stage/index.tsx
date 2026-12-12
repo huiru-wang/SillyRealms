@@ -4,6 +4,7 @@ import { ErrorNotification } from '../error-notification.js';
 import { MessageContent } from '../message-content.js';
 import { WorldDocumentRenderer } from './document.js';
 export {
+  useSRLocale,
   useSRWorld,
   useSRSession,
   useSRCapabilities,
@@ -44,5 +45,9 @@ export function useSRPlugin(): import('../stage-contract.js').PluginView {
   throw Error('PLUGIN_UNAVAILABLE');
 }
 
-export type {SpeechInput, SpeechOption, SpeechResult} from './speech';
-export type {ModelConnection, ModelConnectionPage, ModelTask, SpeechSpecification} from './capabilities';
+export type {ModelConnection, ModelConnectionPage, ModelTask} from './capabilities';
+
+export type { AgentRequest, AgentControls, AgentCaller, TextResult } from '../agent-contract.ts';
+
+export {useSRCommand} from './commands';
+export type {SessionCommand, CommandCall, CommandText} from './commands';

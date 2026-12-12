@@ -133,7 +133,7 @@ describe('run metrics, integrity and settlement', () => {
     sessions.settleRun(permit,null,main);
     services.cache.releaseRun(permit);
     expect(sessions.recordedUsage('session')).toMatchObject({recordedRequestCount:2,unknownUsageRequestCount:2,
-      latestContext:{stale:false,modelId:'actual-model',inputTokens:null,contextWindowTokens:8192}});
+      latestContext:{stale:false,modelId:'actual-model',inputTokens:null,contextWindowTokens:8192,maxContextTokens:null}});
     services.models.update('model',{modelId:'renamed'});
     expect(sessions.recordedUsage('session').latestContext?.stale).toBe(true);
     expect(sessions.getEntry('session','c')).toMatchObject({status:null});

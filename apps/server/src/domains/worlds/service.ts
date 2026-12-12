@@ -4,7 +4,6 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { JsonObject, JsonValue } from '../../infrastructure/database/connection.js';
 import type { RuntimeCache, WorldUpdatePermit } from '../../infrastructure/cache/index.js';
 import { AppError } from '../../platform/errors.js';
-import type { ModelReader } from '../models/index.js';
 import type { PresetReader } from '../presets/index.js';
 import { assertWorldId, exportFilename, WORLD_JSON_LIMIT, WORLD_ZIP_LIMIT, WorldFileStore, type OriginalFormat, type PackageFile, type ImportFileStage, type WorldDownload, type WorldOriginal, type WorldPaths, type ReleaseIndexSnapshot } from './files.js';
 import { cardToWorld, worldToCard } from './parser.js';
@@ -49,8 +48,8 @@ export type { WorldCard } from './validation.js';
 export { inspectWorldSource, prepareWorldSourcePackage } from './authoring.js';
 export type { WorldSourceInspection, PreparedWorldSourcePackage } from './authoring.js';
 
-type WorldDependencies = { presets: PresetReader; models: ModelReader; cache: RuntimeCache };
-const nullableTextFields = ['cover', 'stageComponent', 'defaultPresetId', 'defaultApiModelConfigId'] as const;
+type WorldDependencies = { presets: PresetReader; cache: RuntimeCache };
+const nullableTextFields = ['cover', 'stageComponent', 'defaultPresetId'] as const;
 
 function nonblank(value: unknown, field: string): string {
   if (typeof value !== 'string' || !value.trim()) throw new AppError('INVALID_WORLD_FIELD', field);
@@ -75,7 +74,7 @@ function normalizeContent(input: WorldContent): WorldContent {
     const value = input[field];
     if (value === null) continue;
     if (typeof value !== 'string') throw new AppError('INVALID_WORLD_FIELD', field);
-    content[field] = field === 'defaultPresetId' || field === 'defaultApiModelConfigId' ? nonblank(value, field) : value;
+    content[field] = field === 'defaultPresetId' ? nonblank(value, field) : value;
   }
   content.publication = validateWorldPublication(content.publication);
   if (content.specVersion !== '0.7') throw new AppError('INVALID_WORLD_CARD', 'Unsupported world card format');
@@ -100,7 +99,6 @@ function initialContent(input: CreateWorld): WorldContent {
     stageExtensions: input.stageExtensions ?? null, stageComponent: input.stageComponent ?? null,
     extensions: input.extensions ?? null,
     defaultPresetId: input.defaultPresetId ?? null,
-    defaultApiModelConfigId: input.defaultApiModelConfigId ?? null,
   };
 }
 
@@ -122,7 +120,7 @@ function toWorld(row: WorldRow): World {
     characters: row.characters_json, openings: row.openings_json, lorebook: row.lorebook_json,
     stateDefinition: row.state_definition_json, messageRender: row.message_render_json,
     components: row.components, stageExtensions: row.stage_extensions_json, stageComponent: row.stage_component, extensions: row.extensions_json,
-    defaultPresetId: row.default_preset_id, defaultApiModelConfigId: row.default_api_model_config_id,
+    defaultPresetId: row.default_preset_id,
     state: row.state, tags: row.tags, createdAt: row.created_at, updatedAt: row.updated_at,
   };
 }
@@ -134,7 +132,7 @@ function toContentRow(content: WorldContent): WorldContentRow {
     characters_json: content.characters, openings_json: content.openings, lorebook_json: content.lorebook,
     state_definition_json: content.stateDefinition, message_render_json: content.messageRender,
     components: content.components, stage_extensions_json: content.stageExtensions ?? null, stage_component: content.stageComponent, extensions_json: content.extensions,
-    default_preset_id: content.defaultPresetId, default_api_model_config_id: content.defaultApiModelConfigId,
+    default_preset_id: content.defaultPresetId,
   };
 }
 
@@ -237,7 +235,6 @@ export class WorldService {
       name: z.string().trim().min(1).optional(), tags: z.array(z.string().trim().min(1)).optional(),
       coverMosaicEnabled: z.boolean().optional(),
       defaultPresetId: z.string().trim().min(1).nullable().optional(),
-      defaultApiModelConfigId: z.string().trim().min(1).nullable().optional(),
       expectedRevision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     }).strict().refine(value => Object.keys(value).length > 1, '更新不能为空').parse(input);
     const current = this.require(id);
@@ -247,7 +244,6 @@ export class WorldService {
       ...(value.name !== undefined ? { name: value.name } : {}),
       ...(value.coverMosaicEnabled !== undefined ? { extensions_json: withCoverMosaic(current.extensions, value.coverMosaicEnabled) } : {}),
       ...(value.defaultPresetId !== undefined ? { default_preset_id: value.defaultPresetId } : {}),
-      ...(value.defaultApiModelConfigId !== undefined ? { default_api_model_config_id: value.defaultApiModelConfigId } : {}),
     };
     const row = this.#repository.updateManagement(id, patch, value.tags === undefined ? undefined : tagsFrom(value.tags), value.expectedRevision);
     if (!row) throw new AppError('WORLD_REVISION_CONFLICT');
@@ -302,6 +298,10 @@ export class WorldService {
 
   moveTag(name: string, target: string, after: boolean): void {
     this.#repository.moveTag(name, target, after);
+  }
+
+  renameTag(name: string, newName: string): void {
+    this.#repository.renameTag(nonblank(name, 'name'), nonblank(newName, 'newName'), id => this.#dependencies.cache.assertWorldWrite(id));
   }
 
   deleteTag(name: string): void {
@@ -479,7 +479,6 @@ export class WorldService {
           ...incoming,
           name: world.name,
           defaultPresetId: world.defaultPresetId,
-          defaultApiModelConfigId: world.defaultApiModelConfigId,
           extensions: withCoverMosaic(incoming.extensions, world.coverMosaicEnabled),
           publication,
         };
@@ -564,6 +563,5 @@ export class WorldService {
 
   private checkReferences(content: WorldContent): void {
     if (content.defaultPresetId !== null) this.#dependencies.presets.require(content.defaultPresetId, 'narrative');
-    if (content.defaultApiModelConfigId !== null) this.#dependencies.models.require(content.defaultApiModelConfigId, 'text-generation');
   }
 }

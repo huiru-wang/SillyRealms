@@ -1,4 +1,5 @@
 import {useCallback, useState} from 'react';
+import type {AgentScopes} from './agent-scopes';
 import {ComponentFrame} from '../frame/ComponentFrame';
 import type {SessionChannel} from '../transport/session-events';
 import type {WorldInfo} from '../../../../packages/sr-sdk/src/stage/context';
@@ -16,6 +17,7 @@ export type StageRender = {
   main: string;
   imports:string[];
   catalogRevision:number;
+  agentScopes?: Record<string,string>;
   rescue?: boolean;
   rules: StageWorld['rules'];
   assetBaseUrl: string | null;
@@ -41,7 +43,7 @@ export function StageHost(props: Props) {
   const prepare = useCallback(async () => ({
     kind:'stage' as const, render:props.render, connected:props.channel.connected,
   }),[props.render,props.channel]);
-  function connect(port: MessagePort, owners: Set<string>, signal: AbortSignal) {
+  function connect(port: MessagePort, owners: Set<string>, signal: AbortSignal, scopes: AgentScopes) {
     setVoicePort(port);
     let refresh:AbortController | undefined;
     let catalogRevision=props.render.catalogRevision;
@@ -62,7 +64,7 @@ export function StageHost(props: Props) {
         instances = next;
         owners.clear();
         for (const owner of Object.values(modules.pluginOwners ?? {})) owners.add(owner);
-        port.postMessage({type:'plugins',modules});
+        port.postMessage({type:'plugins',modules,agentScopes:scopes.bind(modules,true)});
       } catch (reason) {
         if (!request.signal.aborted && !signal.aborted) notify({error:String(reason)});
       }

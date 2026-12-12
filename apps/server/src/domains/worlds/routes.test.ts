@@ -186,6 +186,27 @@ describe('world routes', () => {
     expect((await data<Page<WorldListItem>>(await app.request(base))).items).toHaveLength(4);
   });
 
+  it('renames a shared tag in place and preserves its visible position and every world binding', async () => {
+    services.worlds.create({...content(),id:'one',tags:['b','a']});
+    services.worlds.create({...content(),id:'two',tags:['a','c']});
+    const rename = (name:string,newName:string) => jsonRequest('/tags/rename','POST',{name,newName});
+    await failure(await rename('a','   '),'INVALID_REQUEST',400);
+    await failure(await rename('a','b'),'RESOURCE_CONFLICT',409);
+    const lock=services.cache.acquireWorldUpdate('two');
+    await failure(await rename('a','z'),'WORLD_UPDATE_IN_PROGRESS',409);
+    services.cache.releaseWorldUpdate(lock);
+    expect(services.worlds.require('one')).toMatchObject({revision:1,tags:['b','a']});
+    const result=await data<{items:{name:string;worldCount:number}[]}>(await rename('a','  z '));
+    expect(result.items).toEqual([{name:'z',worldCount:2},{name:'b',worldCount:1},{name:'c',worldCount:1}]);
+    expect(services.worlds.require('one')).toMatchObject({revision:2,tags:['b','z']});
+    expect(services.worlds.require('two')).toMatchObject({revision:2,tags:['z','c']});
+    expect((await data<Page<WorldListItem>>(await app.request(base+'?tag=z'))).items).toHaveLength(2);
+    expect((await data<Page<WorldListItem>>(await app.request(base+'?tag=a'))).items).toHaveLength(0);
+    await failure(await rename('a','other'),'REFERENCE_CONFLICT',409);
+    await data(await rename('z','z'));
+    expect(services.worlds.require('one').revision).toBe(2);
+  });
+
   it('saves relative tag moves and atomically removes a tag from every affected world', async () => {
     for (const [id,tags] of [['one',['b','a']],['two',['c','b']],['three',['a']]] as const)
       services.worlds.create({...content(),id,tags:[...tags]});
@@ -230,7 +251,7 @@ describe('world routes', () => {
   });
 
   it('projects component and Markdown presentations without runtime state', async () => {
-    const { presetId, apiModelConfigId } = configuration();
+    const { presetId } = configuration();
     const presentation = { type: 'component' as const, component: 'intro' };
     const definition = worldCardFixture().data.state;
     const world = services.worlds.create({
@@ -239,17 +260,18 @@ describe('world routes', () => {
         presentation: { type: 'markdown', text: 'Public role introduction' } }],
       openings: [{ ...content().openings[0], presentation }],
       stateDefinition: definition, state: { coins: 7 },
-      defaultPresetId: presetId, defaultApiModelConfigId: apiModelConfigId,
+      defaultPresetId: presetId,
       components: [{ id: 'intro', path: 'sr-asset://components/intro.tsx' }], stageComponent: 'intro',
       extensions: { custom_key: 1 },
     });
     const response = await data<{ item: WorldDetail }>(await app.request(base + '/' + world.id));
     expect(response).toMatchObject({ item: {
-      id: world.id, specVersion: '0.7', publication: worldPublication(), revision: 1, defaultPresetId: presetId, defaultApiModelConfigId: apiModelConfigId,
+      id: world.id, specVersion: '0.7', publication: worldPublication(), revision: 1, defaultPresetId: presetId,
       presentation, stateDefinition: definition, stageComponent: 'intro',
       characters: [{ ...content().characters[0], prompt: 'Only model facts', presentation: { type: 'markdown', text: 'Public role introduction' } }],
       openings: [{ ...content().openings[0], presentation }], extensions: { custom_key: 1 },
     } });
+    expect(response.item).not.toHaveProperty('defaultApiModelConfigId');
     expect(response.item).not.toHaveProperty('state');
     expect(response.item).not.toHaveProperty('data');
     expect(response.item).not.toHaveProperty('description');
@@ -260,16 +282,16 @@ describe('world routes', () => {
     const plain = await data<{ item: WorldDetail }>(await app.request(base + '/' + world.id));
     expect(plain.item.presentation).toEqual({ type: 'markdown', text: 'A public introduction' });
     expect(plain.item).not.toHaveProperty('description');
-    const cleared = await data<{ item: WorldDetail }>(await jsonRequest('/' + world.id, 'PATCH', { expectedRevision: 2, defaultPresetId: null, defaultApiModelConfigId: null }));
+    const cleared = await data<{ item: WorldDetail }>(await jsonRequest('/' + world.id, 'PATCH', { expectedRevision: 2, defaultPresetId: null }));
     expect(cleared.item.defaultPresetId).toBeNull();
-    expect(cleared.item.defaultApiModelConfigId).toBeNull();
+    expect(cleared.item).not.toHaveProperty('defaultApiModelConfigId');
   });
 
 
   it('reports invalid management input and references without partial writes', async () => {
     const world = services.worlds.create({ ...content(), tags: ['keep'] });
     await failure(await jsonRequest('/' + world.id, 'PATCH', { defaultPresetId: 'missing' }), 'PRESET_NOT_FOUND', 404);
-    await failure(await jsonRequest('/' + world.id, 'PATCH', { defaultApiModelConfigId: 'missing' }), 'MODEL_CONFIG_NOT_FOUND', 404);
+    await failure(await jsonRequest('/' + world.id, 'PATCH', { tags: ['lost'], defaultApiModelConfigId: null }), 'INVALID_REQUEST', 400);
     for (const body of [{}, { state: {} }, { wrong: [] }, { tags: ['lost'], extra: [] }, { tags: null }, { tags: 'lost' }, { description: {} }]) {
       await failure(await jsonRequest('/' + world.id, 'PATCH', body), 'INVALID_REQUEST', 400);
       expect(services.worlds.get(world.id)?.tags).toEqual(['keep']);

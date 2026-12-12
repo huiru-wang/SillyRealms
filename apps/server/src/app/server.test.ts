@@ -98,7 +98,7 @@ describe('Server over HTTP', () => {
     running.services.settings.update({ defaultPresetId: preset.id, defaultApiModelConfigId: model.id });
     const world = running.services.worlds.create({
       name: 'Persistent world', specVersion: '0.7', publication: worldPublication(), characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
-      openings: [{ id: 'start', name: 'Start', content: 'Begin' }], tags: ['test'], defaultPresetId: preset.id, defaultApiModelConfigId: model.id,
+      openings: [{ id: 'start', name: 'Start', content: 'Begin' }], tags: ['test'], defaultPresetId: preset.id,
     });
     const session = running.services.sessions.create({
       worldId: world.id, runtimeConfig: { narrativePresetId: preset.id, apiModelConfigId: model.id }, userCharacterId: 'traveler',

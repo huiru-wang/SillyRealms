@@ -18,10 +18,10 @@ subscribe<K extends string>(
 | event | data | 何时消费 |
 | --- | --- | --- |
 | `session.created` | sessionId、tipEntryId、timestamp、opening（runId、message） | 开局已保存。首次进入可直接查询开场轮 |
-| `session.configuration.updated` | sessionId | 会话切换叙事预设或关联叙事预设配置已保存，平台重新读取会话详情 |
+| `session.configuration.updated` | sessionId | 会话标题、叙事预设或模型选择更新，或关联叙事预设配置已保存，平台重新读取会话详情 |
 | `world.updated` | sessionId、worldId、version、revision、timestamp | 该世界的新版内容已应用 |
 | `run.created` | 执行字段、messages（一个玩家消息）、tipEntryId | 本次执行已受理，开始新的流式视图 |
-| `run.summarizing` | 执行字段 | 开始摘要调用 |
+| `run.summarizing` | 执行字段 | 开始 Pi 摘要，可能发生在工具续调之前 |
 | `run.summarized` | 执行字段、entryId | 摘要已保存 |
 | `run.delta` | 执行字段、messageId、offset、status、messages（一个助手输出） | 按 offset 合并正文增量，定稿用 snapshot.content 替换 |
 | `run.tool` | 执行字段、active | 检索工具开始或结束 |

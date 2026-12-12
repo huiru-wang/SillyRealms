@@ -12,17 +12,11 @@ import { EventHub, type SessionEvent } from '../../../infrastructure/events/even
 import { createServices, type Services } from '../../../app/services.js';
 import { createUsecases, type Usecases } from '../../../app/usecases.js';
 import { narrativePreset } from '../../../testing/fixtures.js';
-import { prepareContext, type ContextDependencies } from '../../context/index.js';
-import type { ModelInfo } from '../../../infrastructure/model/client.js';
 import { createSessionUsecase, type CreateSessionInput } from './create.js';
 
 let db: DatabaseSync, dataRoot: string, services: Services, usecases: Usecases, events: EventHub;
 const input: CreateSessionInput = { id: 'session', worldId: 'world', openingId: 'start', userCharacterId: 'traveler', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' } };
-const model: ModelInfo = {
-  providerId: 'provider', modelId: 'model', name: 'Model', contextWindow: 64000, maxTokens: 8192,
-  api: 'test', input: ['text'], reasoning: false, thinkingLevels: ['off'], thinkingLevelMap: null,
-  promptCache: null, supportsMidConversationSystemMessages: true,
-};
+
 const number = (key: string, value: number) => ({ type: 'number', value, min: 0, max: 100, description: key, rules: { [key]: 'Change with the story.' } });
 beforeEach(() => {
   db = openDatabase(':memory:');
@@ -50,12 +44,33 @@ beforeEach(() => {
     }, state: { day: 9 },
   });
 });
-afterEach(async () => { await usecases.narrative.shutdown(); vi.restoreAllMocks(); db.close(); rmSync(dataRoot, { recursive: true, force: true }); });
+afterEach(() => { vi.restoreAllMocks(); db.close(); rmSync(dataRoot, { recursive: true, force: true }); });
 
 describe('create a ready session', () => {
-  it.each([{}, {apiModelConfigId: null}])('opens a session before selecting its model (%j)', override => {
+  it.each([{}, {apiModelConfigId: null}])('selects the newest text option when no default is set (%j)', override => {
     const request = { ...input, runtimeConfig: { narrativePresetId: 'preset', ...override } };
+    services.models.create({id:'zzz', name:'A newer vision model', modelId:'vision', providerId:'test', credentialRef:'ref', taskTags:['image-text-to-text']});
+    services.models.create({id:'zzzz', name:'Image only', modelId:'image', providerId:'test', credentialRef:'ref', taskTags:['text-to-image']});
+    expect(usecases.createSession(request).item.runtimeConfig.apiModelConfigId).toBe('zzz');
+  });
+
+  it('stores the app default at creation and respects an explicit model', () => {
+    services.settings.ensure({defaultPresetId:null, defaultApiModelConfigId:'model'});
+    services.models.create({id:'other',name:'Other',providerId:'test',modelId:'text',credentialRef:'ref'});
+    const first = usecases.createSession({...input, runtimeConfig:{narrativePresetId:'preset'}}).item;
+    expect(first.runtimeConfig.apiModelConfigId).toBe('model');
+    expect(usecases.createSession({...input,id:'explicit',runtimeConfig:{narrativePresetId:'preset',apiModelConfigId:'other'}}).item.runtimeConfig.apiModelConfigId).toBe('other');
+    services.settings.update({defaultApiModelConfigId:'other'});
+    expect(services.sessions.require(first.id).runtimeConfig.apiModelConfigId).toBe('model');
+  });
+
+  it('skips a default that lost its text capability and permits opening without any text model', () => {
+    services.settings.ensure({defaultPresetId:null, defaultApiModelConfigId:'model'});
+    services.models.update('model',{taskTags:['text-to-image']});
+    const request = {...input, runtimeConfig:{narrativePresetId:'preset'}};
     expect(usecases.createSession(request).item.runtimeConfig.apiModelConfigId).toBeNull();
+    services.models.create({id:'text',name:'Text',providerId:'test',modelId:'text',credentialRef:'ref'});
+    expect(usecases.createSession({...request,id:'new'}).item.runtimeConfig.apiModelConfigId).toBe('text');
   });
 
   it('saves final content and complete local state, leaves global untouched, and emits once after commit', () => {
@@ -81,8 +96,8 @@ describe('create a ready session', () => {
     expect(foreign).not.toHaveBeenCalled();
     expect(services.sessions.getEntry('session', result.opening.message.id)!.extData).not.toHaveProperty('origin');
     expect(services.sessions.getEntry('session', result.opening.message.id)!).not.toHaveProperty('kind');
-    expect(usecases.narrative.list('session').items.find(item => item.id === result.opening.runId)!).toMatchObject({ status: 'completed', finishedAt: result.opening.message.timestamp, messages: [result.opening.message] });
-    expect(usecases.narrative.usage('session').recordedRequestCount).toBe(0);
+    expect(services.sessions.listRuns('session').items.find(item => item.id === result.opening.runId)!).toMatchObject({ status: 'completed', finishedAt: result.opening.message.timestamp, messages: [result.opening.message] });
+    expect(services.sessions.recordedUsage('session').recordedRequestCount).toBe(0);
   });
 
   it.each(['markdown', 'component'] as const)('keeps %s opening presentation out of the initial assistant message', type => {
@@ -192,10 +207,10 @@ describe('create a ready session', () => {
     for (let index = 0; index < 5; index++) seedMessage(services, 'session', {
       runId: 'run-' + index, type: 'message', role: 'assistant', payload: { message: { role: 'assistant', content: 'Body', timestamp: 1 } },
     }, db);
-    const first = usecases.narrative.list('session');
+    const first = services.sessions.listRuns('session');
     expect(first.items).toHaveLength(5);
     expect(first.items.every(item => item.status === 'completed' && !('kind' in item))).toBe(true);
-    const last = usecases.narrative.list('session', { beforeSeq: first.nextSeq! });
+    const last = services.sessions.listRuns('session', { beforeSeq: first.nextSeq! });
     expect(last.items).toHaveLength(1);
     expect(last.items[0]).toMatchObject({ id: result.opening.runId, status: 'completed' });
     expect(last.hasMore).toBe(false);
@@ -204,19 +219,13 @@ describe('create a ready session', () => {
   it('uses the saved first message and inherited state in the first user turn', async () => {
     const result = usecases.createSession(input);
     const user = seedMessage(services, 'session', { runId: 'next', type: 'message', role: 'user', payload: { message: { role: 'user', content: '进门', timestamp: 1 } } }, db);
-    const summarize = vi.fn<ContextDependencies['summarize']>(async () => ({ ok: false }));
-    const context = await prepareContext({
-      ...services, modelClient: { resolve: () => model, assertMessageOrder: vi.fn() }, summarize,
-    }, {
-      sessionId: 'session', signal: new AbortController().signal,
-    });
-    expect(context.ok).toBe(true);
-    if (!context.ok) throw new Error(context.failure.code);
-    expect(context.parentEntryId).toBe(user.id);
-    expect(context.request.messages.filter(message => message.role === 'assistant'))
+    const sessionContext = usecases.context.getSessionContext('session');
+    expect(sessionContext.throughEntryId).toBe(user.id);
+    const messages = await usecases.context.buildSessionMessages('session', { input: { entryId: user.id } });
+    expect(messages.filter(message => message.role === 'assistant'))
       .toEqual([{ role: 'assistant', timestamp: result.opening.message.timestamp, content: '掌柜，欢迎回来。掌柜！' }]);
-    const instructions = context.request.messages.at(-2)!.content;
-    const facts = context.request.messages.find(message => message.role === 'user' && message.content.includes('"value": 20'));
+    const instructions = messages.at(-2)!.content;
+    const facts = messages.find(message => message.role === 'user' && typeof message.content === 'string' && message.content.includes('"value": 20'));
     expect(facts?.content).toContain('"gold": 5');
     expect(facts?.content).toContain('Change with the story.');
     expect(instructions).not.toContain('Change with the story.');
@@ -224,6 +233,5 @@ describe('create a ready session', () => {
     expect(services.state.getViews({ worldId: 'world', sessionId: 'session', runId: user.runId }))
       .toEqual({ global: { day: 9 }, session: { visits: 0 }, run: { coins: 20, energy: 5, bag: { gold: 5 } } });
     expect(services.state.requireRun('session', user.runId)).toEqual(services.sessions.getRunState('session', result.opening.runId));
-    expect(summarize).not.toHaveBeenCalled();
   });
 });

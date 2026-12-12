@@ -1,7 +1,7 @@
 import type { StageManifest } from '../worlds/stage-world';
 import {api,json} from '../../api.ts';
 import type {Session} from './types.ts';
-export type SessionPatch={title?:string|null;runtimeConfig?:Partial<Session['runtimeConfig']>};
+export type SessionPatch={onlyIfModelUnset?:true;title?:string|null;runtimeConfig?:Partial<Session['runtimeConfig']>};
 export async function readSession(id:string,signal?:AbortSignal):Promise<Session>{
   return (await api<{item:Session}>('v1/sessions/'+encodeURIComponent(id),{signal,cache:'no-store'})).item;
 }
@@ -14,7 +14,7 @@ export function deleteSession(id:string){
 }
 export async function readStage(id: string, signal: AbortSignal) {
   const result = await api<{session: Session; world: StageManifest; deployment: RuntimeConfig}>(
-    'v1/sessions/' + encodeURIComponent(id) + '/narrative/stage', {signal, cache: 'no-store'});
+    'v1/sessions/' + encodeURIComponent(id) + '/stage', {signal, cache: 'no-store'});
   if (result?.session?.id !== id || !result.session.runtimeConfig || result.world?.id !== result.session.worldId ||
       result.world?.specVersion!=='0.7' || !result.world.contentKey || !('stageComponent' in result.world) ||
       !('stageExtensions' in result.world) || !('messageRender' in result.world) ||

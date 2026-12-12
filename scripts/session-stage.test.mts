@@ -76,7 +76,7 @@ test(
           runtimeConfig: { narrativePresetId: 'test-preset', apiModelConfigId: 'test-model' },
         }),
       });
-      const detail = await request('v1/sessions/'+item.id+'/narrative/stage');
+      const detail = await request('v1/sessions/'+item.id+'/stage');
       assert.deepEqual(detail.world.stageExtensions.map(entry=>[entry.slot,entry.component]),
         [['header','InnHeader'],['sidebar','InnLedger']]);
       const { item: configured } = await request('v1/sessions/' + item.id, {
@@ -105,7 +105,7 @@ test(
         });
         runtime.connection(true);
         await calibrated;
-        assert.equal(runtime.tip, opening.message.id);
+        assert.equal(runtime.latestRunId, opening.runId);
         const openingBalance = await runtime.state.query({ scope: 'run' }, ['收支账']);
         assert.equal(typeof openingBalance[0].value, 'number');
         const tools: boolean[] = [];

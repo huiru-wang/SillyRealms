@@ -33,10 +33,12 @@ export function WorldLibraryPage(){
   for(const name of names)next.append('tag',name);
   setQuery(next);
  }
- function deletedTag(name:string){
+ function changedTag(name:string,newName?:string){
   const next=new URLSearchParams(window.location.search);
   if(next.has('tag',name)){
-    next.delete('tag',name);
+    const updated=next.getAll('tag').flatMap(tag=>tag===name?(newName?[newName]:[]):[tag]);
+    next.delete('tag');
+    for(const tag of new Set(updated))next.append('tag',tag);
     setQuery(next,{replace:true});
   }
   list.reload();
@@ -70,7 +72,7 @@ export function WorldLibraryPage(){
   {unconfirmed&&<div className={styles.importError}><Button onClick={()=>{refreshWorlds();setUnconfirmed(false);}}>{t('refreshList')}</Button></div>}
 
   <div className={styles.body}>
-   <WorldTagBar selected={selected} revision={worldsRevision} onDelete={deletedTag}
+   <WorldTagBar selected={selected} revision={worldsRevision} onTagChanged={changedTag}
      onToggle={name=>setFilter(selected.includes(name)?selected.filter(tag=>tag!==name):[...selected,name])}/>
    <div className={styles.galleryArea}>
     {list.loading&&!list.page&&<Loading text={t('loadingWorlds')}/>}

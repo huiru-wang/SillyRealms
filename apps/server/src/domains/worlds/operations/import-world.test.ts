@@ -67,7 +67,8 @@ describe('import world use case', () => {
     services.settings.update({ defaultPresetId: preset.id, defaultApiModelConfigId: model.id });
     const bytes = Buffer.from(JSON.stringify(worldCardFixture(), null, 2) + '\n');
     const world = await importWorld({ format: 'json', bytes });
-    expect(world).toMatchObject({ name: '雾港', tags: ['冒险'], state: { coins: 3 }, defaultPresetId: preset.id, defaultApiModelConfigId: model.id });
+    expect(world).toMatchObject({ name: '雾港', tags: ['冒险'], state: { coins: 3 }, defaultPresetId: preset.id });
+    expect(world).not.toHaveProperty('defaultApiModelConfigId');
     expect(await services.worlds.readOriginal(world.id)).toEqual({ format: 'json', bytes });
     expect(await names('staging')).toEqual([]);
     expect(await readdir(services.worlds.paths(world.id).source)).toEqual(['original.json']);

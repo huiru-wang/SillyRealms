@@ -1,4 +1,5 @@
-import type {ModelConfig, ModelCatalog} from '../features/models/types';
+import type {AgentScopes} from './agent-scopes';
+import type {ModelConfig} from '../features/models/types';
 import { api } from '../api.ts';
 import { statePathParts } from '@sillyrealms/sdk/state-validation';
 
@@ -12,9 +13,10 @@ function object(input: unknown): Record<string, unknown> {
   return input as Record<string, unknown>;
 }
 // Preserve JSON values across structured clone and HTTP, including per-row Server validation.
-function encodeBody(body: object): string {
+function encodeBody(body: object, omitOptionalFields = false): string {
   return JSON.stringify(body, function (key, value) {
     const original = this[key];
+    if (omitOptionalFields && original === undefined && !Array.isArray(this)) return undefined;
     if (
       original === null ||
       typeof original === 'string' ||
@@ -40,10 +42,11 @@ export function sessionOperations(
   worldId: string | null,
   request = api,
   pluginIds: ReadonlySet<string> = new Set(),
+  scopes?: AgentScopes,
 ) {
   const base = 'v1/sessions/' + (sessionId ? encodeURIComponent(id(sessionId)) : '');
-  const runs = base + '/narrative/runs';
-  let catalog: ModelCatalog | undefined;
+  const runs = base + '/runs';
+  const narrativeRuns = base + '/narrative/runs';
   function pluginPath(value: unknown) {
     const pluginId = id(value);
     if (!pluginIds.has(pluginId)) throw Error('API_NOT_ALLOWED');
@@ -68,13 +71,8 @@ export function sessionOperations(
         }
         const page = await request<{items: ModelConfig[]; nextCursor: string | null; hasMore: boolean}>(
           'v1/api-model-configs?' + query, {signal});
-        if (data.task === 'text-to-speech' && page.items.length && !catalog)
-          catalog = await request<ModelCatalog>('v1/providers/models', {signal});
-        return {nextCursor: page.nextCursor, hasMore: page.hasMore, items: page.items.map(({id,name,providerId,modelId,taskTags}) => {
-          const tts = data.task === 'text-to-speech' && catalog?.items.find(group => group.providerId === providerId)
-            ?.models.find(model => model.modelId === modelId)?.tts;
-          return {id, name, providerId, modelId, taskTags, ...(tts && {tts})};
-        })};
+        return {nextCursor: page.nextCursor, hasMore: page.hasMore,
+          items: page.items.map(({id, name, providerId, modelId, taskTags}) => ({id, name, providerId, modelId, taskTags}))};
       }
       if (!sessionId && !(typeof method === 'string' && (method.startsWith('plugin.kv.') || method.startsWith('state.'))))
         throw Error('SESSION_UNAVAILABLE');
@@ -112,17 +110,35 @@ export function sessionOperations(
         case 'runs.get':
           fields(data, ['runId']);
           return request(runs + '/' + encodeURIComponent(id(data.runId)), { signal });
+        case 'capabilities.runAgent': {
+          fields(data, ['request','scope','timeoutMs','trace']);
+          const explicit = object(data.request);
+          fields(explicit, ['modelConfigId','context','options']);
+          if (!scopes) throw Error('API_NOT_ALLOWED');
+          const bound = scopes.resolve(data.scope);
+          const trace = data.trace === undefined ? undefined : object(data.trace);
+          if (trace) {
+            fields(trace, ['commandId','commandExecutionId']);
+            if (typeof trace.commandId !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(trace.commandId) ||
+                typeof trace.commandExecutionId !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(trace.commandExecutionId))
+              throw Error('INVALID_REQUEST');
+          }
+          return request('v1/capabilities/agent', {
+            method: 'POST',
+            signal: AbortSignal.any([signal, bound.signal]),
+            body: encodeBody({...explicit, sessionId, binding: bound.binding, trace, timeoutMs: data.timeoutMs}, true),
+          });
+        }
         case 'session.send':
-          fields(data, ['text', 'expectedTipEntryId']);
+          fields(data, ['text']);
           if (typeof data.text !== 'string' || !data.text.trim() || data.text.length > 100000)
             throw Error('INVALID_TEXT');
-          return post(runs, {
+          return post(narrativeRuns, {
             input: { text: data.text },
-            expectedTipEntryId: data.expectedTipEntryId === null ? null : id(data.expectedTipEntryId),
           });
         case 'composer.stop':
           fields(data, ['runId']);
-          return post(runs + '/' + encodeURIComponent(id(data.runId)) + '/stop', {});
+          return post(narrativeRuns + '/' + encodeURIComponent(id(data.runId)) + '/stop', {});
         case 'state.query':
         case 'state.update': {
           const querying = method === 'state.query';

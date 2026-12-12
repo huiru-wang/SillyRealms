@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/stage/index.tsx",
+    "./agent-contract": "./src/agent-contract.ts",
     "./stage-ui": "./src/stage-ui.ts",
     "./preset-nodes": "./src/preset-nodes.ts",
     "./world-resources": "./src/world-resources.ts",

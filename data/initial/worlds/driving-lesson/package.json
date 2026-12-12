@@ -3,7 +3,6 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./game/engine.js",
-    "./speech": "./game/speech.js"
+    ".": "./game/engine.js"
   }
 }

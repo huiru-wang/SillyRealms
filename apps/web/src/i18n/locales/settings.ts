@@ -12,7 +12,7 @@ export const settingsZh = {
   "importCss": "导入 CSS",
   "readingStyleImported": "已导入并应用阅读样式",
   "title": "设置",
-  "description": "管理界面语言、外观与新世界卡的默认配置。",
+  "description": "管理界面语言、外观、默认叙事预设和默认模型。",
   "appearance": "语言与外观",
   "language": "语言 / Language",
   "savingLanguage": "正在保存语言…",
@@ -25,7 +25,7 @@ export const settingsZh = {
   "currentPreset": "当前预设（列表尚未加载）",
   "currentModel": "当前模型（列表尚未加载）",
   "saveDefaults": "保存默认配置",
-  "defaultsSaved": "默认配置已保存。只影响之后导入的世界卡。"
+  "defaultsSaved": "默认配置已保存。新导入的世界使用默认预设，新建会话使用默认模型。"
 };
 
 export const settingsEn = {
@@ -42,7 +42,7 @@ export const settingsEn = {
   "importCss": "Import CSS",
   "readingStyleImported": "Reading style imported and applied",
   "title": "Settings",
-  "description": "Manage language, appearance, and defaults for newly imported worlds.",
+  "description": "Manage language, appearance, the default narrative preset and the default model.",
   "appearance": "Language and appearance",
   "language": "Language",
   "savingLanguage": "Saving language…",
@@ -55,7 +55,7 @@ export const settingsEn = {
   "currentPreset": "Current preset (not loaded yet)",
   "currentModel": "Current model (not loaded yet)",
   "saveDefaults": "Save defaults",
-  "defaultsSaved": "Defaults saved. They apply to worlds imported from now on."
+  "defaultsSaved": "Defaults saved. The preset applies to new world imports and the model to new sessions."
 };
 
 export const settingsJa = {
@@ -72,7 +72,7 @@ export const settingsJa = {
   "importCss": "CSS をインポート",
   "readingStyleImported": "閲覧スタイルをインポートして適用しました",
   "title": "設定",
-  "description": "表示言語、外観、新しくインポートするワールドの既定値を管理します。",
+  "description": "表示言語、外観、既定の物語プリセットとモデルを管理します。",
   "appearance": "言語と外観",
   "language": "言語",
   "savingLanguage": "言語を保存中…",
@@ -85,5 +85,5 @@ export const settingsJa = {
   "currentPreset": "現在のプリセット（一覧は未読み込み）",
   "currentModel": "現在のモデル（一覧は未読み込み）",
   "saveDefaults": "既定の設定を保存",
-  "defaultsSaved": "既定の設定を保存しました。今後インポートするワールドに適用されます。"
+  "defaultsSaved": "既定の設定を保存しました。プリセットは新しくインポートするワールドに、モデルは新しいセッションに適用されます。"
 };

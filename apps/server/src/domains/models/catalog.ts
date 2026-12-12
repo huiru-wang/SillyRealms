@@ -1,0 +1,100 @@
+import { getSupportedThinkingLevels, isModelType } from '@earendil-works/pi-ai/models';
+import type { Api, Model, Models } from '@earendil-works/pi-ai';
+import { AppError } from '../../platform/errors.js';
+import { modelTaskTags, type ModelTaskTag } from '../../shared/model-task-tags.js';
+
+export type ChatModel = Model<Api>;
+export type ModelThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type ModelThinkingLevelMap = Partial<Record<ModelThinkingLevel, string | null>>;
+
+export type ModelInfo = {
+  providerId: string; modelId: string; name: string; contextWindow: number; maxTokens: number;
+  api: string; input: ('text' | 'image')[]; reasoning: boolean;
+  thinkingLevels: ModelThinkingLevel[];
+  thinkingLevelMap: ModelThinkingLevelMap | null;
+  /** Catalog estimates in seconds; not the selected request cache policy. */
+  promptCache: { short: number | null; long: number | null } | null;
+  supportsMidConversationSystemMessages: boolean;
+};
+type CatalogIdentity = Pick<ModelInfo, 'providerId' | 'modelId' | 'name' | 'api' | 'input'>;
+type CatalogModelInfo = CatalogIdentity & Partial<Omit<ModelInfo, keyof CatalogIdentity>>;
+export type ProviderInfo = { providerId: string; name: string; models: CatalogModelInfo[] };
+
+const thinkingLevelNames: readonly ModelThinkingLevel[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+
+export function supportsMidConversationSystemMessages(model: ChatModel): boolean {
+  return model.api === 'openai-completions'
+    && (model as Model<'openai-completions'>).compat?.supportsMidConvoSystemMessages === true;
+}
+
+/** Pi 1.5.0 omits this catalog flag only on the verified DeepSeek V4.1 Flash endpoint. */
+function adaptModel(model: ChatModel): ChatModel {
+  let deepSeekFlash = false;
+  try {
+    deepSeekFlash = model.api === 'openai-completions' && model.provider === 'deepseek'
+      && model.id === 'deepseek-flash' && /V4\.1/.test(model.name)
+      && new URL(model.baseUrl).hostname === 'api.deepseek.com';
+  } catch { /* An invalid endpoint cannot receive a compatibility exception. */ }
+  return deepSeekFlash ? { ...model, compat: { ...model.compat, supportsMidConvoSystemMessages: true } } : model;
+}
+
+function modelInfo(model: ChatModel): ModelInfo {
+  const ordered = supportsMidConversationSystemMessages(model);
+  const thinkingLevelMap: ModelThinkingLevelMap | null = model.thinkingLevelMap === undefined ? null
+    : Object.fromEntries(thinkingLevelNames.flatMap(level => {
+      const value = model.thinkingLevelMap?.[level];
+      return value === undefined ? [] : [[level, value]];
+    }));
+  return {
+    providerId: model.provider, modelId: model.id, name: model.name,
+    contextWindow: model.contextWindow, maxTokens: model.maxTokens, api: model.api, input: [...model.input],
+    reasoning: model.reasoning, thinkingLevels: [...getSupportedThinkingLevels(model)], thinkingLevelMap,
+    promptCache: model.promptCache === undefined ? null
+      : { short: model.promptCache.short ?? null, long: model.promptCache.long ?? null },
+    supportsMidConversationSystemMessages: ordered,
+  };
+}
+
+export class ModelCatalog {
+  constructor(private readonly sdk: Pick<Models, 'getProviders' | 'getAllModels' | 'getModel'>) {}
+
+  requireChat(providerId: string, modelId: string): ChatModel {
+    const model = this.sdk.getModel(providerId, modelId);
+    if (!model) throw new AppError('MODEL_NOT_FOUND');
+    return adaptModel(model);
+  }
+
+  listProviders(): ProviderInfo[] {
+    return this.sdk.getProviders().map(provider => {
+      const models = new Map<string, ProviderInfo['models'][number]>();
+      for (const entry of this.sdk.getAllModels(provider.id)) {
+        if (isModelType(entry, 'chat')) models.set(entry.id, modelInfo(adaptModel(entry)));
+        else if (!models.has(entry.id)) models.set(entry.id, {
+          providerId: provider.id, modelId: entry.id, name: entry.name, api: entry.api, input: [...entry.input],
+        });
+      }
+      return { providerId: provider.id, name: provider.name, models: [...models.values()] };
+    }).filter(provider => provider.models.length > 0);
+  }
+
+  resolveTaskTags(providerId: string, modelId: string): ModelTaskTag[] | null {
+    const entries = this.sdk.getAllModels(providerId).filter(entry => entry.id === modelId);
+    if (!entries.length) return null;
+    const tags = new Set<ModelTaskTag>();
+    for (const entry of entries) {
+      if (!entry.input.includes('text')) continue;
+      const acceptsImages = entry.input.includes('image');
+      if (isModelType(entry, 'chat')) {
+        tags.add('text-generation');
+        if (acceptsImages) tags.add('image-text-to-text');
+      } else if (isModelType(entry, 'image') && entry.output.includes('image')) {
+        if (acceptsImages) tags.add('image-text-to-image');
+        // pi-ai 1.5.0 README, "Basic Image Generation", documents a text-only request on this route.
+        const documentedTextOnly = entry.provider === 'openrouter' && entry.api === 'openrouter-images'
+          && entry.id === 'google/gemini-2.5-flash-image';
+        if (!acceptsImages || documentedTextOnly) tags.add('text-to-image');
+      }
+    }
+    return modelTaskTags.filter(tag => tags.has(tag));
+  }
+}

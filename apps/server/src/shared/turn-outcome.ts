@@ -27,6 +27,7 @@ export function failureReason(error: unknown, attempted: boolean): NarrativeStop
     case 'RUN_STOPPED': return 'provider_aborted';
     case 'MODEL_OUTPUT_INCOMPLETE': return 'output_incomplete';
     case 'MODEL_OUTPUT_INVALID': return 'model_output_invalid';
+    case 'SUMMARY_FAILED': return 'summary_failed';
     case 'SUMMARY_CAPACITY_EXCEEDED': return 'summary_capacity_exceeded';
     case 'CONTEXT_BUDGET_EXCEEDED': return 'context_budget_exceeded';
     case 'TIP_CONFLICT': return 'tip_conflict';

@@ -74,7 +74,7 @@ export class SessionChannel {
   calibrate = () => {
     if (!this.connected) return Promise.reject(Error('SESSION_UNAVAILABLE'));
     if (!this.latest) {
-      const read=api<RunPage>('v1/sessions/'+encodeURIComponent(this.sessionId)+'/narrative/runs?limit=1',
+      const read=api<RunPage>('v1/sessions/'+encodeURIComponent(this.sessionId)+'/runs?limit=1',
         {signal:this.controller.signal,cache:'no-store'});
       this.latest=read;
       void read.catch(()=>{if(this.latest===read) this.latest=undefined;});

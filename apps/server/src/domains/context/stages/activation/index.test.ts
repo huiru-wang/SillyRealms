@@ -25,7 +25,7 @@ function sources(): MaterialSources {
         session: [{ id: 'unlocked', type: 'boolean', value: false, description: 'Flag' }],
         run: [{ id: 'coins', type: 'number', value: 0, description: 'Coins' }],
       },
-      stageComponent: null, extensions: null, coverMosaicEnabled: false, defaultPresetId: null, defaultApiModelConfigId: null,
+      stageComponent: null, extensions: null, coverMosaicEnabled: false, defaultPresetId: null,
       state: {}, tags: [], createdAt: 0, updatedAt: 0,
     },
     userCharacterId: 'traveler', inputText: 'Enter the harbor',

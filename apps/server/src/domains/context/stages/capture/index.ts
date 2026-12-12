@@ -1,41 +1,33 @@
 import { prepareStateMaterial } from './state-material.js';
-import { requireNarrativeModelId } from '../../../../shared/narrative-model.js';
 import { DEFAULT_LOCALE } from '@sillyrealms/sdk/locale';
 import type { SettingsReader } from '../../../settings/index.js';
-import type { restoreContextHistory } from '../history/index.js';
-import type { ModelService } from '../../../models/index.js';
-import type { PresetService } from '../../../presets/index.js';
-import type { SessionService } from '../../../sessions/index.js';
+import { readHistoryAt } from '../history/index.js';
+import type { Session, SessionService } from '../../../sessions/index.js';
 import type { StateService } from '../../../state/index.js';
 import type { WorldService } from '../../../worlds/index.js';
 
-export type ContextSources = {
+type SessionSources = {
   settings: Pick<SettingsReader, 'getOptional'>;
-  sessions: Pick<SessionService, 'require' | 'getRunContextForEntry'>;
   worlds: Pick<WorldService, 'require'>;
-  presets: Pick<PresetService, 'require'>;
-  models: Pick<ModelService, 'require'>;
   state: Pick<StateService, 'getViews'>;
 };
-export type ContextSnapshot = ReturnType<typeof captureContextSources> & ReturnType<typeof restoreContextHistory>;
+export type SessionContextReaders = SessionSources & {
+  sessions: Pick<SessionService, 'require' | 'getContextHistory'>;
+};
+export type SessionContext = ReturnType<typeof getSessionContext>;
 
-/** Capture the current session once, independently of the caller's operation. */
-export function captureContextSources(services: ContextSources, sessionId: string) {
-  const session = services.sessions.require(sessionId);
+function readSessionSources(services: SessionSources, session: Session, runId?: string) {
   const locale = services.settings.getOptional()?.locale ?? DEFAULT_LOCALE;
-  const context = session.tipEntryId ? services.sessions.getRunContextForEntry(sessionId, session.tipEntryId) : null;
-  const runConfig = context?.config;
   const world = services.worlds.require(session.worldId);
-  const preset = services.presets.require(runConfig?.presetId ?? session.runtimeConfig.narrativePresetId, 'narrative');
-  const modelId = requireNarrativeModelId(runConfig?.modelConfigId ?? session.runtimeConfig.apiModelConfigId);
-  const modelConfig = services.models.require(modelId, 'text-generation');
-  const views = services.state.getViews({
-    worldId: session.worldId, sessionId: session.id,
-  });
-  const captured = structuredClone({ locale, session, world, preset, modelConfig });
-  if (runConfig) captured.preset.config.contextStrategy = runConfig.contextStrategy;
-  const modelLimits = runConfig?.contextWindow && runConfig.modelMaxTokens
-    ? { contextWindow: runConfig.contextWindow, maxTokens: runConfig.modelMaxTokens } : null;
-  return { ...captured, modelLimits, runId: context?.runId ?? null,
-    state: prepareStateMaterial(captured.world, views, captured.session.userCharacterId) };
+  const views = services.state.getViews({ worldId: session.worldId, sessionId: session.id, runId });
+  const state = prepareStateMaterial(world, views, session.userCharacterId);
+  return structuredClone({ locale, session, world, state });
+}
+
+export function getSessionContext(services: SessionContextReaders, sessionId: string, options?: { throughEntryId?: string }) {
+  const session = services.sessions.require(sessionId);
+  const boundary = options?.throughEntryId ?? session.tipEntryId;
+  const history = readHistoryAt(services.sessions, session.id, boundary);
+  const sources = readSessionSources(services, session, history.runId);
+  return { ...sources, ...history, throughEntryId: boundary, defaultPresetId: session.runtimeConfig.narrativePresetId };
 }

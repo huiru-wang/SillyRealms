@@ -1,5 +1,4 @@
 import { narrativeStopReasonSchema } from '../../shared/turn-outcome.js';
-import { narrativeContextStrategySchema } from '../../shared/context-strategy.js';
 import { z } from 'zod';
 import { AppError } from '../../platform/errors.js';
 import type { JsonObject } from '../../infrastructure/database/connection.js';
@@ -22,18 +21,13 @@ export type MessageInput = {
 export const checkpointSchema = z.object({
   firstRunId: z.string().min(1).nullable(), summaryEntryId: z.string().min(1).nullable(),
 }).strict();
-export type ContextCheckpoint = z.infer<typeof checkpointSchema>;
-export const runContextConfigSchema = z.object({
-  presetId: z.string().min(1),
-  modelConfigId: z.string().min(1),
-  contextWindow: z.number().int().positive().nullable(),
-  modelMaxTokens: z.number().int().positive().nullable(),
-  contextStrategy: narrativeContextStrategySchema,
-}).strict();
-export type RunContextConfig = z.infer<typeof runContextConfigSchema>;
 export type SummaryInput = {
   id: string; parentId: string; runId: string; text: string; previousSummaryEntryId?: string; coveredThroughEntryId: string; sourceHash: string;
   metrics: RequestMetrics | null;
+};
+export type CompactionInput = {
+  id: string; parentId: string; runId: string; text: string;
+  firstKeptEntryId: string; retainedInputEntryId?: string; tokensBefore: number; metrics: RequestMetrics | null;
 };
 export function publicMessage(entry: SessionEntry) {
   if (entry.type !== 'message' || !entry.status) throw new AppError('INVALID_ENTRY_TYPE');

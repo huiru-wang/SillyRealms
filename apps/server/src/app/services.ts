@@ -20,7 +20,7 @@ export function createServices(database: DatabaseSync, dataRoot: string, credent
   const models = new ModelService(database);
   const presets = new PresetService(database, initialData);
   const settings = new SettingsService(database, { presets, models });
-  const worlds = new WorldService(database, { presets, models, cache }, dataRoot);
+  const worlds = new WorldService(database, { presets, cache }, dataRoot);
   const sessions = new SessionService(database, { worlds, presets, models, cache });
   const state = new StateService({ worlds, sessions });
   return { plugins: new PluginService(database, join(dataRoot, 'plugins'), initialData.plugins), themes: createThemeFiles(dataRoot, initialData.basicThemeColors), markdownStyles: new MarkdownStyles(dataRoot), initialWorlds: initialData.worlds, cache, credentials, presets, models, settings, worlds, sessions, state };

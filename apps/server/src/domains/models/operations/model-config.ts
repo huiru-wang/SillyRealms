@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { AppError } from '../../../platform/errors.js';
 import type { CredentialService } from '../../credentials/index.js';
-import type { ModelCatalog } from '../../../infrastructure/model/catalog.js';
+import type { ModelCatalog } from '../catalog.js';
 import type { ModelService } from '../service.js';
 
 const inputSchema = z.object({

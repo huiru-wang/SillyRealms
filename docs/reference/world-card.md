@@ -332,4 +332,4 @@ world:check 使用当前导入和模块检查能力，但不执行组件、调�
 
 参考来源：[解析/导出](../../apps/server/src/domains/worlds/parser.ts) · [资源校验](../../apps/server/src/domains/worlds/assets.ts) · [ZIP 处理](../../apps/server/src/domains/worlds/archive.ts) · [资源路径](../../packages/sr-sdk/src/asset-url.ts)。
 
-世界舞台 TSX 可以按包限定名称导入插件公开的组件，例如 `import ActionList from "sillyrealms/action-suggestions/ActionList"`。世界卡只需像通常一样登记自己的舞台组件。导入世界和创建会话均可在插件安装前完成。舞台实际加载该模块时，从已启用插件的公开组件中解析；缺失时报告具体的组件路径。导入时拒绝 `data.required_plugins`。
+世界舞台 TSX 可以按包限定名称导入插件公开的组件，例如 `import Notes from "acme/notes/Notes"`。世界卡只需像通常一样登记自己的舞台组件。导入世界和创建会话均可在插件安装前完成。舞台实际加载该模块时，从已启用插件的公开组件中解析；缺失时报告具体的组件路径。导入时拒绝 `data.required_plugins`。

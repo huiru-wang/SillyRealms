@@ -1,3 +1,4 @@
+import {CommandDirectory} from '../../../../packages/sr-sdk/src/stage/commands';
 import { StageFrame } from './StageFrame';
 import {componentLoader} from './component-loader';
 import { UIContext, UIState } from '../../../../packages/sr-sdk/src/stage/ui-state';
@@ -40,7 +41,8 @@ export function stageRoot(payload: StageRender, connected: boolean, initial: Fra
     if (!state) { state = new UIState(); stores.set(owner,state); }
     return state;
   }
-  const loader = (modules:StageRender['modules']) => componentLoader(modules,r.command,store,importedPlugin);
+  const commands = new CommandDirectory();
+  const loader = (modules:StageRender['modules'], scopes?:Record<string,string>) => componentLoader(modules,r.command,store,importedPlugin,scopes,{worldId:payload.world.id,commands});
   // Static imports retain component identity while the package behind them is replaced.
   const imports = new Map<string, React.ComponentType<Record<string,unknown>>>();
   function importedPlugin(id:string) {
@@ -57,7 +59,7 @@ export function stageRoot(payload: StageRender, connected: boolean, initial: Fra
     }
     return component;
   }
-  const load = loader(payload.modules);
+  const load = loader(payload.modules,payload.agentScopes);
   const worldExtensions = (payload.modules.extensions ?? []).filter(item=>item.owner==='world');
   let extensions = payload.modules.extensions ?? [];
   let instances = payload.modules.instances ?? {};
@@ -65,9 +67,9 @@ export function stageRoot(payload: StageRender, connected: boolean, initial: Fra
   const subscribe = (listener:()=>void) => { listeners.add(listener); return ()=>{listeners.delete(listener);}; };
   let errors = payload.modules.errors;
   const pluginLoaders = new Map(Object.keys(payload.modules.pluginOwners ?? {}).map(id => [id, load]));
-  function updatePlugins(modules: StageRender['modules']) {
+  function updatePlugins(modules: StageRender['modules'], scopes:Record<string,string>) {
     const next = modules.instances ?? {};
-    const fresh = loader(modules);
+    const fresh = loader(modules,scopes);
     for (const owner of new Set([...Object.keys(next),...Object.keys(instances)])) {
       if (next[owner]===instances[owner]) continue;
       stores.get(owner)?.close();
@@ -90,7 +92,7 @@ export function stageRoot(payload: StageRender, connected: boolean, initial: Fra
   function LiveStage({children}:{children:React.ReactNode}) {
     const entries = React.useSyncExternalStore(subscribe,()=>extensions);
     return <StageFrame load={loadContribution} store={store} instances={instances} extensions={entries}
-      composer={buttons => <PlatformComposer runtime={r} channel={channel} buttons={buttons}/>}>{children}</StageFrame>;
+      composer={buttons => <PlatformComposer runtime={r} channel={channel} buttons={buttons} commands={commands}/>}>{children}</StageFrame>;
   }
   let Component: React.ComponentType;
   try {
@@ -155,13 +157,14 @@ export function stageRoot(payload: StageRender, connected: boolean, initial: Fra
   return {
     element,
     receive(data: MessageEvent['data']) {
-      if (data.type === 'plugins') updatePlugins(data.modules);
+      if (data.type === 'plugins') updatePlugins(data.modules,data.agentScopes);
       else if (data.type === 'event') r.accept(data.event);
       else if (data.type === 'connection' && r.connected !== data.connected) r.connection(data.connected === true);
     },
     close() {
       unwatch();
       for (const state of stores.values()) state.close();
+      commands.close();
       r.close();
       matcher.close();
     },

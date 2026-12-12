@@ -5,7 +5,6 @@ type WorldSelection = {
   characters: readonly PlayableCharacter[];
   openings: readonly OpeningChoice[];
   defaultPresetId: string|null;
-  defaultApiModelConfigId: string|null;
 };
 
 export function openingCharacters<T extends PlayableCharacter>(characters:readonly T[], opening?:OpeningChoice): T[] {
@@ -31,6 +30,5 @@ export function initialSessionSelection(world:WorldSelection, characterId?:strin
     opening:opening?.id??'',
     character:character?.id??'',
     preset:world.defaultPresetId??'',
-    model:world.defaultApiModelConfigId??'',
   };
 }

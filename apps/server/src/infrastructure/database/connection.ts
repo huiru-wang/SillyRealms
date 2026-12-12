@@ -1,4 +1,9 @@
-import { SCHEMA_SQL } from './schema.js';
+import { migrateV36Runs, V36_ENTRIES_SQL, V36_PAGE_INDEX_SQL, V36_RUNS_SQL } from './migrate-v36.js';
+import { migrateV37, V37_ENTRIES_SQL } from './migrate-v37.js';
+import { migrateV38, V38_RUNS_SQL } from './migrate-v38.js';
+import { migrateV39, V39_WORLDS_SQL, V39_WORLD_MODEL_INDEX_SQL } from './migrate-v39.js';
+import { migrateV40, V40_TAGS_SQL } from './migrate-v40.js';
+import { SCHEMA_SQL, TAGS_SQL } from './schema.js';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -53,15 +58,33 @@ export function openDatabase(path: string, workspace?: string): DatabaseSync {
   }
   const db = new DatabaseSync(path);
   try {
-    db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; BEGIN IMMEDIATE');
+    // Rebuilding runs with foreign keys enabled would cascade into plugin_run_data.
+    // This connection is private until the transaction and the foreign key check succeed.
+    db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE');
     const initial = inspectDatabase(db);
     if (isEmpty(initial)) {
       db.exec(SCHEMA_SQL);
       db.exec('PRAGMA application_id=' + DATABASE_APPLICATION_ID);
       db.exec('PRAGMA user_version=' + DATABASE_VERSION);
     }
+    if ([36, 37, 38, 39, 40].includes(initial.version)) {
+      const expected = expectedObjects(SCHEMA_SQL.replace(TAGS_SQL, V40_TAGS_SQL));
+      if (initial.version < 40) expected.set('worlds', V39_WORLDS_SQL).set('idx_world_model', V39_WORLD_MODEL_INDEX_SQL);
+      if (initial.version < 39) expected.set('runs', V38_RUNS_SQL.split(';')[0]!);
+      if (initial.version < 38) expected.set('entries', V37_ENTRIES_SQL);
+      if (initial.version === 36) {
+        expected.set('runs', V36_RUNS_SQL).set('entries', V36_ENTRIES_SQL).set('idx_runs_session_page', V36_PAGE_INDEX_SQL);
+      }
+      assertCompatible(initial, initial.version, expected);
+      if (initial.version === 36) migrateV36Runs(db);
+      if (initial.version < 38) migrateV37(db);
+      if (initial.version < 39) migrateV38(db);
+      if (initial.version < 40) migrateV39(db);
+      migrateV40(db);
+      db.exec('PRAGMA user_version=' + DATABASE_VERSION);
+    }
     assertCompatible(inspectDatabase(db));
-    db.exec('COMMIT; PRAGMA journal_mode=WAL');
+    db.exec('COMMIT; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL');
     return db;
   } catch (error) {
     db.close();

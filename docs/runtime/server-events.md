@@ -1,6 +1,6 @@
 # Server 会话事件
 
-Server 的叙事用例和会话 SSE 共用一个 EventHub。业务消息遵循 Server 自有契约，pi 只负责 SDK 适配；消息结算属于 `domains/narrative/`，传输位于 `infrastructure/events/`。本页定义服务端事件；各前端能力按已接入的契约消费。Host 消费平台专用激活通知，将其余会话事件完整转发。
+服务端通过 EventHub 向会话 SSE 投递业务事件。事件传输位于 `infrastructure/events/`。会话、世界和状态等事件仍由各业务调用方发布。`shared/events.ts` 定义应用事件契约。narrative 在对应写入提交后发布正文、摘要和轮次终态。
 
 EventHub 按 sessionId 同步通知监听器。事件仅包含 event 和 JSON 对象 data；不生成 SSE `id:`，没有确认或回放。单个订阅者失败不影响业务执行或其他连接。SSE 不读取数据库、不判断运行是否结束。
 
@@ -8,7 +8,7 @@ EventHub 按 sessionId 同步通知监听器。事件仅包含 event 和 JSON �
 
 入口为 `GET /api/v1/sessions/:id/events`。路由检查真实会话及可选访问权限，不存在或无权访问统一返回 SESSION_NOT_FOUND/404。等待权限检查后再次检查停机状态和会话存在性。
 
-SSE 握手前的错误仍用普通 HTTP JSON 包络；建立后返回原始 text/event-stream。HEAD 只检查响应头，不订阅或发送心跳。startServer 为叙事与 SSE 装配同一个 EventHub。
+SSE 握手前的错误仍用普通 HTTP JSON 包络；建立后返回原始 text/event-stream。HEAD 只检查响应头，不订阅或发送心跳。startServer 为业务发布方与 SSE 装配同一个 EventHub。
 
 客户端应先建立事件连接再提交叙事。事件可能早于提交请求的 202 响应，使用 runId/messageId 关联，不能依赖 HTTP 响应和事件先后顺序。
 
@@ -95,10 +95,47 @@ Pi 的一条助手消息结束后，Run 仍可调用工具并产生后续助手�
 
 ## 服务关闭与验证
 
-正常关闭先停止受理、取消活跃叙事，等待部分内容保存和 usage/终态发布，再关闭 SSE、HTTP 与数据库。关闭 HTTP 阶段超过 3.5 秒的剩余连接会被强制断开；close 可重复调用。强制杀进程不会经过结算，内存中尚未保存的助手内容可能丢失。
+正常关闭先停止受理，取消并等待活动叙事 Run 结算，同时等待世界更新任务结束，再关闭 SSE、HTTP 与数据库。关闭 HTTP 阶段超过 3.5 秒的剩余连接会被强制断开；close 可重复调用。强制杀进程不会经过结算，内存中尚未保存的助手内容可能丢失。
 
 验证使用有限模型流、内存或临时 SQLite、直接 EventHub 订阅和 ReadableStream reader，配合 typecheck/lint；不启动服务、访问真实模型或 Keychain，也不新增前端/HTTP 模拟环境。
 
 ## 查询配合
 
 事件连接位于 /api/v1/sessions/:id/events。SSE 没有回放。重新连接后读取最近一页 Run，以 activeRunId 定位正在执行的轮；终态后按 runId 精确读取已提交的消息与停止原因。
+
+## 临时能力调用
+
+`capabilities.runAgent` 使用当前会话的 SSE。系统前缀为 sr，世界卡为 world，插件为完整包 ID（例如 example/builtin）。每个阶段名为 `<前缀>.run.<阶段>`。正式叙事目前继续发布 run.*。
+
+所有阶段携带 sessionId、invocationId、action、contextKind、caller、从 1 递增的 seq 和毫秒时间戳 timestamp。caller 包含 kind、ownerId，舞台组件另有 componentId。action 为 capabilities.runAgent。
+
+| 阶段 | 附加字段 |
+| --- | --- |
+| created | model、effective |
+| delta | messageIndex、UTF-16 offset、text |
+| usage | 本次已知 token 总数、已记录及未知用量请求数，与 HTTP 返回的 usage 同形 |
+| completed | finishReason 为 stop 或 length |
+| stopped | stop_reason 和可展示的错误码 code |
+
+受理前错误通过 HTTP 返回。受理后先发 created，再发零到多次 delta，最后发 usage 和一个终态。完整文本随 POST 返回。订阅端可按 invocationId 区分并发调用。会话中获准监听事件的客户端都能看到可见文本增量。
+
+### 行动建议组件的完整 SSE 示例
+
+假设插件 `official/action-suggestions` 在已连接的会话中调用一次 `runAgent`，模型用一个文本分片返回三条建议。以下为这次成功调用的全部业务帧，ID、用量和分片均为示例值。SSE 的每帧以空行结束。
+
+```text
+event: official/action-suggestions.run.created
+data: {"sessionId":"s1","invocationId":"7815d75a-7993-4ffa-b7fd-c7792998156a","caller":{"kind":"plugin","ownerId":"official/action-suggestions","componentId":"Suggestions"},"action":"capabilities.runAgent","contextKind":"session","seq":1,"timestamp":1800000000000,"model":{"modelConfigId":"chat","providerId":"openai","modelId":"gpt-4o-mini"},"effective":{"maxOutputTokens":160,"thinkingLevel":"off"}}
+
+event: official/action-suggestions.run.delta
+data: {"sessionId":"s1","invocationId":"7815d75a-7993-4ffa-b7fd-c7792998156a","caller":{"kind":"plugin","ownerId":"official/action-suggestions","componentId":"Suggestions"},"action":"capabilities.runAgent","contextKind":"session","seq":2,"timestamp":1800000000100,"messageIndex":0,"offset":0,"text":"1. 问掌柜谁最后离店。\n2. 去后厨找账本。\n3. 追上街口的送菜人。"}
+
+event: official/action-suggestions.run.usage
+data: {"sessionId":"s1","invocationId":"7815d75a-7993-4ffa-b7fd-c7792998156a","caller":{"kind":"plugin","ownerId":"official/action-suggestions","componentId":"Suggestions"},"action":"capabilities.runAgent","contextKind":"session","seq":3,"timestamp":1800000000200,"usage":{"knownUsage":{"inputTokens":236,"outputTokens":29,"totalTokens":265,"cacheReadTokens":0,"cacheWriteTokens":0},"recordedRequestCount":1,"unknownUsageRequestCount":0}}
+
+event: official/action-suggestions.run.completed
+data: {"sessionId":"s1","invocationId":"7815d75a-7993-4ffa-b7fd-c7792998156a","caller":{"kind":"plugin","ownerId":"official/action-suggestions","componentId":"Suggestions"},"action":"capabilities.runAgent","contextKind":"session","seq":4,"timestamp":1800000000300,"finishReason":"stop"}
+
+```
+
+从斜杠命令的 call.capabilities 发起时，caller 还包含 commandId（注册时的本地 ID）和 commandExecutionId（本次激活的 UUID）。同一次回调内的多次 runAgent 共用 commandExecutionId，各有一个 invocationId。两字段用于追踪；来源身份仍由组件绑定提供。纯本地命令只在 frame 中执行。

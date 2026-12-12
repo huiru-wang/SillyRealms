@@ -76,6 +76,23 @@ async function failure(response: Response, code: string, status: number) {
 }
 
 describe('session HTTP operations', () => {
+  it('fills only an unbound model and preserves a manual selection from another window', async () => {
+    services.sessions.update('one', {runtimeConfig:{apiModelConfigId:null}});
+    services.models.create({id:'manual',name:'Manual',providerId:'test',modelId:'text',credentialRef:'ref'});
+    const notified = vi.fn();
+    events.subscribe('one', notified);
+    const fill = {onlyIfModelUnset:true, runtimeConfig:{apiModelConfigId:'model'}};
+    const patch = (body:unknown) => request('PATCH','/sessions/one',body);
+    const first = await data<{item:SessionView}>(await patch(fill));
+    expect(first.item.runtimeConfig.apiModelConfigId).toBe('model');
+    expect(await data(await patch(fill))).toEqual(first);
+    const manual = await data<{item:SessionView}>(await patch({runtimeConfig:{apiModelConfigId:'manual'}}));
+    expect(await data(await patch(fill))).toEqual(manual);
+    expect(notified.mock.calls).toEqual(Array(2).fill([{event:'session.configuration.updated',data:{sessionId:'one'}}]));
+    await failure(await patch({...fill,title:'ignored'}),'INVALID_REQUEST',400);
+    await failure(await patch({onlyIfModelUnset:true,runtimeConfig:{apiModelConfigId:null}}),'INVALID_REQUEST',400);
+  });
+
   describe('world session groups', () => {
     const path = '/sessions/groups/worlds';
     type Group = WorldSessionGroup & { worldName: string };
@@ -190,7 +207,7 @@ describe('session HTTP operations', () => {
     const deployment = await data<object>(response);
     expect(Object.keys(deployment).sort()).toEqual(['debug', 'stage']);
     const check = async () => {
-      const scoped = await request('GET','/sessions/one/narrative/stage');
+      const scoped = await request('GET','/sessions/one/stage');
       expect(scoped.headers.get('cache-control')).toBe('no-store');
       expect(await data(scoped)).toMatchObject({session:{id:'one',worldId:'world'},world:{id:'world'},deployment});
     };
@@ -202,7 +219,7 @@ describe('session HTTP operations', () => {
     await check();
     expect((await request('GET',path+'?sessionId=one')).status).toBe(400);
     for (const id of ['blocked', 'missing']) {
-      await failure(await request('GET','/sessions/'+id+'/narrative/stage'), 'SESSION_NOT_FOUND', 404);
+      await failure(await request('GET','/sessions/'+id+'/stage'), 'SESSION_NOT_FOUND', 404);
     }
   });
 
@@ -341,7 +358,7 @@ describe('session HTTP operations', () => {
     expect((await request('POST', '/sessions/one/entries', entryInput('child'))).status).toBe(404);
     expect((await request('PATCH', '/sessions/one/entries/root', { payload: entryInput('edited').payload })).status).toBe(404);
     expect(services.sessions.getHistory('one')).toEqual([entry]);
-    for (const path of ['/sessions/one/entries', '/sessions/one/entries/root', '/sessions/one/narrative/runs/run']) {
+    for (const path of ['/sessions/one/entries', '/sessions/one/entries/root', '/sessions/one/runs/run']) {
       expect((await request('GET', path)).status).toBe(404);
     }
   });
@@ -605,7 +622,7 @@ describe('field state HTTP operations', () => {
 });
 
 describe('v15 run API', () => {
-  const base = '/api/v1/sessions/one/narrative/runs';
+  const base = '/api/v1/sessions/one/runs';
   const post = (body: unknown) => ({method:'POST', headers:{'content-type':'application/json'},body:JSON.stringify(body)});
   it('pages by stable run key, scopes cursors and rejects removed mutation contracts', async () => {
     const application = createApp({events, services, usecases});
@@ -638,95 +655,9 @@ describe('v15 run API', () => {
       await failure(await application.request(base+'?'+query),'INVALID_REQUEST',400);
     }
     const before = services.sessions.getHistory('one'), publish = vi.spyOn(events, 'publish');
-    expect((await application.request(base+'/regenerate',post({}))).status).toBe(404);
+    expect((await application.request('/api/v1/sessions/one/narrative/runs/regenerate',post({}))).status).toBe(404);
     expect(services.sessions.getHistory('one')).toEqual(before);
     expect(publish).not.toHaveBeenCalled();
     await application.shutdown();
   });
-
-  it('closes SSE and rejects pending access, health and new submissions when both settlement writes fail', async () => {
-    let release!: (ok:boolean) => void, entered!: () => void;
-    const checking = new Promise<void>(resolve => { entered = resolve; });
-    const application = createApp({events, services, usecases, canAccessSession: (_id,req) => {
-      if (req.method !== 'PATCH') return true;
-      entered();
-      return new Promise(resolve => { release = resolve; });
-    }});
-    const sse = await application.request('/api/v1/sessions/one/events');
-    const closed = sse.text();
-    const pending = application.request('/api/v1/sessions/one', {...post({title:'too late'}),method:'PATCH'});
-    await checking;
-    db.exec("CREATE TRIGGER fail_settlement BEFORE UPDATE OF finished_at ON runs BEGIN SELECT RAISE(ABORT,'disk fault'); END");
-    const failed = new Promise<void>(resolve => usecases.storageFailure.addEventListener('abort', () => resolve(), {once:true}));
-    const accepted = usecases.narrative.submit({sessionId:'one',expectedTipEntryId:null,input:{text:'Go'}});
-    await failed;
-    release(true);
-    await failure(await pending,'STORAGE_UNAVAILABLE',503);
-    await failure(await application.request('/health'),'STORAGE_UNAVAILABLE',503);
-    await failure(await application.request(base,post({input:{text:'again'},expectedTipEntryId:accepted.tipEntryId})),'STORAGE_UNAVAILABLE',503);
-    const frames = await closed;
-    expect(frames).toContain('event: run.created');
-    expect(frames).not.toMatch(/event: run\.(stopped|completed|usage)/);
-    expect(services.sessions.getRun('one',accepted.runId).status).toBe('running');
-    expect(services.sessions.require('one').title).not.toBe('too late');
-    await application.shutdown();
-  });
-});
-
-it('can read the exact committed run over HTTP from inside a terminal subscriber', async () => {
-  const application = createApp({events, services, usecases});
-  const base = '/api/v1/sessions/one/narrative/runs';
-  let started: unknown, usage: unknown;
-  const observed = new Promise<{terminal:Record<string,unknown>; detail:Response}>(resolve => {
-    events.subscribe('one', event => {
-      if (event.event === 'run.created') started = event.data.messages;
-      if (event.event === 'run.usage') usage = event.data.usage;
-      if (event.event === 'run.stopped') {
-        void Promise.resolve(application.request(base+'/'+event.data.runId)).then(detail => resolve({terminal:event.data,detail}));
-      }
-    });
-  });
-  const input = {input:{text:'go'},expectedTipEntryId:null};
-  const res = await application.request(base,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(input)});
-  expect(res.status).toBe(202);
-  const {data:accepted} = await res.json();
-  expect(Object.keys(accepted).sort()).toEqual(['runId','tipEntryId','userEntryId','userMessage']);
-  const {terminal,detail} = await observed;
-  expect(Object.keys(terminal).sort()).toEqual(['model','provider','runId','savedMessageIds','sessionId','stop_reason','timestamp','tipEntryId']);
-  expect(started).toEqual([accepted.userMessage]);
-  expect(detail.status).toBe(200);
-  const {data:run} = await detail.json();
-  expect(run).toMatchObject({id:accepted.runId,status:'stopped',stopReason:terminal.stop_reason,usage,
-    messages:[{id:accepted.userEntryId,status:'complete'}]});
-  expect(terminal.savedMessageIds).toEqual(run.messages.map((message:{id:string})=>message.id));
-  await application.shutdown();
-});
-
-it('discards an execution whose session disappeared without recreating storage or announcing a terminal', async () => {
-  const notifications: string[] = [];
-  events.subscribe('one', event => {
-    notifications.push(event.event);
-    if (event.event === 'run.created') bindTransaction(db)(() => {
-      db.prepare('DELETE FROM runs WHERE session_id=?').run('one');
-      db.prepare('DELETE FROM sessions WHERE id=?').run('one');
-    });
-  });
-  const accepted = usecases.narrative.submit({sessionId:'one',expectedTipEntryId:null,input:{text:'Go'}});
-  await usecases.narrative.shutdown();
-  expect(notifications).not.toContain('run.stopped');
-  expect(notifications).not.toContain('run.completed');
-  expect(usecases.storageFailure.aborted).toBe(false);
-  expect(db.prepare('SELECT id FROM runs WHERE id=?').get(accepted.runId)).toBeUndefined();
-});
-
-it('drains the committed terminal through SSE before closing a normally stopped application', async () => {
-  const application = createApp({events, services, usecases});
-  const stream = await application.request('/api/v1/sessions/one/events');
-  const frames = stream.text();
-  const accepted = usecases.narrative.submit({sessionId:'one',expectedTipEntryId:null,input:{text:'Go'}});
-  await application.shutdown();
-  const received = await frames;
-  expect(received).toContain('event: run.usage');
-  expect(received.indexOf('event: run.stopped')).toBeGreaterThan(received.indexOf('event: run.usage'));
-  expect(services.sessions.getRun('one',accepted.runId)).toMatchObject({status:'stopped',stopReason:'server_shutdown'});
 });

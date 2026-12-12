@@ -8,6 +8,8 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { useTranslation } from 'react-i18next';
+import { DEFAULT_LOCALE, isAppLocale, type AppLocale } from '../locale';
 import { resolveSRAssetUrl } from '../asset-url.ts';
 import type { ReadStatus, SessionView, Target, Value, WorldView } from '../stage-contract.ts';
 import type { SessionRuntime } from './runtime.ts';
@@ -25,6 +27,10 @@ export function worldView(
     ...info,
     assetUrl: (ref, source) => resolveSRAssetUrl(ref, source === 'stage' ? stageBase : worldBase),
   };
+}
+export function useSRLocale(): AppLocale {
+  const { i18n } = useTranslation();
+  return isAppLocale(i18n.resolvedLanguage) ? i18n.resolvedLanguage : DEFAULT_LOCALE;
 }
 export function useSRWorld() {
   const world = useContext(WorldContext);

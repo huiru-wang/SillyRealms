@@ -2,7 +2,6 @@ import {useLayoutEffect, useRef, type RefObject} from 'react';
 import {useTranslation} from 'react-i18next';
 import styles from '../features/sessions/Sessions.module.css';
 
-/** Suggestions belong to the story's scroll container; the meter stays with the platform Composer. */
 export function ComposerVoiceMeter({started, amplitude, hint}: {started: number; amplitude:RefObject<number>; hint:'listening'|'armed'|'finishing'}) {
   const {t} = useTranslation('sessions');
   const meter = useRef<HTMLDivElement>(null);
@@ -17,7 +16,7 @@ export function ComposerVoiceMeter({started, amplitude, hint}: {started: number;
       const top = overlay.getBoundingClientRect().top;
       const stageTop = stage.getBoundingClientRect().top;
       let offset = 0;
-      for (const group of stage.querySelectorAll('.sr-action-suggestions, .sr-story-latest')) {
+      for (const group of stage.querySelectorAll('.sr-story-latest')) {
         const rect = group.getBoundingClientRect();
         if (rect.height && rect.bottom > stageTop && rect.top < top)
           offset = Math.max(offset, top - Math.max(rect.top,stageTop + element.offsetHeight + 6));

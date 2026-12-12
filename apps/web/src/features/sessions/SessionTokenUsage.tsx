@@ -27,7 +27,7 @@ export function SessionTokenUsage({ sessionId, refreshKey }: {
     if (loaded.current === key) return;
     const controller = new AbortController();
     setLoading(true); setError(false);
-    void api<RecordedUsage>('v1/sessions/' + encodeURIComponent(sessionId) + '/narrative/usage', {
+    void api<RecordedUsage>('v1/sessions/' + encodeURIComponent(sessionId) + '/usage', {
       signal: controller.signal, cache: 'no-store',
     }).then(value => {
       if (!controller.signal.aborted) { loaded.current = key; setUsage(value); setError(false); }
@@ -48,11 +48,17 @@ export function SessionTokenUsage({ sessionId, refreshKey }: {
   return <>{error && <ErrorNotice message={usage ? 'sessions:usageRefreshFailed' : 'sessions:usageUnavailable'}/>}<SessionToolbarPopover onOpenChange={setOpen} key={sessionId} openOnHover label={i18n.t("sessions:usage")} sectionLabel={i18n.t("sessions:tokenUsage")} panelLabel={i18n.t("sessions:usageDetails")}>
       {error && <div><IconButton onClick={() => setRetry(value => value + 1)} aria-label={i18n.t("sessions:retryUsage")}><RefreshCw size={13} /></IconButton></div>}
       {loading && !usage ? <div className="host-usage-loading" role="status">{i18n.t("sessions:loadingUsage")}</div> : usage && <>
+        {usage.budgetFailure && <section role="status" className="host-usage-caption">
+          {i18n.t('sessions:budgetFailure', { estimate: full(usage.budgetFailure.estimatedInput), limit: full(usage.budgetFailure.inputLimit) })}
+          {' · '}{i18n.t('sessions:budgetReason_' + usage.budgetFailure.kind)}
+          {usage.budgetFailure.nodes.map((node, index) => <div key={index}>{node.name} · {full(node.tokens)}</div>)}
+        </section>}
         <section className="host-usage-context" aria-label={i18n.t("sessions:recentContext")}>
           <div className="host-usage-heading">
             <strong>{i18n.t("sessions:modelContext")}</strong>
             <span className="host-usage-context-total">
               {usage.latestContext ? contextSummary(usage.latestContext) : i18n.t("sessions:noRequestSnapshot")}
+              {usage.latestContext?.legacyLimit && <em>{i18n.t("sessions:legacyPresetLimit")}</em>}
               {usage.latestContext?.stale && <em>{i18n.t("sessions:staleSnapshot")}</em>}
             </span>
           </div>

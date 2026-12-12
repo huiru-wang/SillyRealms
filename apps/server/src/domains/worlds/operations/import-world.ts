@@ -40,7 +40,6 @@ export async function publishNewWorld({ worlds, settings }: ImportWorldServices,
       return worlds.create({
         ...stage.content, id: stage.id,
         defaultPresetId: defaults.defaultPresetId,
-        defaultApiModelConfigId: defaults.defaultApiModelConfigId,
       }, stage.content.id);
     }, replaceOrphan);
     created = world;

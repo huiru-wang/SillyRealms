@@ -25,19 +25,19 @@ test('context composition uses only recorded bytes and never derives categories 
     {key:'system',ratio:.2},{key:'summary',ratio:.3},{key:'history',ratio:.5},
   ]);
 });
-test('a missing context or measurement remains unknown while real input/window yields a ratio',()=>{
+test('context usage compares the measured input with the preset limit and handles missing measurements',()=>{
   assert.equal(contextSummary(null),'暂无');
-  const context={inputTokens:8000,contextWindowTokens:64000,modelId:'m',stale:false};
+  const context={inputTokens:8000,contextWindowTokens:1000000,maxContextTokens:64000,modelId:'m',stale:false};
   assert.equal(contextRatio(context),.125);
   assert.equal(contextSummary(context),'8,000 / 6.4万 · 12.5%');
   assert.equal(contextSummary({...context,inputTokens:null}),'用量未知 / 6.4万');
   assert.equal(contextRatio({...context,inputTokens:null}),null);
-  assert.equal(contextSummary({...context,contextWindowTokens:null}),'8,000 / 窗口未提供');
-  assert.equal(contextRatio({...context,contextWindowTokens:0}),null);
+  assert.equal(contextSummary({...context,maxContextTokens:null}),'8,000 / 输入上限未知');
+  assert.equal(contextRatio({...context,maxContextTokens:0}),null);
 });
 
 test('usage display follows the active language without changing recorded measurements',async()=>{
-  const context={inputTokens:8000,contextWindowTokens:64000,modelId:'m',stale:false};
+  const context={inputTokens:8000,maxContextTokens:64000,modelId:'m',stale:false};
   const before=structuredClone(knownUsage);
   await i18n.changeLanguage('en');
   try{

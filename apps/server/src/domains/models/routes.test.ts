@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { memoryCredentials } from '../../testing/credentials.js';
-import type { ProviderInfo } from '../../infrastructure/model/client.js';
 import { createApp } from '../../app/create-app.js';
 import { openDatabase } from '../../infrastructure/database/connection.js';
 import { bindTransaction } from '../../infrastructure/database/transaction.js';
@@ -43,40 +42,6 @@ const model = {
 };
 
 describe('model configuration HTTP operations', () => {
-  it.each([
-    { providerId: 'mosi', modelId: 'moss-image-sft-1.0', input: ['text'], taskTags: ['text-to-image'] },
-    { providerId: 'minimax-cn', modelId: 'MiniMax-H3-Image', input: ['text', 'image'], taskTags: ['text-to-image', 'image-text-to-image'] },
-    ...[
-      'nai-diffusion-5-full', 'nai-diffusion-5-full-medium', 'nai-diffusion-5-curated',
-      'nai-diffusion-4-5-full', 'nai-diffusion-4-5-curated', 'nai-diffusion-4-full',
-      'nai-diffusion-4-curated-preview', 'nai-diffusion-3', 'nai-diffusion-furry-3',
-    ].map(modelId => ({ providerId: 'novelai', modelId, input: ['text', 'image'], taskTags: ['text-to-image', 'image-text-to-image'] })),
-    ...[
-      'nai-diffusion-5-full-inpainting', 'nai-diffusion-5-full-medium-inpainting',
-      'nai-diffusion-4-5-full-inpainting', 'nai-diffusion-4-5-curated-inpainting',
-      'nai-diffusion-4-full-inpainting', 'nai-diffusion-4-curated-inpainting',
-      'nai-diffusion-3-inpainting', 'nai-diffusion-furry-3-inpainting',
-    ].map(modelId => ({ providerId: 'novelai', modelId, input: ['text', 'image'], taskTags: ['image-text-to-image'] })),
-  ])('lists, saves and reads back $providerId/$modelId through the existing API', async expected => {
-    const response = await app.request('/api/v1/providers/models');
-    expect(response.status).toBe(200);
-    const providers: ProviderInfo[] = (await response.json()).data.items;
-    const groups = providers.filter(provider => provider.providerId === expected.providerId);
-    expect(groups).toHaveLength(1);
-    const entries = groups[0]!.models.filter(model => model.modelId === expected.modelId);
-    expect(entries).toHaveLength(1);
-    const { providerId, modelId, name, input } = entries[0]!;
-    expect(input).toEqual(expected.input);
-    const saved = await app.request(base, write('POST', { providerId, modelId, name, apiKey: 'test-only-key' }));
-    expect(saved.status).toBe(201);
-    const item = (await saved.json()).data.item;
-    expect(item).toMatchObject({ providerId, modelId, name, taskTags: expected.taskTags, credentialStatus: 'configured' });
-    expect(item).not.toHaveProperty('credentialRef');
-    expect(item).not.toHaveProperty('apiKey');
-    const read = await app.request(base + '/' + item.id);
-    expect((await read.json()).data.item).toEqual(item);
-  });
-
   it('stores credentials privately and returns configuration status', async () => {
     const input = { name: model.name, providerId: model.providerId, modelId: model.modelId, apiKey: 'test-key' };
     const created = await app.request(base, write('POST', input));
@@ -143,8 +108,9 @@ it('paginates only text-capable choices and exposes just their public names and 
   ] as const) {
     services.models.create({...model, id, name:id, taskTags:[...tags]});
   }
+  db.prepare("UPDATE api_model_configs SET created_at=CASE WHEN id='b' THEN 20 ELSE 10 END").run();
   const first = (await (await app.request(base+'/options/text?limit=2')).json()).data;
-  expect(first.items).toEqual([{id:'b',name:'b'},{id:'d',name:'d'}]);
+  expect(first.items).toEqual([{id:'b',name:'b'},{id:'e',name:'e'}]);
   const last = (await (await app.request(base+'/options/text?limit=2&cursor='+first.nextCursor)).json()).data;
-  expect(last.items).toEqual([{id:'e',name:'e'}]);
+  expect(last.items).toEqual([{id:'d',name:'d'}]);
 });

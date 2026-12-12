@@ -1,3 +1,5 @@
+import {fileURLToPath} from 'node:url';
+import {chrome, runBrowserFixture} from './browser-fixture.mjs';
 import { mergeOutput } from '../../../packages/sr-sdk/src/stage/merge-output.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +12,7 @@ test('bound proxy sends v15 identities, scopes, pagination and rejects unbound t
   await host.dispatch('state.query',{target:{scope:'run',runId:'a'},paths:[]},signal);
   await host.dispatch('composer.stop',{runId:'r'},signal);
   await host.dispatch('runs.query',{limit:1,cursor:'abc'},signal);
-  assert.deepEqual(calls,[['v1/state/query',{scope:'run',sessionId:'s',runId:'a',paths:[]}],['v1/sessions/s/narrative/runs/r/stop',{}],['v1/sessions/s/narrative/runs?limit=1&cursor=abc',undefined]]);
+  assert.deepEqual(calls,[['v1/state/query',{scope:'run',sessionId:'s',runId:'a',paths:[]}],['v1/sessions/s/narrative/runs/r/stop',{}],['v1/sessions/s/runs?limit=1&cursor=abc',undefined]]);
   for(const [name,data] of [['fetch',{}],['composer.regenerate',{runId:'old'}],['runs.query',{afterSeq:9}],['runs.get',{runId:'..'}],['state.query',{target:{scope:'global',worldId:'other'}}],['assist.stop',{requestId:'other'}]]){
     await assert.rejects(host.dispatch(name,data,signal));
   }
@@ -67,7 +69,7 @@ test('session calibrates without components, preserves raw events and ignores st
   runtime.accept({event:'run.created',data});
   runtime.accept({event:'run.stopped',data:{...data,stop_reason:'summary_failed',tipEntryId:'summary',savedMessageIds:['u']}});
   pending.shift()(data);await send;
-  assert.equal(runtime.status,'idle');assert.equal(runtime.tip,'summary');
+  assert.equal(runtime.status,'idle');
   assert.equal(runtime.latestRunId, 'r');
   const event={event:'future.event',data:{nested:{opaque:true}}};runtime.accept(event);
   assert.deepEqual(received.at(-1),event);assert.equal(received[0].data.stop_reason,'summary_failed');
@@ -130,73 +132,29 @@ test('state writes preserve JSON values and reject values that HTTP would silent
 test('plugin subscriptions match the origin once and preserve the business name',()=>{
   const runtime=new SessionRuntime(async()=>{});
   const names=[], exact=[];
-  const off=runtime.events.subscribe(['plugin:*','plugin:sillyrealms/action-suggestions'],e=>names.push([e.event,e.data.name]));
-  runtime.events.subscribe(['plugin:sillyrealms/action-suggestions'],e=>exact.push(e.data.name));
-  const event='plugin:sillyrealms/action-suggestions';
-  runtime.accept({event,data:{name:'actions.ready'}});
-  runtime.accept({event:'plugin:acme/test',data:{name:'actions.ready'}});
+  const off=runtime.events.subscribe(['plugin:*','plugin:acme/weather'],e=>names.push([e.event,e.data.name]));
+  runtime.events.subscribe(['plugin:acme/weather'],e=>exact.push(e.data.name));
+  const event='plugin:acme/weather';
+  runtime.accept({event,data:{name:'weather.ready'}});
+  runtime.accept({event:'plugin:acme/test',data:{name:'weather.ready'}});
   runtime.accept({event:'plugin.runData.committed',data:{}});
   off();
   runtime.accept({event,data:{name:'another'}});
-  assert.deepEqual(names,[[event,'actions.ready'],['plugin:acme/test','actions.ready']]);
-  assert.deepEqual(exact,['actions.ready','another']);
+  assert.deepEqual(names,[[event,'weather.ready'],['plugin:acme/test','weather.ready']]);
+  assert.deepEqual(exact,['weather.ready','another']);
   assert.throws(()=>runtime.events.subscribe(['plugin:acme/*'],()=>{}));
 });
 
-test('speech returns only audio to its caller and cancels an unfinished read',async t=>{
-  const {deliverSpeech}=await import('../src/stage-host/tts.ts');
-  const bytes=Uint8Array.of(1,2,3), headers={'Content-Type':'audio/mpeg','X-SR-Audio-Format':'mp3','X-SR-Source-Mode':'sync'};
-  let cancelled=false;
-  t.mock.method(globalThis,'fetch',async (url,init)=>{
-    assert.equal(url,'/api/v1/capabilities/tts/synthesize');
-    assert.equal(JSON.parse(init.body).modelConfigId,'voice');
-    assert.equal(JSON.parse(init.body).input,'小禾');
-    return new Response(new ReadableStream({
-      start(c){c.enqueue(bytes);if(JSON.parse(init.body).option.mode!=='stream')c.close();},
-      cancel(){cancelled=true;},
-    }),{headers});
-  });
-  let done;
-  const {stageSpeech}=await import('../../../packages/sr-sdk/src/stage/speech.ts');
-  const tts=stageSpeech((method,input)=>new Promise((resolve,reject)=>{
-    assert.equal(method,'tts.synthesize');
-    done=deliverSpeech(input,new AbortController(),(value,transfer=[])=>resolve(structuredClone(value,{transfer})));
-    done.catch(reject);
-  }));
-  const sync=await tts.synthesize('voice','小禾');
-  assert.deepEqual(new Uint8Array(await sync.audio.arrayBuffer()),bytes);
-  const stop=new AbortController(), streamed=await tts.synthesize('voice','小禾',{mode:'stream',signal:stop.signal});
-  assert.equal(streamed.sourceMode,'sync');
-  const reader=streamed.audio.getReader();
-  assert.deepEqual((await reader.read()).value,bytes);
-  const next=reader.read();
-  stop.abort();
-  await assert.rejects(next,{name:'AbortError'});
-  await done;
-  assert.equal(cancelled,true);
-});
-
-test('a sessionless settings frame lists exact speech models and exposes only component fields', async () => {
-  const requests = [];
-  const config = {id:'one', name:'Voice', providerId:'a', modelId:'shared', taskTags:['text-to-speech'], credentialStatus:'configured'};
-  const spec = {inputKinds:['text']};
-  const host = sessionOperations(null,null,async path => {
-    requests.push(path);
-    if (path === 'v1/providers/models') return {items:[
-      {providerId:'b',models:[{modelId:'shared',tts:{}}]},
-      {providerId:'a',models:[{modelId:'shared',tts:spec}]},
-    ]};
-    return {items:[config],hasMore:false,nextCursor:null};
-  });
+test('a sessionless frame lists model connections without exposing credential fields', async () => {
   const {createCapabilities} = await import('../../../packages/sr-sdk/src/stage/capabilities.ts');
-  const capabilities = createCapabilities((method,data) => host.dispatch(method,data,signal),
-    () => { throw Error('unexpected synthesis'); });
-  const query = {task:'text-to-speech',limit:2};
-  const result = await capabilities.models.list(query);
-  assert.deepEqual(result.items,[{id:'one',name:'Voice',providerId:'a',modelId:'shared',taskTags:['text-to-speech'],tts:spec}]);
-  await capabilities.models.list(query);
-  assert.equal(requests.filter(path => path === 'v1/providers/models').length,1);
-  assert.ok(requests.includes('v1/api-model-configs?task=text-to-speech&limit=2'));
+  const config = {id:'one', name:'Story', providerId:'a', modelId:'chat', taskTags:['text-generation']};
+  const signal = new AbortController().signal;
+  const host = sessionOperations(null,null,async path => {
+    assert.equal(path,'v1/api-model-configs?task=text-generation&limit=2');
+    return {items:[{...config,credentialStatus:'configured'}],nextCursor:null,hasMore:false};
+  });
+  const caps = createCapabilities((method,data) => host.dispatch(method,data,signal));
+  assert.deepEqual((await caps.models.list({task:'text-generation',limit:2})).items,[config]);
 });
 
 test('WorldStory merges a concurrent snapshot and deltas per message in arrival order', () => {
@@ -214,4 +172,66 @@ test('WorldStory merges a concurrent snapshot and deltas per message in arrival 
   assert.deepEqual(page.items[0].messages.map(item => [item.id,item.content,item.status]), [
     ['a','开门','complete'], ['b','第二句','streaming'],
   ]);
+});
+
+test('composer restores saved models and fills empty sessions after all text options load', {
+  skip: chrome ? false : 'Set CHROME_PATH to run the browser component test',
+}, async () => {
+  await runBrowserFixture(fileURLToPath(new URL('./fixtures/composer-model.tsx', import.meta.url)));
+});
+
+test('typing, sending and stopping preserve the composer action layout', {
+  skip: chrome ? false : 'Set CHROME_PATH to run the browser component test',
+}, async () => {
+  const entry = fileURLToPath(new URL('./fixtures/composer-actions.tsx', import.meta.url));
+  for (const size of ['1280,800','375,700']) await runBrowserFixture(entry, {}, size);
+});
+
+test('agent RPC binds the importing component, revokes replaced plugin instances and leaves the composer idle', async () => {
+  const {createCapabilities} = await import('../../../packages/sr-sdk/src/stage/capabilities.ts');
+  const {AgentScopes} = await import('../src/stage-host/agent-scopes.ts');
+  const lifetime = new AbortController();
+  const scopes = new AgentScopes('world', lifetime.signal);
+  const modules = {code:{Card:'','acme/tools/Panel':''}, pluginOwners:{'acme/tools/Panel':'acme/tools'},
+    instances:{'acme/tools':'instance-1'}, errors:{}};
+  const tokens = scopes.bind(modules);
+  const calls = [];
+  const host = sessionOperations('session','world',async (url,options) => {
+    calls.push({url,...JSON.parse(options.body),signal:options.signal});
+    return {text:'ok'};
+  }, new Set(['acme/tools']), scopes);
+  const command = (method,data,signal) => host.dispatch(method,data,signal ?? lifetime.signal);
+  const req = {modelConfigId:undefined,context:{kind:'session',input:'Suggestions?'},options:{maxOutputTokens:32}};
+  const plugin = createCapabilities(command,tokens['acme/tools/Panel']);
+  await plugin.runAgent(req);
+  await createCapabilities(command,tokens.Card).runAgent(req);
+  assert.deepEqual(calls.map(c=>c.binding),[
+    {kind:'plugin',packageId:'acme/tools',componentId:'Panel',instance:'instance-1'},
+    {kind:'world',worldId:'world',componentId:'Card'},
+  ]);
+  assert.equal(calls[0].url,'v1/capabilities/agent');
+  const trace={commandId:'suggest',commandExecutionId:'8bf4d59d-c619-45fa-87f2-a9608389aef3'};
+  const controls=new AbortController();
+  const bound=createCapabilities(command,tokens['acme/tools/Panel'],{...trace,signal:controls.signal});
+  await Promise.all([bound.runAgent(req),bound.runAgent(req)]);
+  assert.deepEqual(calls.slice(2).map(c=>c.trace),[trace,trace]);
+  assert.equal(calls[0].trace,undefined);
+  controls.abort();
+  assert.equal(calls[2].signal.aborted,true);
+  await assert.rejects(command('capabilities.runAgent',{scope:tokens.Card,request:req,trace:{...trace,ownerId:'other'}}),/INVALID_REQUEST/);
+  await assert.rejects(createCapabilities(command,'acme/tools').runAgent(req), /API_NOT_ALLOWED/);
+  scopes.bind({...modules,instances:{'acme/tools':'instance-2'}},true);
+  assert.equal(calls[0].signal.aborted,true);
+  await assert.rejects(plugin.runAgent(req),/API_NOT_ALLOWED/);
+  assert.equal(calls[1].signal.aborted,false);
+  const runtime = new SessionRuntime(command);
+  runtime.status='idle';
+  const received=[];
+  runtime.events.subscribe(['acme/tools.run.created'], e=>received.push(e.event));
+  runtime.accept({event:'acme/tools.run.created',data:{action:'capabilities.runAgent'}});
+  assert.deepEqual(received,['acme/tools.run.created']);
+  assert.equal(runtime.active,null);
+  assert.equal(runtime.status,'idle');
+  lifetime.abort();
+  assert.equal(calls[1].signal.aborted,true);
 });

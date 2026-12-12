@@ -6,7 +6,7 @@
 
 日常启动只加载数据库已登记的第三方插件。待完成安装在管理页提供显式重试；文件缺失或需更换失败的包时，可以重新导入修正版。其他已安装包的启停及 KV 保留。源码版默认数据根为 `data/`，设置 `SERVER_DATA_ROOT` 后安装包与数据库一起使用新的数据根。
 
-服务端启动时读取 `data/initial/manifest.json` 的 `plugins` 列表。每项声明 `id`、`file`、`version` 和可选的 `official`（默认 false）。文件来自 `data/initial/plugins/`，桌面与 Android 随发行包携带同一批 ZIP。当前发行清单为空插件列表。行动建议、角色立绘和 TTS 的 ZIP 存放在仓库 `resource/plugins/`，可在插件页手动导入。
+服务端启动时读取 `data/initial/manifest.json` 的 `plugins` 列表。每项声明 `id`、`file`、`version` 和可选的 `official`（默认 false）。文件来自 `data/initial/plugins/`，桌面与 Android 随发行包携带同一批 ZIP。当前发行清单为空插件列表。
 
 首次初始化按清单核对包内 ID 和版本，将插件安装到可写工作区的 `plugins/<publisher>/<name>/`。同一插件以完整 ID 为准。已安装同版或更高版本时直接加载工作区副本；若同版只剩数据库记录，可从该版本的 ZIP 恢复目录。初始化包版本更高时，按数字版本段及预发布标识比较后覆盖，构建元数据不参与排序。升级沿用已就绪插件的 KV、Run 记录及普通插件的启停选择。文件发布和安装记录一同提交，失败时恢复原安装。由发行包安装的官方插件始终启用。
 
@@ -17,7 +17,7 @@
 清单的 `name` 必填，`description` 可选。两者都是默认语言的纯文本。可选的 `locales` 将语言代码映射到包内 JSON 文件，例如 `"locales": {"en": "locales/en.json", "ja": "locales/ja.json"}`。语言文件示例：
 
 ```json
-{"name": "Action Suggestions", "description": "Shows possible actions beneath the current story turn."}
+{"name": "Session Notes", "description": "Keep notes for the current session."}
 ```
 
 Server 登记插件时保留路径。首次读取插件目录时才读取当前支持的 `zh-CN`、`en`、`ja` 文件，结果按已加载的插件实例缓存，重新装载插件后再按需读取。文件缺失、路径无效或 JSON 损坏时记录该插件和语言的警告，其余语言和插件功能可继续使用。
@@ -44,6 +44,4 @@ Server 登记插件时保留路径。首次读取插件目录时才读取当前�
 
 ## 插件存储
 
-SQLite v37 保存插件 KV 和历史 Run 记录。每个 Run 每个插件有一条独立记录，通过复合外键关联会话及 Run。
-
-手动安装 TTS 后，每份语音配置使用插件 KV 的 `profile.<id>` 键，支持单键删除。行动建议和立绘组件可读取已有 Run 记录，新叙事轮次不产生建议或立绘选择。
+SQLite v41 保存插件 KV 和历史 Run 记录。每个 Run 每个插件有一条独立记录，通过复合外键关联会话及 Run。

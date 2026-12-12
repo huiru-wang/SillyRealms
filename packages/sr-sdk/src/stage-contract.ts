@@ -1,3 +1,4 @@
+import type { AgentEventData, AgentStages } from './agent-contract.ts';
 
 export type Value = null | boolean | number | string | Value[] | { [k: string]: Value };
 export type Scope = 'global' | 'session' | 'run';
@@ -55,7 +56,12 @@ export type RunUsage = {
   recordedRequestCount: number;
   unknownUsageRequestCount: number;
 };
+export type BudgetFailure = {
+  kind: 'fixed' | 'boundary' | 'summary'; estimatedInput: number; inputLimit: number; fixedTokens: number;
+  nodes: { name: string; tokens: number }[];
+};
 export type Run = {
+  budgetFailure?: BudgetFailure;
   id: string;
   createdAt: number;
   messages: readonly Message[];
@@ -158,6 +164,8 @@ export type SessionEventData = {
 };
 export type StageEvent<K extends string = keyof SessionEventData> = K extends keyof SessionEventData
   ? { event: K; data: SessionEventData[K] }
+  : K extends `${string}.run.${infer Phase extends keyof AgentStages}`
+    ? { event: K; data: AgentEventData<Phase> }
   : K extends `plugin:${string}`
     ? {event: K extends 'plugin:*' ? `plugin:${string}` : K; data:{pluginId:string;sessionId:string;runId:string;timestamp:number;name:string;payload:Value}}
     : { event: K; data: unknown };

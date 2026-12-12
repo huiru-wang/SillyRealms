@@ -1,25 +1,32 @@
 import { ErrorNotification, ErrorReporterContext } from '../../../../packages/sr-sdk/src/error-notification';
-import { ArrowRight, ChevronUp, Square } from 'lucide-react';
+import { ArrowRight, Square } from 'lucide-react';
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ComposerMoreMenu } from '../features/sessions/ComposerMoreMenu';
 import type { SessionRuntime } from '../../../../packages/sr-sdk/src/stage/runtime';
 import styles from '../features/sessions/Sessions.module.css';
 
+import type {EditorView} from '@codemirror/view';
+import {ComposerEditor} from './ComposerEditor';
+import {useComposerCommands,isCommandDraft} from './ComposerCommands';
+import type {CommandDirectory} from '../../../../packages/sr-sdk/src/stage/commands';
 import {ComposerVoiceMeter} from './ComposerVoiceMeter';
 import {trackComposerAnchor} from './composer-anchor';
 import {voiceDraft} from './voice-draft';
 
-export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: SessionRuntime; channel: MessagePort; buttons?: React.ReactNode[] }) {
+export function PlatformComposer({ runtime: r, channel, buttons, commands }: { runtime: SessionRuntime; channel: MessagePort; buttons?: React.ReactNode[]; commands?:CommandDirectory }) {
   const { t } = useTranslation();
   const report = useContext(ErrorReporterContext)!;
   useSyncExternalStore(r.watch, r.version);
   const [expanded, expand] = useState(true),
     [pending, setPending] = useState(false);
   const lock = useRef(false),
-    editor = useRef<HTMLTextAreaElement>(null);
+    editor = useRef<EditorView>(null);
   const overlay = useRef<HTMLDivElement>(null);
   const draft = r.draft;
+  const slash = useComposerCommands(commands,r,editor,expanded,report);
+  const commandMode = isCommandDraft(draft);
+  const live = useRef({submit});
+  useLayoutEffect(() => { live.current = {submit}; });
   const mic = useRef<HTMLSpanElement>(null);
   const attempt = useRef<{id: string; update: ReturnType<typeof voiceDraft>} | null>(null);
   const level = useRef(0);
@@ -42,7 +49,7 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
     if (expanded && modelAnchor.current) return trackComposerAnchor(modelAnchor.current,channel,'model');
   },[channel,expanded]);
   const idle = r.connected && r.status === 'idle' && !pending;
-  const showMic = expanded && idle && !r.active;
+  const voiceAvailable = expanded && idle && !r.active;
   function cancelVoice() {
     if (!attempt.current) return;
     channel.postMessage({type:'voice-cancel', id:attempt.current.id});
@@ -50,8 +57,15 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
     setVoice(null);
   }
   useLayoutEffect(() => {
-    if (showMic && mic.current) return trackComposerAnchor(mic.current, channel, 'voice');
-  }, [channel, showMic]);
+    if (expanded && mic.current) return trackComposerAnchor(mic.current, channel, 'voice');
+  }, [channel, expanded]);
+  useLayoutEffect(() => {
+    const publish = () => channel.postMessage({type:'voice-availability', available:voiceAvailable});
+    const locate = ({data}: MessageEvent) => { if (data?.type === 'voice-locate') publish(); };
+    channel.addEventListener('message', locate);
+    publish();
+    return () => channel.removeEventListener('message', locate);
+  }, [channel, voiceAvailable]);
   useEffect(() => {
     function receive({data}: MessageEvent) {
       if (data?.type !== 'voice' || typeof data.id !== 'string') return;
@@ -61,7 +75,7 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
           channel.postMessage({type:'voice-cancel', id:data.id});
           return;
         }
-        attempt.current = {id:data.id, update:voiceDraft(r, field.selectionStart, field.selectionEnd)};
+        attempt.current = {id:data.id, update:voiceDraft(r, field.state.selection.main.from, field.state.selection.main.to)};
         level.current = 0;
         setVoiceHint('listening');
         setVoice(Date.now());
@@ -74,7 +88,7 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
           if (r.connected && r.status === 'idle' && !lock.current &&
               typeof data.textToSend === 'string' && data.textToSend.trim()) {
             const result = current.update(data.textToSend);
-            if (result === 'ok') submit(r.draft);
+            if (result === 'ok') live.current.submit(r.draft);
             else if (result === 'limit') report('sessions:messageTooLong');
           }
           return;
@@ -114,9 +128,22 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
     };
   }, []);
   const expandButton = useRef<HTMLButtonElement>(null);
+  const collapseOrigin = useRef<DOMRect | null>(null);
   const focusOnExpand = useRef(false);
   useLayoutEffect(() => {
-    if (!expanded) expandButton.current?.focus({preventScroll:true});
+    const button = expandButton.current;
+    if (!expanded && button) {
+      button.focus({preventScroll:true});
+      const from = collapseOrigin.current;
+      collapseOrigin.current = null;
+      if (from && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const to = button.getBoundingClientRect();
+        button.animate([
+          {transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)`},
+          {transform: 'none'},
+        ], {duration: 200, easing: 'ease-out'});
+      }
+    }
     if (expanded && focusOnExpand.current) {
       editor.current?.focus();
       focusOnExpand.current = false;
@@ -136,72 +163,75 @@ export function PlatformComposer({ runtime: r, channel, buttons }: { runtime: Se
     }
   }
   function submit(text: string) {
+    if (attempt.current || text.length > 100000) return;
+    const revision = r.draftRevision;
+    function clearSubmittedDraft() {
+      if (r.draftRevision === revision) r.edit('');
+    }
+    if (isCommandDraft(text)) {
+      if (slash.startCommand(text)) clearSubmittedDraft();
+      return;
+    }
     if (!modelReady.current) { report('errors:codes.NARRATIVE_MODEL_NOT_CONFIGURED'); return; }
     if (attempt.current || r.status !== 'idle' || !text.trim() || text.length > 100000) return;
-    const revision = r.draftRevision;
     void act(async () => {
-      await r.send(text);
-      if (r.draftRevision === revision) r.edit('');
+      await r.send(text.startsWith('//') ? text.slice(1) : text);
+      clearSubmittedDraft();
     });
   }
   function stop() {
     return r.active ? r.command('composer.stop', r.active) : Promise.resolve();
   }
+  const toggleIcon = (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <rect x="2.5" y="4.5" width="19" height="15" rx="3"/>
+      <path d={expanded ? 'M6.5 15.5h5' : 'M12.5 8.5h5'} strokeLinecap="round"/>
+    </svg>
+  );
   return (
-    <div ref={overlay} className="frame-composer">
+    <div ref={overlay} className="frame-composer" data-collapsed={!expanded || undefined}>
+      {expanded && commandMode && r.active && <button type="button" disabled={slash.running} className={styles.executeCommand} onClick={()=>submit(draft)}>
+        {t('sessions:executeCommand')}
+      </button>}
       {voice && <ComposerVoiceMeter started={voice} amplitude={level} hint={voiceHint}/>}
       {expanded && !!buttons?.length && <div className={styles.composerButtons}>{buttons}</div>}
-      <div className={expanded ? styles.composer+' sr-composer' : styles.collapsedActions}>
+      <div className={expanded ? styles.composer+' sr-composer' : undefined}>
+        <ComposerEditor hidden={!expanded} editor={editor} text={draft} generation={r.draftGeneration} selected={slash.selected}
+              chip={slash.chip} hint={slash.placeholder || t('sessions:replyPlaceholder')}
+              attributes={{...slash.aria,'aria-label':t('sessions:enterMessage'),'aria-multiline':'true'}}
+              onEdit={(text,entry)=>{cancelVoice(); slash.edit(text,entry);}}
+              onKey={event=>{
+                if (slash.keyDown(event)) return true;
+                if (event.key==='Enter' && (event.ctrlKey || event.metaKey)) {submit(r.draft);return true;}
+                return false;
+              }}/>
         {!expanded ? (
           <button ref={expandButton} type="button" className={styles.expand}
-            aria-label={t('sessions:expandComposer')} aria-expanded={false}
+            aria-label={t('sessions:expandComposer')} title={t('sessions:expandComposer')} aria-expanded={false}
             onClick={() => { focusOnExpand.current = true; expand(true); }}>
-            <ChevronUp size={19} />
+            {toggleIcon}
           </button>
         ) : (
           <>
-            <textarea
-              ref={editor}
-              className={styles.editor+' sr-composer-editor'}
-              rows={1}
-              aria-label={t('sessions:enterMessage')}
-              placeholder={t('sessions:replyPlaceholder')}
-              value={draft}
-              onChange={event => {
-                cancelVoice();
-                r.edit(event.currentTarget.value);
-              }}
-              onKeyDown={event => {
-                if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) &&
-                    !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
-                  event.preventDefault();
-                  submit(r.draft);
-                }
-              }}
-            />
-            <ComposerMoreMenu onCollapse={() => expand(false)}/>
+            {slash.list}
+            <button type="button" className={styles.collapse} aria-expanded={true}
+              aria-label={t('sessions:collapseComposer')} title={t('sessions:collapseComposer')}
+              onClick={event => {
+                collapseOrigin.current = event.currentTarget.getBoundingClientRect();
+                expand(false);
+              }}>
+              {toggleIcon}
+            </button>
             <span ref={modelAnchor} className={styles.modelAnchor} aria-hidden="true"/>
-            {showMic && <span ref={mic} className={styles.voiceAnchor} aria-hidden="true"/>}
+            <span ref={mic} className={styles.voiceAnchor} aria-hidden="true"/>
             {draft.length > 100000 && <ErrorNotification message="sessions:messageTooLong"/>}
-            {r.active ? (
-              <button
-                className={styles.send}
-                aria-label={t('sessions:stopGeneration')}
-                disabled={pending}
-                onClick={() => void act(stop)}
-              >
-                <Square size={16} />
-              </button>
-            ) : (
-              <button
-                className={styles.send}
-                aria-label={t('sessions:sendMessage')}
-                disabled={!!voice || !modelAvailable || pending || r.status !== 'idle' || !r.draft.trim() || r.draft.length > 100000}
-                onClick={() => submit(r.draft)}
-              >
-                <ArrowRight size={19} />
-              </button>
-            )}
+
+            <button type="button" className={styles.send}
+              aria-label={t(r.active ? 'sessions:stopGeneration' : 'sessions:sendMessage')}
+              disabled={commandMode && !r.active ? slash.running || !!voice || draft.length > 100000 : pending || (!r.active && (!!voice || !modelAvailable || r.status !== 'idle' || !draft.trim() || draft.length > 100000))}
+              onClick={() => r.active ? void act(stop) : submit(r.draft)}>
+              {r.active ? <Square size={16} aria-hidden="true"/> : <ArrowRight size={19} aria-hidden="true"/>}
+            </button>
           </>
         )}
       </div>

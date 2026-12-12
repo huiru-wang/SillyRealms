@@ -8,15 +8,12 @@ import {Switch} from '../../components/ui/Switch';
 import {Modal} from '../../components/ui/Modal';
 import {api,ApiError,json} from '../../api';
 import {ErrorNotice} from '../../app/ui';
-import {usePagedResource} from '../../data';
-import {useManagement} from '../../app/ManagementData';
 import {usePresetStore} from '../presets/PresetStore';
-import {supportsTextBinding, type ModelConfig} from '../models/types';
 import type {WorldDetail,WorldPatch} from './api/worlds';
 import {parseTags} from './management';
 import styles from './WorldDetailPage.module.css';
 type Props={world:WorldDetail;onSaved:(world:WorldDetail)=>void};
-const draftOf=(world:WorldDetail)=>({name:world.name,tags:world.tags.join('，'),defaultPresetId:world.defaultPresetId??'',defaultApiModelConfigId:world.defaultApiModelConfigId??'',coverMosaicEnabled:world.coverMosaicEnabled});
+const draftOf=(world:WorldDetail)=>({name:world.name,tags:world.tags.join('，'),defaultPresetId:world.defaultPresetId??'',coverMosaicEnabled:world.coverMosaicEnabled});
 export function WorldMetadataForm(props:Props){
   return <WorldForm {...props} kind="metadata"/>;}
 export function WorldDefaultsForm(props:Props){
@@ -39,7 +36,6 @@ function WorldForm({world,onSaved,kind}:Props&{kind:'metadata'|'defaults'}){
   }else{
    if(draft.coverMosaicEnabled!==baseline.coverMosaicEnabled)patch.coverMosaicEnabled=draft.coverMosaicEnabled;
    if((draft.defaultPresetId||null)!==baseline.defaultPresetId)patch.defaultPresetId=draft.defaultPresetId||null;
-   if((draft.defaultApiModelConfigId||null)!==baseline.defaultApiModelConfigId)patch.defaultApiModelConfigId=draft.defaultApiModelConfigId||null;
   }
   if(!Object.keys(patch).length){setDraft(draftOf(baseline));return;}
   pending.current=true;setBusy(true);
@@ -68,10 +64,8 @@ function WorldForm({world,onSaved,kind}:Props&{kind:'metadata'|'defaults'}){
 }
 function DefaultsFields({draft,change,busy}:{draft:ReturnType<typeof draftOf>;change:(value:Partial<ReturnType<typeof draftOf>>)=>void;busy:boolean}){
   const {t} = useTranslation('worlds');
- const presets=usePresetStore(),{modelsRevision}=useManagement();
- const models=usePagedResource<ModelConfig>('v1/api-model-configs?limit=100',modelsRevision,true);
+ const presets=usePresetStore();
  return <><div className="editor-form">
   <SelectField label={t('sessions:narrativePreset')} value={draft.defaultPresetId} disabled={busy} onChange={e=>change({defaultPresetId:e.target.value})}><option value="">{t('notSet')}</option>{draft.defaultPresetId&&!presets.presets.some(p=>p.id===draft.defaultPresetId)&&<option value={draft.defaultPresetId}>{t('currentPresetListNotLoaded')}</option>}{presets.presets.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</SelectField>
-  <SelectField label={t('model')} value={draft.defaultApiModelConfigId} disabled={busy} onChange={e=>change({defaultApiModelConfigId:e.target.value})}><option value="">{t('notSet')}</option>{draft.defaultApiModelConfigId&&!models.page?.items.some(m=>m.id===draft.defaultApiModelConfigId)&&<option value={draft.defaultApiModelConfigId}>{t('currentModelListNotLoaded')}</option>}{models.page?.items.filter(supportsTextBinding).map(m=><option key={m.id} value={m.id}>{m.name}{m.credentialStatus==='configured'?'':m.credentialStatus==='missing'?t('noSavedCredentials'):t('credentialStorageUnavailable')}</option>)}</SelectField>
- </div>{presets.error&&<ErrorNotice message={presets.error} onRetry={presets.reload}/>}{models.error&&<ErrorNotice message={models.error} onRetry={models.reload}/>}</>;
+ </div>{presets.error&&<ErrorNotice message={presets.error} onRetry={presets.reload}/>}</>;
 }

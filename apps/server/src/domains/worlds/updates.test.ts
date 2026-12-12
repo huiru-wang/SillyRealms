@@ -163,10 +163,9 @@ describe('in-place world replacement', () => {
   it('preserves local identity, preferences and runtime state while replacing author content and originals', async () => {
     let world = await install();
     services.presets.create({ ...narrativePreset('Local'), id: 'local-preset' });
-    services.models.create({ id: 'model', name: 'Local', providerId: 'provider', modelId: 'model', credentialRef: 'ref' });
     world = services.worlds.updateManagement(world.id, {
       expectedRevision: world.revision, name: '本地名字', tags: ['local'], coverMosaicEnabled: true,
-      defaultPresetId: 'local-preset', defaultApiModelConfigId: 'model',
+      defaultPresetId: 'local-preset',
     });
     services.worlds.setState(world.id, { coins: 42 });
     const saved = await cacheIndex(world);
@@ -178,7 +177,7 @@ describe('in-place world replacement', () => {
     const updated = await replacement(world, value);
     expect(updated).toMatchObject({
       id: world.id, name: '本地名字', tags: ['local'], revision: world.revision + 1, createdAt: world.createdAt,
-      state: { coins: 42 }, coverMosaicEnabled: true, defaultPresetId: 'local-preset', defaultApiModelConfigId: 'model',
+      state: { coins: 42 }, coverMosaicEnabled: true, defaultPresetId: 'local-preset',
       publication: { authors: [{ name: 'New author' }], update_url: updateUrl, release: { version: '1.1.0' } },
     });
     expect(await services.worlds.readOriginal(world.id)).toEqual({ format: 'json', bytes: bytes(value) });

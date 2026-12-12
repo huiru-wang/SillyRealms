@@ -73,7 +73,7 @@ Place.srDisplay = 'inline' as const;
 | --- | --- |
 | 正文、WorldStory 角色 | `.sr-markdown`、`.sr-markdown[data-md-role="user"]`、`.sr-markdown[data-md-role="assistant"]` |
 | 段落与强调 | `p br hr h1 h2 h3 h4 h5 h6 em strong del s`（分别为元素名） |
-| 对白引号 | `[data-md-part="quote-mark"]` 选择成对的弯引号（单双）、英文直引号（单双）以及「」和『』，`[data-md-part="quote-text"]` 选择内部文字。范围限于同一段落，可跨行内强调；代码、显式 q 和组件插槽分隔范围。流式内容收到闭引号后生效，默认样式仅将引号及对白文字设为黄色，浅色主题使用较深的金黄色。 |
+| 对白引号 | `[data-md-part="quote-mark"]` 选择成对的弯引号（单双）、英文直引号（单双）以及「」和『』，`[data-md-part="quote-text"]` 选择内部文字。范围限于同一段落，可跨行内强调；代码、显式 q 和组件插槽分隔范围。流式内容收到闭引号后生效，默认深色主题中，WorldStory 的 AI 对白及引号为陶橙色，其他正文的对白及引号为亮黄色。浅色主题统一使用深金色。 |
 | 引用与列表 | `blockquote ul ol li`；嵌套块可直接选择，如 `blockquote blockquote` |
 | 任务 | `[data-md-part="task-list"]`、`li[data-md-checked="true"]` 或 `"false"`、`[data-md-part="task-marker"]`，也可继续使用 `.sr-task-marker` |
 | 表格 | `table thead tbody tr th td`；声明了对齐的单元格带 `data-md-align`，取 left、center 或 right |

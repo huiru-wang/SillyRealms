@@ -1,7 +1,5 @@
 import React from 'react';
-import {useSRSession,useSRStateAPI,useSRState} from '@sillyrealms/sdk';
-import SpeechPlayer from 'sillyrealms/tts/SpeechPlayer';
-import {createSpeechQueue} from '@sr-world/driving-lesson/speech';
+import {useSRSession,useSRStateAPI} from '@sillyrealms/sdk';
 import PersonalityPicker from './PersonalityPicker';
 import {nextSilence,beginTurn,personalities,clockText,initial,ingest,maps,mountView,observation,parseLine,restore,step} from '@sr-world/driving-lesson';
 
@@ -17,13 +15,7 @@ const target = {scope:'session'};
 const copy = value => JSON.parse(JSON.stringify(value));
 export default function DrivingStage() {
   const {runs,events,status,latestRunId,send}=useSRSession(),api=useSRStateAPI();
-  const voice=useSRState('xiaoheVoiceProfile',{scope:'global'});
   const [brotherCards,setBrotherCards]=React.useState([]);
-  const [playBlocked,setPlayBlocked]=React.useState(false);
-  const player=React.useMemo(()=>createSpeechQueue(setPlayBlocked),[]);
-  React.useEffect(()=>{
-    if(!voice.loading)player.enable(Boolean(voice.value));
-  },[voice.loading,voice.value,player]);
   const host=React.useRef(null),game=React.useRef(null);
   if(!game.current)game.current=initial();
   const gate=React.useRef(true),choosing=React.useRef(false);
@@ -48,20 +40,10 @@ export default function DrivingStage() {
     let calibratedId=null;
     let buffered=[],cancelView=()=>{};
     const abort=new AbortController();
-    let liveExecution=null;
     const outputs=new Map();
-    function ingestOutput(final=false) {
-      const state=game.current;
-      const previous=state.queue.length;
-      ingest(state,body,final);
-      if(liveExecution===state.source){
-        for(const command of state.queue.slice(previous))if(command.op==='say')player.say(command.text);
-      }
-    }
     function start(id,text) {
       const state=game.current;
       if(state.source===id) return;
-      player.reset();liveExecution=null;
       if(id===runId) game.current=copy(base);
       else base=copy(state);
       if(game.current.phase!=='finished')setDismissed(false);
@@ -113,7 +95,7 @@ export default function DrivingStage() {
           for(const m of messages){
             if(m.status!=='streaming' || m.content.length>=(outputs.get(m.id)?.length??0))outputs.set(m.id,m.content);
           }
-          body=[...outputs.values()].join('\n');ingestOutput(run.status==='completed');
+          body=[...outputs.values()].join('\n');ingest(game.current,body,run.status==='completed');
           if(run.status==='completed'&&!body.split('\n').some(line=>parseLine(line)))setNotice('本轮未识别驾驶指令，可请妹妹再试一次');
         }
         if(run.status==='completed' || run.status==='stopped'){
@@ -131,7 +113,7 @@ export default function DrivingStage() {
         if(newTurn && !game.current.proactive && message.content.trim()){
           setBrotherCards(cards=>[...cards.slice(-4),{id:message.id,text:message.content}]);
         }
-        liveExecution=d.runId;setNotice('');return;
+        setNotice('');return;
       }
       if(e.event==='run.delta'){
         if(game.current.source!==d.runId){void reconcile(d.runId,revision);return;}
@@ -140,9 +122,9 @@ export default function DrivingStage() {
         if(!m.snapshot && d.offset>previous.length){void reconcile(d.runId,revision);return;}
         outputs.set(d.messageId,m.snapshot?.content??(previous+m.delta.content.slice(previous.length-d.offset)));
         body=[...outputs.values()].join('\n');
-        ingestOutput();return;
+        ingest(game.current,body,false);return;
       }
-      if(e.event==='run.stopped'&&game.current.source===d.runId){liveExecution=null;player.reset();game.current.silence.paused=true;}
+      if(e.event==='run.stopped'&&game.current.source===d.runId){game.current.silence.paused=true;}
       void reconcile(d.runId,revision);
     }
     const off=events.subscribe(['run.created','run.delta','run.completed','run.stopped'],receive);
@@ -175,12 +157,12 @@ export default function DrivingStage() {
           }
           uiTime+=dt;
           if(uiTime>=.12){uiTime=0;setHud({...game.current});}
-        },player.mouthOpen);
+        });
       }catch(error){if(!closed){gate.current=true;setLoadFailed(true);setNotice('舞台加载失败 · '+String(error.message??error));}}
     }
     void boot();
-    return ()=>{closed=true;player.reset();clearInterval(timer);abort.abort();off();cancelView();syncRef.current=null;};
-  },[api,runs,events,bootKey,player]);
+    return ()=>{closed=true;clearInterval(timer);abort.abort();off();cancelView();syncRef.current=null;};
+  },[api,runs,events,bootKey]);
   React.useEffect(()=>{if(status==='idle')syncRef.current?.();},[status,latestRunId]);
   const moods={calm:'专注',happy:'开心',angry:'有点气',nervous:'紧张',surprised:'吃惊',hurt:'委屈'};
   return <section className="drive-stage">
@@ -216,7 +198,6 @@ export default function DrivingStage() {
       .drive-picker :is(select,button):focus-visible{outline:2px solid #48776a;outline-offset:3px}
       @media(max-width:590px){.drive-foot,.drive-head{left:8px;right:8px}.drive-dialog{font-size:12px}}
     `}</style>
-    {voice.value && <SpeechPlayer key={voice.value} profileId={voice.value} controls="hidden" onReady={player.bind}/>}
     <div ref={host} className="drive-scene"/>
     <div className="drive-head"><div className="drive-tag"><strong>{maps[hud.scene].name}</strong><small>{hud.parked?'练习完成':maps[hud.scene].goal} · {clockText(hud.gameTick)}</small></div>
       <div className="drive-tele"><b className="drive-speed">{Math.round(Math.abs(hud.v)*3.6)}</b> km/h　<b>{hud.gear}</b>
@@ -230,7 +211,6 @@ export default function DrivingStage() {
       <div className="drive-dialog"><button className="drive-name" disabled={!personality || status!=='idle'} onClick={openPicker}>小禾 · {moods[hud.mood]}</button>
         {hud.speech && <p>{hud.speech}</p>}
         {(hud.hit||notice)&&<small className="drive-notice">{notice||hud.hit}</small>}
-        {playBlocked && <button onClick={()=>player.resume()}>播放小禾的台词</button>}
         {loadFailed && <button onClick={()=>{setLoadFailed(false);retryBoot();}}>重试</button>}
       </div>
     </div></div>

@@ -1,9 +1,7 @@
-import type { ModelCatalog } from '../../infrastructure/model/catalog.js';
+import type { ModelCatalog } from './catalog.js';
 import { modelTaskSchema } from '../../shared/model-task-tags.js';
-import { z } from 'zod';
-import { bodyLimit } from 'hono/body-limit';
-import { Hono } from 'hono';
 import { AppError } from '../../platform/errors.js';
+import { Hono } from 'hono';
 import { offsetPage, readOffsetPagination } from '../../platform/http/pagination.js';
 import { readJson, success } from '../../platform/http/response.js';
 import type { CredentialService } from '../credentials/index.js';
@@ -33,10 +31,8 @@ export function createModelRoutes(
     }
     return success(c, offsetPage(result, hasMore, pagination, scope));
   });
-  const probe = z.strictObject({voiceId: z.string().min(1).max(256).optional(), referenceAudio: z.string().max(14000000).optional()});
-  routes.post('/:id/test', bodyLimit({maxSize: 15 * 1024 * 1024, onError: () => {throw new AppError('PAYLOAD_TOO_LARGE');}}), async c => success(c, await testModel(
+  routes.post('/:id/test', async c => success(c, await testModel(
     c.req.param('id'), AbortSignal.any([c.req.raw.signal, shutdownSignal]),
-    c.req.raw.body ? probe.parse(await readJson(c)) : undefined,
   )));
   routes.get('/options/text', c => {
     const scope = 'models:text-options';

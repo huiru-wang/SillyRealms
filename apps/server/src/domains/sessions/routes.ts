@@ -8,6 +8,7 @@ import { numberQuery, readJson, success } from '../../platform/http/response.js'
 import type {
   ContextActivation, Session, SessionListOptions, SessionService, UpdateSessionInput,
 } from './service.js';
+import { runQuery } from './run-query.js';
 import { sessionGroupPosition } from './service.js';
 import type { World, WorldCard, WorldService } from '../worlds/index.js';
 import type { CreateSession, CreateSessionInput } from './operations/create.js';
@@ -147,9 +148,12 @@ export function createSessionRoutes({ events, sessions, worlds, createSession, a
     await access(id, c.req.raw);
     const patch = await readJson<UpdateSessionInput>(c);
     assertAccepting(shutdownSignal);
+    const previousModel = patch?.runtimeConfig?.apiModelConfigId !== undefined
+      ? sessions.require(id).runtimeConfig.apiModelConfigId : undefined;
     const updated = sessions.update(id, patch);
     const item = projectSession(updated, worlds.require(updated.worldId));
-    if (patch.title !== undefined || patch.runtimeConfig?.narrativePresetId !== undefined) {
+    if (patch.title !== undefined || patch.runtimeConfig?.narrativePresetId !== undefined ||
+        (previousModel !== undefined && previousModel !== updated.runtimeConfig.apiModelConfigId)) {
       events.publish(id, { event: 'session.configuration.updated', data: { sessionId: id } });
     }
     return success(c, { item });
@@ -160,6 +164,24 @@ export function createSessionRoutes({ events, sessions, worlds, createSession, a
     await access(id, c.req.raw);
     if (!sessions.delete(id)) throw new AppError('SESSION_NOT_FOUND');
     return success(c, { id });
+  });
+
+  routes.get('/:id/runs', async c => {
+    const sessionId = c.req.param('id');
+    await access(sessionId, c.req.raw);
+    const scope = 'runs:' + sessionId;
+    const { nextSeq, ...page } = sessions.listRuns(sessionId, runQuery(sessionId, c.req.query()));
+    return success(c, { ...page, nextCursor: nextSeq === null ? null : encodeCursor(scope, { beforeSeq: nextSeq }) });
+  });
+  routes.get('/:id/runs/:runId', async c => {
+    const sessionId = c.req.param('id');
+    await access(sessionId, c.req.raw);
+    return success(c, sessions.getRun(sessionId, c.req.param('runId')));
+  });
+  routes.get('/:id/usage', async c => {
+    const sessionId = c.req.param('id');
+    await access(sessionId, c.req.raw);
+    return success(c, sessions.recordedUsage(sessionId));
   });
 
   routes.get('/:id/context-activation', async c => {
