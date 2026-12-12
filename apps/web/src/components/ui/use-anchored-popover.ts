@@ -4,7 +4,7 @@ import {menuPlacement} from './menu-placement';
 export function useAnchoredPopover(
   open:boolean, setOpen:(value:boolean)=>void,
   trigger:RefObject<HTMLButtonElement|null>, menu:RefObject<HTMLDivElement|null>,
-  align:'start'|'end', minWidth:number
+  align:'start'|'end', minWidth:number, preferAbove=false
 ) {
   const place=useCallback(()=>{
     const panel=menu.current, button=trigger.current;
@@ -19,14 +19,14 @@ export function useAnchoredPopover(
     const list=panel.querySelector('[data-select-list]');
     const height=panel.scrollHeight+panel.offsetHeight-panel.clientHeight+(list?list.scrollHeight-list.clientHeight:0);
     const limit=Math.min(320,h*.6), bounds={top:y,bottom:y+h};
-    const placement=menuPlacement(rect,bounds,bounds,Math.min(limit,height));
+    const placement=menuPlacement(rect,bounds,bounds,Math.min(limit,height),preferAbove);
     if (!placement) { setOpen(false); return; }
     panel.style.maxHeight=Math.min(limit,placement.maxHeight)+'px';
     const panelRect=panel.getBoundingClientRect();
     const left=align==='end'?rect.right-panelRect.width:rect.left;
     panel.style.left=Math.max(x+10,Math.min(left,x+w-panelRect.width-10))+'px';
     panel.style.top=(placement.above?rect.top-4-panelRect.height:rect.bottom+4)+'px';
-  },[align,minWidth,menu,trigger,setOpen]);
+  },[align,minWidth,menu,trigger,setOpen,preferAbove]);
 
   useLayoutEffect(()=>{
     const panel=menu.current, button=trigger.current;

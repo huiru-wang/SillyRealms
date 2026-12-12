@@ -174,10 +174,17 @@ test('WorldStory merges a concurrent snapshot and deltas per message in arrival 
   ]);
 });
 
-test('composer restores saved models and fills empty sessions after all text options load', {
+test('stopped story history shows saved content and only live failures notify', {
   skip: chrome ? false : 'Set CHROME_PATH to run the browser component test',
 }, async () => {
-  await runBrowserFixture(fileURLToPath(new URL('./fixtures/composer-model.tsx', import.meta.url)));
+  await runBrowserFixture(fileURLToPath(new URL('./fixtures/story-stop-notices.tsx', import.meta.url)));
+});
+
+test('composer restores saved models, fills empty sessions and saves thinking depth', {
+  skip: chrome ? false : 'Set CHROME_PATH to run the browser component test',
+}, async () => {
+  const entry = fileURLToPath(new URL('./fixtures/composer-model.tsx', import.meta.url));
+  for (const size of ['1280,800','375,700']) await runBrowserFixture(entry, {}, size);
 });
 
 test('typing, sending and stopping preserve the composer action layout', {

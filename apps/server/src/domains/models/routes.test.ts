@@ -53,7 +53,7 @@ describe('model configuration HTTP operations', () => {
     expect(item).not.toHaveProperty('apiKey');
     const id = item.id;
     const fetched = await app.request(base + '/' + id);
-    expect((await fetched.json()).data.item).toEqual(item);
+    expect((await fetched.json()).data.item).toEqual({ ...item, thinkingLevels: [] });
     const listed = await app.request(base + '?limit=1&offset=0');
     expect((await listed.json()).data).toMatchObject({ items: [expected], hasMore: false, nextCursor: null });
     const updated = await app.request(base + '/' + id, write('PATCH', { modelId: 'google/gemini-3-pro-image' }));

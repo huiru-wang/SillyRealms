@@ -1,4 +1,5 @@
 export const sessionsZh = {
+  thinking: {depth: '思考深度', resetDepth: '恢复模型默认', default: '模型默认', off: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高'},
   executeCommand: "执行命令",
   commands:'命令', commandGroup:{system:'系统',plugin:'插件',world:'世界卡'},
   commandUnavailable:'请选择一个可用命令',
@@ -179,6 +180,7 @@ export const sessionsZh = {
 };
 
 export const sessionsEn = {
+  thinking: {depth: 'Thinking depth', resetDepth: 'Reset to model default', default: 'Model default', off: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Maximum'},
   executeCommand: "Run command",
   commands:'Commands', commandGroup:{system:'System',plugin:'Plugins',world:'World'},
   commandUnavailable:'Choose an available command',
@@ -359,6 +361,7 @@ export const sessionsEn = {
 };
 
 export const sessionsJa = {
+  thinking: {depth: '思考の深さ', resetDepth: 'モデルの既定値に戻す', default: 'モデルの既定値', off: 'オフ', minimal: '最小', low: '低', medium: '中', high: '高', xhigh: '非常に高い', max: '最大'},
   executeCommand: "コマンドを実行",
   commands:'コマンド', commandGroup:{system:'システム',plugin:'プラグイン',world:'ワールド'},
   commandUnavailable:'使用できるコマンドを選んでください',

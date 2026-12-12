@@ -6,8 +6,7 @@ import { createRunAgent } from '../domains/capabilities/index.js';
 import { createNarrative } from '../domains/narrative/index.js';
 import { createContextService } from '../domains/context/index.js';
 import { AppError } from '../platform/errors.js';
-import { builtinModels } from '@earendil-works/pi-ai/providers/all';
-import { ModelCatalog, createModelConfigUsecases, createTestModel } from '../domains/models/index.js';
+import { createModelConfigUsecases, createTestModel } from '../domains/models/index.js';
 import { createDeletePreset } from '../domains/presets/index.js';
 import { createDeleteWorld, createExportWorld, createInstallInitialWorld, createManualWorldImport } from '../domains/worlds/index.js';
 import { createPluginUsecases } from '../domains/plugins/index.js';
@@ -18,10 +17,10 @@ import { createWorldUpdates } from '../domains/world-updates/index.js';
 import { createSessionUsecase } from '../domains/sessions/index.js';
 
 /** Application flows are composed here; no usecase opens or retains a database connection. */
-export function createUsecases({ services, transaction, events, registry = builtinModels() }: {
-  services: Services; transaction: TransactionRunner; events: EventHub; registry?: ReturnType<typeof builtinModels>;
+export function createUsecases({ services, transaction, events }: {
+  services: Services; transaction: TransactionRunner; events: EventHub;
 }) {
-  const catalog = new ModelCatalog(registry);
+  const { catalog, registry } = services;
   const { worlds, sessions, presets, settings } = services;
   const installWorld = createInstallInitialWorld({ worlds, settings });
   const worldUpdates = createWorldUpdates({ worlds, sessions, cache: services.cache, events });

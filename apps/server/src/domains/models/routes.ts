@@ -11,7 +11,7 @@ import type { CreateModelConfig, ModelConfigUsecases, UpdateModelConfig } from '
 
 export function createModelRoutes(
   models: ModelService, credentials: Pick<CredentialService, 'status'>, usecases: ModelConfigUsecases,
-  testModel: TestModel, shutdownSignal: AbortSignal,
+  testModel: TestModel, shutdownSignal: AbortSignal, catalog: Pick<ModelCatalog, 'thinkingLevels'>,
 ) {
   const routes = new Hono();
   const view = async (model: ModelConfig) => ({
@@ -38,9 +38,12 @@ export function createModelRoutes(
     const scope = 'models:text-options';
     const page = readOffsetPagination(c,scope,{defaultLimit:100,maxLimit:1000});
     const {items,hasMore} = models.textOptions(page.limit,page.offset);
-    return success(c,offsetPage(items,hasMore,page,scope));
+    return success(c,offsetPage(c.req.query('identity') === '1' ? items : items.map(({id,name}) => ({id,name})),hasMore,page,scope));
   });
-  routes.get('/:id', async c => success(c, { item: await view(models.require(c.req.param('id'))) }));
+  routes.get('/:id', async c => {
+    const model = models.require(c.req.param('id'));
+    return success(c, { item: { ...await view(model), thinkingLevels: catalog.thinkingLevels(model.providerId, model.modelId) } });
+  });
   routes.post('/', async c => success(c, {
     item: await view(await usecases.create(await readJson<CreateModelConfig>(c))),
   }, 201));

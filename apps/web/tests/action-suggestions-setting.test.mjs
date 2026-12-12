@@ -12,7 +12,7 @@ test('packaged prompt editor protects substitutions and saves only template edit
   const load=path=>server('tsx/cjs/api').require(path,server.resolve('./package.json'));
   const root=await mkdtemp(join(tmpdir(),'sr-settings-'));
   try {
-    const zip=await readFile(new URL('../../../resource/plugins/action-suggestions-1.2.1.zip',import.meta.url));
+    const zip=await readFile(new URL('../../../resource/plugins/action-suggestions-1.2.2.zip',import.meta.url));
     const archive=await load('./src/domains/plugins/archive.ts').stageArchive(root,zip);
     const pkg=load('./src/domains/plugins/package.ts').readPlugin(archive.sourceRoot,archive.id);
     const modules={code:{},errors:{},pluginOwners:{}};

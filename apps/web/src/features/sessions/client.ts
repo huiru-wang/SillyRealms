@@ -1,7 +1,7 @@
 import type { StageManifest } from '../worlds/stage-world';
 import {api,json} from '../../api.ts';
 import type {Session} from './types.ts';
-export type SessionPatch={onlyIfModelUnset?:true;title?:string|null;runtimeConfig?:Partial<Session['runtimeConfig']>};
+export type SessionPatch={expectedModelConfigId?:string;onlyIfModelUnset?:true;title?:string|null;runtimeConfig?:Partial<Session['runtimeConfig']>};
 export async function readSession(id:string,signal?:AbortSignal):Promise<Session>{
   return (await api<{item:Session}>('v1/sessions/'+encodeURIComponent(id),{signal,cache:'no-store'})).item;
 }

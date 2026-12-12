@@ -1,10 +1,10 @@
-import type { ModelReader } from '../domains/models/index.js';
+import type { ModelReader, ModelThinkingReader } from '../domains/models/index.js';
 import type { PresetReader } from '../domains/presets/index.js';
 import type { SessionReader } from '../domains/sessions/index.js';
 import type { WorldReader } from '../domains/worlds/index.js';
 
 /** Compile-time contracts only; this function is never executed. */
-export function readerContracts(world: WorldReader, session: SessionReader, preset: PresetReader, model: ModelReader): void {
+export function readerContracts(world: WorldReader, session: SessionReader, preset: PresetReader, model: ModelReader, catalog: ModelThinkingReader): void {
   world.getState('world');
   world.require('world');
   session.get('session');
@@ -14,6 +14,9 @@ export function readerContracts(world: WorldReader, session: SessionReader, pres
   session.getRunState('session', 'run');
   preset.require('preset');
   model.require('model');
+  catalog.thinkingLevels('provider', 'model');
+  // @ts-expect-error The session capability reader cannot resolve a full chat model.
+  catalog.requireChat('provider', 'model');
 
   // @ts-expect-error A WorldReader cannot persist state.
   world.setState('world', {});

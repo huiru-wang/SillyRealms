@@ -152,7 +152,7 @@ export function createSessionRoutes({ events, sessions, worlds, createSession, a
       ? sessions.require(id).runtimeConfig.apiModelConfigId : undefined;
     const updated = sessions.update(id, patch);
     const item = projectSession(updated, worlds.require(updated.worldId));
-    if (patch.title !== undefined || patch.runtimeConfig?.narrativePresetId !== undefined ||
+    if (patch.runtimeConfig?.thinkingLevel !== undefined || patch.title !== undefined || patch.runtimeConfig?.narrativePresetId !== undefined ||
         (previousModel !== undefined && previousModel !== updated.runtimeConfig.apiModelConfigId)) {
       events.publish(id, { event: 'session.configuration.updated', data: { sessionId: id } });
     }

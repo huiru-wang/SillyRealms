@@ -279,7 +279,7 @@ describe('session HTTP operations', () => {
       ...input, openingId: 'start', runtimeConfig,
     }), 201);
     await failure(await request('PATCH', '/sessions/configured', { runtimeConfig: { characterSprites: false } }), 'INVALID_REQUEST', 400);
-    expect(item.runtimeConfig).toEqual({ ...runtimeConfig, fontSize: 16 });
+    expect(item.runtimeConfig).toEqual({ ...runtimeConfig, thinkingLevel: null, fontSize: 16 });
     await failure(await request('PATCH', '/sessions/configured', { runtimeConfig: { fontSize: 22, replyAssistGoal: 'invalid' } }), 'INVALID_REQUEST', 400);
     await failure(await request('PATCH', '/sessions/configured', { presetId: 'preset' }), 'INVALID_REQUEST', 400);
     await failure(await request('PATCH', '/sessions/configured', { runtimeConfig: { replyAssist: false } }), 'INVALID_REQUEST', 400);
@@ -288,13 +288,13 @@ describe('session HTTP operations', () => {
     expect(existing.item).not.toHaveProperty('capabilities');
     expect(existing.item.runtimeConfig).not.toHaveProperty('replyAssist');
     const changed = await data<{ item: SessionView }>(await request('PATCH', '/sessions/configured', { runtimeConfig: { fontSize: 19 } }));
-    expect(changed.item.runtimeConfig).toEqual({ ...runtimeConfig, fontSize: 19 });
+    expect(changed.item.runtimeConfig).toEqual({ ...runtimeConfig, thinkingLevel: null, fontSize: 19 });
     const saved = await data<{ item: SessionView }>(await request('GET', '/sessions/configured'));
     expect(saved.item.runtimeConfig).toEqual(changed.item.runtimeConfig);
     const row = db.prepare('SELECT runtime_config FROM sessions WHERE id=?').get(item.id);
     expect(JSON.parse(String(row?.runtime_config))).toEqual({
       narrative_preset_id: 'preset', api_model_config_id: 'model',
-      reply_assist_goal: 'Explore', font_size: 19,
+      reply_assist_goal: 'Explore', font_size: 19, thinking_level: null,
     });
     await failure(await request('POST', '/sessions', { ...input, id: 'bad-config', openingId: 'start',
       runtimeConfig: { ...runtimeConfig, replyAssistPresetId: 'preset' } }), 'INVALID_REQUEST', 400);

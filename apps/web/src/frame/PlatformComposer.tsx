@@ -13,6 +13,14 @@ import {ComposerVoiceMeter} from './ComposerVoiceMeter';
 import {trackComposerAnchor} from './composer-anchor';
 import {voiceDraft} from './voice-draft';
 
+const localCommandNotices = new Map([
+  ['REQUEST_TIMEOUT', 'stage:bridge.timeout'],
+  ['SESSION_CLOSED', 'stage:bridge.notConnected'],
+  ['stage:bridge.disconnected', 'stage:bridge.disconnected'],
+  ['PENDING_LIMIT', 'stage:bridge.pendingLimit'],
+  ['SESSION_NOT_IDLE', 'sessions:composerRequestPending'],
+]);
+
 export function PlatformComposer({ runtime: r, channel, buttons, commands }: { runtime: SessionRuntime; channel: MessagePort; buttons?: React.ReactNode[]; commands?:CommandDirectory }) {
   const { t } = useTranslation();
   const report = useContext(ErrorReporterContext)!;
@@ -156,7 +164,9 @@ export function PlatformComposer({ runtime: r, channel, buttons, commands }: { r
     try {
       await fn();
     } catch (reason) {
-      report(reason instanceof Error ? reason.message : String(reason));
+      // StageBridge attaches a string code to host rejections. The host reports send/stop failures.
+      if (reason instanceof Error && 'code' in reason && reason.code === reason.message) return;
+      report(localCommandNotices.get(reason instanceof Error ? reason.message : '') ?? 'stage:bridge.sendFailed');
     } finally {
       lock.current = false;
       setPending(false);

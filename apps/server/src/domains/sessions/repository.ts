@@ -29,7 +29,7 @@ export type EntryRow = {
 function encodeConfig(config: SessionRuntimeConfig) {
   return encodeJson({
     narrative_preset_id: config.narrativePresetId, api_model_config_id: config.apiModelConfigId,
-    reply_assist_goal: config.replyAssistGoal,
+    thinking_level: config.thinkingLevel, reply_assist_goal: config.replyAssistGoal,
     font_size: config.fontSize,
   }, 'object');
 }
@@ -40,7 +40,7 @@ function decodeSession(row: Record<string, unknown>): SessionRow {
     id: String(row.id), world_id: String(row.world_id), user_character_id: String(row.user_character_id),
     runtime_config: runtimeConfigSchema.parse({
       narrativePresetId: config.narrative_preset_id, apiModelConfigId: config.api_model_config_id,
-      replyAssistGoal: config.reply_assist_goal,
+      thinkingLevel: config.thinking_level ?? null, replyAssistGoal: config.reply_assist_goal,
       fontSize: config.font_size,
     }),
     tip_entry_id: row.tip_entry_id === null ? null : String(row.tip_entry_id),
@@ -176,9 +176,12 @@ export class SessionRepository {
   update(id: string, patch: UpdateSessionInput): SessionRow {
     return transaction(this.#db, () => {
       const current = this.#requireSession(id);
+      if (patch.expectedModelConfigId !== undefined && current.runtime_config.apiModelConfigId !== patch.expectedModelConfigId)
+        throw new AppError('REFERENCE_CONFLICT');
       if (patch.onlyIfModelUnset && current.runtime_config.apiModelConfigId !== null) return current;
       if (!Object.values(patch).some(value => value !== undefined)) return current;
       const config = runtimeConfigSchema.parse({ ...current.runtime_config, ...patch.runtimeConfig });
+      if (config.apiModelConfigId !== current.runtime_config.apiModelConfigId) config.thinkingLevel = null;
       this.#db.prepare('UPDATE sessions SET runtime_config=?,title=?,updated_at=? WHERE id=?')
         .run(encodeConfig(config), patch.title === undefined ? current.title : patch.title, Date.now(), id);
       return this.#requireSession(id);

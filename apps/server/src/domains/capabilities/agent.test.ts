@@ -16,11 +16,11 @@ import { fixtureOfficialId, testPluginDistribution } from '../../testing/plugin-
 async function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'sr-agent-'));
   const db = openDatabase(':memory:');
-  const services = createServices(db, dir, memoryCredentials(), testPluginDistribution());
-  await services.plugins.initialize();
   const faux = fauxProvider({tokenSize:{min:1,max:1}});
   const registry = createModels();
   registry.setProvider(faux.provider);
+  const services = createServices(db, dir, memoryCredentials(), testPluginDistribution(), registry);
+  await services.plugins.initialize();
   const model = faux.getModel();
   for (const id of ['default','override']) {
     const credentialRef = services.credentials.referenceFor(id);
@@ -35,7 +35,7 @@ async function setup() {
     payload:{message:{role:'assistant',content:'There is a locked door.',timestamp:1}}});
   const hub = new EventHub(), events:SessionEvent[] = [];
   hub.subscribe('s', event=>events.push(event));
-  const usecases = createUsecases({services, events:hub, transaction:bindTransaction(db), registry});
+  const usecases = createUsecases({services, events:hub, transaction:bindTransaction(db)});
   const app = createApp({services,events:hub,usecases});
   const binding = {kind:'plugin',packageId:fixtureOfficialId,componentId:'Panel',
     instance:services.plugins.requireStagePlugin(fixtureOfficialId).instance};

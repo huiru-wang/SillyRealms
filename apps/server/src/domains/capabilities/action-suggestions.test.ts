@@ -20,9 +20,9 @@ test('optional plugin installs in the inn, emits attributed events and survives 
   const id='sillyrealms/action-suggestions';
   function boot() {
     const db=openDatabase(join(dir,'store.sqlite'));
-    const services=createServices(db,dir,credentials);
+    const services=createServices(db,dir,credentials,undefined,registry);
     const events=new EventHub();
-    const usecases=createUsecases({events,services,transaction:bindTransaction(db),registry});
+    const usecases=createUsecases({events,services,transaction:bindTransaction(db)});
     const app=createApp({events,services,usecases});
     return {app,services,usecases,events,close:async()=>{await app.shutdown();db.close();}};
   }
@@ -30,7 +30,7 @@ test('optional plugin installs in the inn, emits attributed events and survives 
   try {
     await workspace.usecases.initialize();
     const {app,services,events}=workspace;
-    const name='action-suggestions-1.2.1.zip';
+    const name='action-suggestions-1.2.2.zip';
     const form=new FormData();
     form.set('file',new Blob([new Uint8Array(await readFile(new URL('../../../../../resource/plugins/'+name,import.meta.url)))]),name);
     const install=await app.request('/api/v1/plugins/install',{method:'POST',body:form});

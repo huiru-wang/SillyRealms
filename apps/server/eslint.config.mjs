@@ -23,7 +23,7 @@ const isHttp = path => path.startsWith('platform/http/') || isRoutes(path) || pa
 // Named public contracts that a service may consume without acquiring a writer.
 // Readers are structural interfaces with compile-time negative tests in testing/reader-contracts.
 const pureExports = new Set(['worlds:narrativeResourceVariables']);
-const readerTypes = new Set(['models:ModelReader', 'presets:PresetReader', 'settings:SettingsReader',
+const readerTypes = new Set(['models:ModelReader', 'models:ModelThinkingReader', 'presets:PresetReader', 'settings:SettingsReader',
   'sessions:SessionReader', 'worlds:WorldReader', 'worlds:World', 'worlds:WorldCard', 'sessions:Session']);
 const contextValues = new Set(['worlds:narrativeResourceVariables', 'models:supportsMidConversationSystemMessages']);
 const contextTypes = new Set([

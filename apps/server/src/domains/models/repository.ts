@@ -33,12 +33,12 @@ export class ModelRepository {
 
   textOptions(limit: number, offset: number, preferredId: string | null = null) {
     const rows = this.db.prepare(`
-      SELECT id,name FROM api_model_configs
+      SELECT id,name,provider_id,model_id FROM api_model_configs
       WHERE json_array_length(task_tags_json)=0 OR EXISTS (
         SELECT 1 FROM json_each(task_tags_json) WHERE value IN ('text-generation','image-text-to-text')
       ) ORDER BY (id = ?) DESC, created_at DESC, id DESC LIMIT ? OFFSET ?
     `).all(preferredId, limit, offset);
-    return rows.map(row => ({id:String(row.id), name:String(row.name)}));
+    return rows.map(row => ({id:String(row.id), name:String(row.name),providerId:String(row.provider_id),modelId:String(row.model_id)}));
   }
 
   list({ limit, offset, task }: { limit: number; offset: number; task?: ModelTaskTag }): StoredModelConfig[] {

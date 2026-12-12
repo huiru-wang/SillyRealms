@@ -87,6 +87,6 @@ export function StageHost(props: Props) {
     sessionId={props.session.id} worldId={props.render.world.id} fontSize={props.fontSize}
     calibrate={props.channel.calibrate} onConnect={connect} onReadyChange={props.onReadyChange} onFailure={props.onFailure}
     onCommandError={(method,code) => notifySessionCommandError(method,code,notify)}/>
-    <ComposerModelSelect port={voicePort} ready={props.ready} session={props.session} disabled={props.modelDisabled} onSaved={props.onSessionSaved}/>
+    <ComposerModelSelect key={props.session.id} port={voicePort} ready={props.ready} session={props.session} disabled={props.modelDisabled} onSaved={props.onSessionSaved}/>
     {voicePort && <VoiceControl port={voicePort} ready={props.ready}/>}</>;
 }

@@ -1,10 +1,12 @@
 import {useEffect, useEffectEvent, useLayoutEffect, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useManagement} from '../app/ManagementData';
-import {usePagedResource} from '../data';
-import {Select} from '../components/ui/Select';
+import {usePagedResource,useResource} from '../data';
+import {ComposerThinkingPopover,type ModelChoice} from './ComposerThinkingPopover';
+import type {ModelConfig,ThinkingLevel} from '../features/models/types';
+import {ApiError} from '../api';
 import {useNotify} from '../components/ui/Notifications';
-import {updateSession} from '../features/sessions/client';
+import {readSession,updateSession,type SessionPatch} from '../features/sessions/client';
 import type {Session} from '../features/sessions/types';
 import styles from '../features/sessions/Sessions.module.css';
 
@@ -17,15 +19,19 @@ export function ComposerModelSelect({port, ready, session, onSaved, disabled}: {
   const notify = useNotify();
   const {modelsRevision, settings} = useManagement();
   const defaultId = settings.value?.item.defaultApiModelConfigId;
-  const models = usePagedResource<{id:string;name:string}>('v1/api-model-configs/options/text?limit=100',modelsRevision,true);
+  const models = usePagedResource<ModelChoice>('v1/api-model-configs/options/text?limit=100&identity=1',modelsRevision,true);
   const choices = models.page?.items ?? [];
   const selected = session.runtimeConfig.apiModelConfigId;
+  const detail=useResource<{item:ModelConfig & {thinkingLevels:ThinkingLevel[]}}>(selected?'v1/api-model-configs/'+encodeURIComponent(selected):null,modelsRevision);
+  const activeRequest=useRef<AbortController|null>(null);
+  useEffect(()=>()=>activeRequest.current?.abort(),[session.id]);
   const [rect,setRect] = useState<Rect|null>(null);
   const [saving,setSaving] = useState(false);
+  const [editingDepth,setEditingDepth] = useState(false);
   const pending = useRef(false);
   const selectedId = choices.find(item=>item.id===selected)?.id ?? '';
   const [filling,setFilling] = useState(false);
-  const available = !saving && !filling && !!selectedId;
+  const available = !saving && !editingDepth && !filling && !!selectedId;
   const fillId = ready && !disabled && selected === null && !models.loading && !models.error
     ? (choices.find(item => item.id === defaultId) ?? choices[0])?.id : undefined;
   const filled = useEffectEvent(onSaved);
@@ -51,7 +57,7 @@ export function ComposerModelSelect({port, ready, session, onSaved, disabled}: {
     port.postMessage({type:'model-locate'});
     return () => {port.removeEventListener('message',position); setRect(null);};
   },[port]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!port) return;
     const publish = () => port.postMessage({type:'model-availability',available});
     const listen = ({data}:MessageEvent) => {if (data?.type==='model-ready') publish();};
@@ -59,23 +65,41 @@ export function ComposerModelSelect({port, ready, session, onSaved, disabled}: {
     publish();
     return () => port.removeEventListener('message',listen);
   },[port,available]);
-  async function select(id:string) {
-    if (disabled || filling || pending.current || !choices.some(item=>item.id===id) || selected===id) return;
-    pending.current = true;
+  async function save(patch:SessionPatch) {
+    if (disabled || filling || pending.current) return false;
+    const controller=new AbortController();
+    activeRequest.current=controller;
+    pending.current=true;
     setSaving(true);
-    try {onSaved(await updateSession(session.id,{runtimeConfig:{apiModelConfigId:id}}));}
-    catch (error) {notify({error});}
-    finally {pending.current=false;setSaving(false);}
+    try {
+      const item=await updateSession(session.id,patch,controller.signal);
+      if(controller.signal.aborted)return false;
+      onSaved(item);
+      return true;
+    } catch(error) {
+      if(!controller.signal.aborted){
+        notify({error});
+        if(error instanceof ApiError && error.status===409){
+          try {const item=await readSession(session.id,controller.signal);if(!controller.signal.aborted)onSaved(item);}
+          catch(reason){if(!controller.signal.aborted)notify({error:reason});}
+        }
+      }
+      return false;
+    } finally {
+      pending.current=false;
+      if(!controller.signal.aborted)setSaving(false);
+    }
   }
   if (!ready || !rect) return null;
-  const style = {left:rect.x,top:rect.y,width:rect.width,height:rect.height};
-  return <div className={styles.modelSelect} style={style}>
-    {models.error ? <button type="button" title={models.error} onClick={models.reload}>{t('common:retry')}</button> :
-      <Select variant="plain" align="end" aria-label={t('sessions:apiModel')}
-        value={selectedId} disabled={disabled || saving || filling || models.loading || !choices.length}
-        onChange={e=>void select(e.currentTarget.value)}>
-        <option value="" disabled>{t(models.loading||filling?'common:loading':choices.length?'sessions:chooseModel':'sessions:noTextModels')}</option>
-        {choices.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
-      </Select>}
+  const current=choices.find(item=>item.id===selected);
+  const name=current?.name??detail.value?.item.name??t(models.loading||filling?'common:loading':choices.length?'sessions:chooseModel':'sessions:noTextModels');
+  return <div className={styles.modelSelect} style={{left:rect.x,top:rect.y,width:rect.width,height:rect.height}}>
+    <ComposerThinkingPopover choices={choices} selected={selected} name={name}
+      levels={detail.value?.item.thinkingLevels??[]} level={session.runtimeConfig.thinkingLevel??null}
+      disabled={disabled||filling||models.loading||(!choices.length&&!models.error&&!detail.error)} saving={saving}
+      loadingLevels={detail.loading} onEditDepth={setEditingDepth}
+      retry={models.error?models.reload:detail.error?detail.reload:undefined}
+      onSelect={id=>save({runtimeConfig:{apiModelConfigId:id}})}
+      onDepth={level=>selected?save({expectedModelConfigId:selected,runtimeConfig:{thinkingLevel:level}}):Promise.resolve(false)}/>
   </div>;
 }

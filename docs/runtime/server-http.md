@@ -96,7 +96,7 @@ Service 公共输入输出采用显式驼峰领域类型，存储行到领域对
 
 旧版 v6 便携文件导入时丢弃 modelParameters。创建和更新预设使用严格校验，提交模型绑定或参数会返回校验错误。
 
-`GET /api/v1/api-model-configs/options/text` 分页返回文本模型的 `{id,name}`，按创建时间倒序，同一时间按 ID 倒序。兼容缺少能力标签的旧连接，包含文本生成及图文转文本连接。
+`GET /api/v1/api-model-configs/options/text` 分页返回文本模型的 `{id,name}`，按创建时间倒序，同一时间按 ID 倒序。兼容缺少能力标签的旧连接，包含文本生成及图文转文本连接。传入 `identity=1` 时每项另含 `providerId`、`modelId`，用于区分同名连接。单条详情 `GET /api-model-configs/:id` 返回 Pi 对当前连接计算的只读 `thinkingLevels`，目录中找不到聊天型号时返回空数组。
 
 创建接收 `{name,description,type,config}`（可提供 id）。PATCH 接收修改字段及必填 expectedRevision，成功后 revision 加一；版本过期返回 PRESET_REVISION_CONFLICT/409，保持服务端内容不变。温度可省略，表示未指定；summaryPrompt 只有 rolling_summary 策略要求非空。
 
@@ -265,6 +265,7 @@ Run 列表、详情和已记录用量直接由 `domains/sessions` 提供。列�
 |---|---|---|
 | narrativePresetId | narrative_preset_id | 必填，叙事预设 |
 | apiModelConfigId | api_model_config_id | 可空。创建时省略或传 null，由服务端选定初始模型 |
+| thinkingLevel | thinking_level | 当前会话的主叙事思考档位。null 沿用 Pi Agent 默认，旧 JSON 缺键时读作 null |
 | replyAssistGoal | reply_assist_goal | 帮答目标，最多 2000 字符，默认空字符串 |
 | fontSize | font_size | 故事正文字号，13–21 的整数，默认 16 |
 
@@ -272,7 +273,9 @@ PATCH /sessions/:id 接受 title 和部分 runtimeConfig，例如 {"runtimeConfi
 
 创建会话时，显式指定模型 ID 则校验并保存该模型。自动选择时优先使用支持文本生成的应用默认配置，其次选择最新创建的文本模型配置，同一创建时间按 ID 倒序。没有候选时保存 null，仍可进入开场。
 
-旧会话可用 `{"onlyIfModelUnset":true,"runtimeConfig":{"apiModelConfigId":"模型配置 ID"}}` 补选。此请求只接受一个非空模型 ID。事务中若已存在选择，直接返回当前会话。手动切换使用普通 PATCH，模型改变后发布 `session.configuration.updated`。
+旧会话可用 `{"onlyIfModelUnset":true,"runtimeConfig":{"apiModelConfigId":"模型配置 ID"}}` 补选。此请求只接受一个非空模型 ID。事务中若已存在选择，直接返回当前会话。手动切换使用普通 PATCH，绑定改变时在同一事务中清空思考档位。重选相同连接保留档位。
+
+单独调整档位使用 `{"expectedModelConfigId":"当前连接 ID","runtimeConfig":{"thinkingLevel":"high"}}`，恢复默认时传 null。服务端按绑定检查当前型号的有效档位。其他客户端已切换绑定时返回 409，型号不支持指定档位时返回 422。更新成功后，模型切换和思考档位写入都会发布 `session.configuration.updated`。
 
 开场、用户和助手消息经轮次查询读取。摘要 entry 在服务内部维护覆盖边界与原文指纹。savedMessageIds 只列普通消息，tipEntryId 可以指向摘要。
 

@@ -339,15 +339,8 @@ function Messages() {
           </button>
         )}
         {error && <><ErrorNotification message={error}/><button onClick={() => retry((n) => n + 1)}>重试</button></>}
-        {page.items.map((r) => (
-          <React.Fragment key={r.id}>
-            {r.messages.map((m) => message(m, r.id))}
-            {r.status === 'stopped' && <small>{r.budgetFailure ? <>
-              {{ fixed: '预设、当前输入与本轮必要资料超出预算', boundary: '可压缩的旧历史不足', summary: '摘要后仍超出预算' }[r.budgetFailure.kind]}
-              {'（估算 '}{r.budgetFailure.estimatedInput}{' / 上限 '}{r.budgetFailure.inputLimit}{' tokens）'}
-              {r.budgetFailure.nodes.length > 0 && <span>{' · 预设节点：'}{r.budgetFailure.nodes.map(n => n.name + ' ' + n.tokens).join('、')}</span>}
-            </> : r.stopReason === 'context_budget_exceeded' ? '当前上下文超出输入预算' : r.stopReason}</small>}
-          </React.Fragment>
+        {page.items.map(run => (
+          <React.Fragment key={run.id}>{run.messages.map(item => message(item, run.id))}</React.Fragment>
         ))}
         {toolActive && waitingText('读取世界资料')}
       </div>

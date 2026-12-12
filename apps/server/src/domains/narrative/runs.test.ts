@@ -17,10 +17,10 @@ describe('session narrative commands', () => {
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'sr-run-'));
     db = openDatabase(':memory:');
-    services = createServices(db, root);
-    faux = fauxProvider({ tokenSize: { min: 512, max: 512 } });
+    faux = fauxProvider({ models:[{id:'test-chat',reasoning:true}], tokenSize: { min: 512, max: 512 } });
     const model = faux.getModel(), registry = createModels();
     registry.setProvider(faux.provider);
+    services = createServices(db, root, undefined, undefined, registry);
     services.models.create({ id: 'model', name: 'model', providerId: model.provider, modelId: model.id, credentialRef: 'key' });
     services.presets.create({ ...narrativePreset(), id: 'preset' });
     services.worlds.create({ id: 'world', name: 'World', specVersion: '0.7', publication: worldPublication(),
@@ -45,6 +45,33 @@ describe('session narrative commands', () => {
       });
     });
   }
+
+  it.each([null, 'off', 'high'] as const)('applies thinking level %s to the narrative provider, including tool continuation', async level => {
+    services.sessions.update('session',{expectedModelConfigId:'model', runtimeConfig:{thinkingLevel:level}});
+    const levels: unknown[] = [];
+    faux.setResponses([
+      (_context, options) => {
+        levels.push(options?.reasoning);
+        return fauxAssistantMessage(fauxToolCall('read_materials',{ids:['ledger']},{id:'probe'}),{stopReason:'toolUse'});
+      },
+      (_context, options) => { levels.push(options?.reasoning); return fauxAssistantMessage('东门。'); },
+    ]);
+    const done = terminal();
+    narrative.submit('session','读账本');
+    expect(await done).toBe('run.completed');
+    // Pi omits reasoning on the wire for an Agent with thinking disabled.
+    const expected = level === 'high' ? 'high' : undefined;
+    expect(levels).toEqual([expected,expected]);
+  });
+
+  it('settles an unavailable saved level before contacting the provider and permits a reset', async () => {
+    db.prepare("UPDATE sessions SET runtime_config=json_set(runtime_config,'$.thinking_level','max') WHERE id=?").run('session');
+    const done = terminal();
+    const {runId} = narrative.submit('session','读账本');
+    expect(await done).toBe('run.stopped');
+    expect(services.sessions.getRun('session',runId)).toMatchObject({stopReason:'model_capability_unsupported',usage:{recordedRequestCount:0}});
+    expect(services.sessions.update('session',{expectedModelConfigId:'model',runtimeConfig:{thinkingLevel:null}}).runtimeConfig.thinkingLevel).toBeNull();
+  });
 
   it('stores tool calls and results in order, exposes just dialogue, and replays the same pair', async () => {
     faux.setResponses([fauxAssistantMessage([fauxText('查账🙂'), fauxToolCall('read_materials', { ids: ['ledger'] }, { id: 'call-1' })],

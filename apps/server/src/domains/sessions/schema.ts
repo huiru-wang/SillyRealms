@@ -82,11 +82,13 @@ export const metricsSchema = z.object({
 export const runtimeConfigSchema = z.object({
   narrativePresetId: identifier,
   apiModelConfigId: identifier.nullable(),
+  thinkingLevel: z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).nullable(),
   replyAssistGoal: z.string().max(2000),
   fontSize: z.number().int().min(13).max(21),
 }).strict();
 const initialRuntimeConfig = runtimeConfigSchema.extend({
   apiModelConfigId: runtimeConfigSchema.shape.apiModelConfigId.default(null),
+  thinkingLevel: runtimeConfigSchema.shape.thinkingLevel.default(null),
   replyAssistGoal: runtimeConfigSchema.shape.replyAssistGoal.default(''),
   fontSize: runtimeConfigSchema.shape.fontSize.default(16),
 });
@@ -96,10 +98,14 @@ export const createSessionSchema = z.object({
   title: z.string().nullable().optional(), state: jsonObject.optional(),
 }).strict();
 export const updateSessionSchema = z.object({
+  expectedModelConfigId: identifier.optional(),
   onlyIfModelUnset: z.literal(true).optional(),
   runtimeConfig: runtimeConfigSchema.partial().optional(),
   title: z.string().nullable().optional(),
-}).strict().refine(patch => !patch.onlyIfModelUnset || (
+}).strict().refine(patch => patch.runtimeConfig?.thinkingLevel === undefined
+  ? patch.expectedModelConfigId === undefined
+  : patch.expectedModelConfigId !== undefined && patch.runtimeConfig.apiModelConfigId === undefined,
+  'A thinking level update requires the expected model connection').refine(patch => !patch.onlyIfModelUnset || (
   patch.title === undefined && !!patch.runtimeConfig?.apiModelConfigId && Object.keys(patch.runtimeConfig).length === 1
 ), 'Conditional model selection only accepts a model ID');
 export const sessionListSchema = z.object({

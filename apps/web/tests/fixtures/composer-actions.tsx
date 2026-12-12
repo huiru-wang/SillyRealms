@@ -1,6 +1,10 @@
 import {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {SessionRuntime} from '../../../../packages/sr-sdk/src/stage/runtime';
+import {ErrorReporterContext} from '../../../../packages/sr-sdk/src/error-notification';
+import {StageBridge} from '../../src/stage-frame-protocol';
+import {frameCommands} from '../../src/stage-host/frame-commands';
+import {notifySessionCommandError} from '../../src/features/sessions/session-error-notices';
 import {NotificationProvider} from '../../src/components/ui/Notifications';
 import {PlatformComposer} from '../../src/frame/PlatformComposer';
 import {VoiceControl} from '../../src/stage-host/VoiceControl';
@@ -13,8 +17,18 @@ async function run() {
   Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT:true});
   document.documentElement.classList.add('theme-dark');
   const calls: string[] = [];
-  const runtime = new SessionRuntime(async <T,>(method: string) => {
+  const frameNotices: string[] = [], hostNotices: string[] = [];
+  const bridge = new StageBridge(200);
+  const rpc = new MessageChannel();
+  bridge.connect(rpc.port1);
+  rpc.port1.onmessage = ({data}) => bridge.receive(data);
+  const dispatch = frameCommands(rpc.port2, new AbortController().signal, null, null, new Set(),
+    (method, code) => notifySessionCommandError(method, code, notice => hostNotices.push(notice.error)));
+  rpc.port2.onmessage = ({data}) => void dispatch(data);
+  let rejectCommands = false;
+  const runtime = new SessionRuntime(async <T,>(method: string, data: object) => {
     calls.push(method);
+    if (rejectCommands) return bridge.command<T>(method, data);
     return {runId:'run'} as T;
   }, async () => ({items:[],hasMore:false,nextCursor:null,activeRunId:null,tipEntryId:null}));
   const {port1, port2} = new MessageChannel();
@@ -23,7 +37,9 @@ async function run() {
   const root = createRoot(document.querySelector('#root')!);
   runtime.connection(true);
   await act(async () => root.render(<NotificationProvider>
-    <PlatformComposer runtime={runtime} channel={port1}/>
+    <ErrorReporterContext.Provider value={message => frameNotices.push(message)}>
+      <PlatformComposer runtime={runtime} channel={port1}/>
+    </ErrorReporterContext.Provider>
     <div style={{pointerEvents:'none'}}><VoiceControl port={port2} ready/></div>
   </NotificationProvider>));
   port2.postMessage({type:'model-availability',available:true});
@@ -61,11 +77,25 @@ async function run() {
   check(true);
   await act(async () => send.click());
   if (calls.join(',') !== 'session.send,composer.stop') throw Error('Incorrect send or stop command');
+  rejectCommands = true;
+  await act(async () => send.click());
+  await waitFor(() => hostNotices.length===1 && !send.disabled, 'host rejected stop');
+  if (frameNotices.length) throw Error('Composer repeated the host stop notification');
   await act(async () => runtime.accept({event:'run.stopped',data:{runId:'run'}}));
   await waitFor(() => !mic.disabled, 'microphone after stopping');
   check(false);
   if (!send.disabled) throw Error('Empty composer did not reset');
+  await act(async () => runtime.edit('重试这条消息'));
+  await act(async () => send.click());
+  await waitFor(() => hostNotices.length===2 && !send.disabled, 'host rejected send');
+  if (frameNotices.length || runtime.draft!=='重试这条消息') throw Error('Rejected send repeated the notification or lost the draft');
+  rpc.port2.onmessage = null;
+  await act(async () => send.click());
+  await waitFor(() => !send.disabled && frameNotices.length>0, 'local request timeout');
+  if (frameNotices.join()!=='stage:bridge.timeout' || hostNotices.length!==2) throw Error('Timeout must report once through the platform');
   await act(async () => root.unmount());
+  bridge.disconnect();
+  rpc.port2.close();
   runtime.close();
   port1.close();
   port2.close();

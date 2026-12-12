@@ -42,7 +42,7 @@ export function mountRoutes(
     }
   }));
   app.route('/api/v1/api-model-configs', createModelRoutes(
-    services.models, services.credentials, usecases.modelConfigs, usecases.testModel, shutdownSignal,
+    services.models, services.credentials, usecases.modelConfigs, usecases.testModel, shutdownSignal, services.catalog,
   ));
   app.route('/api/v1/providers', createProviderRoutes({ listProviders: usecases.listProviders }));
   app.route('/api/v1/capabilities', createAgentRoutes(usecases.runAgent, access, shutdownSignal));

@@ -13,7 +13,7 @@ const load = path => server('tsx/cjs/api').require(path,server.resolve('./packag
 test('installed suggestions declare their command in the inn stage and support editing, filling and sending', {skip:!chrome}, async () => {
   const dir = await mkdtemp(join(tmpdir(),'sr-suggestions-frame-'));
   try {
-    const zip = await readFile(new URL('../../../resource/plugins/action-suggestions-1.2.1.zip',import.meta.url));
+    const zip = await readFile(new URL('../../../resource/plugins/action-suggestions-1.2.2.zip',import.meta.url));
     const archive = await load('./src/domains/plugins/archive.ts').stageArchive(dir,zip);
     const pkg = load('./src/domains/plugins/package.ts').readPlugin(archive.sourceRoot,archive.id);
     async function modules(items) {

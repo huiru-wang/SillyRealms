@@ -5,7 +5,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { JsonObject, JsonValue } from '../../infrastructure/database/connection.js';
 import type { RuntimeCache, RunWritePermit } from '../../infrastructure/cache/index.js';
 import { AppError } from '../../platform/errors.js';
-import type { ModelReader } from '../models/index.js';
+import type { ModelThinkingReader, ModelReader } from '../models/index.js';
 import type { PresetReader } from '../presets/index.js';
 import type { WorldReader } from '../worlds/index.js';
 import { SessionRepository, type EntryRow, type SessionRow } from './repository.js';
@@ -21,7 +21,7 @@ import type { ContextActivation } from './context-activation.js';
 export { createSessionSchema, sessionGroupPosition } from './schema.js';
 
 
-type Dependencies = { worlds: WorldReader; presets: PresetReader; models: ModelReader; cache: RuntimeCache };
+type Dependencies = { worlds: WorldReader; presets: PresetReader; models: ModelReader; catalog: ModelThinkingReader; cache: RuntimeCache };
 
 function toSession(row: SessionRow): Session {
   return {
@@ -149,13 +149,21 @@ export class SessionService {
     const patch = updateSessionSchema.parse(input);
     const current = this.require(id);
     if (patch.onlyIfModelUnset && current.runtimeConfig.apiModelConfigId !== null) return current;
-    if (patch.runtimeConfig) this.#validateConfigReferences(patch.runtimeConfig);
+    if (patch.expectedModelConfigId !== undefined && patch.expectedModelConfigId !== current.runtimeConfig.apiModelConfigId)
+      throw new AppError('REFERENCE_CONFLICT');
+    if (patch.runtimeConfig) this.#validateConfigReferences({
+      ...patch.runtimeConfig, apiModelConfigId: patch.runtimeConfig.thinkingLevel ? patch.expectedModelConfigId : patch.runtimeConfig.apiModelConfigId,
+    });
     return toSession(this.#repository.update(id, patch));
   }
 
   #validateConfigReferences(config: Partial<Session['runtimeConfig']>) {
     if (config.narrativePresetId) this.#dependencies.presets.require(config.narrativePresetId, 'narrative');
-    if (config.apiModelConfigId) this.#dependencies.models.require(config.apiModelConfigId, 'text-generation');
+    if (config.apiModelConfigId) {
+      const model = this.#dependencies.models.require(config.apiModelConfigId, 'text-generation');
+      if (config.thinkingLevel && !this.#dependencies.catalog.thinkingLevels(model.providerId, model.modelId).includes(config.thinkingLevel))
+        throw new AppError('MODEL_CAPABILITY_UNSUPPORTED');
+    } else if (config.thinkingLevel) throw new AppError('MODEL_CAPABILITY_UNSUPPORTED');
   }
 
   delete(id: string): boolean {

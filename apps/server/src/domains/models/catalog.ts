@@ -55,8 +55,15 @@ function modelInfo(model: ChatModel): ModelInfo {
   };
 }
 
+export type ModelThinkingReader = Pick<ModelCatalog, 'thinkingLevels'>;
+
 export class ModelCatalog {
   constructor(private readonly sdk: Pick<Models, 'getProviders' | 'getAllModels' | 'getModel'>) {}
+
+  thinkingLevels(providerId: string, modelId: string): readonly ModelThinkingLevel[] {
+    const model = this.sdk.getModel(providerId, modelId);
+    return model ? getSupportedThinkingLevels(adaptModel(model)) : [];
+  }
 
   requireChat(providerId: string, modelId: string): ChatModel {
     const model = this.sdk.getModel(providerId, modelId);

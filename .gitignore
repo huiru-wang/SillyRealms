@@ -6,6 +6,8 @@
 # Local runtime, databases, and credentials
 /data/*
 !/data/initial/
+/data/initial/worlds/*
+!/data/initial/worlds/*.zip
 /runtime/
 /db/
 /backups/
