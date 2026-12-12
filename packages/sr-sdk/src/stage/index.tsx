@@ -14,6 +14,7 @@ export {
 export type { MessageComponentProps } from '../story-types.js';
 export { useSRUIState } from './ui-state';
 export type {
+  Accepted,
   AssetSource,
   Field,
   Message,

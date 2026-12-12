@@ -295,7 +295,7 @@ describe('application initialization', () => {
         payload:{message:{role:'user',content:'有人听说过龙左剑吗？',timestamp:1}},
       },permit);
       const turn = await prepare('inn-question');
-      const reader = createMaterialReader(context.getSessionContext(session.item.id));
+      const reader = createMaterialReader(turn.snapshot, turn.environment);
       expect(turn.loadedMaterials).toEqual([]);
       expect(turn.rows.at(-1)?.message.content).toBe('有人听说过龙左剑吗？');
       expect(turn.rows.map(row => row.message.content).join('\n')).not.toMatch(/东海武帝城头|基调_外刚内柔/);

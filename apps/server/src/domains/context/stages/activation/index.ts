@@ -12,6 +12,7 @@ export type MaterialSources = {
   state: PreparedState;
   userCharacterId: string;
   scanMessages: readonly string[];
+  activeMaterial?: boolean;
   history: readonly NarrativeHistoryMessage[];
   summary?: string;
 };
@@ -28,12 +29,13 @@ function activationGroup(source: { load?: LoadRule }): number {
 }
 
 /** Keep the established case-sensitive, per-message keyword semantics and reuse these checks in diagnostics. */
-export function evaluateLoad(rule: LoadRule, scan: readonly string[]): LoadEvaluation {
+export function evaluateLoad(rule: LoadRule, scan: readonly string[], activeMaterial = true): LoadEvaluation {
   if (rule.mode === 'on_demand') return { active: false, reason: 'on_demand' };
   if (rule.mode === 'never') return { active: false, reason: 'never' };
   if (rule.mode !== undefined && !['always', 'on_mention'].includes(rule.mode)) return { active: false, reason: 'invalid_rule' };
   const checks: Pick<LoadEvaluation, 'keywordMatch'> = {};
   if (rule.mode === 'on_mention') {
+    if (!activeMaterial) return { active: false, reason: 'activation_skipped' };
     if (!rule.keywords?.length || rule.keywords.some(keyword => !keyword)
       || (rule.keyword_logic !== undefined && !['any', 'all'].includes(rule.keyword_logic))) {
       return { active: false, reason: 'invalid_rule' };
@@ -63,7 +65,7 @@ export function selectContextMaterials(input: MaterialSources) {
   const active = (source: { id: string; enabled?: boolean; load?: LoadRule }, path: string,
     record: { target: ContextMaterialDiagnostic[]; name: string; role?: 'user' | 'character' }) => {
     const result: LoadEvaluation = source.enabled === false ? { active: false, reason: 'disabled' }
-      : evaluateLoad(source.load ?? {}, scanMessages);
+      : evaluateLoad(source.load ?? {}, scanMessages, input.activeMaterial);
     if (result.reason === 'invalid_rule') {
       diagnostics.push({ id: source.id, reason: result.reason, path });
     }

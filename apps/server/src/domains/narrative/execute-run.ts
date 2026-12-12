@@ -52,7 +52,7 @@ export async function executeRun({ sessions, context, agent, permit, userEntryId
     try { return await raceAbort(Promise.resolve(key?.(provider)), signal); }
     catch (error) { failure = error; throw error; }
   };
-  configureNarrativeAgent(agent, prepared.snapshot, signal);
+  configureNarrativeAgent(agent, prepared, signal);
   agent.finishTurn = ({ message }) => message.role === 'assistant' && message.stopReason === 'length'
     ? { action: 'end' } : undefined;
   agent.prepareRequest = async ({ context: current }) => {

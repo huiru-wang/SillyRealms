@@ -226,7 +226,7 @@ on_demand 要求非空 prompt。Agent 在工具说明中看到 ID、类别、名
 
 ## 作者正文模板
 
-角色与世界书的 prompt 接受 EJS。导入或更新时仅编译检查语法并保留原文；构建候选时按 load 选材，首次读取一条已选正文时执行，并缓存到本候选结束。每条正文的独立作用域提供只读的 user.id、user.name 和三域状态记录。正文错误报告对应材料及源位置。
+角色与世界书的 prompt 接受 EJS。导入或更新时仅编译检查语法并保留原文；构建候选时按 load 选材，首次读取一条已选正文时执行，并缓存到本候选结束。每条正文拥有独立局部变量，并与叙事预设共用完整只读环境，包括 user.input、system.language、characters、lorebook.entries、resources、三域状态及 yaml()。正文错误报告对应材料及源位置。
 
 例如 `<%- state.session.find(r => r.id === '账本')?.value?.余额 ?? 0 %>` 输出当前余额。开局 content 仍只在创建会话时替换精确的 `{{user.name}}`。加载条件见上一节，正文示例见[组织世界内容](../creator/world-content.md)。
 

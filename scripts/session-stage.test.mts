@@ -14,7 +14,7 @@ import { memoryCredentials } from '../apps/server/src/testing/credentials.ts';
 import { narrativePreset } from '../apps/server/src/testing/fixtures.ts';
 import { sessionOperations } from '../apps/web/src/stage-host/commands.ts';
 import { readSessionEvents } from '../apps/web/src/transport/session-events.ts';
-import { createScriptedProvider } from '../apps/server/src/infrastructure/pi/testing/provider.ts';
+import { stageTestProvider } from '../apps/server/src/module/agent/testing/stage-provider.ts';
 import type { StageEvent } from '../packages/sr-sdk/src/stage-contract.ts';
 import { SessionRuntime } from '../packages/sr-sdk/src/stage/runtime.ts';
 
@@ -24,16 +24,12 @@ test(
   async () => {
     const db = openDatabase(':memory:'),
       root = mkdtempSync(join(tmpdir(), 'sr-launch-session-'));
-    const services = createServices(db, root, memoryCredentials()),
-      events = new EventHub();
-    const provider = createScriptedProvider();
     const literalBlocks = '<state_update>{"path":"收支账","value":0}</state_update>'
       + '<action_suggestions>["继续"]</action_suggestions>'
       + '<vn version="1"><narration>门开了。</narration></vn>';
-    provider.next(output => { output.text('门'); output.finish('门后传来脚步声', 'length'); });
-    provider.next(output => output.requestTool('她查了查账本。'));
-    provider.next(output => { output.text(literalBlocks); output.finish('门后传来脚步声' + literalBlocks); });
-    const usecases = createUsecases({ services, transaction: bindTransaction(db), events, piModels: provider.models });
+    const { models, calls } = stageTestProvider(literalBlocks);
+    const services = createServices(db, root, memoryCredentials(), undefined, models), events = new EventHub();
+    const usecases = createUsecases({ services, transaction: bindTransaction(db), events });
     const stream = new AbortController();
     try {
       await usecases.initialize();
@@ -126,10 +122,13 @@ test(
         }
         const end = terminal();
         await runtime.setDraft('保留草稿');
-        await runtime.send('推门');
+        const receipt = await runtime.send('推门<%- user.id %>');
+        assert.equal(receipt.userMessage.content, '推门keeper');
         const stopped = await end;
         assert.equal(stopped.event, 'run.stopped');
         const run = await runtime.runs.get(stopped.data.runId);
+        assert.equal(run.id, receipt.runId);
+        assert.deepEqual(run.messages[0], receipt.userMessage);
         assert.equal(run.status, 'stopped');
         assert.equal(run.stopReason, stopped.data.stop_reason);
         assert.equal(run.stopReason, 'output_limit_reached');
@@ -151,10 +150,10 @@ test(
         assert.deepEqual(await runtime.runs.get(run.id), run);
         assert.deepEqual(current.messages.map(m => m.role), ['user','assistant','assistant']);
         assert.deepEqual(tools, [true, false]);
-        assert.deepEqual(provider.calls.map(call => call.modelId), ['story', 'second-story', 'second-story']);
+        assert.deepEqual(calls, ['story', 'second-story', 'second-story']);
         assert.deepEqual(await runtime.state.query({ scope: 'run' }, ['收支账']), openingBalance);
         assert.equal(current.stopReason, null);
-        assert.ok(visible.includes(literalBlocks));
+        assert.ok(visible.join('').includes(literalBlocks));
         assert.equal(current.messages.at(-1)?.content, '门后传来脚步声' + literalBlocks);
         assert.equal(current.messages.at(-1)?.status, 'complete');
       } finally {

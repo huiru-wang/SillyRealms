@@ -113,7 +113,7 @@ export type SetDraftResult =
 export type SessionView = {
   readonly status: SessionStatus;
   readonly latestRunId: string | null;
-  send(text: string): Promise<void>;
+  send(text: string): Promise<Accepted>;
   setDraft(text: string): Promise<SetDraftResult>;
   readonly runs: {
     query(params?: RunQuery, options?: ReadOptions): Promise<RunPage>;

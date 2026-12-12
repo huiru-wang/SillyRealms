@@ -12,7 +12,7 @@ import {EventHub, type SessionEvent} from '../../infrastructure/events/event-hub
 import {createUsecases} from '../../app/usecases.ts';
 import {createApp} from '../../app/create-app.ts';
 
-test('optional plugin installs in the inn, emits attributed events and survives restart',async()=>{
+test('bundled plugin initializes in the inn, emits attributed events and survives restart',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'sr-suggest-inn-'));
   const credentials=memoryCredentials();
   const modelApi=fauxProvider(), registry=createModels();
@@ -30,12 +30,10 @@ test('optional plugin installs in the inn, emits attributed events and survives 
   try {
     await workspace.usecases.initialize();
     const {app,services,events}=workspace;
-    const name='action-suggestions-1.2.2.zip';
-    const form=new FormData();
-    form.set('file',new Blob([new Uint8Array(await readFile(new URL('../../../../../resource/plugins/'+name,import.meta.url)))]),name);
-    const install=await app.request('/api/v1/plugins/install',{method:'POST',body:form});
-    assert.equal(install.status,201,await install.text());
     const plugin=services.plugins.requireStagePlugin(id);
+    assert.equal(plugin.manifest.version,'1.2.5');
+    assert.equal(plugin.enabled,true);
+    assert.equal(plugin.official,false);
     assert.deepEqual(plugin.manifest.ui?.stage_extensions,[{id:'suggestions',component:'ActionSuggestions',slot:'story.after'}]);
     const model=modelApi.getModel();
     const credentialRef=services.credentials.referenceFor('faux');
@@ -46,14 +44,23 @@ test('optional plugin installs in the inn, emits attributed events and survives 
     const before=services.sessions.getHistory(item.id);
     const observed:SessionEvent[]=[];
     events.subscribe(item.id,e=>observed.push(e));
-    modelApi.setResponses([fauxAssistantMessage('["请客人进门。"]'),fauxAssistantMessage('客人走进了饭馆。')]);
+    const {promptTemplate} = JSON.parse(await readFile(join(dir,'plugins',id,'defaults.json'),'utf8'));
+    const input = promptTemplate.replace('{{args}}','快速推进剧情');
+    const player = workspace.usecases.context.getSessionContext(item.id).state.userName;
+    const suggestions = ['请客人进门。','给客人添茶。','应下这趟差事。','次日去码头。'];
+    let promptSeen: unknown;
+    modelApi.setResponses([ctx => {
+      promptSeen = ctx.messages.at(-1)?.content;
+      return fauxAssistantMessage(JSON.stringify(suggestions));
+    },fauxAssistantMessage('客人走进了饭馆。')]);
     const trace={commandId:'suggest',commandExecutionId:'c77f639a-4f83-45bc-8baf-392119870090'};
     const post=(path:string,body:object)=>app.request('/api/v1/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const response=await post('capabilities/agent',{sessionId:item.id,binding:{kind:'plugin',packageId:id,instance:plugin.instance,
-      componentId:'ActionSuggestions'},trace,context:{kind:'session',input:'快速推进剧情'},options:{maxOutputTokens:512}});
+      componentId:'ActionSuggestions'},trace,context:{kind:'session',input},options:{maxOutputTokens:512}});
     const result=await response.json();
     assert.equal(response.status,200,JSON.stringify(result));
-    assert.deepEqual(JSON.parse(result.data.text),['请客人进门。']);
+    assert.equal(promptSeen,input.replaceAll('<%- user.name %>',player));
+    assert.deepEqual(JSON.parse(result.data.text),suggestions);
     assert.deepEqual(services.sessions.getHistory(item.id),before);
     assert.ok(observed.length>=3);
     assert.ok(observed.every(e=>e.event.startsWith(id+'.run.') && (e.data.caller as typeof trace)?.commandExecutionId===trace.commandExecutionId));

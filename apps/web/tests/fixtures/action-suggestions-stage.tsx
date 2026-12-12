@@ -11,7 +11,8 @@ async function test() {
   Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
   const empty={code:{},errors:{},instances:{},extensions:[],pluginOwners:{}};
   const notices:string[]=[],calls:any[]=[],sends:string[]=[];
-  let answer='["问掌柜。","去后厨。"]';
+  const fourSuggestions = ['问掌柜。','去后厨。','收拾行李。','次日去码头。'];
+  let answer = ['```json', JSON.stringify(fourSuggestions, null, 2), '```'].join('\n');
   let next:((signal:AbortSignal)=>Promise<void>)|undefined;
   const page={items:[],hasMore:false,nextCursor:null,activeRunId:null,tipEntryId:null};
   async function command(method:string,data:any,signal?:AbortSignal) {
@@ -89,7 +90,9 @@ async function test() {
   await act(async()=>release());next=undefined;
   check(value()==='next draft'&&calls[0].request.context.input==='A快进$&{{args}}B快进$&{{args}}','literal substitution and draft preservation');
   check(calls[0].trace.commandId==='suggest'&&calls[0].scope==='component-token','bound command');
+  check(document.querySelectorAll('.suggestion-results li').length===4 && byText('次日去码头。'),'all four suggestions are visible');
   await click(byText('问掌柜。'));check(value()==='问掌柜。'&&!sends.length,'fill without sending');
+  answer = JSON.stringify(fourSuggestions);
   await input('/Action suggestions');await submit();check(calls.at(-1).request.context.input==='AB','no arguments');
   next=()=>new Promise(resolve=>{release=resolve;});
   const height=document.querySelector('.suggestion-card')!.getBoundingClientRect().height;

@@ -23,13 +23,13 @@ describe('context EJS execution', () => {
     await expect(render(['<%- yaml(undefined) %>'])).rejects.toThrow('node-0');
   });
 
-  it('exposes yaml only to preset nodes and reads material prompts lazily', async () => {
+  it('exposes yaml to preset and material nodes and reads material prompts lazily', async () => {
     const bodies: MaterialBody[] = [
       { group: 'characters', position: 0, id: 'keeper', prompt: '正文\n<%- typeof yaml %>' },
       { group: 'lore', position: 0, id: 'hall', prompt: '<% throw Error("not selected for output") %>' },
     ];
     expect(await render(['<%- yaml(characters) %>', '<%- yaml(lorebook.entries.map(e => e.id)) %>'], bodies))
-      .toEqual(['- id: keeper\n  prompt: |-\n    正文\n    undefined\n', '- hall\n']);
+      .toEqual(['- id: keeper\n  prompt: |-\n    正文\n    function\n', '- hall\n']);
     // Older presets can still declare a helper of their own.
     expect(await render(["<% const yaml = () => 'custom'; %>", '<%- yaml() %>'])).toEqual(['', 'custom']);
   });
@@ -48,10 +48,20 @@ describe('context EJS execution', () => {
       { group: 'lore', position: 0, id: 'hall', prompt: '<% const local = typeof preset; %><%- local %>/<%- typeof user.input %>' },
     ];
     expect(await render(['<% const preset = characters[0].prompt; %><%- preset === characters[0].prompt %>',
-      '<%- lorebook.entries[0].prompt %>'], bodies)).toEqual(['true', 'undefined/undefined']);
+      '<%- lorebook.entries[0].prompt %>'], bodies)).toEqual(['true', 'undefined/string']);
     bodies[1]!.prompt = 'line one\n<% throw Error("unavailable") %>';
     expect(await render(['<%- lorebook.entries[0].id %>'], bodies)).toEqual(['hall']);
     await expect(render(['<% try { lorebook.entries[0].prompt } catch {} %>'], bodies)).rejects.toThrow('hall line 2: unavailable');
+  });
+
+  it('renders nested materials and reports a cycle with the material identifiers', async () => {
+    const bodies: MaterialBody[] = [
+      { group: 'characters', position: 0, id: 'keeper', prompt: '<%- lorebook.entries[0].prompt %>' },
+      { group: 'lore', position: 0, id: 'hall', prompt: '<%- user.input %>' },
+    ];
+    expect(await render(['<%- characters[0].prompt %>'], bodies)).toEqual(['&lt;%- missing %&gt;']);
+    bodies[1]!.prompt = '<%- characters[0].prompt %>';
+    await expect(render(['<%- characters[0].prompt %>'], bodies)).rejects.toThrow('keeper -> hall -> keeper');
   });
 
   it('restricts host access and keeps supplied data read-only', async () => {

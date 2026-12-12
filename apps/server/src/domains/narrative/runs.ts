@@ -19,10 +19,13 @@ export type NarrativeDependencies = {
 
 export function createRunCommands({ context, createAgent, sessions, presets, cache, events }: NarrativeDependencies) {
   const active = new Map<string, { runId: string; controller: AbortController; completion: Promise<void> }>();
+  const admissionController = new AbortController();
+  const pendingInputs = new Set<Promise<string>>();
   let closing = false, storageFailed = false;
-  function submit(sessionId: string, text: string) {
+  async function submit(sessionId: string, text: string) {
     if (closing) throw new AppError('SERVER_SHUTTING_DOWN');
     if (storageFailed) throw new AppError('STORAGE_UNAVAILABLE');
+    if (!text.trim() || text.length > 100_000) throw new AppError('INVALID_REQUEST');
     const session = sessions.require(sessionId), runId = randomUUID();
     const preset = presets.require(session.runtimeConfig.narrativePresetId, 'narrative');
     const modelConfigId = requireNarrativeModelId(session.runtimeConfig.apiModelConfigId);
@@ -33,8 +36,19 @@ export function createRunCommands({ context, createAgent, sessions, presets, cac
     const config = { modelConfigId, presetId: preset.id, contextStrategy: preset.config.contextStrategy };
     const controller = new AbortController(), signal = controller.signal;
     let receipt: ReturnType<SessionService['createRun']>;
-    try { receipt = sessions.createRun(permit, text); }
-    catch (error) { cache.releaseRun(permit); throw error; }
+    const rendering = context.renderTemplate(sessionId, text, { signal: admissionController.signal });
+    pendingInputs.add(rendering);
+    try {
+      const rendered = await rendering;
+      if (closing) throw new AppError('SERVER_SHUTTING_DOWN');
+      if (storageFailed) throw new AppError('STORAGE_UNAVAILABLE');
+      receipt = sessions.createRun(permit, rendered);
+    } catch (error) {
+      cache.releaseRun(permit);
+      throw error;
+    } finally {
+      pendingInputs.delete(rendering);
+    }
 
     const log = TurnLog.open(runId, sessionId, preset.id, model);
     const fields = () => ({ sessionId, runId, provider: model?.provider ?? null, model: model?.id ?? null, timestamp: Date.now() });
@@ -87,7 +101,9 @@ export function createRunCommands({ context, createAgent, sessions, presets, cac
   }
   async function shutdown() {
     closing = true;
+    admissionController.abort('server_shutdown');
     for (const run of active.values()) run.controller.abort('server_shutdown');
+    await Promise.allSettled(pendingInputs);
     await Promise.all([...active.values()].map(run => run.completion));
   }
   return { submit, stop, shutdown };

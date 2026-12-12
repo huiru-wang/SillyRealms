@@ -63,11 +63,12 @@ export function SidebarSessions() {
             const stamp = formatDate(updated, updated.toDateString()===today
               ? {hour:'2-digit',minute:'2-digit',hour12:false} : {month:'numeric',day:'numeric'});
             return <div key={session.id} className={styles.sessionRow}>
-              <NavLink to={'/sessions/' + encodeURIComponent(session.id)} title={title} aria-label={title}><span>{title}</span><time dateTime={updated.toISOString()}>{stamp}</time></NavLink>
+              <NavLink to={'/sessions/' + encodeURIComponent(session.id)} title={title} aria-label={title}><span>{title}</span></NavLink>
               <Menu context="session" label={t('sessions:moreSessionActions', {name: title})} items={[
                 {label: t('sessions:rename'), icon: <Pencil size={15}/>, onSelect: () => setAction({kind: 'rename', session})},
                 {label: t('delete'), icon: <Trash2 size={15}/>, danger: true, onSelect: () => setAction({kind: 'delete', session})},
               ]}/>
+              <time dateTime={updated.toISOString()}>{stamp}</time>
             </div>;
           })}
         </div>}

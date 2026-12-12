@@ -51,7 +51,7 @@ it('prints the exact Pi inputs for a tool call, compaction and continuation alon
       emitted.push(event);
       if (event === 'run.completed' || event === 'run.stopped') resolve(event);
     }));
-    const { runId } = narrative.submit('session', '查账');
+    const { runId } = await narrative.submit('session', '查账');
     expect(await done).toBe('run.completed');
     const card = output.mock.calls.map(([line]) => String(line)).join('\n');
     expect(card).toContain('╭─ turn ' + runId);

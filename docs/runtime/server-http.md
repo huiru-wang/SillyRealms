@@ -315,7 +315,7 @@ create-session 用例在同一个同步事务中校验选择、计算初始快�
 
 ## 叙事提交与停止
 
-`POST /sessions/:id/narrative/runs` 接收 `{"input":{"text":"推开门。"}}`。服务端取存储最新末端，事务提交后返回 202，data 包含 runId、userEntryId、userMessage、tipEntryId。空白输入或超过 100,000 个 UTF-16 码元返回 400。活动轮占用会话时返回 RUN_ALREADY_ACTIVE。
+`POST /sessions/:id/narrative/runs` 接收 `{"input":{"text":"推开门。"}}`。服务端取存储最新末端，在事务外展开玩家输入中的 EJS，保存最终正文后返回 202，data 包含 runId、userEntryId、userMessage、tipEntryId。提交原文与展开结果均须非空白且最多 100,000 个 UTF-16 码元。模板执行失败时不创建玩家消息。活动轮占用会话时返回 RUN_ALREADY_ACTIVE。
 
 `POST /sessions/:id/narrative/runs/:runId/stop` 返回 `{runId,stopping:true}`。以 SSE 终态或 Run 查询确认实际停止和已保存的消息。已结束或不属于该会话的 Run 返回 RUN_NOT_FOUND。
 
@@ -493,6 +493,6 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 
 ## 临时 Agent
 
-`POST /api/v1/capabilities/agent` 接收 sessionId、宿主绑定 binding、context、options，以及可选的 modelConfigId 和 timeoutMs。会话访问校验适用于两种 context。能力请求沿用普通 JSON 响应。参数与返回值见 [SDK 临时 Agent 调用](../sdk/02-session.md#临时-agent-调用)。
+`POST /api/v1/capabilities/agent` 接收 sessionId、宿主绑定 binding、context、options，以及可选的 modelConfigId 和 timeoutMs。会话访问校验适用于两种 context。session 模式展开临时 input 后组装会话消息。messages 模式逐条展开显式正文及可选的 systemPrompt。两者均返回生成结果，不写入剧情历史。能力请求沿用普通 JSON 响应。参数与返回值见 [SDK 临时 Agent 调用](../sdk/02-session.md#临时-agent-调用)。
 
 系统客户端使用 `{kind:"system"}`。舞台宿主按加载模块派发仅对该 frame 有效的调用令牌，依据令牌生成世界绑定（worldId、componentId）或插件绑定（packageId、instance、componentId）。Server 校验会话归属，插件须为已启用的当前实例并包含该组件。frame 不能通过 SDK 请求体覆盖绑定。包身份用于事件归因；同一 JS realm 的组件共享运行环境。命令注册功能独立于本接口。

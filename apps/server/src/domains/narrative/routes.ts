@@ -13,7 +13,7 @@ export function createNarrativeRoutes(narrative: Pick<Narrative, 'submit' | 'sto
     await access(id, c.req.raw);
     const { input } = submission.parse(await readJson(c));
     assertAccepting(shutdown);
-    return success(c, narrative.submit(id, input.text), 202);
+    return success(c, await narrative.submit(id, input.text), 202);
   });
   routes.post('/:id/narrative/runs/:runId/stop', async c => {
     const id = c.req.param('id');

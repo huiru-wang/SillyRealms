@@ -39,7 +39,7 @@ function evaluate(vm, source, label) {
   } finally { error.dispose(); }
 }
 
-function installPresetYaml(vm) {
+function installYaml(vm) {
   const dumpJson = vm.newFunction('dumpJson', json => {
     if (vm.typeof(json) !== 'string') throw TypeError('yaml() 需要可序列化的 JSON 值');
     const text = vm.getString(json);
@@ -56,29 +56,33 @@ function installPresetYaml(vm) {
   })(__dumpJson, JSON.stringify)`, 'EJS').dispose();
 }
 
-function renderJob({ nodes, data, bodies, materialOnly }) {
+function renderJob({ nodes, data, bodies, scope }) {
   const deadline = Date.now() + 1500;
   let total = 0;
   const cached = new Map();
   let materialFailure;
-  const authorData = { user: { id: data.user.id, name: data.user.name }, state: data.state };
+  const reading = new Set();
   function renderBody(item) {
-    const value = item.prompt.includes('<%') ? render([item], authorData, false)[0] : item.prompt;
-    return value.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+    if (reading.has(item.id)) throw Error('循环素材引用: ' + [...reading, item.id].join(' -> '));
+    reading.add(item.id);
+    try {
+      const value = item.prompt.includes('<%') ? render([item])[0] : item.prompt;
+      return value.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+    } finally { reading.delete(item.id); }
   }
-  function render(segments, locals, withMaterials) {
+  function render(segments) {
     const vm = engine.newContext();
     try {
       vm.runtime.setMemoryLimit(48 * 1024 * 1024);
       vm.runtime.setMaxStackSize(512 * 1024);
       vm.runtime.setInterruptHandler(() => Date.now() >= deadline);
       evaluate(vm, bootstrap, 'EJS').dispose();
-      const keys = Object.keys(locals);
+      const keys = Object.keys(data);
       // Only platform-owned root names enter the declaration. Card data is JSON.
       evaluate(vm, 'const {' + keys.join(',') + '} = JSON.parse('
-        + JSON.stringify(JSON.stringify(locals)) + '); Object.defineProperty(globalThis,"__srLine",{get:()=>__line});', 'EJS').dispose();
-      if (withMaterials) {
-        installPresetYaml(vm);
+        + JSON.stringify(JSON.stringify(data)) + '); Object.defineProperty(globalThis,"__srLine",{get:()=>__line});', 'EJS').dispose();
+      installYaml(vm);
+      if (bodies.length) {
         const getBody = vm.newFunction('material', key => {
           const index = vm.getNumber(key);
           const item = bodies[index];
@@ -116,12 +120,13 @@ function renderJob({ nodes, data, bodies, materialOnly }) {
       });
     } catch (error) { throw materialFailure ?? error; } finally { vm.dispose(); }
   }
-  if (materialOnly) {
+  if (scope === 'material') {
     const output = nodes.map(renderBody);
     if (output.reduce((sum, text) => sum + Buffer.byteLength(text), 0) > maxOutputBytes) throw Error('模板输出过大');
     return output;
   }
-  return render(nodes, data, true);
+  if (scope === 'isolated') return nodes.map(node => render([node])[0]);
+  return render(nodes);
 }
 parentPort.on('message', job => {
   try { parentPort.postMessage({ output: renderJob(job) }); }

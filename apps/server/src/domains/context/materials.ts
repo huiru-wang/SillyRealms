@@ -3,6 +3,7 @@ import type { LoadedMaterial } from '../sessions/index.js';
 import type { ContextMaterials } from './stages/activation/index.js';
 import type { WorldCard } from '../worlds/index.js';
 import type { SessionContext } from './stages/capture/index.js';
+import type { TemplateEnvironment } from './stages/render/session-template.js';
 
 export type MaterialListing = { id: string; kind: 'lorebook' | 'character'; name: string; description: string };
 type ReadItem = { id: string; content: string; material: LoadedMaterial } | { id: string; material: null };
@@ -13,8 +14,8 @@ export function materialSnapshot(role: LoadedMaterial['role'], materialId: strin
 }
 
 /** The advertised directory and the read allowlist are projections of the same frozen records. */
-export function createMaterialReader(snapshot: Pick<SessionContext, 'session' | 'state' | 'world'>, runSignal?: AbortSignal) {
-  const { world, session, state } = snapshot;
+export function createMaterialReader(snapshot: Pick<SessionContext, 'world'>, environment: TemplateEnvironment, runSignal?: AbortSignal) {
+  const { world } = snapshot;
   const lore = world.lorebook as WorldCard['data']['lorebook'];
   const characters = world.characters as WorldCard['data']['characters'];
   const records = [
@@ -37,8 +38,7 @@ export function createMaterialReader(snapshot: Pick<SessionContext, 'session' | 
       return record && !cache.has(id) ? [record] : [];
     });
     if (missing.length) {
-      const texts = await renderTemplates({ materialOnly: true, bodies: [],
-        data: { user: { id: session.userCharacterId, name: state.userName }, state: state.records },
+      const texts = await renderTemplates({ ...environment, scope: 'material',
         nodes: missing.map(record => ({ id: record.kind + '.' + record.id, prompt: record.prompt! })),
       }, signal);
       signal?.throwIfAborted();
@@ -57,7 +57,8 @@ export function createMaterialReader(snapshot: Pick<SessionContext, 'session' | 
 export type MaterialReader = ReturnType<typeof createMaterialReader>;
 
 /** Replay saved material entries and append newly matched material once. */
-export async function loadMatchedMaterials(snapshot: Pick<SessionContext, 'historyEntries'>, materials: ContextMaterials, signal?: AbortSignal) {
+export async function loadMatchedMaterials(snapshot: Pick<SessionContext, 'historyEntries'>, materials: ContextMaterials, environment: TemplateEnvironment, signal?: AbortSignal) {
+  if (!materials.dynamic.length) return [];
   const existing = new Set<string>();
   for (const entry of snapshot.historyEntries) {
     if (entry.type === 'material') existing.add(entry.materialId);
@@ -72,7 +73,7 @@ export async function loadMatchedMaterials(snapshot: Pick<SessionContext, 'histo
   const fresh = materials.dynamic.filter(item => !existing.has(item.materialId));
   if (!fresh.length) return [];
   const texts = await renderTemplates({
-    materialOnly: true, data: { user: materials.data.user, state: materials.data.state }, bodies: [],
+    ...environment, scope: 'material',
     nodes: fresh.map(item => ({ id: item.role + '.' + item.materialId, prompt: item.prompt })),
   }, signal);
   return fresh.flatMap((item, index) => texts[index]!.trim()

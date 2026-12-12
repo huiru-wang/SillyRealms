@@ -55,7 +55,7 @@ async function test() {
   await act(async()=>{editor.contentDOM.querySelector('mark')!.click();});
   check(document.activeElement===sample.contentDOM,'highlight transfers focus');
   await click('.prompt-reset');
-  check(saved==='A{{args}}B{{args}}' && raw()!==saved && !button('.prompt-save').disabled,'stage default');
+  check(saved==='A{{args}}B{{args}}' && raw().startsWith('Suggest four possible next moves for <%- user.name %>') && raw().includes('4. Offer a natural scene change.') && raw().includes('{{args}}') && !button('.prompt-save').disabled,'stage default');
   await click('.prompt-save');
   check(saved===undefined && button('.prompt-save').disabled,'save default');
   await act(async()=>root.unmount());

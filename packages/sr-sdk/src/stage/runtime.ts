@@ -151,6 +151,7 @@ export class SessionRuntime {
       const result = await this.command<Accepted>(method, input);
       if (!this.closed && this.executionRevision === revision)
         this.accepted(result.runId);
+      return result;
     } catch (reason) {
       if (!this.closed && this.connected) void this.calibrate();
       throw reason;

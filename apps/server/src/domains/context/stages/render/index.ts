@@ -3,6 +3,7 @@ import type { LoadedMaterial } from '../../../sessions/index.js';
 import type { PresetNode } from '../../../presets/index.js';
 import type { SessionContext } from '../capture/index.js';
 import type { ContextNodeDiagnostic, MessageSource } from '../../diagnostics.js';
+import type { TemplateEnvironment } from './session-template.js';
 import { renderPresetPrompts } from './preset-prompts.js';
 import { narrativeMessage } from '../history/index.js';
 import type { ContextMaterials } from '../activation/index.js';
@@ -28,9 +29,8 @@ type RenderInput = Pick<SessionContext, 'historyEntries' | 'summaryEntryId' | 's
   inputEntryId?: string;
 };
 
-export async function renderContext(snapshot: RenderInput, materials: ContextMaterials, loaded: LoadedMaterial[], presetNodes: readonly PresetNode[], signal?: AbortSignal) {
-  const texts = await renderPresetPrompts(presetNodes, materials,
-    { input: snapshot.inputText }, signal);
+export async function renderContext(snapshot: RenderInput, materials: ContextMaterials, loaded: LoadedMaterial[], presetNodes: readonly PresetNode[], environment: TemplateEnvironment, signal?: AbortSignal) {
+  const texts = await renderPresetPrompts(presetNodes, environment, signal);
 
   const nodes = new Map<string, RenderedNode>();
   for (const node of presetNodes) {

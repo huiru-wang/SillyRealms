@@ -8,7 +8,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from '../../infrastructure/database/connection.js';
 import { createServices, type Services } from '../../app/services.js';
 import { narrativePreset } from '../../testing/fixtures.js';
-import { createContextService } from './index.js';
+import { createContextService, createMaterialReader } from './index.js';
 
 let db: DatabaseSync, services: Services, dataRoot: string;
 beforeEach(() => {
@@ -123,6 +123,29 @@ describe('session context', () => {
     expect(atUser.map(message => message.content)).toEqual(['输入：继续', '继续']);
     await expect(context.buildSessionMessages('session', { input: { entryId: 'a' } }))
       .rejects.toMatchObject({ code: 'INVALID_NARRATIVE_HISTORY' });
+  });
+
+  it('uses the turn environment for matched and on-demand material bodies', async () => {
+    const prompt = '<%- characters[0].name %> / <%- user.input %> / <%- yaml(resources).trim() %>';
+    services.worlds.update('world', { lorebook: { entries: [
+      { id: 'matched', title: 'Matched', load: { mode: 'on_mention', keywords: ['Traveler'] }, prompt },
+      { id: 'lookup', title: 'Lookup', load: { mode: 'on_demand', description: 'Read me' }, prompt },
+    ] } });
+    const context = service(), snapshot = context.getSessionContext('session');
+    const input = await context.renderTemplate(snapshot, '<%- user.name %>');
+    const turn = await context.prepareSessionMessages(snapshot, {input: {text: input}});
+    expect(turn.loadedMaterials[0]?.text).toContain('Traveler / Traveler / []');
+    const reader = createMaterialReader(snapshot, turn.environment);
+    expect((await reader.read(['lookup']))[0]?.material?.text).toContain('Traveler / Traveler / []');
+  });
+
+  it('isolates explicit message locals and uses the original final user input for every role', async () => {
+    const context = service();
+    const text = '<% const n = 2; %><%- n %>';
+    const result = await context.renderMessages('session', {
+      systemPrompt: '<% const n = 1; %><%- user.input %>', messages: [{role: 'user', content: text}],
+    });
+    expect(result.map(m => m.content)).toEqual([text, '2']);
   });
 
   it('rejects invalid template references and cancelled preparation without a write', async () => {

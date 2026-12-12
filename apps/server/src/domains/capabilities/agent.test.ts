@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,7 +9,7 @@ import { createApp } from '../../app/create-app.js';
 import { EventHub, type SessionEvent } from '../../infrastructure/events/event-hub.js';
 import { bindTransaction } from '../../infrastructure/database/transaction.js';
 import { openDatabase } from '../../infrastructure/database/connection.js';
-import { narrativePreset, worldPublication } from '../../testing/fixtures.js';
+import { narrativePreset, promptNode, worldPublication } from '../../testing/fixtures.js';
 import { memoryCredentials } from '../../testing/credentials.js';
 import { fixtureOfficialId, testPluginDistribution } from '../../testing/plugin-distribution.js';
 
@@ -48,7 +48,7 @@ async function setup() {
 
 let fixture:Awaited<ReturnType<typeof setup>>;
 beforeEach(async()=>{fixture=await setup();});
-afterEach(async()=>{await fixture.close();});
+afterEach(async()=>{vi.unstubAllEnvs(); vi.restoreAllMocks(); await fixture.close();});
 
 it('runs a bound plugin against the session with no tools, emits sequenced text, and leaves history intact', async()=>{
   const {faux,events,request,services} = fixture;
@@ -60,14 +60,14 @@ it('runs a bound plugin against the session with no tools, emits sequenced text,
     return fauxAssistantMessage('查后门。');
   }]);
   const trace = {commandId:'suggest',commandExecutionId:'d3a8b7e0-66b6-40e8-a4b5-3d84aafa5206'};
-  const response = await request({trace});
+  const response = await request({trace, context:{kind:'session',input:'Suggest a move for <%- user.name %>.'}});
   expect(response.status).toBe(200);
   const {data} = await response.json();
   expect(data).toMatchObject({text:'查后门。',model:{modelConfigId:'default'},effective:{maxOutputTokens:64},
     finishReason:'stop',usage:{recordedRequestCount:1}});
   expect(data).not.toHaveProperty('source');
   expect(JSON.stringify(visible)).toContain('There is a locked door.');
-  expect(JSON.stringify(visible)).toContain('Suggest a move.');
+  expect(JSON.stringify(visible)).toContain('Suggest a move for Player.');
   expect(JSON.stringify(visible)).not.toContain('read_materials');
   expect(visible).toMatchObject({maxTokens:64});
   expect(events[0]?.event).toBe(fixtureOfficialId+'.run.created');
@@ -82,6 +82,71 @@ it('runs a bound plugin against the session with no tools, emits sequenced text,
   expect(services.sessions.getHistory('s')).toEqual(history);
 });
 
+it('replays saved material for session capabilities and reserves new keyword matches for narrative sends', async () => {
+  const { app, services, request, faux, hub } = fixture;
+  services.worlds.update('world', {
+    characters: [
+      { id: 'p', name: 'Player', user_selectable: true },
+      { id: 'guide', name: 'Guide', prompt: 'The guide carries a compass.', load: { mode: 'on_mention', keywords: ['bridge'] } },
+    ],
+    lorebook: { entries: [
+      { id: 'gate', title: 'Gate', prompt: 'The gate opens at dawn.', load: { mode: 'on_mention', keywords: ['door'] } },
+      { id: 'town', title: 'Town', prompt: 'The town is on the coast.', load: { mode: 'always' } },
+    ] },
+  });
+  const preset = services.presets.require('story');
+  promptNode(preset.config.nodes, 'worldInfo').prompt = '<%- lorebook.entries[0].prompt %>';
+  services.presets.update('story', { config: preset.config });
+  const permit = services.cache.acquireRun({ sessionId: 's', worldId: 'world', runId: 'earlier' });
+  try {
+    services.sessions.createRun(permit, 'Examine the door.');
+    services.sessions.appendMaterials(permit, [{ role: 'lorebook', materialId: 'map', text: 'A map hangs here.' }]);
+    services.sessions.settleRun(permit, null, null);
+  } finally { services.cache.releaseRun(permit); }
+
+  const transcripts: string[] = [];
+  faux.setResponses([1, 2].map(() => context => {
+    transcripts.push(JSON.stringify(context.messages));
+    return fauxAssistantMessage('OK');
+  }));
+  const history = services.sessions.getHistory('s');
+  const input = 'Find the bridge.';
+  expect((await request({ context: { kind: 'session', input, activeMaterial: true } })).status).toBe(400);
+  expect((await request({ context: { kind: 'session', input } })).status).toBe(200);
+  expect(transcripts[0]).toContain(input);
+  expect(transcripts[0]).toContain('Examine the door.');
+  expect(transcripts[0]).toContain('The town is on the coast.');
+  expect(transcripts[0]!.split('A map hangs here.')).toHaveLength(2);
+  expect(transcripts[0]).not.toContain('The gate opens at dawn.');
+  expect(transcripts[0]).not.toContain('The guide carries a compass.');
+  expect(services.sessions.getHistory('s')).toEqual(history);
+
+  const completed = new Promise<string>(resolve => {
+    const off = hub.subscribe('s', event => {
+      if (event.event === 'run.completed' || event.event === 'run.stopped') { off(); resolve(event.event); }
+    });
+  });
+  const sent = await app.request('/api/v1/sessions/s/narrative/runs', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input: { text: input } }),
+  });
+  expect(sent.status).toBe(202);
+  expect(await completed).toBe('run.completed');
+  expect(transcripts[1]).toContain('The gate opens at dawn.');
+  expect(transcripts[1]).toContain('The guide carries a compass.');
+});
+
+it.each([
+  { kind: 'session', input: '<%- missing %>' },
+  { kind: 'messages', messages: [{ role: 'user', content: '<%- missing %>' }] },
+])('rejects an invalid $kind template before calling the model', async context => {
+  const { request, faux, services } = fixture;
+  const history = services.sessions.getHistory('s');
+  const response = await request({ context });
+  expect((await response.json()).errorCode).toBe('INVALID_NARRATIVE_TEMPLATE');
+  expect(faux.state.callCount).toBe(0);
+  expect(services.sessions.getHistory('s')).toEqual(history);
+});
+
 it('only the explicit messages are sent, even during a formal run, using the selected override', async()=>{
   const {request, faux,services} = fixture;
   const permit = services.cache.acquireRun({sessionId:'s',worldId:'world',runId:'busy'});
@@ -90,9 +155,11 @@ it('only the explicit messages are sent, even during a formal run, using the sel
     let messages:unknown;
     faux.setResponses([context=>{messages=context.messages;return fauxAssistantMessage('short',{stopReason:'length'});}]);
     const response = await request({binding:{kind:'system'},modelConfigId:'override',
-      context:{kind:'messages',systemPrompt:'<%- user.name %>',messages:[{role:'user',content:'polish'}]}});
+      context:{kind:'messages',systemPrompt:'<%- user.name %>',messages:[
+        {role:'assistant',content:'<%- user.id %>'},{role:'user',content:'<%%- example %> <%- user.name %>'}]}});
     expect(await response.json()).toMatchObject({data:{text:'short',finishReason:'length',model:{modelConfigId:'override'}}});
-    expect(messages).toMatchObject([{role:'system',content:'<%- user.name %>'},{role:'user',content:'polish'}]);
+    expect(messages).toMatchObject([{role:'system',content:'Player'},
+      {role:'assistant',content:[{type:'text',text:'p'}]},{role:'user',content:'<%- example %> Player'}]);
     expect(fixture.events[0]?.event).toBe('sr.run.created');
   } finally {services.cache.releaseRun(permit);}
 });
@@ -183,4 +250,63 @@ it('streams the same invocation on the session SSE and delivers usage/stopped on
     expect(raw.map(data=>data.seq)).toEqual([1,2,3]);
     expect(raw[2]).toMatchObject({stop_reason:'timeout',code:'AGENT_TIMEOUT'});
   } finally {await reader.cancel();}
+});
+
+it.each(['world', 'plugin', 'system'] as const)('logs the bound %s caller, actual request and verbatim agent output', async kind => {
+  vi.stubEnv('SERVER_DEBUG', 'true');
+  const output = vi.spyOn(console, 'info').mockImplementation(() => {});
+  const { faux, request, binding } = fixture;
+  const raw = '  {"text":"100%"}\n\n**原文**  \n';
+  let actualMessages: unknown;
+  faux.setResponses([context => {
+    actualMessages = structuredClone(context.messages);
+    return fauxAssistantMessage(raw, { stopReason: 'length' });
+  }]);
+  const caller = kind === 'world' ? {kind, worldId:'world', componentId:'ScenePanel'} : kind === 'plugin' ? binding : {kind};
+  const trace = {commandId:'suggest', commandExecutionId:'d3a8b7e0-66b6-40e8-a4b5-3d84aafa5206'};
+  const {data} = await (await request({binding:caller, trace})).json();
+  const lines = output.mock.calls.map(([line]) => line);
+  const card = lines.join('\n');
+  expect(data.text).toBe(raw);
+  expect(lines).toContain('[agent output]\n' + raw);
+  expect(card).toContain('invocationId=' + data.invocationId);
+  expect(card).toContain('caller=' + kind);
+  expect(card).toContain(kind === 'world' ? 'worldId=world' : kind === 'plugin' ? 'pluginId=' + fixtureOfficialId : 'ownerId=sr');
+  if ('componentId' in caller) expect(card).toContain('componentId=' + caller.componentId);
+  expect(card).toContain('commandExecutionId=' + trace.commandExecutionId);
+  expect(card).toContain('[completed]  finishReason=length');
+  expect(card).toContain('[usage]');
+  const block = card.match(/^│ \[\n([\s\S]*?)\n│ \]$/m);
+  expect(JSON.parse('[' + block![1]!.replace(/^│ /gm, '') + ']')).toEqual(actualMessages);
+});
+
+it('closes rejected and stopped debug cards without changing HTTP or SSE outcomes', async () => {
+  vi.stubEnv('SERVER_DEBUG', 'true');
+  const output = vi.spyOn(console, 'info').mockImplementation(() => {});
+  const {request, faux, events} = fixture;
+  const rejected = await request({modelConfigId:'removed'});
+  const rejectedCode = (await rejected.json()).errorCode;
+  expect(events).toEqual([]);
+  expect(faux.state.callCount).toBe(0);
+  faux.setResponses([fauxAssistantMessage('', {stopReason:'error', errorMessage:'context_length_exceeded'})]);
+  const stopped = await request();
+  expect((await stopped.json()).errorCode).toBe('PROVIDER_CONTEXT_WINDOW_EXCEEDED');
+  const cards = output.mock.calls.flat().join('\n').split('╭─ capability').slice(1);
+  expect(cards).toHaveLength(2);
+  expect(cards[0]).toContain('[rejected]  code=' + rejectedCode);
+  expect(cards[0]).not.toContain('[model request]');
+  expect(cards[1]).toContain('[stopped]  code=PROVIDER_CONTEXT_WINDOW_EXCEEDED');
+  expect(cards[1]).not.toContain('[rejected]');
+  expect(cards[1]).toMatch(/╰─ \d+ms$/);
+});
+
+it('keeps model results intact with debug disabled or a failing terminal', async () => {
+  const output = vi.spyOn(console, 'info').mockImplementation(() => { throw Error('terminal unavailable'); });
+  vi.stubEnv('SERVER_DEBUG', 'false');
+  fixture.faux.setResponses([fauxAssistantMessage('one'), fauxAssistantMessage('two')]);
+  expect((await (await fixture.request()).json()).data.text).toBe('one');
+  expect(output).not.toHaveBeenCalled();
+  vi.stubEnv('SERVER_DEBUG', 'true');
+  expect((await (await fixture.request()).json()).data.text).toBe('two');
+  expect(output).toHaveBeenCalled();
 });

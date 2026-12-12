@@ -20,16 +20,17 @@
 .folder :global(.sr-button-icon){gap:4px}.folder small{font-size:11px;color:var(--text-muted)}
 .sessions{margin-left:24px;max-height:160px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .sessions a{display:block;line-height:32px;height:32px;min-height:32px;padding:0 9px;font-size:13px}
-.sessionRow{display:flex;align-items:center;border-radius:var(--radius-control)}
-.sessionRow>a{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);min-width:0;flex:1;color:var(--text)}
+.sessionRow{position:relative;display:flex;align-items:center;border-radius:var(--radius-control)}
+.sessionRow>a{display:flex;align-items:center;min-width:0;flex:1;color:var(--text)}
+.sessionRow>a::after{content:"";position:absolute;inset:0}
 .sessionRow>a>span{overflow:hidden;text-overflow:ellipsis}
-.sessionRow time{flex:none;font-size:var(--font-11);font-weight:400;font-variant-numeric:tabular-nums;color:var(--text-muted)}
-.sessionRow>button{--button-hover:transparent}
+.sessionRow time{flex:none;margin-inline:var(--space-1) var(--control-padding);white-space:nowrap;font-size:var(--font-11);font-weight:400;font-variant-numeric:tabular-nums;color:var(--text-muted)}
+.sessionRow>button{position:relative;--button-hover:transparent}
 .sessionRow:where(:focus-within,:has(>button[aria-expanded=true])){background:var(--surface-hover)}
 .sessionRow:has(>[aria-current=page]){background:var(--selection-bg)}
 @media(hover:hover) and (pointer:fine){
  .sessionRow:where(:hover){background:var(--surface-hover)}
- .sessionRow:not(:hover):not(:focus-within):not(:has(>[aria-current=page],>[aria-expanded=true]))>button{opacity:0}
+ .sessionRow:not(:hover):not(:focus-within):not(:has(>button[aria-expanded=true]))>button{opacity:0;pointer-events:none}
 }
 .settings{margin:8px 10px 12px;width:calc(var(--sidebar-width) - 20px)}
 .handle{position:absolute;right:0;inset-block:0;width:6px;cursor:col-resize;touch-action:none}

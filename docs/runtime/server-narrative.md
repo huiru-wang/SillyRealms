@@ -6,7 +6,7 @@
 
 | 入口 | 职责 |
 | --- | --- |
-| `narrative.submit(sessionId, text)` | 取得会话许可，在同步事务中从存储最新 tip 创建 Run，继承上一轮状态，保存玩家原文，模型和预设配置固定在本轮内存中。返回已提交的 receipt，并在后台运行 |
+| `narrative.submit(sessionId, text)` | 取得会话许可，在同步事务中从存储最新 tip 创建 Run，继承上一轮状态，保存经会话 EJS 展开一次的玩家正文，模型和预设配置固定在本轮内存中。返回已提交的 receipt，并在后台运行 |
 | `narrative.stop(sessionId, runId)` | 标记活动轮为 stopping，通过该轮的 AbortController 取消上下文准备、工具和生成 |
 | `narrative.shutdown()` | 停止受理，取消并等待本进程的活动轮结算 |
 | `narrative.run(sessionId, input, options)` | 进程内的一次性执行，接受可选 signal 和原生事件回调，返回本次最后一条助手消息。调用方持有结果 |
@@ -24,7 +24,9 @@ const preview = await context.buildSessionMessages(sessionId, { input: { text: '
 const custom = await context.buildSessionMessages(sessionId, { systemPrompt: '用 <%- system.language %> 回答。' });
 ```
 
-正式发送先保存玩家消息，context 读取截至该 entryId 的历史，在原位置标记这条用户消息。传入 text 时读取最新历史，在 context 节点加入一次临时用户消息，并将原文计入本次关键词扫描。两种输入互斥，都给 EJS 的 user.input 提供原文；省略 input 时该变量为空。
+正式发送在持有会话写入许可时调用 `context.renderTemplate(session, text)`。模板中的 `user.input` 是提交原文。服务端校验最终正文后提交玩家消息，HTTP 回执和 run.created 引用同一记录。构建模型上下文时按 entryId 读取已保存正文，历史只按保存值回放。
+
+服务端构建消息的可选参数 `activeMaterial` 默认为 true，允许关键词命中新的角色和世界书条目。临时会话 Agent 在服务端传入 false，使用常驻资料并回放当前历史已载入的资料。近期剧情和临时指令均不会触发新增条目。临时 input 仍在同一快照上展开为 user 消息，并提供给预设的 user.input。直接传给 buildSessionMessages 的 text 是最终文本。显式列表由 `context.renderMessages(session, { systemPrompt, messages })` 求值，各字段共用末条 user 消息的原始正文作为 user.input，保持角色和顺序。Agent 入口负责 Pi 消息格式转换。
 
 默认使用快照中会话配置的预设。显式 presetId 可选择其他预设，systemPrompt 可提供作者 EJS 模板。预设的节点顺序决定最终消息顺序，包括 context 后方的节点。需要重复使用同一读取位置时，两种构建方法也可接收 getSessionContext 返回的快照。prepareSessionMessages 返回同一份快照、带来源与 entryId 的消息行、资料、诊断和激活信息。叙事执行器把消息行转换为 Pi 消息，按构建顺序一次提交。
 
@@ -41,7 +43,8 @@ sequenceDiagram
   participant P as Pi Agent
   participant M as Pi 模型接口
   H->>N: POST narrative/runs，input.text
-  N->>S: 读最新 tip，创建 Run 和玩家条目
+  N->>C: 按会话快照展开玩家输入
+  N->>S: 保存最终正文，创建 Run 和玩家条目
   N->>C: 读取到玩家条目，按预设准备消息
   N-->>H: 202 receipt，与 run.created 用同一 ID
   C-->>N: 有序消息、来源和资料
@@ -76,7 +79,7 @@ sequenceDiagram
 
 | 条目 | 模型回放 | 舞台 |
 | --- | --- | --- |
-| message/user | 玩家原文 | 玩家消息 |
+| message/user | 已保存的玩家正文 | 玩家消息 |
 | message/assistant | 原生内容保存在 extData.modelMessage，历史纯文本消息按文本回放 | payload.message 中的正文、时间和状态 |
 | material | 本次关键词载入的正文快照 | 通过激活面板查看所选项 |
 | model_message | 无公开正文的工具调用及其 toolResult，保留 toolCallId、顺序和返回值 | 不占对白行 |

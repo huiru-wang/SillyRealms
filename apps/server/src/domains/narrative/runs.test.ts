@@ -46,6 +46,43 @@ describe('session narrative commands', () => {
     });
   }
 
+  it('saves the rendered input once and reuses it in the receipt, event and model context', async () => {
+    const done = terminal();
+    let published: unknown;
+    events.subscribe('session', e => { if (e.event === 'run.created') published = e.data.messages; });
+    let modelInput: unknown;
+    faux.setResponses([ctx => {
+      modelInput = ctx.messages.at(-1)?.content;
+      return fauxAssistantMessage('好。');
+    }]);
+    const receipt = await narrative.submit('session', '<%- user.name %> <%%- missing %>');
+    expect(receipt.userMessage.content).toBe('Player <%- missing %>');
+    expect(published).toMatchObject([{id:receipt.userEntryId, content:receipt.userMessage.content}]);
+    expect(await done).toBe('run.completed');
+    expect(modelInput).toBe(receipt.userMessage.content);
+    expect(services.sessions.getRun('session', receipt.runId).messages[0]).toEqual(receipt.userMessage);
+  });
+
+  it('rejects invalid submissions before persistence and releases admission for retry', async () => {
+    for (const source of ['<%- missing %>', '<%# empty %>', '<%- "a".repeat(100001) %>']) {
+      await expect(narrative.submit('session', source)).rejects.toThrow();
+      expect(services.sessions.getHistory('session')).toHaveLength(0);
+      expect(services.cache.hasActiveRun('session')).toBe(false);
+    }
+    const submitting = narrative.submit('session', '<%- user.name %>');
+    await expect(narrative.submit('session', 'duplicate')).rejects.toThrow('RUN_ALREADY_ACTIVE');
+    await expect(submitting).resolves.toHaveProperty('userEntryId');
+  });
+
+  it('releases pending template admissions during shutdown', async () => {
+    const submitting = narrative.submit('session', '<%- user.name %>');
+    const rejected = expect(submitting).rejects.toThrow();
+    await narrative.shutdown();
+    await rejected;
+    expect(services.sessions.getHistory('session')).toHaveLength(0);
+    expect(services.cache.hasActiveRun('session')).toBe(false);
+  });
+
   it.each([null, 'off', 'high'] as const)('applies thinking level %s to the narrative provider, including tool continuation', async level => {
     services.sessions.update('session',{expectedModelConfigId:'model', runtimeConfig:{thinkingLevel:level}});
     const levels: unknown[] = [];
@@ -57,7 +94,7 @@ describe('session narrative commands', () => {
       (_context, options) => { levels.push(options?.reasoning); return fauxAssistantMessage('东门。'); },
     ]);
     const done = terminal();
-    narrative.submit('session','读账本');
+    await narrative.submit('session','读账本');
     expect(await done).toBe('run.completed');
     // Pi omits reasoning on the wire for an Agent with thinking disabled.
     const expected = level === 'high' ? 'high' : undefined;
@@ -67,7 +104,7 @@ describe('session narrative commands', () => {
   it('settles an unavailable saved level before contacting the provider and permits a reset', async () => {
     db.prepare("UPDATE sessions SET runtime_config=json_set(runtime_config,'$.thinking_level','max') WHERE id=?").run('session');
     const done = terminal();
-    const {runId} = narrative.submit('session','读账本');
+    const {runId} = await narrative.submit('session','读账本');
     expect(await done).toBe('run.stopped');
     expect(services.sessions.getRun('session',runId)).toMatchObject({stopReason:'model_capability_unsupported',usage:{recordedRequestCount:0}});
     expect(services.sessions.update('session',{expectedModelConfigId:'model',runtimeConfig:{thinkingLevel:null}}).runtimeConfig.thinkingLevel).toBeNull();
@@ -77,7 +114,7 @@ describe('session narrative commands', () => {
     faux.setResponses([fauxAssistantMessage([fauxText('查账🙂'), fauxToolCall('read_materials', { ids: ['ledger'] }, { id: 'call-1' })],
       { stopReason: 'toolUse' }), fauxAssistantMessage('东门见。')]);
     const done = terminal();
-    const { runId } = narrative.submit('session', '从哪里出发？');
+    const { runId } = await narrative.submit('session', '从哪里出发？');
     expect(await done).toBe('run.completed');
     const run = services.sessions.getRun('session', runId);
     expect(run.messages.map(item => item.content)).toEqual(['从哪里出发？', '查账🙂', '东门见。']);
@@ -91,7 +128,7 @@ describe('session narrative commands', () => {
       return fauxAssistantMessage('是东门。');
     }]);
     const next = terminal();
-    narrative.submit('session', '再确认一次。');
+    await narrative.submit('session', '再确认一次。');
     expect(await next).toBe('run.completed');
     expect(replay).toMatchObject([{ toolCallId: 'call-1', toolName: 'read_materials' }]);
   });
@@ -101,13 +138,13 @@ describe('session narrative commands', () => {
       if (event.event === 'run.created') narrative.stop('session', String(event.data.runId));
     });
     const done = terminal();
-    const receipt = narrative.submit('session', '等一下');
+    const receipt = await narrative.submit('session', '等一下');
     expect(await done).toBe('run.stopped');
     off();
     expect(services.sessions.getRun('session', receipt.runId)).toMatchObject({ stopReason: 'cancelled', messages: [receipt.userMessage] });
     faux.setResponses([fauxAssistantMessage('继续。')]);
     const next = terminal();
-    narrative.submit('session', '继续');
+    await narrative.submit('session', '继续');
     expect(await next).toBe('run.completed');
   });
 
@@ -134,7 +171,7 @@ describe('session narrative commands', () => {
         return fauxAssistantMessage('查到了。');
       }]);
     const done = terminal();
-    const { runId } = narrative.submit('session', '查账');
+    const { runId } = await narrative.submit('session', '查账');
     expect(await done).toBe('run.completed');
     expect(seen.indexOf('run.summarized')).toBeGreaterThan(seen.indexOf('run.tool'));
     const history = services.sessions.getHistory('session');
@@ -166,7 +203,7 @@ describe('session narrative commands', () => {
       return fauxAssistantMessage('上菜了。');
     }]);
     const done = terminal();
-    narrative.submit('session', '开门迎客');
+    await narrative.submit('session', '开门迎客');
     expect(await done).toBe('run.completed');
     expect(request).not.toContain('旧旧旧');
     expect(request.indexOf('开门迎客')).toBeGreaterThan(-1);
@@ -194,7 +231,7 @@ describe('session narrative commands', () => {
     });
     faux.setResponses([ctx => { request = ctx; return fauxAssistantMessage(poem); }, fauxAssistantMessage('开席。')]);
     const done = terminal();
-    narrative.submit('session', '请客入座');
+    await narrative.submit('session', '请客入座');
     expect(await done).toBe('run.completed');
     expect(request?.messages).toEqual([
       { role: 'system', content: summaryPrompt, timestamp: expect.any(Number) },
@@ -216,7 +253,7 @@ describe('session narrative commands', () => {
       fauxAssistantMessage('ok'),
     ]);
     const done = terminal();
-    narrative.submit('session', 'I');
+    await narrative.submit('session', 'I');
     expect(await done).toBe('run.completed');
     expect(faux.state.callCount).toBe(estimated === 539 ? 1 : 2);
     if (estimated === 540) {
@@ -235,7 +272,7 @@ describe('session narrative commands', () => {
     smallBudget('rolling_summary', 'F'.repeat(539 * 4));
     faux.setResponses([fauxAssistantMessage('ok')]);
     const done = terminal();
-    narrative.submit('session', 'input');
+    await narrative.submit('session', 'input');
     expect(await done).toBe('run.completed');
     expect(faux.state.callCount).toBe(1);
     expect(services.sessions.getHistory('session').some(entry => entry.type === 'compaction')).toBe(false);
@@ -251,7 +288,7 @@ describe('session narrative commands', () => {
     opening('旧'.repeat(3300));
     faux.setResponses([reply]);
     const done = terminal();
-    const { runId } = narrative.submit('session', '开门');
+    const { runId } = await narrative.submit('session', '开门');
     expect(await done).toBe('run.stopped');
     expect(services.sessions.getRun('session', runId)).toMatchObject({
       stopReason: 'summary_failed', usage: { recordedRequestCount: 1 },
@@ -262,7 +299,7 @@ describe('session narrative commands', () => {
   it('reports fixed preset costs before starting a request', async () => {
     smallBudget('rolling_summary', '规则'.repeat(2400));
     const done = terminal();
-    const { runId } = narrative.submit('session', '上菜');
+    const { runId } = await narrative.submit('session', '上菜');
     expect(await done).toBe('run.stopped');
     const run = services.sessions.getRun('session', runId);
     expect(run).toMatchObject({stopReason: 'context_budget_exceeded', usage: {recordedRequestCount: 0},
@@ -275,7 +312,7 @@ describe('session narrative commands', () => {
     opening('旧'.repeat(3300));
     faux.setResponses([fauxAssistantMessage('长'.repeat(4000))]);
     const done = terminal();
-    const {runId} = narrative.submit('session', '上菜');
+    const {runId} = await narrative.submit('session', '上菜');
     expect(await done).toBe('run.stopped');
     expect(services.sessions.getRun('session',runId)).toMatchObject({stopReason:'summary_capacity_exceeded',
       usage:{recordedRequestCount:1}, budgetFailure:{kind:'summary'}});
@@ -300,7 +337,7 @@ describe('session narrative commands', () => {
       return fauxAssistantMessage('两册已查。');
     }]);
     const done = terminal();
-    const receipt = narrative.submit('session','依次查两册');
+    const receipt = await narrative.submit('session','依次查两册');
     expect(await done).toBe('run.completed');
     expect(JSON.stringify(actual)).toContain('依次查两册');
     expect(JSON.stringify(actual)).not.toContain('oneoneone');
@@ -323,7 +360,7 @@ describe('session narrative commands', () => {
       if (event.event === 'run.summarizing') narrative.stop('session', String(event.data.runId));
     });
     const done = terminal();
-    const {runId} = narrative.submit('session', '上菜');
+    const {runId} = await narrative.submit('session', '上菜');
     expect(await done).toBe('run.stopped');
     expect(services.sessions.getRun('session',runId)).toMatchObject({stopReason:'cancelled', usage:{recordedRequestCount:0}});
     expect(services.sessions.getHistory('session').map(entry => entry.type)).toEqual(['message','message']);
@@ -340,7 +377,7 @@ describe('session narrative commands', () => {
       return fauxAssistantMessage('迟到的摘要');
     }]);
     const done = terminal();
-    const { runId } = narrative.submit('session', '上菜');
+    const { runId } = await narrative.submit('session', '上菜');
     try {
       expect(await done).toBe('run.stopped');
     } finally { release(); }
@@ -361,7 +398,7 @@ describe('session narrative commands', () => {
         return fauxAssistantMessage('已上菜。');
       }]);
     const done = terminal();
-    const {runId} = narrative.submit('session', '上菜');
+    const {runId} = await narrative.submit('session', '上菜');
     expect(await done).toBe('run.completed');
     expect(retries).toBe(1);
     expect(services.sessions.getRun('session',runId)).toMatchObject({usage:{recordedRequestCount:3},
@@ -373,13 +410,13 @@ describe('session narrative commands', () => {
     opening('旧'.repeat(3300));
     faux.setResponses([fauxAssistantMessage('首日开门。'), fauxAssistantMessage('菜'.repeat(2000))]);
     const first = terminal();
-    narrative.submit('session', '掌柜开门');
+    await narrative.submit('session', '掌柜开门');
     expect(await first).toBe('run.completed');
     let summaryInput: unknown;
     faux.setResponses([context => { summaryInput = JSON.parse(String(context.messages[1]?.content)); return fauxAssistantMessage('首日开门，客人用餐。'); },
       fauxAssistantMessage('请收好。')]);
     const second = terminal();
-    narrative.submit('session', '结账');
+    await narrative.submit('session', '结账');
     expect(await second).toBe('run.completed');
     expect(summaryInput).toEqual({ previousSummary: '首日开门。', history: '[User]: 掌柜开门\n\n[Assistant]: ' + '菜'.repeat(2000) });
     const last = services.sessions.require('session').tipEntryId!;

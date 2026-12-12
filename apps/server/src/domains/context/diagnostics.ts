@@ -14,7 +14,7 @@ export type ContextMaterialDiagnostic = {
     };
   };
   matched: boolean;
-  reason: 'on_demand' | 'matched' | 'disabled' | 'never' | 'invalid_rule' | 'excluded' | 'keyword_unmatched';
+  reason: 'on_demand' | 'matched' | 'disabled' | 'never' | 'invalid_rule' | 'excluded' | 'keyword_unmatched' | 'activation_skipped';
   /** Present only when keyword matching was actually evaluated. */
   keywordMatch?: { logic: 'any' | 'all'; matchedKeywords: string[]; excludedKeywords: string[]; result: boolean };
 };

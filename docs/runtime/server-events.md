@@ -119,6 +119,12 @@ Pi 的一条助手消息结束后，Run 仍可调用工具并产生后续助手�
 
 受理前错误通过 HTTP 返回。受理后先发 created，再发零到多次 delta，最后发 usage 和一个终态。完整文本随 POST 返回。订阅端可按 invocationId 区分并发调用。会话中获准监听事件的客户端都能看到可见文本增量。
 
+### Capability 终端日志
+
+运行 `pnpm debug` 或设置 `SERVER_DEBUG=true` 后，每个通过调用方校验的 `capabilities.runAgent` 会打印一张卡片。用 `invocationId` 与会话 SSE 对照；世界卡显示 `worldId`，插件显示 `pluginId`，系统调用显示 `ownerId=sr`。舞台组件和斜杠命令还带上对应的组件与命令标识。
+
+`[model request]` 打印传给 Pi 的消息和生效参数。`[agent output]` 下一行起直接打印返回调用方的原始文本，保留空白和换行。停止时，已经收到的可见文本打印在 `[partial output]` 下。`[usage]` 显示 token 与缓存读写用量，供应商计量未知时显示 `usage=unknown`。准备失败显示 `[rejected]` 和错误码。卡片与主叙事日志共用输出队列。
+
 ### 行动建议组件的完整 SSE 示例
 
 假设插件 `official/action-suggestions` 在已连接的会话中调用一次 `runAgent`，模型用一个文本分片返回三条建议。以下为这次成功调用的全部业务帧，ID、用量和分片均为示例值。SSE 的每帧以空行结束。
