@@ -14,7 +14,7 @@ export async function buildSpeech(desktop, output, arch = process.arch) {
     const framework = join(process.env['ProgramFiles(x86)'],'Reference Assemblies','Microsoft','Framework','.NETFramework','v4.8');
     const csc = join(process.env.SystemRoot,'Microsoft.NET','Framework64','v4.0.30319','csc.exe');
     execFileSync(csc,['/nologo','/optimize+','/platform:x64','/out:'+join(output,'dictate.exe'),
-      '/reference:'+join(framework,'System.Speech.dll'),'/reference:'+join(framework,'System.Web.Extensions.dll'),
+      '/reference:'+join(framework,'System.Speech.dll'),
       join(source,'Dictate.cs')],{stdio:'inherit'});
   }
 }
