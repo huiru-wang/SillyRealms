@@ -214,13 +214,16 @@ describe('application initialization', () => {
     expect(services.presets.require(custom.id)).toEqual(custom);
   });
 
-  it('installs the release ZIP and preserves edited state and assets on restart', async () => {
+  it('installs both release ZIPs and preserves edited state and assets on restart', async () => {
     const init = createUsecases({ services, events: new EventHub(), transaction: bindTransaction(database) }).initialize;
     const entry = services.initialWorlds[0]!;
     const read = vi.spyOn(entry, 'readBytes');
     await init();
     const world = services.worlds.require('sr-world-xiaofanguan');
-    expect(services.worlds.list().map(item => item.id).sort()).toEqual(['sr-world-xiaofanguan']);
+    expect(services.worlds.list().map(item => item.id).sort()).toEqual(['sr-world-driving-lesson', 'sr-world-xiaofanguan']);
+    expect(services.worlds.require('sr-world-driving-lesson')).toMatchObject({
+      name: '教妹妹开车', publication: { release: { version: '2.4.2' } },
+    });
     expect(world).toMatchObject({
       name: '小饭馆', tags: ['古风日常', '市井', '美食'], state: {}, cover: 'sr-asset://assets/cover.png',
       defaultPresetId: 'sr-default-preset',
@@ -423,7 +426,8 @@ describe('application initialization', () => {
     await init();
     expect(services.worlds.get(builtin.id)).toBeTruthy();
     expect(existsSync(marker)).toBe(false);
-    expect(readFileSync(join(directory, 'source', 'original.zip'))).toEqual(Buffer.from(await builtin.readBytes()));
+    const original = readFileSync(join(directory, 'source', 'original.zip'));
+    expect(original.equals(await builtin.readBytes())).toBe(true);
 
     writeFileSync(marker, 'keep');
     await init();
