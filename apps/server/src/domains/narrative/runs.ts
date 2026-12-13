@@ -81,7 +81,11 @@ export function createRunCommands({ context, createAgent, sessions, presets, cac
       emit({ event: 'run.usage', data: { ...common, usage: settled.usage } });
       const data = { ...common, savedMessageIds: settled.savedMessageIds, tipEntryId: settled.tipEntryId };
       if (reason) emit({ event: 'run.stopped', data: { ...data, stop_reason: reason } });
-      else emit({ event: 'run.completed', data });
+      else {
+        emit({ event: 'run.completed', data });
+        if (settled.tipEntryId) events.publish(sessionId, { event: 'run.state_update.requested',
+          data: { sessionId, runId, tipEntryId: settled.tipEntryId } });
+      }
     };
     // Capture facts and preset nodes synchronously, before a run.created listener can edit defaults.
     const execution = log ? log.run(work) : work();

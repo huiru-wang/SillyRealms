@@ -31,7 +31,7 @@ function promptNodes(presets: Pick<PresetReader, 'require'>, source: PromptSourc
 }
 
 export function createContextService(readers: SessionContextReaders & { presets: Pick<PresetReader, 'require'> }) {
-  function getSessionContext(sessionId: string, options?: { throughEntryId?: string }) {
+  function getSessionContext(sessionId: string, options?: { throughEntryId?: string; includeCurrentTurn?: boolean }) {
     return captureSessionContext(readers, sessionId, options);
   }
 
@@ -72,7 +72,7 @@ export function createContextService(readers: SessionContextReaders & { presets:
     return messages.map((message, index) => ({ ...message, content: texts[index]! }));
   }
 
-  async function prepareSessionMessages(session: string | SessionContext, options: SessionMessageOptions = {}) {
+  async function prepareSessionMessages(session: string | SessionContext, options: SessionMessageOptions = {}, templateInput?: string) {
     const { input, signal } = options;
     signal?.throwIfAborted();
     if (input !== undefined) {
@@ -95,11 +95,21 @@ export function createContextService(readers: SessionContextReaders & { presets:
       inputText = saved.text;
     }
 
-    const environment = sessionTemplateEnvironment(materials, inputText);
+    const environment = sessionTemplateEnvironment(materials, templateInput ?? inputText);
     const loaded = options.systemPrompt === undefined ? await loadMatchedMaterials(snapshot, materials, environment, signal) : [];
     const rendered = await renderContext({ ...snapshot, inputText, inputEntryId: input?.entryId }, materials, loaded, nodes, environment, signal);
     signal?.throwIfAborted();
     return { ...assembleContext(rendered), loadedMaterials: loaded, snapshot, environment };
+  }
+
+  async function buildRunUpdateMessages(snapshot: SessionContext, template: string,
+    previousRunState: Record<string, unknown>, signal: AbortSignal) {
+    const turnInput = projectHistory(snapshot.historyEntries.filter(entry => entry.runId === snapshot.runId && entry.role === 'user'))[0];
+    const prepared = await prepareSessionMessages(snapshot, { activeMaterial: false, signal }, turnInput?.text);
+    const { data, bodies } = prepared.environment;
+    const [instruction] = await renderTemplates({ data: { ...data, previousRunState }, bodies,
+      nodes: [{ id: 'runStateUpdate', prompt: template }] }, signal);
+    return [...prepared.rows.map(row => row.message), { role: 'user' as const, content: instruction!, timestamp: 0 }];
   }
 
   async function buildSessionMessages(session: string | SessionContext, options?: SessionMessageOptions) {
@@ -107,7 +117,7 @@ export function createContextService(readers: SessionContextReaders & { presets:
     return prepared.rows.map(row => row.message);
   }
 
-  return { getSessionContext, renderTemplate, renderMessages, prepareSessionMessages, buildSessionMessages };
+  return { getSessionContext, renderTemplate, renderMessages, prepareSessionMessages, buildSessionMessages, buildRunUpdateMessages };
 }
 
 export type ContextService = ReturnType<typeof createContextService>;

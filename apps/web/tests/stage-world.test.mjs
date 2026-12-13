@@ -23,7 +23,7 @@ test('stage world loads current V2 fields and package resources',async()=>{
   });
   assert.equal(result.world,item);assert.equal(result.main,'stage');
   assert.deepEqual(result.modules,modules);
-  assert.equal(result.assetBaseUrl,'http://127.0.0.1:5176/api/v1/worlds/world%2Fone/resources/');
+  assert.equal(result.assetBaseUrl,'http://127.0.0.1:5176/api/v1/assets/worlds/world%2Fone/');
   assert.deepEqual(result.rules,item.messageRender.rules);
   result.rules[0].pattern='changed';assert.equal(item.messageRender.rules[0].pattern,'card');
 });
@@ -103,14 +103,12 @@ test('default SDK reader accepts independent plugins and rescue bypasses package
   assert.equal(result.render.modules.code.Stage, 'local');
   assert.equal(result.render.modules.code[root], undefined);
   assert.equal(result.render.modules.extensions[0].module,'acme/book/Book');
-  assert.equal(result.render.stageBaseUrl, null);
   assert.deepEqual(result.render.rules, work.messageRender.rules);
   await loadStageRender(work,false,false,signal,result.sources,deps);
   assert.deepEqual(compiled, ['work','package','package']);
   work.stageComponent='Stage';
   const explicit = await loadStageRender(work,false,false,signal,undefined,deps);
   assert.equal(explicit.render.main, 'Stage');
-  assert.equal(explicit.render.stageBaseUrl, explicit.render.assetBaseUrl);
   const recovery = await loadStageRender(work,true,false,signal,explicit.sources,deps);
   assert.deepEqual(explicit.render.world.resources, result.render.world.resources);
   assert.deepEqual(recovery.render.world.resources, result.render.world.resources);

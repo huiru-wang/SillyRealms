@@ -9,7 +9,7 @@ import {sessionStopNotices} from '../../src/features/sessions/session-error-noti
 
 function stopped(id:string, stopReason:StopReason, text:string):Run {
   return {
-    id, status:'stopped', stopReason, createdAt:1, finishedAt:2,
+    id, status:'stopped', stopReason, createdAt:1, finishedAt:2, hasRunState:false,
     messages:[{id:id+'-reply',role:'assistant',status:'partial',content:text,timestamp:1}],
     usage:{knownUsage:{inputTokens:0,outputTokens:0,totalTokens:0,cacheReadTokens:0,cacheWriteTokens:0},recordedRequestCount:0,unknownUsageRequestCount:0},
   };

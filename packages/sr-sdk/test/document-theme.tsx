@@ -10,7 +10,7 @@ const wait = () => new Promise(resolve => setTimeout(resolve,100));
 const checks: {name:string;pass:boolean}[] = [];
 function check(name:string, value:unknown) { checks.push({name,pass:!!value}); }
 const source = '<!doctype html><style>.note{color:red;position:fixed}</style><p class="note" style="color:green">正文</p><script>bad()</script>';
-const base = 'http://127.0.0.1:9/api/v1/worlds/test/resources/';
+const base = 'http://127.0.0.1:9/api/v1/assets/worlds/test/';
 
 async function run() {
   document.documentElement.dataset.theme = 'light';

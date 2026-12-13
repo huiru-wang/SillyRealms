@@ -9,6 +9,9 @@ import { encodeJson, type JsonObject, type JsonValue } from '../../infrastructur
 import type { EntryKind, LoadedMaterial, CreateSessionInput, SessionRuntimeConfig, RequestMetrics, SessionGroupOptions, SessionListOptions, UpdateSessionInput, NarrativeStopReason } from './types.js';
 import { checkpointSchema, aggregateUsage, decodeMetrics, decodeRun, type MessageInput, type RunOptions, type SummaryInput, type CompactionInput } from './run.js';
 
+const runColumns = `id, seq, status, stop_reason, created_at, finished_at, metrics_json,
+  json_array_length(state) > 0 AS has_run_state`;
+
 function encodeRunState(value: JsonValue[] | null) {
   const json = encodeJson(value ?? [], 'array');
   validateStateItems(JSON.parse(json));
@@ -81,6 +84,10 @@ export class SessionRepository {
   readonly #db: DatabaseSync;
 
   constructor(db: DatabaseSync) { this.#db = db; }
+
+  usesModel(id: string): boolean {
+    return !!this.#db.prepare('SELECT 1 FROM sessions WHERE model_ref=? LIMIT 1').get(id);
+  }
 
   exists(id: string): boolean {
     return this.#db.prepare('SELECT 1 FROM sessions WHERE id=?').get(id) !== undefined;
@@ -232,7 +239,7 @@ export class SessionRepository {
       .all(sessionId, sessionId, tipId).map(decodeEntry);
   }
 
-  contextHistory(sessionId: string, tipId: string) {
+  contextHistory(sessionId: string, tipId: string, includeCurrentTurn = false) {
     const tip = this.#requireEntry(sessionId, tipId);
     const compacted = this.#db.prepare("SELECT * FROM entries WHERE session_id=? AND seq<=? AND type='compaction' " +
       "AND json_type(ext_data,'$.firstKeptEntryId')='text' ORDER BY seq DESC LIMIT 1").get(sessionId, tip.seq);
@@ -253,13 +260,19 @@ export class SessionRepository {
       if (boundary?.seq == null) throw new AppError('INVALID_NARRATIVE_HISTORY');
       floor = Number(boundary.seq);
     }
+    const retainedFloor = floor;
+    // The follow-up agent needs this turn's input, tool results and final reply even after compaction.
+    if (includeCurrentTurn && floor > 0) {
+      const first = this.#db.prepare('SELECT MIN(seq) AS seq FROM entries WHERE session_id=? AND run_id=?').get(sessionId, tip.run_id);
+      floor = Math.min(floor, Number(first!.seq));
+    }
     const entries = this.#db.prepare("SELECT * FROM entries WHERE session_id=? AND seq BETWEEN ? AND ? AND type IN ('message','material','model_message') ORDER BY seq")
       .all(sessionId, floor, tip.seq).map(decodeEntry);
     if (compacted && typeof summary?.ext_data.retainedInputEntryId === 'string') {
       const input = this.#requireEntry(sessionId, summary.ext_data.retainedInputEntryId);
-      if (input.type !== 'message' || input.role !== 'user' || input.run_id !== summary.run_id || input.seq >= floor)
+      if (input.type !== 'message' || input.role !== 'user' || input.run_id !== summary.run_id || input.seq >= retainedFloor)
         throw new AppError('INVALID_NARRATIVE_HISTORY');
-      entries.unshift(input);
+      if (input.seq < floor) entries.unshift(input);
     }
     if (summary && (summary.type !== 'compaction' || typeof summary.payload.summary !== 'string' || summary.seq > tip.seq)) {
       throw new AppError('INVALID_NARRATIVE_HISTORY');
@@ -434,7 +447,7 @@ export class SessionRepository {
   }
 
   requireRun(sessionId: string, runId: string) {
-    const row = this.#db.prepare('SELECT * FROM runs WHERE session_id=? AND id=?').get(sessionId, runId);
+    const row = this.#db.prepare(`SELECT ${runColumns} FROM runs WHERE session_id=? AND id=?`).get(sessionId, runId);
     if (!row) throw new AppError('RUN_NOT_FOUND');
     return decodeRun(row);
   }
@@ -469,7 +482,7 @@ export class SessionRepository {
       const session = this.#db.prepare('SELECT tip_entry_id FROM sessions WHERE id=?').get(sessionId);
       if (!session) throw new AppError('SESSION_NOT_FOUND');
       const limit = options.limit ?? 5;
-      const rows = this.#db.prepare('SELECT * FROM runs WHERE session_id=? AND seq<? ORDER BY seq DESC LIMIT ?')
+      const rows = this.#db.prepare(`SELECT ${runColumns} FROM runs WHERE session_id=? AND seq<? ORDER BY seq DESC LIMIT ?`)
         .all(sessionId, options.beforeSeq ?? Number.MAX_SAFE_INTEGER, limit + 1);
       const selected = rows.slice(0, limit).map(decodeRun);
       const hasMore = rows.length > limit;
@@ -510,6 +523,12 @@ export class SessionRepository {
     const row = this.#db.prepare('SELECT state FROM runs WHERE session_id=? ' +
       'ORDER BY seq DESC LIMIT 1').get(sessionId);
     return String(row?.state ?? '[]');
+  }
+
+  previousRunState(sessionId: string, runId: string): JsonValue[] | undefined {
+    const row = this.#db.prepare('SELECT state FROM runs WHERE session_id=? AND seq < ' +
+      '(SELECT seq FROM runs WHERE session_id=? AND id=?) ORDER BY seq DESC LIMIT 1').get(sessionId, sessionId, runId);
+    return row ? JSON.parse(String(row.state ?? '[]')) as JsonValue[] : undefined;
   }
 
   latestRunId(sessionId: string): string | undefined {

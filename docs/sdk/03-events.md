@@ -28,7 +28,7 @@ subscribe<K extends string>(
 | `run.usage` | 执行字段、usage（RunUsage） | 读取本次结算的轮次用量 |
 | `run.completed` | 执行字段、savedMessageIds、tipEntryId | 成功结算，此时可读取持久化结果 |
 | `run.stopped` | 同 completed，另有 stop_reason（StopReason） | 中止或失败已结算，可读取已保留的消息 |
-| `state.changed` | scope、path、value | 有效状态变化；空 path 表示整个作用域被替换 |
+| `state.changed` | scope、path、value，轮后更新另含 runId | 有效状态变化；空 path 表示整个作用域被替换 |
 
 组件可只订阅自己消费的事件。例如阅读器可以只关心正文和轮次终态。
 
@@ -37,3 +37,7 @@ subscribe<K extends string>(
 以 `data.messageId` 为键为每条消息保存正文。同一 Run 可以有多个键。同一消息的 `offset` 表示增量开始的 UTF-16 位置。刷新时先订阅并缓冲事件，再读取 Run 快照。用快照初始化各条消息，按到达顺序应用缓冲事件。
 
 对于 `streaming` 行，跳过已包含在正文中的增量前缀；收到 `messages[0].snapshot` 时使用完整的 `snapshot.content`。缺少前缀时重新读取该 Run。消息已完成或中断时忽略重叠的旧增量。标准 `WorldStory` 实现了此读取流程。
+
+## 语音合成事件
+
+用现有的 session.events.subscribe 订阅完整名称，如 `sillyrealms/tts.tts.completed` 或 `world.tts.completed`。事件均带 sessionId、ownerKind、ownerId、componentId、invocationId、seq 和毫秒时间戳 timestamp。阶段为 created、persisted（assets 含一个路径）、completed（result.audio）、stopped（reason、code）。准入失败只由调用的 Promise 报错。SSE 掉线后仍可从独立的生成请求取得结果；订阅端无法按执行 ID 回放历史。[HTTP 和事件示例](../runtime/server-events.md)

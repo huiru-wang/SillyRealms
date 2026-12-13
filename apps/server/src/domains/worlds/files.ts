@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
-import { Readable } from 'node:stream';
+import { publishAsset, stageAsset, type AssetBody } from '../../platform/asset-file-write.js';
+import { downloadFile, type FileDownload } from '../../platform/file-body.js';
 import { validatePackagePath } from '@sillyrealms/sdk/assets';
 import { AppError } from '../../platform/errors.js';
 
@@ -11,7 +12,7 @@ export type OriginalFormat = 'json' | 'zip';
 export type WorldOriginal = { format: OriginalFormat; bytes: Uint8Array };
 export type PackageFile = { path: string; stat: Stats };
 export type ReleaseIndexSnapshot = Readonly<{ text: string; mtimeMs: number }>;
-export type WorldDownload = { body: ReadableStream<Uint8Array>; filename: string; size: number };
+export type WorldDownload = FileDownload;
 const WORLD_RELEASE_INDEX_LIMIT = 2 * 1024 * 1024;
 export const WORLD_JSON_LIMIT = 10 * 1024 * 1024;
 export const WORLD_ZIP_LIMIT = 256 * 1024 * 1024;
@@ -63,16 +64,6 @@ async function openVerified(path: string, expected: Stats, invalidCode: InvalidF
   }
 }
 
-function download(file: FileHandle, stat: Stats, filename: string, signal?: AbortSignal, cleanup?: () => Promise<void>): WorldDownload {
-  const stream = file.createReadStream({ autoClose: true, signal, highWaterMark: 64 * 1024 });
-  if (cleanup) stream.once('close', () => { void cleanup().catch(() => {}); });
-  // Bound buffering in bytes; cancellation, errors and EOF close the file handle.
-  const body = Readable.toWeb(stream, {
-    strategy: { highWaterMark: 64 * 1024, size: (chunk: Uint8Array) => chunk.byteLength },
-  }) as ReadableStream<Uint8Array>;
-  return { body, filename, size: stat.size };
-}
-
 function packageSegments(path: string): string[] {
   if (typeof path !== 'string' || !path || /[\\:\u0000-\u001f\u007f]/.test(path)) throw new AppError('INVALID_WORLD_PACKAGE_PATH');
   const parts = path.split('/');
@@ -96,6 +87,13 @@ async function withWorldWrite<T>(key: string, write: () => Promise<T>): Promise<
   }
 }
 
+async function packageEntryName(directory: string, name: string) {
+  const normalized = name.normalize('NFC');
+  const matches = (await readdir(directory)).filter(entry => entry.normalize('NFC') === normalized);
+  if (matches.length > 1) throw new AppError('AMBIGUOUS_WORLD_PACKAGE_PATH');
+  return matches[0];
+}
+
 export async function resolvePackagePath(root: string, relativePath: string): Promise<PackageFile> {
     const parts = packageSegments(relativePath);
     try {
@@ -105,11 +103,9 @@ export async function resolvePackagePath(root: string, relativePath: string): Pr
       let current = root;
       let stat: Stats | undefined;
       for (let index = 0; index < parts.length; index++) {
-        const normalized = parts[index]!.normalize('NFC');
-        const matches = (await readdir(current)).filter(name => name.normalize('NFC') === normalized);
-        if (!matches.length) throw new AppError('WORLD_PACKAGE_FILE_NOT_FOUND');
-        if (matches.length !== 1) throw new AppError('AMBIGUOUS_WORLD_PACKAGE_PATH');
-        current = join(current, matches[0]!);
+        const name = await packageEntryName(current, parts[index]!);
+        if (!name) throw new AppError('WORLD_PACKAGE_FILE_NOT_FOUND');
+        current = join(current, name);
         stat = await lstat(current);
         if (stat.isSymbolicLink() || (index < parts.length - 1 ? !stat.isDirectory() : !stat.isFile())) {
           throw new AppError('INVALID_WORLD_PACKAGE_FILE');
@@ -454,7 +450,7 @@ export class WorldFileStore {
   async openExport(path: string, filename: string, cleanup: () => Promise<void>, signal?: AbortSignal): Promise<WorldDownload> {
     const stat = await lstat(path);
     const { file, stat: current } = await openVerified(path, stat, 'INVALID_WORLD_PACKAGE_FILE', 'WORLD_PACKAGE_FILE_NOT_FOUND');
-    try { return download(file, current, filename, signal, cleanup); }
+    try { return downloadFile(file, current.size, filename, signal, undefined, cleanup); }
     catch (error) { await file.close(); throw error; }
   }
 
@@ -485,7 +481,7 @@ export class WorldFileStore {
     const original = await this.openOriginalFile(worldId);
     if (!original) return null;
     try {
-      return download(original.file, original.stat, 'original.' + original.format, signal);
+      return downloadFile(original.file, original.stat.size, 'original.' + original.format, signal);
     } catch (error) {
       await original.file.close();
       throw error;
@@ -501,11 +497,27 @@ export class WorldFileStore {
     }
   }
 
-  async openPackageFile(worldId: string, relativePath: string, signal?: AbortSignal): Promise<WorldDownload> {
-    const resolved = await this.resolvePackageFile(worldId, relativePath);
-    const { file, stat } = await openVerified(resolved.path, resolved.stat, 'INVALID_WORLD_PACKAGE_FILE', 'WORLD_PACKAGE_FILE_NOT_FOUND');
+  async writeAsset(worldId: string, path: string, body: AssetBody, signal: AbortSignal | undefined, guard: () => void) {
+    const parts = validatePackagePath(path, 'assets').split('/');
+    if (parts[1]!.toLowerCase() === 'sr-stage-npm.cjs') throw new AppError('INVALID_WORLD_PACKAGE_PATH');
+    return stageAsset(this.dataRoot, body, signal, file => withWorldWrite(this.paths(worldId).root, async () => {
+      guard();
+      const root = await this.directory(worldId, 'package', true);
+      return publishAsset(file, root, parts, () => {
+        signal?.throwIfAborted();
+        guard();
+      }, packageEntryName);
+    }));
+  }
+
+  async openPackageFile(worldId: string, relativePath: string, signal?: AbortSignal, range?: string): Promise<WorldDownload> {
+    const {file, stat, filename} = await withWorldWrite(this.paths(worldId).root, async () => {
+      const resolved = await this.resolvePackageFile(worldId, relativePath);
+      const opened = await openVerified(resolved.path, resolved.stat, 'INVALID_WORLD_PACKAGE_FILE', 'WORLD_PACKAGE_FILE_NOT_FOUND');
+      return {...opened, filename:basename(resolved.path)};
+    });
     try {
-      return download(file, stat, basename(resolved.path), signal);
+      return { ...downloadFile(file, stat.size, filename, signal, range), identity: [stat.dev, stat.ino, stat.ctimeMs, stat.mtimeMs].join('/') };
     } catch (error) {
       await file.close();
       throw error;

@@ -21,7 +21,7 @@ export function createTestModel({ models, credentials, catalog, registry }: {
     const active = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
     try {
       active.throwIfAborted();
-      const config = models.require(id);
+      const config = models.require(id, 'text-generation');
       const model = catalog.requireChat(config.providerId, config.modelId);
       const apiKey = await raceAbort(credentials.get(config.credentialRef), active);
       active.throwIfAborted();

@@ -26,7 +26,7 @@ Server 登记插件时保留路径。首次读取插件目录时才读取当前�
 
 ## 插件可以调用的 API
 
-组件可通过 `useSRPlugin().kv` 管理本插件配置，在会话中通过 `useSRPlugin().runData.getRecord(runId)` 读取已有的轮次数据。重新生成沿用 runId 时，在重置事务中清除该轮的旧记录。[组件 SDK](../sdk/README.md)
+组件可通过 `useSRPlugin().kv` 管理本插件配置，在会话中通过 `useSRPlugin().runData` 追加、读取、修改和删除本插件的轮次记录。[组件 SDK](../sdk/README.md)
 
 预设独立保存系统提示词、自定义提示词与上下文标记。插件清单使用严格字段校验，含旧字段 `presetNodes` 的包须移除该声明并重新打包。导入含旧节点类型的预设文件前，需将节点转换为普通自定义节点。
 
@@ -44,4 +44,4 @@ Server 登记插件时保留路径。首次读取插件目录时才读取当前�
 
 ## 插件存储
 
-SQLite v41 保存插件 KV 和历史 Run 记录。每个 Run 每个插件有一条独立记录，通过复合外键关联会话及 Run。
+SQLite v42 支持同一插件每轮保存多条 JSON 记录。宿主生成稳定 ID，修改保留原有顺序。删除 Run 时通过会话和 Run 的复合外键清理轮次记录。工作区升级时，已有记录获得 ID 和初始 revision=1，保留原 JSON 值和创建时间。旧清单的 runDataVersion 仍可解析。

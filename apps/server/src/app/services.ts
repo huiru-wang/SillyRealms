@@ -1,12 +1,13 @@
+import { createAssetService } from '../module/assets/service.js';
 import { join } from 'node:path';
-import { PluginService } from '../domains/plugins/index.js';
+import { PluginService, pluginMediaReader } from '../domains/plugins/index.js';
 import { createThemeFiles } from '../domains/themes/index.js';
 import { MarkdownStyles } from '../domains/markdown-styles/index.js';
 import { loadInitialData } from '../infrastructure/initial-data/catalog.js';
 import { RuntimeCache } from '../infrastructure/cache/index.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { CredentialService, type CredentialStore } from '../domains/credentials/index.js';
-import { builtinModels, ModelCatalog, ModelService } from '../domains/models/index.js';
+import { projectModels, ModelCatalog, ModelService } from '../domains/models/index.js';
 import { PresetService } from '../domains/presets/index.js';
 import { SessionService } from '../domains/sessions/index.js';
 import { SettingsService } from '../domains/settings/index.js';
@@ -14,7 +15,7 @@ import { StateService } from '../domains/state/index.js';
 import { WorldService } from '../domains/worlds/index.js';
 
 /** Explicit composition of the business services; storage stays inside each module. */
-export function createServices(database: DatabaseSync, dataRoot: string, credentialStore?: CredentialStore, initialData = loadInitialData(), registry = builtinModels()) {
+export function createServices(database: DatabaseSync, dataRoot: string, credentialStore?: CredentialStore, initialData = loadInitialData(), registry = projectModels()) {
   const cache = new RuntimeCache();
   const credentials = new CredentialService(dataRoot, credentialStore);
   const catalog = new ModelCatalog(registry);
@@ -24,7 +25,9 @@ export function createServices(database: DatabaseSync, dataRoot: string, credent
   const worlds = new WorldService(database, { presets, cache }, dataRoot);
   const sessions = new SessionService(database, { worlds, presets, models, catalog, cache });
   const state = new StateService({ worlds, sessions });
-  return { registry, catalog, plugins: new PluginService(database, join(dataRoot, 'plugins'), initialData.plugins), themes: createThemeFiles(dataRoot, initialData.basicThemeColors), markdownStyles: new MarkdownStyles(dataRoot), initialWorlds: initialData.worlds, cache, credentials, presets, models, settings, worlds, sessions, state };
+  const plugins = new PluginService(database, join(dataRoot, 'plugins'), initialData.plugins);
+  const readPluginMedia = pluginMediaReader(dataRoot);
+  return { registry, catalog, assets: createAssetService(worlds, plugins, readPluginMedia), readPluginMedia, plugins, themes: createThemeFiles(dataRoot, initialData.basicThemeColors), markdownStyles: new MarkdownStyles(dataRoot), initialWorlds: initialData.worlds, cache, credentials, presets, models, settings, worlds, sessions, state };
 }
 
 export type Services = ReturnType<typeof createServices>;

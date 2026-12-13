@@ -18,8 +18,8 @@ export function projectHistory(entries: readonly SessionEntry[]): NarrativeHisto
   return entries.map(narrativeMessage).filter((item): item is NarrativeHistoryMessage => item !== null);
 }
 
-export function readHistoryAt(sessions: Pick<SessionService, 'getContextHistory'>, sessionId: string, throughEntryId: string | null) {
-  const restored = throughEntryId === null ? null : sessions.getContextHistory(sessionId, throughEntryId);
+export function readHistoryAt(sessions: Pick<SessionService, 'getContextHistory'>, sessionId: string, throughEntryId: string | null, includeCurrentTurn = false) {
+  const restored = throughEntryId === null ? null : sessions.getContextHistory(sessionId, throughEntryId, includeCurrentTurn);
   return {
     historyEntries: restored?.entries ?? [], scanMessages: restored?.scanMessages ?? [],
     summary: String(restored?.summary?.payload.summary ?? ''), summaryEntryId: restored?.summary?.id ?? null,

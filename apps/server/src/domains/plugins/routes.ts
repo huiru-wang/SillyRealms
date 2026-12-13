@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { RequireSessionAccess } from '../../platform/http/admission.js';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { success, readJson } from '../../platform/http/response.js';
 import { readMultipart } from '../../platform/http/multipart.js';
@@ -48,11 +48,37 @@ export function createPluginRoutes(plugins: PluginService, usecases: PluginUseca
   });
   const identifier = z.string().min(1).refine(value => value === value.trim());
   const runQuery = z.object({sessionId: identifier, runId: identifier}).strict();
-  routes.post(path + '/run-data/query', async c => {
-    const { sessionId, runId } = runQuery.parse(await readJson(c));
+  const recordTarget = runQuery.extend({
+    id: z.string().regex(/^[1-9][0-9]{0,18}$/).refine(id => id.length < 19 || id <= '9223372036854775807'),
+    expectedRevision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  });
+  // encodeJson validates the original value, preserving every JSON property name.
+  const data = z.unknown().nonoptional();
+  const addRecord = runQuery.extend({ data });
+  const updateRecord = recordTarget.extend({ data });
+  async function runScope(c: Context, { sessionId, runId }: { sessionId: string; runId: string }) {
     await access.requireSession(sessionId, c.req.raw);
     c.req.raw.signal.throwIfAborted();
-    return success(c, usecases.queryRunData(c.req.param('publisher') + '/' + c.req.param('name'), sessionId, runId));
+    return { pluginId: c.req.param('publisher') + '/' + c.req.param('name'), sessionId, runId };
+  }
+  routes.post(path + '/run-data/query', async c => {
+    const input = runQuery.parse(await readJson(c));
+    return success(c, usecases.queryRunData(await runScope(c, input)));
+  });
+  routes.post(path + '/run-data/add', async c => {
+    const input = addRecord.parse(await readJson(c));
+    return success(c, usecases.changeRunData(await runScope(c, input), { action: 'add', data: input.data }), 201);
+  });
+  routes.post(path + '/run-data/update', async c => {
+    const input = updateRecord.parse(await readJson(c));
+    const { id, expectedRevision, data } = input;
+    return success(c, usecases.changeRunData(await runScope(c, input), { action: 'update', id, expectedRevision, data }));
+  });
+  routes.post(path + '/run-data/delete', async c => {
+    const input = recordTarget.parse(await readJson(c));
+    const { id, expectedRevision } = input;
+    usecases.changeRunData(await runScope(c, input), { action: 'delete', id, expectedRevision });
+    return success(c, {});
   });
   routes.use(path + '/*', async (c, next) => {
     plugins.requirePlugin(c.req.param('publisher') + '/' + c.req.param('name'));

@@ -24,10 +24,10 @@ function readSessionSources(services: SessionSources, session: Session, runId?: 
   return structuredClone({ locale, session, world, state });
 }
 
-export function getSessionContext(services: SessionContextReaders, sessionId: string, options?: { throughEntryId?: string }) {
+export function getSessionContext(services: SessionContextReaders, sessionId: string, options?: { throughEntryId?: string; includeCurrentTurn?: boolean }) {
   const session = services.sessions.require(sessionId);
   const boundary = options?.throughEntryId ?? session.tipEntryId;
-  const history = readHistoryAt(services.sessions, session.id, boundary);
+  const history = readHistoryAt(services.sessions, session.id, boundary, options?.includeCurrentTurn);
   const sources = readSessionSources(services, session, history.runId);
   return { ...sources, ...history, throughEntryId: boundary, defaultPresetId: session.runtimeConfig.narrativePresetId };
 }

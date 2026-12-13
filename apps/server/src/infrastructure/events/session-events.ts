@@ -74,6 +74,7 @@ export function createSessionEventsResponse(
       };
       const timer = setInterval(() => send(': heartbeat\n\n'), HEARTBEAT_MS);
       unsubscribe = hub.subscribe(sessionId, ({ event, data }) => {
+        if (event === 'run.state_update.requested') return;
         try {
           if (!event || /[\r\n\0]/u.test(event)) throw new Error('Invalid SSE event name');
           send(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);

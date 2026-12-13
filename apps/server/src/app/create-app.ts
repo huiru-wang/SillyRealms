@@ -45,6 +45,7 @@ export function createApp(options: AppOptions) {
     if (closing) return closing;
     stopping = true;
     shutdown.abort('server_shutdown');
+    usecases.stopRunStateUpdates();
     closing = Promise.allSettled([usecases.narrative.shutdown(), usecases.worldUpdates.shutdown()]).then(results => {
       for (const result of results) if (result.status === 'rejected') throw result.reason;
     }).finally(() => streams.abort());

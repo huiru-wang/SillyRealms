@@ -1,3 +1,6 @@
+export type {TtsInput,TtsControls,TtsResult,TtsDescription,TtsEventData,TtsStages} from '../tts-contract.js';
+export { useSRAssets, type AssetWriter } from './asset-write.js';
+export { useSRAssetUrl } from '../asset-context.js';
 import { ComposerButton } from './composer-button';
 import { WorldStory } from './world-story';
 import { ErrorNotification } from '../error-notification.js';
@@ -15,7 +18,6 @@ export type { MessageComponentProps } from '../story-types.js';
 export { useSRUIState } from './ui-state';
 export type {
   Accepted,
-  AssetSource,
   Field,
   Message,
   PluginRunRecord,

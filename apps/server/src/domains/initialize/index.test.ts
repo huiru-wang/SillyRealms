@@ -280,13 +280,16 @@ describe('application initialization', () => {
       { input: entryId ? { entryId } : undefined });
     const narrative = await prepare();
     const prompt = narrative.rows.map(row => row.message.content).join('\n');
-    expect(prompt).not.toContain('- id: 时日与场景');
+    const stateNode = narrative.diagnostics.nodes.find(node => node.id === 'messageState')!;
+    const fields = String(narrative.rows[stateNode.messageIndexes[0]!]!.message.content);
+    expect(fields).toContain('- id: 时日与场景');
+    expect(fields).not.toMatch(/^  (value|rules|min|max):/m);
     expect(prompt).not.toMatch(/GLOBAL_ONLY_MARKER|SESSION_ONLY_MARKER/);
     function resourceMessages(prepared: typeof narrative) {
       const node = prepared.diagnostics.nodes.find(node => node.id === 'worldResources')!;
       return node.messageIndexes.map(index => String(prepared.rows[index]!.message.content));
     }
-    expect(narrative.activation.lorebook).toContain('daily-life');
+    expect(narrative.residentMaterials.lorebook).toContain('daily-life');
     expect(narrative.rows.at(-1)?.message.role).toBe('assistant');
     const permit = services.cache.acquireRun({sessionId:session.item.id,worldId:world.id,runId:'inn-turn'});
     try {

@@ -1,4 +1,5 @@
-import type {AgentScopes} from './agent-scopes';
+import {ASSET_WRITE_LIMIT, validatePackagePath} from '@sillyrealms/sdk/assets';
+import type {ComponentScopes} from './component-scopes';
 import type {ModelConfig} from '../features/models/types';
 import { api } from '../api.ts';
 import { statePathParts } from '@sillyrealms/sdk/state-validation';
@@ -42,7 +43,7 @@ export function sessionOperations(
   worldId: string | null,
   request = api,
   pluginIds: ReadonlySet<string> = new Set(),
-  scopes?: AgentScopes,
+  scopes?: ComponentScopes,
 ) {
   const base = 'v1/sessions/' + (sessionId ? encodeURIComponent(id(sessionId)) : '');
   const runs = base + '/runs';
@@ -57,6 +58,26 @@ export function sessionOperations(
       const data = object(input);
       const post = (path: string, body: object) =>
         request(path, { method: 'POST', body: encodeBody(body), signal });
+      if (method === 'assets.write') {
+        fields(data, ['scope','relativePath','file']);
+        if (!scopes) throw Error('API_NOT_ALLOWED');
+        const {binding, signal: lifetime} = scopes.resolve(data.scope);
+        if (typeof data.relativePath !== 'string' || !(data.file instanceof Blob)) throw Error('INVALID_REQUEST');
+        if (data.file.size > ASSET_WRITE_LIMIT) throw Error('PAYLOAD_TOO_LARGE');
+        const path = validatePackagePath(data.relativePath).split('/').map(encodeURIComponent).join('/');
+        const root = binding.kind === 'plugin'
+          ? 'plugins/' + binding.packageId.split('/').map(encodeURIComponent).join('/')
+          : 'worlds/' + encodeURIComponent(binding.worldId) + '/assets';
+        return request<string>('v1/assets/' + root + '/' + path, {
+          method:'POST', headers:{'Content-Type':'application/octet-stream'}, body:data.file,
+          signal:AbortSignal.any([signal, lifetime]),
+        });
+      }
+      if (method === 'models.describe') {
+        fields(data,['modelConfigId','operation']);
+        if (data.operation !== 'tts') throw Error('INVALID_REQUEST');
+        return request('v1/api-model-configs/' + encodeURIComponent(id(data.modelConfigId)) + '/parameters?operation=tts',{signal});
+      }
       if (method === 'models.list') {
         fields(data, ['task', 'cursor', 'limit']);
         const query = new URLSearchParams();
@@ -80,6 +101,18 @@ export function sessionOperations(
         case 'plugin.runData.getRecord': {
           fields(data, ['pluginId', 'runId']);
           return post(pluginPath(data.pluginId) + '/run-data/query', { sessionId, runId: id(data.runId) });
+        }
+        case 'plugin.runData.addRecord': {
+          fields(data, ['pluginId', 'runId', 'data']);
+          return post(pluginPath(data.pluginId) + '/run-data/add', {sessionId, runId: id(data.runId), data: data.data});
+        }
+        case 'plugin.runData.updateRecord':
+        case 'plugin.runData.deleteRecord': {
+          const updating = method === 'plugin.runData.updateRecord';
+          fields(data, updating ? ['pluginId','runId','id','expectedRevision','data'] : ['pluginId','runId','id','expectedRevision']);
+          const target = { sessionId, runId: id(data.runId), id: id(data.id), expectedRevision: data.expectedRevision };
+          const path = pluginPath(data.pluginId) + '/run-data/';
+          return updating ? post(path + 'update', {...target, data: data.data}) : post(path + 'delete', target);
         }
         case 'plugin.kv.delete':
         case 'plugin.kv.get':
@@ -110,12 +143,25 @@ export function sessionOperations(
         case 'runs.get':
           fields(data, ['runId']);
           return request(runs + '/' + encodeURIComponent(id(data.runId)), { signal });
+        case 'capabilities.tts': {
+          fields(data,['request','scope','timeoutMs']);
+          const input = object(data.request);
+          fields(input,['modelConfigId','text','directory','voiceId','textFormat','options','providerOptions']);
+          if (!scopes) throw Error('API_NOT_ALLOWED');
+          const {binding,signal:lifetime} = scopes.resolve(data.scope);
+          if (binding.kind === 'plugin' && !binding.instance) throw Error('API_NOT_ALLOWED');
+          return request('v1/capabilities/tts',{
+            method:'POST', body:encodeBody({...input,sessionId,binding,timeoutMs:data.timeoutMs},true),
+            signal:AbortSignal.any([signal,lifetime]),
+          });
+        }
         case 'capabilities.runAgent': {
           fields(data, ['request','scope','timeoutMs','trace']);
           const explicit = object(data.request);
           fields(explicit, ['modelConfigId','context','options']);
           if (!scopes) throw Error('API_NOT_ALLOWED');
           const bound = scopes.resolve(data.scope);
+          if (bound.binding.kind === 'plugin' && !bound.binding.instance) throw Error('API_NOT_ALLOWED');
           const trace = data.trace === undefined ? undefined : object(data.trace);
           if (trace) {
             fields(trace, ['commandId','commandExecutionId']);

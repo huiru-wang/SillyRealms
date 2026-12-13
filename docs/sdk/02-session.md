@@ -46,7 +46,17 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 
 会话舞台通过 `plugin.runData.getRecord(runId)` 读取本插件在指定轮次的记录。需要最新轮次的组件用 `useSRSession()` 取得 `latestRunId` 和 `status`，在状态为 idle 且 ID 非空时发起读取。历史组件可直接传入所选 Run 的 ID。在 effect 清理时忽略过期响应。
 
-结果为 `Promise<PluginRunRecord | null>`。没有记录时返回 null，已保存 JSON null 时返回 `{runId, dataVersion, data: null}`。设置页没有会话，调用 getRecord 会以 SESSION_UNAVAILABLE 失败。舞台宿主绑定当前会话并检查已启用的组件插件。世界和插件组件共用舞台文档，插件应将舞台可读写的 KV 和可读的轮次记录视为该文档可见。
+结果为 `Promise<PluginRunRecord[]>`。每项为 `{id: string, revision: number, data: Value}`，按追加顺序排列。空轮次返回 `[]`，保存 JSON null 后对应项的 `data` 为 null。旧插件从读取单对象改为逐项读取 data。设置页调用轮次接口会以 SESSION_UNAVAILABLE 失败。宿主绑定当前会话和插件，舞台内的世界与插件组件共用文档。
+
+```ts
+const { runData } = useSRPlugin();
+const row = await runData.addRecord(runId, { text: '留下' });
+const saved = await runData.updateRecord(runId, row.id, { text: '去北门' }, row.revision);
+const records = await runData.getRecord(runId);
+await runData.deleteRecord(runId, saved.id, saved.revision);
+```
+
+重复调用 addRecord 会产生独立记录。修改和删除携带最近读取的 revision，遇到 PLUGIN_RECORD_REVISION_CONFLICT 时重新读取列表后再决定如何处理。
 
 ## Run 与 Message
 
@@ -58,7 +68,7 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 | `completed` | number | null |
 | `stopped` | number | 原始 `StopReason` |
 
-`messages` 按顺序包含本轮普通消息。开场轮可以只有助手消息，生成中或中止的轮次可以只有玩家消息。每条 `Message` 有 `id`、`timestamp`、`role`、`content`、`status`。玩家消息为 `complete`，助手消息可以是 `streaming`、`complete` 或 `partial`。同一 Run 可包含多条助手消息，各有独立 ID。
+`messages` 按顺序包含本轮普通消息。开场轮可以只有助手消息，生成中或中止的轮次可以只有玩家消息。`Run.hasRunState` 表示本轮已保存的快照至少有一个状态根，值为 null、false 或 0 的根也计入。该标记随列表和单轮查询返回。每条 `Message` 有 `id`、`timestamp`、`role`、`content`、`status`。玩家消息为 `complete`，助手消息可以是 `streaming`、`complete` 或 `partial`。同一 Run 可包含多条助手消息，各有独立 ID。
 
 `RunUsage.knownUsage` 汇总 inputTokens、outputTokens、totalTokens、cacheReadTokens、cacheWriteTokens。`recordedRequestCount` 是已记录请求数，`unknownUsageRequestCount` 是其中用量未知的请求数。
 
@@ -83,6 +93,24 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 ## 模型目录
 
 世界预览、插件设置和会话舞台共用 `useSRCapabilities()`。组件通过 `models.list({task, limit, cursor, signal})` 读取当前工作区已保存的模型连接，按返回的 nextCursor 加载下一页。
+
+## 会话语音合成
+
+世界或插件组件通过 `useSRCapabilities().tts(input, controls?)` 合成一条音频。舞台命令也可使用 `call.capabilities.tts()`。设置页和预览可先用 `models.list({task:'text-to-speech'})` 选择已保存的配置，再用 `models.describe({modelConfigId, operation:'tts'})` 查询该型号的输入 JSON Schema。生成需要会话。
+
+~~~tsx
+const caps = useSRCapabilities();
+const [audioPath, setAudioPath] = React.useState<string | null>(null);
+const src = useSRAssetUrl(audioPath);
+
+async function speak() {
+  const reply = await caps.tts({modelConfigId, text, voiceId, directory:'voices'});
+  setAudioPath(reply.result.audio);
+}
+// 在组件中渲染 src && <audio controls src={src} />
+~~~
+
+根据型号传入 voiceId、textFormat、options、providerOptions。MiMo 克隆的 referenceAudio 是平台资源路径字符串，可指向任意世界或插件。每次请求最多 4,000 个 Unicode 码点，参考音频及输出各最多 10 MiB，同时遵循型号自身约束。可通过第二个参数指定 signal 和 timeoutMs（默认 60,000，最大 180,000）。调用方处理 Promise 的返回值或异常；多个朗读按钮各自等待自己的调用。会话广播用于观察进度。重新提交会发起新的合成。[事件](03-events.md) · [音频路径](05-world.md)
 
 ## 临时 Agent 调用
 

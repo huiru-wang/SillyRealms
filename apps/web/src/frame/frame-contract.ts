@@ -3,7 +3,7 @@ import type {WorldInfo} from '../../../../packages/sr-sdk/src/stage/context';
 import type {StageRender} from '../stage-host/StageHost';
 
 export type FrameRoot =
-  | {kind: 'component'; modules: CompiledComponents; entry: string; world?: WorldInfo; assetBaseUrl?: string | null}
+  | {kind: 'component'; componentScopes?: Record<string,string>; modules: CompiledComponents; entry: string; world?: WorldInfo; assetBaseUrl?: string | null}
   | {kind: 'document'; content: string; assetBaseUrl: string | null; showStyleWarning: boolean}
   | {kind: 'stage'; render: StageRender; connected: boolean};
 
@@ -30,7 +30,7 @@ export function isFrameRoot(input: unknown): input is FrameRoot {
         && hasWorld(root.render.world) && hasModules(root.render.modules) && Array.isArray(root.render.rules)
         && Array.isArray(root.render.imports) && root.render.imports.every(id => typeof id === 'string')
         && Number.isSafeInteger(root.render.catalogRevision) && typeof root.render.debug === 'boolean'
-        && nullableString(root.render.assetBaseUrl) && nullableString(root.render.stageBaseUrl);
+        && nullableString(root.render.assetBaseUrl);
     case 'component':
       return typeof root.entry === 'string' && !!root.entry && hasModules(root.modules)
         && (root.world === undefined || hasWorld(root.world))

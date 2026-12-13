@@ -6,7 +6,7 @@
 .groupLabel[data-group="characters"]{color:var(--info)}
 .groupLabel svg:last-child{margin-inline-start:auto;color:var(--text-muted)}
 .groupLabel small,.scroll code,.scroll small{color:var(--text-muted);font-size:var(--font-12)}
-.scroll{min-height:min(3rem,8dvh);overflow:auto;overscroll-behavior:contain;padding-inline:var(--space-2) var(--space-5);scrollbar-gutter:stable;overflow-wrap:anywhere}
+.scroll{min-height:var(--character-row-height,min(3rem,8dvh));overflow:auto;overscroll-behavior:contain;padding-inline:var(--space-2) var(--space-5);scrollbar-gutter:stable;overflow-wrap:anywhere}
 .scroll p{margin:var(--space-2) 0}
 .scroll ul{margin:0;padding:0;list-style:none}
 .scroll li{padding:var(--space-2) 0}

@@ -16,6 +16,8 @@
 
 `Scope` 是上述三个作用域名称。省略 runId 时由服务端定位最新轮。会话无轮次或指定轮次不存在时返回 `RUN_NOT_FOUND`。世界详情绑定当前世界，可读写 global。
 
+轮后自动更新成功时，`state.changed` 包含发生变化的 `runId`。Hook 按绑定的轮次和路径重新查询；空更新不触发刷新。
+
 ## useSRState
 
 `useSRState(path: string, target?: Target)` 默认 target 为 `{ scope: 'run' }`。返回值如下。
@@ -28,6 +30,8 @@
 | `set(value)` | 返回单项写回执的 Promise，遵守目标作用域的写锁 |
 
 `Value` 接受 null、布尔值、数值、字符串及由这些值组成的数组和对象。读写路径支持点分属性和已有数组下标，如 `orders[0].items[1]`。改变数组长度时提交完整数组。会话中收到匹配路径、其父子路径或整个作用域的变化时，Hook 会重新读取。绑定当前轮次的 Hook 会在建轮和重连时刷新。
+
+轮后自动更新成功时，`state.changed` 包含发生变化的 `runId`。Hook 按绑定的轮次和路径重新查询；空更新不触发刷新。
 
 ## useSRStateAPI
 

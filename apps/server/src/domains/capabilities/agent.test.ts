@@ -1,3 +1,5 @@
+import type { StateDefinition } from '@sillyrealms/sdk/state-validation';
+import { createSessionEventsResponse } from '../../infrastructure/events/session-events.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -43,7 +45,7 @@ async function setup() {
     method:'POST',headers:{'Content-Type':'application/json'},signal,
     body:JSON.stringify({sessionId:'s',binding,context:{kind:'session',input:'Suggest a move.'},options:{maxOutputTokens:64},...overrides}),
   });
-  return {app, services, events, hub, faux, request, binding, close:async()=>{await app.shutdown(); db.close();rmSync(dir,{recursive:true,force:true});}};
+  return {app, services, events, hub, faux, request, binding, submit: (text: string) => usecases.narrative.submit('s', text), close:async()=>{await app.shutdown(); db.close();rmSync(dir,{recursive:true,force:true});}};
 }
 
 let fixture:Awaited<ReturnType<typeof setup>>;
@@ -309,4 +311,96 @@ it('keeps model results intact with debug disabled or a failing terminal', async
   vi.stubEnv('SERVER_DEBUG', 'true');
   expect((await (await fixture.request()).json()).data.text).toBe('two');
   expect(output).toHaveBeenCalled();
+});
+
+function configureRunState() {
+  const fields: StateDefinition[] = [
+    { id: 'coins', type: 'number', value: 0, min: 0, max: 10, description: 'Coins', rules: { coins: 'Only after payment.' } },
+    { id: 'bag', type: 'json', value: { slots: [['key']] }, description: 'Bag' },
+  ];
+  fixture.services.worlds.update('world', {
+    lorebook: { entries: [{ id: 'secret', title: 'Secret', prompt: 'MATERIAL_SENTINEL', load: { mode: 'on_mention', keywords: ['afternoon'] } }] },
+    stateDefinition: { run: fields },
+  });
+  fixture.services.sessions.setRunState('s', 'opening', fields.map(({id, value}) => ({id, value})));
+}
+
+it('updates only the settled run, skips bad items, and lets the next narrative run start during the call', async () => {
+  configureRunState();
+  const f = fixture;
+  let resumeUpdate!: () => void, resumeNext!: () => void, markStarted!: () => void;
+  const gate = new Promise<void>(resolve => { resumeUpdate = resolve; });
+  const nextGate = new Promise<void>(resolve => { resumeNext = resolve; });
+  const started = new Promise<void>(resolve => { markStarted = resolve; });
+  let updatePrompt = '', history = '';
+  try {
+    f.faux.setResponses([fauxAssistantMessage('It is afternoon. A coin was paid.'),
+      async context => {
+        updatePrompt = JSON.stringify(context.messages.at(-1)?.content);
+        history = JSON.stringify(context.messages.slice(0, -1));
+        markStarted();
+        await gate;
+        return fauxAssistantMessage(JSON.stringify([
+          { path: 'coins', value: 19 }, { path: 'coins', value: '3' }, { path: 'coins', value: 3, reason: '' },
+          { path: 'bag.slots[0][7]', value: 'absent' }, { path: 'bag.slots[0][0]', value: 'map' },
+          { path: 'unknown', value: true }, { path: 'coins', value: 7 },
+        ]));
+      }, async () => { await nextGate; return fauxAssistantMessage('The next turn.'); }, fauxAssistantMessage('[]')]);
+    const off = f.hub.subscribeByName('run.state_update.requested', () => {
+      off();
+      f.services.sessions.setRunState('s', 'opening', [{ id: 'coins', value: 2 }, { id: 'bag', value: { slots: [['key']] } }]);
+    });
+    const first = await f.submit('Pay at the inn.');
+    await started;
+    expect(f.services.sessions.getRun('s', first.runId).status).toBe('completed');
+    expect(history).toContain('Pay at the inn.');
+    expect(history).toContain('It is afternoon.');
+    expect(history).not.toContain('MATERIAL_SENTINEL');
+    expect(updatePrompt).toContain('Previous run state:');
+    expect(updatePrompt).toContain('value: 2');
+    expect(updatePrompt).toContain('min: 0');
+    expect(updatePrompt).toContain('Only after payment.');
+    const next = await f.submit('Leave the inn.');
+    resumeUpdate();
+    await vi.waitFor(() => expect(f.events.filter(e => e.event === 'state.changed')).toHaveLength(2));
+    expect(f.services.sessions.getRunState('s', first.runId)).toEqual([{ id: 'coins', value: 3 }, { id: 'bag', value: { slots: [['map']] } }]);
+    expect(f.services.sessions.getRun('s', next.runId).status).toBe('running');
+    expect(f.services.sessions.getRunState('s', next.runId)?.[0]).toEqual({ id: 'coins', value: 0 });
+    resumeNext();
+    await vi.waitFor(() => expect(f.events.filter(e => e.event === 'sr.run.completed')).toHaveLength(2));
+    expect(f.events.filter(e => e.event === 'state.changed').map(e => e.data)).toEqual([
+      { scope: 'run', runId: first.runId, path: 'coins', value: 3 },
+      { scope: 'run', runId: first.runId, path: 'bag.slots[0][0]', value: 'map' },
+    ]);
+    expect(f.events.filter(e => e.event === 'sr.run.usage')).toHaveLength(2);
+    expect(f.services.sessions.getHistory('s').some(e => JSON.stringify(e.payload).includes('Previous run state:'))).toBe(false);
+  } finally { resumeNext(); resumeUpdate(); }
+});
+
+it.each(['[]', '[{"path":"coins","value":0}]', '{"updates":[]}', 'unfinished'])(
+  'preserves state and narrative completion for %s', async output => {
+    configureRunState();
+    const f = fixture;
+    f.faux.setResponses([fauxAssistantMessage('Afternoon.'), fauxAssistantMessage(output)]);
+    const turn = await f.submit('Wait.');
+    await vi.waitFor(() => expect(f.events.some(e => e.event === 'sr.run.completed')).toBe(true));
+    expect(f.services.sessions.getRun('s', turn.runId).status).toBe('completed');
+    expect(f.services.sessions.getRunState('s', turn.runId)).toEqual(f.services.sessions.getRunState('s', 'opening'));
+    expect(f.events.filter(e => e.event === 'state.changed')).toEqual([]);
+  });
+
+it('skips the model when the world has no run state and excludes the scheduling event from SSE', async () => {
+  const f = fixture;
+  f.faux.setResponses([fauxAssistantMessage('Evening.')]);
+  await f.submit('Wait.');
+  await vi.waitFor(() => expect(f.events.some(e => e.event === 'run.state_update.requested')).toBe(true));
+  expect(f.faux.state.callCount).toBe(1);
+  expect(f.events.some(e => e.event.startsWith('sr.run.'))).toBe(false);
+  const reader = createSessionEventsResponse(f.hub, 'other', new AbortController().signal).body!.getReader();
+  try {
+    await reader.read();
+    f.hub.publish('other', { event: 'run.state_update.requested', data: {} });
+    f.hub.publish('other', { event: 'state.changed', data: { runId: 'r' } });
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain('event: state.changed');
+  } finally { await reader.cancel(); }
 });

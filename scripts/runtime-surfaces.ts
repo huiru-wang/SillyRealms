@@ -4,7 +4,7 @@ import type { RequestListener, ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { allowsEntry, stagePolicy } from '../apps/web/entry-policy.ts';
-import { isWorldResourceRead } from '../apps/server/src/platform/http/origin.ts';
+import { isAssetRead } from '../apps/server/src/platform/http/origin.ts';
 import { authHeader, managementPage, stageOrigin, stagePage, webOrigin } from './runtime-origins.ts';
 
 const mime: Record<string, string> = {
@@ -31,7 +31,7 @@ export function surface(directory: string, api?: { listener: RequestListener; se
       if (url.origin !== origin || !allowsEntry(path, isolated)) return reject(response, 404);
       response.setHeader('X-Content-Type-Options', 'nosniff');
       if (api && path.startsWith('/api/')) {
-        const publicFile = isWorldResourceRead(request.method ?? '', path);
+        const publicFile = isAssetRead(request.method ?? '', path);
         if (!publicFile && request.headers[authHeader] !== api.secret) return reject(response, 403);
         if (publicFile) response.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
         delete request.headers[authHeader];

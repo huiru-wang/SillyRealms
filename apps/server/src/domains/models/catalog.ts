@@ -1,3 +1,5 @@
+import { getTtsModel, listTtsModels } from './providers/tts/index.js';
+import { getProjectImage } from './providers/pi/index.js';
 import { getSupportedThinkingLevels, isModelType } from '@earendil-works/pi-ai/models';
 import type { Api, Model, Models } from '@earendil-works/pi-ai';
 import { AppError } from '../../platform/errors.js';
@@ -17,7 +19,7 @@ export type ModelInfo = {
   supportsMidConversationSystemMessages: boolean;
 };
 type CatalogIdentity = Pick<ModelInfo, 'providerId' | 'modelId' | 'name' | 'api' | 'input'>;
-type CatalogModelInfo = CatalogIdentity & Partial<Omit<ModelInfo, keyof CatalogIdentity>>;
+type CatalogModelInfo = CatalogIdentity & Partial<Omit<ModelInfo, keyof CatalogIdentity>> & { taskTags?: ModelTaskTag[] };
 export type ProviderInfo = { providerId: string; name: string; models: CatalogModelInfo[] };
 
 const thinkingLevelNames: readonly ModelThinkingLevel[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
@@ -72,22 +74,46 @@ export class ModelCatalog {
   }
 
   listProviders(): ProviderInfo[] {
-    return this.sdk.getProviders().map(provider => {
-      const models = new Map<string, ProviderInfo['models'][number]>();
+    const result = new Map<string, ProviderInfo>();
+    const speech = listTtsModels();
+    for (const provider of this.sdk.getProviders()) {
+      const groups = new Map<string, ReturnType<Models['getAllModels']>[number][]>();
       for (const entry of this.sdk.getAllModels(provider.id)) {
-        if (isModelType(entry, 'chat')) models.set(entry.id, modelInfo(adaptModel(entry)));
-        else if (!models.has(entry.id)) models.set(entry.id, {
-          providerId: provider.id, modelId: entry.id, name: entry.name, api: entry.api, input: [...entry.input],
-        });
+        const group = groups.get(entry.id) ?? [];
+        group.push(entry);
+        groups.set(entry.id, group);
       }
-      return { providerId: provider.id, name: provider.name, models: [...models.values()] };
-    }).filter(provider => provider.models.length > 0);
+      const models: ProviderInfo['models'] = [];
+      for (const [id, entries] of groups) {
+        const chat = entries.find(entry => isModelType(entry, 'chat'));
+        const first = entries[0]!;
+        const info = chat ? modelInfo(adaptModel(chat)) : {
+          providerId:provider.id, modelId:id, name:first.name, api:first.api, input:[...first.input],
+        };
+        models.push({...info, taskTags:this.tags(provider.id, id, entries)});
+      }
+      result.set(provider.id, {providerId:provider.id, name:provider.name, models});
+    }
+    for (const provider of speech) {
+      const group = result.get(provider.id) ?? {providerId:provider.id, name:provider.name, models:[]};
+      for (const model of provider.models) {
+        if (!group.models.some(m => m.modelId === model.id))
+          group.models.push({providerId:provider.id, modelId:model.id, name:model.id, api:'tts', input:['text'], taskTags:['text-to-speech']});
+      }
+      result.set(provider.id, group);
+    }
+    return [...result.values()].filter(group => group.models.length);
   }
 
   resolveTaskTags(providerId: string, modelId: string): ModelTaskTag[] | null {
     const entries = this.sdk.getAllModels(providerId).filter(entry => entry.id === modelId);
-    if (!entries.length) return null;
+    if (!entries.length && !getTtsModel(providerId, modelId)) return null;
+    return this.tags(providerId, modelId, entries);
+  }
+
+  private tags(providerId: string, modelId: string, entries: ReturnType<Models['getAllModels']>): ModelTaskTag[] {
     const tags = new Set<ModelTaskTag>();
+    if (getTtsModel(providerId, modelId)) tags.add('text-to-speech');
     for (const entry of entries) {
       if (!entry.input.includes('text')) continue;
       const acceptsImages = entry.input.includes('image');
@@ -99,7 +125,7 @@ export class ModelCatalog {
         // pi-ai 1.5.0 README, "Basic Image Generation", documents a text-only request on this route.
         const documentedTextOnly = entry.provider === 'openrouter' && entry.api === 'openrouter-images'
           && entry.id === 'google/gemini-2.5-flash-image';
-        if (!acceptsImages || documentedTextOnly) tags.add('text-to-image');
+        if (getProjectImage(providerId, modelId)?.supportsTextToImage || !acceptsImages || documentedTextOnly) tags.add('text-to-image');
       }
     }
     return modelTaskTags.filter(tag => tags.has(tag));

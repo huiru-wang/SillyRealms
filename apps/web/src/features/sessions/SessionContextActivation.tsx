@@ -9,6 +9,19 @@ import { WorldAssetImage } from '../../world-assets';
 import { conditionLines, readContextActivation, type ActivationResult } from './context-activation';
 import styles from './SessionContextActivation.module.css';
 
+function reserveFirstCharacterRow(row: HTMLLIElement | null) {
+  const region = row?.closest<HTMLElement>('[role="region"]');
+  if (!row || !region) return;
+  const update = () => region.style.setProperty('--character-row-height', row.getBoundingClientRect().height + 'px');
+  update();
+  const observer = new ResizeObserver(update);
+  observer.observe(row, { box: 'border-box' });
+  return () => {
+    observer.disconnect();
+    region.style.removeProperty('--character-row-height');
+  };
+}
+
 export function ActivationGroups({ result, worldId }: { result: ActivationResult; worldId?: string }) {
   const { t, i18n } = useTranslation('sessions');
   const [groups, setGroups] = useState({ lorebook: true, characters: true });
@@ -42,7 +55,7 @@ export function ActivationGroups({ result, worldId }: { result: ActivationResult
               <span className={styles.conditionDetail} title={detail || undefined}>{detail}</span>
             </li>;
           })}</ul>
-          : <ul className={styles.people}>{result.characters.map(({ id, name, avatar }) => <li key={id}>
+          : <ul className={styles.people}>{result.characters.map(({ id, name, avatar }, index) => <li key={id} ref={index === 0 ? reserveFirstCharacterRow : undefined}>
             <span className={styles.avatar} aria-hidden="true">{[...(name || id)][0]}
               <WorldAssetImage worldId={worldId} source={avatar} alt="" loading="lazy" />
             </span>

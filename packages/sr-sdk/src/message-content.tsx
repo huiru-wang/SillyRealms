@@ -1,4 +1,4 @@
-import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import React,{useEffect,useContext,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {ErrorNotification} from './error-notification.js';
 import {createPortal} from 'react-dom';
 import {localizeDocumentTasks,renderWorldDocument} from './world-document/render.js';
@@ -6,7 +6,7 @@ import {useStoryConfiguration,type MessageComponentProps,type MessageMatch} from
 import type {Message as StageMessage} from './stage-contract.js';
 import {canShowLiteralPlaceholder,protectedRanges,selectMessageMatches} from './message-ranges.js';
 import {updateMessageDOM} from './message-dom.js';
-import {useSRAssetBaseUrl} from './asset-context.js';
+import {ResourceOriginContext,useSRAssetBaseUrl} from './asset-context.js';
 
 function substitute(template:string,match:MessageMatch){
   return template.replace(/\$([$&]|\d{1,2}|<[^>]+>)/g,(whole,token:string)=>{
@@ -25,6 +25,7 @@ class ComponentBoundary extends React.Component<{children:React.ReactNode;fallba
 export const MessageContent = React.memo(function MessageContent({message,runId,styleByRole=false}:{styleByRole?:boolean;message:Pick<StageMessage, 'id' | 'role' | 'content'>;runId:string}){
   const config=useStoryConfiguration();
   const assetBaseUrl=useSRAssetBaseUrl();
+  const origin=useContext(ResourceOriginContext);
   const [matches,setMatches]=useState<MessageMatch[]>([]),[targets,setTargets]=useState<Element[]>([]),[failed,setFailed]=useState(false),[warning,setWarning]=useState(false);
   const ref=useRef<HTMLDivElement>(null),nonce=useRef(Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join(''));
   useEffect(()=>{
@@ -57,9 +58,9 @@ export const MessageContent = React.memo(function MessageContent({message,runId,
       } else raw+=substitute(item.replacement.text,item);
     }
     raw+=message.content.slice(cursor);
-    const document=renderWorldDocument(raw,{profile:'message',slots:new Set(portals.map(portal=>portal.key)),assetBaseUrl});
+    const document=renderWorldDocument(raw,{profile:'message',slots:new Set(portals.map(portal=>portal.key)),assetBaseUrl,origin});
     return {html:document.html,css:document.css,assetErrors:document.assetErrors,portals,structuralWarning,missingComponent};
-  },[message.id,message.role,message.content,matches,config,runId,failed,assetBaseUrl]);
+  },[message.id,message.role,message.content,matches,config,runId,failed,assetBaseUrl,origin]);
   useLayoutEffect(()=>{
     const container=ref.current;if(!container)return;
     const template=document.createElement('template');template.innerHTML=rendered.html;

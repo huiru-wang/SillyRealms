@@ -9,7 +9,7 @@ import {chrome,runBrowserFixture} from './browser-fixture.mjs';
 test('one frame protocol accepts the three mount payloads and rejects missing or obsolete roots',() => {
   const modules = {code:{A:'compiled'},errors:{}};
   const world = {id:'w',name:'Example',characters:[],resources:[]};
-  const render = {main:'A',modules,world,imports:[],rules:[],catalogRevision:0,debug:false,assetBaseUrl:null,stageBaseUrl:null};
+  const render = {main:'A',modules,world,imports:[],rules:[],catalogRevision:0,debug:false,assetBaseUrl:null};
   assert.ok(isFrameRoot({kind:'document',content:'',showStyleWarning:false,assetBaseUrl:null}));
   assert.ok(isFrameRoot({kind:'component',entry:'A',modules,world}));
   assert.ok(isFrameRoot({kind:'stage',render,connected:false}));

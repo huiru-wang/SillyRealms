@@ -49,7 +49,7 @@ function toSessionEntry(row: EntryRow): SessionEntry {
 
 function projectRun(run: ReturnType<typeof decodeRun>, messages: RunMessage[]) {
   return {
-    id: run.id, status: run.status, stopReason: run.stopReason,
+    id: run.id, status: run.status, stopReason: run.stopReason, hasRunState: run.hasRunState,
     ...(run.metrics.main?.budgetFailure ? { budgetFailure: run.metrics.main.budgetFailure } : {}),
     createdAt: run.createdAt, finishedAt: run.finishedAt, usage: aggregateUsage([run.metrics]), messages,
   };
@@ -64,6 +64,8 @@ export class SessionService {
     this.#repository = new SessionRepository(db);
     this.#dependencies = dependencies;
   }
+
+  usesModel(id: string): boolean { return this.#repository.usesModel(id); }
 
   exists(id: string): boolean {
     return this.#repository.exists(identifier.parse(id));
@@ -294,8 +296,8 @@ export class SessionService {
     return { ...usage, latestContext, ...(budgetFailure ? { budgetFailure } : {}) };
   }
 
-  getContextHistory(sessionId: string, tipId: string) {
-    const { entries, summary, scanMessages, runId } = this.#repository.contextHistory(sessionId, tipId);
+  getContextHistory(sessionId: string, tipId: string, includeCurrentTurn = false) {
+    const { entries, summary, scanMessages, runId } = this.#repository.contextHistory(sessionId, tipId, includeCurrentTurn);
     return { runId, scanMessages, entries: entries.map(toSessionEntry), summary: summary ? toSessionEntry(summary) : null };
   }
 
@@ -315,6 +317,14 @@ export class SessionService {
 
   latestRunId(sessionId: string) {
     return this.#repository.latestRunId(identifier.parse(sessionId));
+  }
+
+  previousRunState(sessionId: string, runId: string) {
+    return this.#repository.previousRunState(sessionId, runId);
+  }
+
+  saveCompletedRunState(sessionId: string, runId: string, values: JsonValue[]) {
+    this.#repository.setRunState(sessionId, runId, values);
   }
 
   getRunState(sessionId: string, runId: string) {

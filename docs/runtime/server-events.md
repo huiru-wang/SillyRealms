@@ -76,7 +76,7 @@ Pi 的一条助手消息结束后，Run 仍可调用工具并产生后续助手�
 
 ## 状态事件
 
-`state.changed` 的 data 保持 `{path,scope,value}`。成功提交后仅推送有效状态的实际变化：update 逐字段发布完整新值；整域快照事件使用 `path: ""` 和完整对象，接收方替换整个 scope，`{}` 清空，null 仍是普通字段值。空路径不能用于 字段更新请求。
+手动更新的 `state.changed` 载荷为 `{path,scope,value}`。轮后自动更新的事件另含目标 `runId`，覆盖指定轮次的实际变化。成功提交后仅推送有效状态的实际变化：update 逐字段发布完整新值；整域快照事件使用 `path: ""` 和完整对象，接收方替换整个 scope，`{}` 清空，null 仍是普通字段值。空路径不能用于 字段更新请求。
 
 - global 发送到该世界的全部会话；session/run 只发送到所属会话，所有连接均可接收。
 - run 对应最新轮次的快照。历史写入只修改目标轮，当前状态订阅仅接收最新轮的变化。
@@ -145,3 +145,12 @@ data: {"sessionId":"s1","invocationId":"7815d75a-7993-4ffa-b7fd-c7792998156a","c
 ```
 
 从斜杠命令的 call.capabilities 发起时，caller 还包含 commandId（注册时的本地 ID）和 commandExecutionId（本次激活的 UUID）。同一次回调内的多次 runAgent 共用 commandExecutionId，各有一个 invocationId。两字段用于追踪；来源身份仍由组件绑定提供。纯本地命令只在 frame 中执行。
+
+## TTS
+
+沿用会话 SSE。世界组件的前缀为 world，插件组件为绑定的包 ID。形如 `world.tts.created`、`world.tts.persisted`、`world.tts.completed` 或 `world.tts.stopped`。每次执行的 seq 自 1 递增，多个调用按 invocationId 区分。公共 data 包含 sessionId、ownerKind、ownerId、componentId、invocationId、seq、timestamp。成功依次发送 created、persisted（assets）、completed（result）；已受理的失败发送 stopped（reason、code）。订阅连接中断可能错过通知。SSE 可继续接收同会话的其他任务，调用方从生成请求取得权威结果。
+
+~~~text
+event: world.tts.completed
+data: {"sessionId":"s","ownerKind":"world","ownerId":"harbor","componentId":"Reader","invocationId":"53e25b47-e49f-45a6-b820-4a0d75fdd33a","seq":3,"timestamp":1797163200000,"result":{"audio":"sr-asset://assets/generated/53e25b47-e49f-45a6-b820-4a0d75fdd33a/1.wav"}}
+~~~

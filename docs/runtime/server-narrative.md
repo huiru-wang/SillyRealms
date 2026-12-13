@@ -28,9 +28,13 @@ const custom = await context.buildSessionMessages(sessionId, { systemPrompt: '�
 
 服务端构建消息的可选参数 `activeMaterial` 默认为 true，允许关键词命中新的角色和世界书条目。临时会话 Agent 在服务端传入 false，使用常驻资料并回放当前历史已载入的资料。近期剧情和临时指令均不会触发新增条目。临时 input 仍在同一快照上展开为 user 消息，并提供给预设的 user.input。直接传给 buildSessionMessages 的 text 是最终文本。显式列表由 `context.renderMessages(session, { systemPrompt, messages })` 求值，各字段共用末条 user 消息的原始正文作为 user.input，保持角色和顺序。Agent 入口负责 Pi 消息格式转换。
 
-默认使用快照中会话配置的预设。显式 presetId 可选择其他预设，systemPrompt 可提供作者 EJS 模板。预设的节点顺序决定最终消息顺序，包括 context 后方的节点。需要重复使用同一读取位置时，两种构建方法也可接收 getSessionContext 返回的快照。prepareSessionMessages 返回同一份快照、带来源与 entryId 的消息行、资料、诊断和激活信息。叙事执行器把消息行转换为 Pi 消息，按构建顺序一次提交。
+默认使用快照中会话配置的预设。显式 presetId 可选择其他预设，systemPrompt 可提供作者 EJS 模板。预设的节点顺序决定最终消息顺序，包括 context 后方的节点。需要重复使用同一读取位置时，两种构建方法也可接收 getSessionContext 返回的快照。prepareSessionMessages 返回同一份快照、带来源与 entryId 的消息行、常驻条目 ID、资料和匹配诊断。叙事执行器把消息行转换为 Pi 消息，按构建顺序一次提交。
 
-关键词扫描取当前轮和前一轮的公开对白，覆盖已提交的部分回复。常驻资料进入预设变量，on_mention 新命中项按 order 渲染成带标题的资料快照。按需目录由本轮世界快照构建。有目录时注册 `read_materials({ ids })`，按请求顺序返回正文或 unavailable，保留重复 ID。成功结果参与激活，并以 Pi toolResult 回放。预设可通过 resources、state、user 和 system.language 读取渲染变量。
+关键词扫描取当前轮和前一轮的公开对白，覆盖已提交的部分回复。常驻资料进入预设变量，on_mention 新命中项按 order 渲染成带标题的资料快照。按需目录由本轮世界快照构建。有目录时注册 `read_materials({ ids })`，按请求顺序返回正文或 unavailable，保留重复 ID。成功结果以 Pi toolResult 回放。预设可通过 resources、state、user 和 system.language 读取渲染变量。
+
+首次发送或回放关键词资料时，模型收到的 user 消息以 `<material kind="character" id="…">` 或 `<material kind="lorebook" id="…">` 开头，以 `</material>` 结束。引擎在组装消息时转义 ID 和正文，并包装已保存的标题与正文。旧会话的资料快照也按此格式回放。`activeMaterial: false` 时仅包装保留历史中已有的资料。
+
+主请求发起时，叙事执行器在预算裁剪后归集激活清单。常驻角色与世界书按对应预设节点选入的 ID 统计；动态条目取本次请求保留的关键词资料快照和成功的 `read_materials` 工具结果，按类别去重。摘要中提及的条目不单独计入。
 
 ## 一个 Run 的时序
 
@@ -75,6 +79,14 @@ sequenceDiagram
 
 订阅和受理响应可能交错，宿主按 runId 和 messageId 归并。每条真实助手消息首次输出正文时获得独立 ID，后续增量使用更新前的 UTF-16 偏移。终稿快照校正全文。工具前后的助手消息分别定稿。准备阶段回放的历史或作者消息仅参与提示词构建。断线时服务端继续执行，重连后阅读器先订阅再查询，偏移缺口按 Run 重读。
 
+## 轮后状态更新
+
+玩家轮正常结算并释放叙事许可后，服务端通过共享 EventHub 发布一次 `run.state_update.requested`。capability 按名称订阅，调度事件不转发到 SSE。开场、停止及失败的轮次不触发。后台失败不会改变叙事结果。
+
+当世界卡声明了 run 根且直接上一轮存在对应值时，系统调用一次 `capabilities.runAgent`。上下文截止本轮定稿，包含本轮输入、工具轨迹及正文，关闭关键词资料激活。在末尾追加英文指令和按根合并的上一轮最新值、作者规则与数值范围。临时消息不进入剧情历史。
+
+完整响应为 JSON 数组，每项含 `path`、最终 `value`，可带字符串 `reason`。按序跳过无效项，有效变化一次写入目标轮已有的快照。允许并发覆盖；后续轮已经继承的快照维持原值。模型用量含缓存读写，沿用 `sr.run.usage`。空数组或全同值不发送状态变更事件。
+
 ## 存储、压缩与恢复
 
 | 条目 | 模型回放 | 舞台 |
@@ -95,7 +107,7 @@ sequenceDiagram
 
 摘要的 parentId 是发布时的会话末端，firstKeptEntryId 是保留历史的起点。若切点越过仍在等待回答的玩家消息，retainedInputEntryId 引用其原文。后续恢复使用最新已采用的摘要、该玩家条目（如有）和从切点起的历史。舞台仍能分页读取全部对白。取消、模型失败或候选摘要过长均保留原恢复边界，已经发起的摘要调用计入本轮用量。供应商明确拒绝上下文长度且该请求尚无可见输出或新工具调用时，最多尝试一次压缩后续调。
 
-SQLite v41 在事务中迁移 v36 至 v40 工作区。Run 级上下文配置快照移除，旧请求的预设输入上限保留作历史用量展示。旧 Run 级 checkpoint 继续用于恢复历史会话。主请求按调用记入 metrics.main，摘要调用记入 metrics.summaries。没有供应商计量的调用计为 unknown。预算失败的 Run 提供估算输入、输入上限、受保护内容大小和预设节点开销。已开始的 Run 停止时保留已提交消息，生成中的正文收为 partial。
+SQLite v42 在事务中迁移 v36 至 v41 工作区。Run 级上下文配置快照移除，旧请求的预设输入上限保留作历史用量展示。旧 Run 级 checkpoint 继续用于恢复历史会话。主请求按调用记入 metrics.main，摘要调用记入 metrics.summaries。没有供应商计量的调用计为 unknown。预算失败的 Run 提供估算输入、输入上限、受保护内容大小和预设节点开销。已开始的 Run 停止时保留已提交消息，生成中的正文收为 partial。
 
 完整条目轨迹及后续回放顺序见[三轮历史和一次新发送的样本](../../plan/舞台叙事上下文演进示例.json)。端点与事件字段见[HTTP](server-http.md)及[会话事件](server-events.md)。
 

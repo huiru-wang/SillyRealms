@@ -188,7 +188,7 @@ describe('preset HTTP operations', () => {
       data: { item: { name: '标准叙事', config: { schemaVersion: 6 } } },
     });
     expect(body.data.item.config.nodes.map((node: { id: string }) => node.id)).toEqual([
-      'main', 'characterInfo', 'worldInfo', 'worldResources', 'context',
+      'main', 'characterInfo', 'worldInfo', 'messageState', 'worldResources', 'context',
     ]);
     expect(body.data.item).not.toHaveProperty('id');
     expect(services.presets.list()).toEqual([]);

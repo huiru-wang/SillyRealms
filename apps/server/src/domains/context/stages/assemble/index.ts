@@ -12,9 +12,9 @@ export function assembleContext(rendered: RenderedContext) {
     nodes.push({ ...node, included: Boolean(indexes.length), reason: !node.enabled ? 'disabled' : indexes.length ? 'included' : 'empty',
       source: 'preset', messageIndexes: indexes });
   }
-  const { activation, selection } = rendered;
+  const { residentMaterials, selection } = rendered;
   return {
-    rows: messages, composition: measureContext(messages.map(row => ({ source: row.source, content: row.message.content }))), activation,
+    rows: messages, composition: measureContext(messages.map(row => ({ source: row.source, content: row.message.content }))), residentMaterials,
     diagnostics: { nodes, ...selection, messageCount: messages.length } satisfies ContextDiagnostics,
   };
 }

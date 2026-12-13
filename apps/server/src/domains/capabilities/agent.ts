@@ -1,3 +1,4 @@
+import {resolveStageCaller} from './caller.js';
 import { randomUUID } from 'node:crypto';
 import type { Agent } from '@earendil-works/pi-agent-core';
 import { effectiveAgentOptions, checkAgentPayload } from '../../module/agent/options.js';
@@ -8,7 +9,7 @@ import { promptAgent } from '../../module/agent/index.js';
 import { AppError } from '../../platform/errors.js';
 import { raceAbort } from '../../platform/race-abort.js';
 import { requireNarrativeModelId } from '../../shared/narrative-model.js';
-import type { ContextService } from '../context/index.js';
+import type { ContextService, SessionContext } from '../context/index.js';
 import { hasInputUsageReport, normalizeUsage, providerErrorCode } from '../models/index.js';
 import type { PluginService } from '../plugins/index.js';
 import type { SessionService } from '../sessions/index.js';
@@ -22,15 +23,7 @@ type Dependencies = {
 };
 
 function resolveCaller(binding: AgentBinding, worldId: string, plugins: Dependencies['plugins']): AgentCaller {
-  if (binding.kind === 'system') return {kind: 'system', ownerId: 'sr'};
-  if (binding.kind === 'world') {
-    if (binding.worldId !== worldId) throw new AppError('INVALID_REQUEST');
-    return {kind: 'world', ownerId: worldId, componentId: binding.componentId};
-  }
-  const plugin = plugins.requireStagePlugin(binding.packageId);
-  if (plugin.instance !== binding.instance || !plugin.components.some(component => component.id === binding.componentId))
-    throw new AppError('PLUGIN_RUN_DATA_UNAVAILABLE');
-  return {kind: 'plugin', ownerId: plugin.manifest.id, componentId: binding.componentId};
+  return binding.kind === 'system' ? {kind:'system', ownerId:'sr'} : resolveStageCaller(binding,worldId,plugins);
 }
 
 function stopped(signal: AbortSignal) {
@@ -49,7 +42,8 @@ async function prepareMessages(context: ContextService, sessionId: string, input
 }
 
 export function createRunAgent({createAgent, context, sessions, plugins, events, cache}: Dependencies) {
-  return async (sessionId: string, binding: AgentBinding, request: AgentRequest, signal: AbortSignal, trace?: Pick<AgentCaller,'commandId'|'commandExecutionId'>): Promise<TextResult> => {
+  return async (sessionId: string, binding: AgentBinding, request: AgentRequest, signal: AbortSignal, trace?: Pick<AgentCaller,'commandId'|'commandExecutionId'>,
+    runUpdate?: { snapshot: SessionContext; previousRunState: Record<string, unknown> }): Promise<TextResult> => {
     if (signal.aborted) throw stopped(signal);
     const session = sessions.require(sessionId);
     const input = request.context;
@@ -58,16 +52,21 @@ export function createRunAgent({createAgent, context, sessions, plugins, events,
     const log = AgentLog.open(invocationId, sessionId, caller, input.kind);
     let settled = false;
     try {
-      if (input.kind === 'session' && cache.hasActiveRun(sessionId)) throw new AppError('RUN_ALREADY_ACTIVE');
+      if (!runUpdate && input.kind === 'session' && cache.hasActiveRun(sessionId)) throw new AppError('RUN_ALREADY_ACTIVE');
       const modelConfigId = request.modelConfigId ?? requireNarrativeModelId(session.runtimeConfig.apiModelConfigId);
       const agent = createAgent(modelConfigId), model = agent.state.model;
-      const effective = effectiveAgentOptions(model, request.options);
+      const options = runUpdate
+        ? { ...request.options, maxOutputTokens: Math.min(request.options.maxOutputTokens, model.maxTokens) }
+        : request.options;
+      const effective = effectiveAgentOptions(model, options);
       agent.state.thinkingLevel = effective.thinkingLevel;
       agent.finishTurn = () => ({action:'end'});
       const selected = {modelConfigId, providerId: model.provider, modelId: model.id};
       // Select the conversation and preset in the same turn as the model, before credential I/O.
       const [rows, apiKey] = await raceAbort(Promise.all([
-        prepareMessages(context, sessionId, input, signal),
+        runUpdate && input.kind === 'session'
+          ? context.buildRunUpdateMessages(runUpdate.snapshot, input.input, runUpdate.previousRunState, signal)
+          : prepareMessages(context, sessionId, input, signal),
         agent.getApiKey?.(model.provider),
       ]), signal).catch(error => { throw signal.aborted ? stopped(signal) : error; });
       if (signal.aborted) throw stopped(signal);

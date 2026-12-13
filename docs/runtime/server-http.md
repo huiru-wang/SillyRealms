@@ -8,7 +8,7 @@
 
 Service 公共输入输出采用显式驼峰领域类型，存储行到领域对象的转换位于 Service，存储行及列名留在模块内部。HTTP 使用 V2 管理接口契约；跨模块展示字段由 route 调属主 Service 组合，不放回 Repository JOIN 或相互依赖的 Service 展示逻辑。作者 JSON、状态键及文档协议里的键不做递归改名。
 
-业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=41`。v36 至 v40 数据库在启动时迁移。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
+业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=42`。v36 至 v41 数据库在启动时迁移。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
 
 ## 普通 JSON 响应
 
@@ -106,9 +106,11 @@ Service 公共输入输出采用显式驼峰领域类型，存储行到领域对
 
 模型创建接收 `{name,providerId,modelId,apiKey}`，ID 由服务端生成；PATCH 接收上述字段的非空子集，省略 apiKey 保留原值，更换 providerId 必须同时提供新 apiKey。客户端不能传 credentialRef。响应为 `{id,name,providerId,modelId,taskTags,credentialStatus,createdAt,updatedAt}`，不返回密钥或引用。credentialStatus 为 configured（凭据存在）、missing（未保存或不属于当前存储）、unavailable（存储不可访问），不代表已验证模型调用。
 
-`GET /providers/models` 返回 `data.items: ProviderModelGroup[]`，目录按 providerId 分组展示 Pi 原生模型。同一 modelId 优先展示聊天元数据。纯生图或分类器条目仅显示标识、名称、协议与输入模态。前端先选 provider，再从该组 models 选择模型。
+`GET /providers/models` 返回 `data.items: ProviderModelGroup[]`，服务端按 providerId 聚合 Pi 目录与独立 TTS 目录。每个型号都有只读 taskTags，同名服务商共用一组，同一型号具有聊天能力时保留聊天元数据。项目图像模型通过共享 Pi registry 注册，TTS 目录可离线读取。
 
-配置写入时从同一应用目录按 providerId/modelId 读取只读 taskTags，取值为 `text-generation`、`image-text-to-text`、`text-to-image`、`image-text-to-image`。历史配置可以保留 `text-to-speech` 标签用于识别旧记录。查询参数 task 只接受前述四种类型。兼收图文的生图条目只有已确认可省略参考图的路由才附加 text-to-image。列表和详情直接读取保存的数组，未知新模型拒绝创建；原身份下架后可保留标签并修改名称或凭据。
+创建、编辑和按用途查询配置共用五种标签：`text-generation`、`image-text-to-text`、`text-to-image`、`image-text-to-image`、`text-to-speech`。例如 `GET /api/v1/api-model-configs?task=text-to-speech` 分页返回已保存的语音连接。项目图像型号显式声明是否支持纯文本和参考图。下架型号允许保留原身份改名、更新凭据；由会话或默认设置引用的聊天连接改为纯媒体用途时返回 409 REFERENCE_CONFLICT。
+
+服务端内部通过 `modelOps.describe(id, 'tts')` 读指定 TTS 配置的输入 JSON Schema。生成时先执行 `modelOps.prepare('tts' | 'image', {modelConfigId, ...input}, {signal, resolveRef})`，再将准备结果传给对应的 `synthesizeSpeech` 或 `generateImages`。准备阶段固定模型和凭据，调用方按需提供有权限的参考资源读取器。结果为一份音频或有序图片列表，每项含 bytes、mimeType，图片可附带文本。模型域不写入文件，也不产生会话事件。
 
 | ModelInfo 字段 | 含义 |
 | --- | --- |
@@ -147,7 +149,10 @@ promptCache 是 SDK 提供的最佳估计保留时长，缺失表示未提供，
 | POST | /worlds/tags/delete | `{name}` 在同一事务中从所有世界移除该标签，递增受影响世界的 revision，返回当前标签列表 |
 | GET | /worlds/:id/components | 已解析组件源码及按组件 ID 返回的错误 |
 | GET / HEAD | /worlds/:id/original | 下载或检查已保存原件 |
-| GET / HEAD | /worlds/:id/resources/* | 读取或检查包内组件、素材等资源 |
+| GET / HEAD | /assets/worlds/:id/* | 读取或检查包内组件、素材等资源 |
+| GET / HEAD | /assets/plugins/:publisher/:name/* | 按相对路径读取插件运行时媒体目录 |
+| POST | /assets/worlds/:worldId/assets/* | 写入世界包素材目录，返回当前世界的资源路径 |
+| POST | /assets/plugins/:publisher/:name/* | 写入已安装插件的运行时媒体目录，返回带插件 ID 的资源路径 |
 
 手动导入首先提交 multipart 的 `file`。无匹配时返回 201。按 `data.id` 或 trim 后名称查询所有匹配副本，命中时返回 409 `WORLD_IMPORT_CONFIRMATION`，data 包含 id、name、version、token 和 candidates（id、name、version、revision、createdAt、sessionCount）。再次提交同一文件，附带 token 和 action。copy 创建独立副本（201），replace 还需 targetId，原位覆盖成功返回 200。token 绑定文件、匹配依据及候选副本的修订。按名称跨作品覆盖时保留所选本地 ID，采用导入卡的更新源，清除旧发行目录。
 
@@ -165,7 +170,11 @@ PATCH 仅接受 name、tags、coverMosaicEnabled、defaultPresetId 的非空子�
 
 `/components` 返回 `data:{items:[{id,component}],errors:Record<string,string>}`。path 声明优先于 inline，文件读取失败不回退；路径、编码和大小检查由 worlds 内部复用，单个组件错误不阻塞其他组件读取，错误不暴露绝对磁盘路径。前端按需编译，接口不执行作者代码。
 
-资源接口 `/worlds/:id/resources/*` 的通配路径相对于磁盘 `package/` 根目录，例如 `resources/assets/cover.png`、`resources/components/intro.tsx`；保留读取包内文件的范围，不限于素材目录。HTTP 路径命名不改变磁盘布局或现有路径安全规则。
+宿主写入资源时发送 `Content-Type: application/octet-stream` 和原始文件字节。URL 各路径段分别编码。新建返回 201，覆盖返回 200，响应中的 `data` 为资源路径字符串，例如 `sr-asset://assets/portraits/keeper.png` 或 `sr-asset://plugins/acme/reader/voices/intro.wav`。上限为 100,000,000 字节，超限返回 413。目录冲突返回 409，正文类型错误返回 415。世界素材根保留的舞台依赖文件 `sr-stage-npm.cjs` 只通过世界包安装。
+
+服务端调用方可直接使用 `services.assets.write({kind, id}, relativePath, bytesOrStream)`，接收相同的资源路径。上传在数据根的 staging 目录暂存，写完后原子替换文件，取消或失败时清理暂存内容。整个写入只涉及文件，读取已有世界或插件信息确定归属。
+
+资源 GET/HEAD 统一位于 `/api/v1/assets/`。世界路径从指定世界的 `package/` 起算，例如 `assets/cover.png`、`components/intro.tsx`。插件路径从 `<dataRoot>/plugin-data/<publisher>/<name>/media/` 起算。每个文件按实际相对路径读取，缺失返回空正文的 404，音频支持单区间 Range（206，越界 416）。读取无需会话绑定。
 
 原件下载固定文件名为 `original.json` 或 `original.zip`，反映已保存的原始字节。包资源路径允许子目录，拒绝路径穿越和符号链接；资源响应包含 MIME、nosniff、只读文档 CSP 和 Access-Control-Allow-Origin: *；使用再验证缓存策略和随当前内容变化的验证标识，使同路径资源在发行覆盖后重新获取。文件打开和流生命周期在世界模块内部处理，资源范围不包含世界根部 releases.json。
 
@@ -327,7 +336,7 @@ GET /runs 接受 limit（默认 5，范围 1–5）及绑定会话的 cursor。�
 {
   "items": [{
     "id": "r1", "status": "stopped", "stopReason": "output_limit_reached",
-    "createdAt": 1100, "finishedAt": 1200,
+    "createdAt": 1100, "finishedAt": 1200, "hasRunState": false,
     "messages": [
       {"id":"u1","role":"user","status":"complete","content":"推门","timestamp":1100},
       {"id":"a1","role":"assistant","status":"partial","content":"门后传来","timestamp":1200}
@@ -337,6 +346,8 @@ GET /runs 接受 limit（默认 5，范围 1–5）及绑定会话的 cursor。�
   "hasMore": false, "nextCursor": null, "activeRunId": null, "tipEntryId": "a1"
 }
 ```
+
+列表和单轮详情的 hasRunState 均由该轮已保存的状态根数量派生。SQL NULL 与空数组返回 false，有状态根即返回 true，字段值通过现有状态接口按需读取。
 
 运行中的 finishedAt 和 stopReason 为 null，completed 的 stopReason 也为 null。stop 接受后可查询 stopping。重连读最新一页，收到终态可按 runId 立即读详情。Run.usage 与同一执行的 run.usage.data.usage 完全相同。
 
@@ -437,7 +448,7 @@ Run 列表和详情可带 `budgetFailure: { kind, estimatedInput, inputLimit, fi
 
 ### 事件与调用方接入边界
 
-state 用例组合属主服务和 StateService，每项实际变化在提交后通过现有会话 SSE 发布 `state.changed`，然后处理下一项。事件仍为 `{path,scope,value}`。global 广播到世界下的全部会话，session/run 仅通知所属会话。手动更新历史轮次只修改其快照，当前轮的订阅者仅接收当前轮变化。完整快照追加等内部流程仍以空事件路径表示整个 scope 替换。查询、同值、缺失路径忽略和回滚均不发布事件。
+state 用例组合属主服务和 StateService，每项实际变化在提交后通过现有会话 SSE 发布 `state.changed`，然后处理下一项。手动更新事件为 `{path,scope,value}`。轮后自动更新提交后，逐条通知并附带目标 `runId`。global 广播到世界下的全部会话，session/run 仅通知所属会话。手动更新历史轮次只修改其快照，当前轮的订阅者仅接收当前轮变化。完整快照追加等内部流程仍以空事件路径表示整个 scope 替换。查询、同值、缺失路径忽略和回滚均不发布事件。
 
 初次加载和重连可省略 paths 查询各 scope 的全部根。更新成功可能表示字段缺失或值相同，调用方通过查询或已提交事件同步有效值。叙事上下文继续使用内部 getViews。详见[会话事件](server-events.md#状态事件)。
 
@@ -452,7 +463,7 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 
 普通 `/api/*` 请求带 Origin 时，只接受服务自身来源或配置的 Web 来源；默认 Web 为 `http://127.0.0.1:5176`，启动参数为 `webOrigin` / `SERVER_WEB_ORIGIN`。不带 Origin 的进程内/命令行调用仍可用；Origin 校验不代替身份认证。未授权来源和 null 来源的业务请求返回 ORIGIN_NOT_ALLOWED/403。
 
-跨来源只放行 `/api/v1/worlds/:id/resources/*` 的 GET/HEAD，不放行世界详情、状态或写入。作者预览由独立静态来源承载，无 API 代理；宿主按世界绑定分发 global 查询与更新。预览部署约束见 [Web 管理](web-management.md)。
+跨来源只放行 `/api/v1/assets/` 下格式有效的世界或插件资源 GET/HEAD，不放行世界详情、状态或写入。作者预览由独立静态来源承载，无 API 代理；宿主按世界绑定分发 global 查询与更新。预览部署约束见 [Web 管理](web-management.md)。
 
 ## 验证
 
@@ -464,7 +475,7 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 
 ## 会话上下文激活
 
-`GET /api/v1/sessions/:id/context-activation` 校验会话访问权限，返回业务数据 `{sessionId, contextActivation}`，禁用 HTTP 缓存。无记录时 contextActivation 为 null，有记录时包含 lorebook 与 characters 两个数组。服务按会话记录的 ID 顺序从当前所属世界卡投影。
+`GET /api/v1/sessions/:id/context-activation` 校验会话访问权限，返回业务数据 `{sessionId, contextActivation}`，禁用 HTTP 缓存。无记录时 contextActivation 为 null，有记录时包含 lorebook 与 characters 两个数组。服务按会话记录的 ID 顺序从当前所属世界卡投影。 面板快照在主叙事 run 结算时保存，反映该 run 最后一次发起的主模型请求。没有发起主请求的 run 保留上一次快照。
 
 - 世界书项返回 `{id,title,condition}`。title 可为 null。condition 包含 mode，可携带 enabled（已关闭时为 false）、keywords、keywordLogic、excludeKeywords 和 when。
 - 角色项返回 `{id,name,avatar}`，缺省头像为 null。任一类别中，当前世界卡已缺失的项只返回原始 id。
@@ -487,7 +498,16 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 
 `POST /api/v1/plugins/install` 接收 multipart 文件字段 `file`（插件 ZIP）。首次安装和初始化完成后返回 201 和 `data.item`。同 ID 普通插件返回 409 `PLUGIN_OVERWRITE_CONFIRMATION`，其 `data` 包含 `id`、`name`、`currentVersion`、`incomingVersion`、`pending` 和 `token`。只有同 ID 目录而没有安装记录时也返回此确认响应，currentVersion 为 null。管理页提示覆盖旧文件，确认后首次安装成功返回 201。用户确认后，以同一文件和 multipart 文本字段 `confirmation=token` 重传。覆盖成功返回 200 和 `data.item`。文件、安装代次改变或服务重启后须重新确认。发行保留 ID 或安装并发冲突返回 409 `PLUGIN_INSTALL_CONFLICT`。无效包或初始化失败返回 422，待完成安装可显式重试或重新导入。
 
-`POST /api/v1/plugins/:publisher/:name/run-data/query` 接受 `{sessionId, runId}`。服务端验证会话访问权、插件启用状态、插件清单的舞台组件导出以及 Run 归属。所有世界均可引用已启用插件的公开组件。成功信封的 data 为 `{runId, dataVersion, data}` 或 null。无权访问的会话和跨会话 Run 返回 404；插件已停用或未导出舞台组件时返回 409 `PLUGIN_RUN_DATA_UNAVAILABLE`。
+插件轮次记录的路由前缀为 `/api/v1/plugins/:publisher/:name/run-data`。四项操作均使用 POST，请求体携带 `sessionId`、`runId`。服务端验证会话访问权、插件启用状态、舞台组件导出以及 Run 归属。无权访问的会话和跨会话 Run 返回 404，停用或未导出舞台组件的插件返回 409 `PLUGIN_RUN_DATA_UNAVAILABLE`。
+
+| 路径 | 额外字段 | 成功信封的 data |
+| --- | --- | --- |
+| `/query` | 无 | 按追加顺序排列的记录数组，空时为 `[]` |
+| `/add` | `data`，任意 JSON 值 | 新记录，HTTP 201，revision 从 1 开始 |
+| `/update` | `id, expectedRevision, data` | 替换整条业务值后的记录 |
+| `/delete` | `id, expectedRevision` | `{}` |
+
+记录形状为 `{id: string, revision: number, data}`，id 按字符串原样回传。修改和删除只作用于当前插件、会话和 Run。记录缺失或归属不同返回 404 `PLUGIN_RECORD_NOT_FOUND`，修订不符返回 409 `PLUGIN_RECORD_REVISION_CONFLICT`。写入提交后发布 `plugin.runData.committed`，携带 sessionId、runId 和 pluginId。
 
 `GET /api/v1/plugins` 列出当前登记的插件。每个成功加载的条目保留默认 name、description，有 locales 声明时同时返回按语言索引的 translations。首次目录读取按需加载并缓存翻译，客户端切换语言时逐字段回退。插件级路径前缀为 `/api/v1/plugins/:publisher/:name`。PATCH /enabled 接受 `{"enabled":true|false}`，POST /retry 显式重试安装未完成或加载失败的已登记插件。GET /setting 读取设置组件源码。GET /kv?key= 读取单键，GET /kv?pattern= 按 GLOB 匹配并列出键值，PUT /kv 写入单键，DELETE /kv?key= 删除单键。设置宿主绑定当前插件；舞台宿主附加 sessionId，服务端验证会话访问权及插件启用状态和舞台组件。实时业务事件通过既有会话 SSE 投递。见[服务端插件契约](server-plugins.md)。
 
@@ -496,3 +516,9 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 `POST /api/v1/capabilities/agent` 接收 sessionId、宿主绑定 binding、context、options，以及可选的 modelConfigId 和 timeoutMs。会话访问校验适用于两种 context。session 模式展开临时 input 后组装会话消息。messages 模式逐条展开显式正文及可选的 systemPrompt。两者均返回生成结果，不写入剧情历史。能力请求沿用普通 JSON 响应。参数与返回值见 [SDK 临时 Agent 调用](../sdk/02-session.md#临时-agent-调用)。
 
 系统客户端使用 `{kind:"system"}`。舞台宿主按加载模块派发仅对该 frame 有效的调用令牌，依据令牌生成世界绑定（worldId、componentId）或插件绑定（packageId、instance、componentId）。Server 校验会话归属，插件须为已启用的当前实例并包含该组件。frame 不能通过 SDK 请求体覆盖绑定。包身份用于事件归因；同一 JS realm 的组件共享运行环境。命令注册功能独立于本接口。
+
+## 会话 TTS
+
+`GET /api/v1/api-model-configs/:id/parameters?operation=tts` 返回选定型号的 modelConfigId、providerId、modelId、operation、schemaVersion 和 requestSchema。省略 operation 按 tts 查询。MiMo 语音克隆 schemaVersion 为 2，其 providerOptions.referenceAudio 接受 sr-asset:// 字符串。
+
+`POST /api/v1/capabilities/tts` 接收 JSON，包含 sessionId、舞台 world/plugin binding、modelConfigId 和 text，以及可选的 directory、voiceId、textFormat、options、providerOptions、timeoutMs。服务端复用模型域 prepare 和 synthesizeSpeech，等待资源写入，200 成功信封的 data 为 `{invocationId,model:{modelConfigId,providerId,modelId},result:{audio}}`。格式和长度约束见 [SDK](../sdk/02-session.md#会话语音合成)。执行抛错使用标准错误信封，超时为 504 TTS_TIMEOUT。函数的返回或异常决定调用结果。文件系统和 SSE 由各自模块管理。每次请求独立执行。

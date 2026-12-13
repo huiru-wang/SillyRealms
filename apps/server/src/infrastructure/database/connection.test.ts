@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DATABASE_APPLICATION_ID, DATABASE_VERSION, encodeJson, openDatabase } from './connection.js';
+import { V41_PLUGIN_RUN_DATA_SQL } from './migrate-v41.js';
 import { V40_TAGS_SQL } from './migrate-v40.js';
 import { V39_WORLDS_SQL, V39_WORLD_MODEL_INDEX_SQL } from './migrate-v39.js';
-import { ENTRY_INDEXES_SQL, SCHEMA_SQL, TAGS_SQL, WORLDS_SQL } from './schema.js';
+import { ENTRY_INDEXES_SQL, PLUGIN_RUN_DATA_SQL, SCHEMA_SQL, TAGS_SQL, WORLDS_SQL } from './schema.js';
 import { V38_RUNS_SQL } from './migrate-v38.js';
 import { V37_ENTRIES_SQL } from './migrate-v37.js';
 import { transaction } from './transaction.js';
@@ -28,7 +29,7 @@ describe('V2 database lifecycle and constraints', () => {
   function openV39Fixture(path: string) {
     mkdirSync(join(path, '..'), { recursive: true });
     const old = new DatabaseSync(path);
-    old.exec(SCHEMA_SQL.replace(TAGS_SQL, V40_TAGS_SQL).replace(WORLDS_SQL, V39_WORLDS_SQL));
+    old.exec(SCHEMA_SQL.replace(PLUGIN_RUN_DATA_SQL, V41_PLUGIN_RUN_DATA_SQL).replace(TAGS_SQL, V40_TAGS_SQL).replace(WORLDS_SQL, V39_WORLDS_SQL));
     old.exec(V39_WORLD_MODEL_INDEX_SQL);
     old.exec(`PRAGMA application_id=${DATABASE_APPLICATION_ID}; PRAGMA user_version=39`);
     return old;
@@ -68,11 +69,39 @@ describe('V2 database lifecycle and constraints', () => {
     finally { second.close(); }
   });
 
+  it('migrates v41 plugin data to independently editable records and preserves ids on reopen', () => {
+    const path = file();
+    mkdirSync(join(path, '..'), {recursive:true});
+    const old = new DatabaseSync(path);
+    old.exec(SCHEMA_SQL.replace(PLUGIN_RUN_DATA_SQL, V41_PLUGIN_RUN_DATA_SQL));
+    old.exec(`PRAGMA application_id=${DATABASE_APPLICATION_ID}; PRAGMA user_version=41;
+      INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at)
+        VALUES('w','0.7','{}','Inn','[]','[]','{}',1,1);
+      INSERT INTO presets(id,type,name,config_json,created_at,updated_at) VALUES('p','narrative','Preset','{}',1,1);
+      INSERT INTO sessions(id,world_id,runtime_config,user_character_id,state,created_at,updated_at)
+        VALUES('s','w','{"narrative_preset_id":"p"}','player','{}',1,1);
+      INSERT INTO runs(id,session_id,status,created_at,finished_at) VALUES('r','s','completed',1,1);
+      INSERT INTO plugin_run_data VALUES('s','r','one',5,'null',11),('s','r','two',3,'[1,2]',12);`);
+    old.close();
+    const expected = [
+      {id:1, plugin_id:'one', revision:1, data_json:'null', created_at:11},
+      {id:2, plugin_id:'two', revision:1, data_json:'[1,2]', created_at:12},
+    ];
+    for (let i = 0; i < 2; i++) {
+      const upgraded = openDatabase(path);
+      try {
+        expect(upgraded.prepare('SELECT id,plugin_id,revision,data_json,created_at FROM plugin_run_data ORDER BY id').all())
+          .toEqual(expected);
+        expect(upgraded.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+      } finally { upgraded.close(); }
+    }
+  });
+
   it('migrates v40 bindings, card order and saved library positions', () => {
     const path = file();
     mkdirSync(join(path, '..'), { recursive: true });
     const old = new DatabaseSync(path);
-    old.exec(SCHEMA_SQL.replace(TAGS_SQL, V40_TAGS_SQL));
+    old.exec(SCHEMA_SQL.replace(PLUGIN_RUN_DATA_SQL, V41_PLUGIN_RUN_DATA_SQL).replace(TAGS_SQL, V40_TAGS_SQL));
     old.exec(`PRAGMA application_id=${DATABASE_APPLICATION_ID}; PRAGMA user_version=40;
       INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at)
         VALUES('one','0.7','{}','One','[]','[]','{}',1,1), ('two','0.7','{}','Two','[]','[]','{}',1,1);

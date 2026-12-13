@@ -2,11 +2,11 @@ import type { TransactionRunner } from '../infrastructure/database/transaction.j
 import type { Services } from './services.js';
 import type { EventHub } from '../infrastructure/events/event-hub.js';
 import { createAgent as createPiAgent } from '../module/agent/index.js';
-import { createRunAgent } from '../domains/capabilities/index.js';
+import { createRunAgent, createTts, subscribeRunStateUpdates } from '../domains/capabilities/index.js';
 import { createNarrative } from '../domains/narrative/index.js';
 import { createContextService } from '../domains/context/index.js';
 import { AppError } from '../platform/errors.js';
-import { createModelConfigUsecases, createTestModel } from '../domains/models/index.js';
+import { createModelConfigUsecases, createModelOps, createTestModel } from '../domains/models/index.js';
 import { createDeletePreset } from '../domains/presets/index.js';
 import { createDeleteWorld, createExportWorld, createInstallInitialWorld, createManualWorldImport } from '../domains/worlds/index.js';
 import { createPluginUsecases } from '../domains/plugins/index.js';
@@ -34,18 +34,23 @@ export function createUsecases({ services, transaction, events }: {
       return key;
     });
   }
+  const modelConfigs = createModelConfigUsecases({ ...services, catalog, isChatConfigReferenced: id =>
+    settings.getOptional()?.defaultApiModelConfigId === id || sessions.usesModel(id) });
+  const runAgent = createRunAgent({ ...services, context, createAgent, events });
+  const stopRunStateUpdates = subscribeRunStateUpdates({ ...services, context, events, transaction, runAgent });
+  const modelOps = createModelOps(services.models, registry, modelConfigs);
   return {
-    worldUpdates, context, createAgent, runAgent: createRunAgent({ ...services, context, createAgent, events }),
+    modelConfigs, modelOps, tts:createTts({...services, modelOps, events}),
+    worldUpdates, context, createAgent, runAgent, stopRunStateUpdates,
     narrative: createNarrative({ context, createAgent, sessions, presets, cache: services.cache, events }),
     createSession: createSessionUsecase({ worlds, sessions, settings, models: services.models, state: services.state, transaction, events }),
     testModel: createTestModel({ ...services, catalog, registry }),
     listProviders: () => catalog.listProviders(),
-    modelConfigs: createModelConfigUsecases({ ...services, catalog }),
     initialize: createInitialize({ presets, settings, worlds, sessions, initializePlugins: () => services.plugins.initialize(), initialWorlds: services.initialWorlds, installWorld, transaction }),
     state: createStateUsecase({ worlds, sessions, state: services.state, transaction, events, cache: services.cache }),
     deleteWorld: createDeleteWorld({ worlds, sessions, transaction, onWorldDeleted: worldUpdates.cancelForWorld }),
     importTheme: createImportTheme(services),
-    plugins: createPluginUsecases(services, transaction),
+    plugins: createPluginUsecases({ ...services, events }, transaction),
     importWorld: createManualWorldImport({ ...services, events, cancelUpdates: worldUpdates.cancelForWorld }),
     exportWorld: createExportWorld({ worlds }),
     deletePreset: createDeletePreset(services, transaction),

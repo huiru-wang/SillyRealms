@@ -1,3 +1,4 @@
+import { ResourceOriginContext } from '../../../packages/sr-sdk/src/asset-context';
 import {createRoot} from 'react-dom/client';
 import {I18nextProvider} from 'react-i18next';
 import {ErrorReporterContext} from '../../../packages/sr-sdk/src/error-notification';
@@ -33,7 +34,7 @@ offerFramePort(host, location.hash.slice(1), channel => {
   const locale = new FrameLocale(applyLocale);
   const command: Command = <T,>(method: string, data: object, signal?: AbortSignal) => {
     const result = bridge.command<T>(method, data, signal);
-    return method === 'capabilities.runAgent' ? result : startup.track(result);
+    return method === 'capabilities.runAgent' || method === 'capabilities.tts' || method === 'assets.write' ? result : startup.track(result);
   };
   const capabilities = createCapabilities(command);
   const fail = (reason: unknown) => channel.postMessage({type:'root-error', error:reason instanceof Error ? reason.message : String(reason)});
@@ -76,9 +77,9 @@ offerFramePort(host, location.hash.slice(1), channel => {
       activity.setActive(visible);
       resize.observe(element);
     }
-    root.render(<I18nextProvider i18n={i18n}><ErrorReporterContext.Provider value={error => channel.postMessage({type:'notice-error', error})}>
+    root.render(<ResourceOriginContext.Provider value={host}><I18nextProvider i18n={i18n}><ErrorReporterContext.Provider value={error => channel.postMessage({type:'notice-error', error})}>
       <CapabilitiesContext.Provider value={capabilities}><FrameReady startup={startup} onReady={() => {reportHeight(true); channel.postMessage({type:'mounted'});}}>{child}</FrameReady></CapabilitiesContext.Provider>
-    </ErrorReporterContext.Provider></I18nextProvider>);
+    </ErrorReporterContext.Provider></I18nextProvider></ResourceOriginContext.Provider>);
   }
   keyboard = createPreviewDialogFrame(document, message => channel.postMessage(message), () => visible);
   channel.onmessage = ({data}) => {

@@ -1,3 +1,4 @@
+import {ttsDefaultTimeoutMs,ttsMaxTimeoutMs} from '@sillyrealms/sdk/tts-contract';
 import {agentDefaultTimeoutMs, agentMaxTimeoutMs} from '@sillyrealms/sdk/agent-contract';
 import { isAppLocale, type AppLocale } from '@sillyrealms/sdk/locale';
 import type { Command } from '../../../packages/sr-sdk/src/stage-contract.js';
@@ -39,10 +40,11 @@ export class StageBridge {
       };
       const abort = () => cancel(new DOMException('Aborted', 'AbortError'));
       let deadline = this.timeout;
-      if (method === 'capabilities.runAgent') {
-        const ms = 'timeoutMs' in input && typeof input.timeoutMs === 'number' ? input.timeoutMs : agentDefaultTimeoutMs;
+      if (method === 'capabilities.runAgent' || method === 'capabilities.tts') {
+        const speech = method === 'capabilities.tts';
+        const ms = 'timeoutMs' in input && typeof input.timeoutMs === 'number' ? input.timeoutMs : (speech ? ttsDefaultTimeoutMs : agentDefaultTimeoutMs);
         // Leave the Server time to deliver its terminal error over HTTP.
-        deadline += Math.min(agentMaxTimeoutMs, Math.max(0,ms));
+        deadline += Math.min(speech ? ttsMaxTimeoutMs : agentMaxTimeoutMs, Math.max(0,ms));
       }
       const timer = setTimeout(() => cancel(Error('REQUEST_TIMEOUT')), deadline);
       const cleanup = () => {

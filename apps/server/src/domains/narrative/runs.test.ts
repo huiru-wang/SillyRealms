@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createServices, type Services } from '../../app/services.js';
 import { openDatabase } from '../../infrastructure/database/connection.js';
 import { EventHub } from '../../infrastructure/events/event-hub.js';
-import { narrativePreset, worldPublication } from '../../testing/fixtures.js';
+import { narrativePreset, promptNode, worldPublication } from '../../testing/fixtures.js';
 import { createContextService } from '../context/index.js';
 import { createInputMeter } from './input-budget.js';
 import { createAgent, createNarrative, type Narrative } from './index.js';
@@ -191,6 +191,45 @@ describe('session narrative commands', () => {
       contextStrategy: { ...preset.config.contextStrategy, maxContextTokens: 600, maxOutputTokens: 700, strategy },
     } });
   }
+
+  it('records retained lorebook entries from the main request after sliding-window trimming', async () => {
+    const residentIds = ['town', 'map', 'calendar', 'customs', 'shops', 'guilds'];
+    const dynamicIds = ['harbor', 'inn', 'market'];
+    services.worlds.update('world', { lorebook: { entries: [
+      ...residentIds.map(id => ({ id, prompt: id })),
+      ...dynamicIds.map(id => ({ id, prompt: id === 'harbor' ? 'H'.repeat(6000) : id,
+        load: { mode: 'on_mention', keywords: [id] } })),
+    ] } });
+    const { config } = services.presets.require('preset', 'narrative');
+    promptNode(config.nodes, 'worldInfo').prompt = '<%- lorebook.entries.map(e => e.prompt).join(" ") %>';
+    services.presets.update('preset', { config });
+
+    async function turn(input: string) {
+      let materialIds: string[] = [];
+      faux.setResponses([ctx => {
+        materialIds = ctx.messages.flatMap(message => {
+          if (typeof message.content !== 'string') return [];
+          const match = /^<material kind="lorebook" id="([^"]+)">/.exec(message.content);
+          return match ? [match[1]!] : [];
+        });
+        return fauxAssistantMessage('OK');
+      }]);
+      const done = terminal();
+      await narrative.submit('session', input);
+      expect(await done).toBe('run.completed');
+      return materialIds;
+    }
+
+    await turn('harbor');
+    await turn('inn and market');
+    for (const trim of [false, true]) {
+      if (trim) smallBudget('sliding_window');
+      const materialIds = await turn('continue');
+      const retained = trim ? ['inn', 'market'] : dynamicIds;
+      expect(materialIds).toEqual(retained);
+      expect(services.sessions.getContextActivation('session').ids?.lorebook).toEqual([...residentIds, ...retained]);
+    }
+  });
 
   it.each(['rolling_summary', 'sliding_window'] as const)('keeps post-context instructions and input in order with %s', async strategy => {
     smallBudget(strategy);

@@ -1,6 +1,15 @@
-import type { DatabaseSync } from 'node:sqlite';
-import { encodeJson } from '../../infrastructure/database/connection.js';
+import type { RunDataChange, RunDataScope } from './run-data.js';
+import { AppError } from '../../platform/errors.js';
+import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
+import { encodeJson, type JsonValue } from '../../infrastructure/database/connection.js';
 import { transaction } from '../../infrastructure/database/transaction.js';
+
+const recordFields = 'CAST(id AS TEXT) AS id, revision, data_json';
+const recordScope = 'session_id=? AND run_id=? AND plugin_id=?';
+
+function decodeRecord(row: Record<string, SQLOutputValue>) {
+  return { id: String(row.id), revision: Number(row.revision), data: JSON.parse(String(row.data_json)) as JsonValue };
+}
 
 export class PluginRepository {
   constructor(private db: DatabaseSync) {}
@@ -57,12 +66,30 @@ export class PluginRepository {
       )
       .run(id, key, encodeJson(value), Date.now());
   }
-  record(id: string, sessionId: string, runId: string) {
-    const row = this.db
-      .prepare('SELECT data_version,data_json FROM plugin_run_data WHERE session_id=? AND run_id=? AND plugin_id=?')
-      .get(sessionId, runId, id);
-    return row
-      ? { runId, dataVersion: Number(row.data_version), data: JSON.parse(String(row.data_json)) }
-      : null;
+  records({ sessionId, runId, pluginId }: RunDataScope) {
+    return this.db.prepare(`SELECT ${recordFields} FROM plugin_run_data WHERE ${recordScope} ORDER BY plugin_run_data.id`)
+      .all(sessionId, runId, pluginId).map(decodeRecord);
+  }
+
+  changeRecord({ sessionId, runId, pluginId }: RunDataScope, change: RunDataChange) {
+    if (change.action === 'add') {
+      const row = this.db.prepare(`INSERT INTO plugin_run_data(session_id,run_id,plugin_id,data_json,created_at)
+        VALUES(?,?,?,?,?) RETURNING ${recordFields}`).get(sessionId, runId, pluginId, encodeJson(change.data), Date.now());
+      return decodeRecord(row!);
+    }
+
+    const target = [sessionId, runId, pluginId, BigInt(change.id)] as const;
+    const condition = `${recordScope} AND id=? AND revision=?`;
+    if (change.action === 'update') {
+      const row = this.db.prepare(`UPDATE plugin_run_data SET data_json=?,revision=revision+1
+        WHERE ${condition} RETURNING ${recordFields}`).get(encodeJson(change.data), ...target, change.expectedRevision);
+      if (row) return decodeRecord(row);
+    } else {
+      const result = this.db.prepare(`DELETE FROM plugin_run_data WHERE ${condition}`).run(...target, change.expectedRevision);
+      if (result.changes) return null;
+    }
+
+    const exists = this.db.prepare(`SELECT 1 FROM plugin_run_data WHERE ${recordScope} AND id=?`).get(...target);
+    throw new AppError(exists ? 'PLUGIN_RECORD_REVISION_CONFLICT' : 'PLUGIN_RECORD_NOT_FOUND');
   }
 }

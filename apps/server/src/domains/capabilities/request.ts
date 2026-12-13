@@ -1,14 +1,13 @@
 import { agentDefaultTimeoutMs, agentMaxTimeoutMs } from '@sillyrealms/sdk/agent-contract';
 import { z } from 'zod';
 
-const id = z.string().min(1).max(256).refine(value => value.trim() === value);
+import {id,stageBindings} from './caller.js';
 const text = z.string().min(1).refine(value => Boolean(value.trim()));
 export const submission = z.object({
   sessionId: id,
   binding: z.discriminatedUnion('kind', [
     z.object({kind: z.literal('system')}).strict(),
-    z.object({kind: z.literal('world'), worldId: id, componentId: id}).strict(),
-    z.object({kind: z.literal('plugin'), packageId: id, instance: id, componentId: id}).strict(),
+    ...stageBindings,
   ]),
   trace: z.object({commandId:z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), commandExecutionId:z.uuid()}).strict().optional(),
   timeoutMs: z.number().int().positive().max(agentMaxTimeoutMs).default(agentDefaultTimeoutMs),

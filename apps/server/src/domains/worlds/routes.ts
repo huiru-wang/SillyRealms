@@ -1,14 +1,14 @@
 import type { RequireSessionAccess } from '../../platform/http/admission.js';
 import { createHash } from 'node:crypto';
 import { Hono } from 'hono';
-import { mediaType } from '../../platform/media-type.js';
+import { cachedFileResponse, fileResponse } from '../../platform/http/file-response.js';
 import { AppError, ERRORS } from '../../platform/errors.js';
 import { decodeCursor, encodeCursor } from '../../platform/http/pagination.js';
 import { numberQuery, readJson, success } from '../../platform/http/response.js';
 import { readMultipart } from '../../platform/http/multipart.js';
 import type { DeleteWorld } from './operations/delete-world.js';
 import type { SessionService } from '../sessions/index.js';
-import { worldImportLimits, type World, type WorldDownload, type WorldContentDownload, type WorldManagementPatch, type WorldService } from './service.js';
+import { worldImportLimits, type World, type WorldManagementPatch, type WorldService } from './service.js';
 import { WorldImportConfirmation, type ManualWorldImport } from './operations/manual-world-import.js';
 import { z } from 'zod';
 import type { ExportWorld } from './operations/export-world.js';
@@ -20,32 +20,6 @@ const importDecision = z.union([
   z.object({ action: z.literal('copy'), token }).strict(),
   z.object({ action: z.literal('replace'), token, targetId: z.string().min(1) }).strict(),
 ]);
-
-function downloadDisposition(filename: string): string {
-  const fallback = /^[\x20-\x7e]+$/.test(filename) ? filename.replace(/["\\\\]/g, '_') : 'world.zip';
-  const base = 'attachment; filename="' + fallback + '"';
-  if (fallback === filename) return base;
-  const encoded = encodeURIComponent(filename).replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16).toUpperCase());
-  return base + "; filename*=UTF-8''" + encoded;
-}
-
-async function fileResponse(file: WorldDownload, head: boolean, attachment = false): Promise<Response> {
-  const type = mediaType(file.filename);
-  const headers = new Headers({
-    'Content-Type': type,
-    'Content-Length': String(file.size),
-    'X-Content-Type-Options': 'nosniff',
-    'Access-Control-Allow-Origin': '*',
-    // A package document opened directly must not become a privileged application page.
-    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-  });
-  if (attachment) headers.set('Content-Disposition', downloadDisposition(file.filename));
-  if (head) {
-    await file.body.cancel();
-    return new Response(null, { headers });
-  }
-  return new Response(file.body, { headers });
-}
 
 function worldDetail(world: World) {
   return {
@@ -70,31 +44,6 @@ export function createWorldRoutes({ worlds, sessions, importWorld, exportWorld, 
     cache.assertWorldRead(world.id, epoch);
     if (worlds.require(world.id).revision !== world.revision) throw new AppError('WORLD_REVISION_CONFLICT');
     return { ...worldDetail(world), contentKey: worlds.contentKey(world.id), ...summaries[world.id] };
-  }
-  async function contentResponse(
-    worldId: string, path: string, file: WorldContentDownload,
-    head: boolean, ifNoneMatch: string | undefined, attachment = false,
-  ): Promise<Response> {
-    let world: ReturnType<WorldService['requireFileIdentity']>;
-    try {
-      cache.assertWorldRead(worldId, file.readEpoch);
-      world = worlds.requireFileIdentity(worldId);
-      if (world.revision !== file.revision) throw new AppError('WORLD_REVISION_CONFLICT');
-    } catch (error) {
-      await file.body.cancel().catch(() => {});
-      throw error;
-    }
-    const identity = JSON.stringify([world.id,
-      world.version, world.revision, path, file.size]);
-    const etag = '"' + createHash('sha256').update(identity).digest('hex') + '"';
-    if (ifNoneMatch?.split(',').some(value => value.trim().replace(/^W\//, '') === etag || value.trim() === '*')) {
-      await file.body.cancel();
-      return new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' } });
-    }
-    const response = await fileResponse(file, head, attachment);
-    response.headers.set('ETag', etag);
-    response.headers.set('Cache-Control', 'no-cache');
-    return response;
   }
   routes.get('/', async c => {
     if (c.req.query('offset') !== undefined || c.req.query('tagId') !== undefined) throw new AppError('INVALID_REQUEST');
@@ -168,12 +117,12 @@ export function createWorldRoutes({ worlds, sessions, importWorld, exportWorld, 
     response.headers.set('Cache-Control', 'no-store');
     return response;
   });
-  routes.get('/:id/original', async c =>
-    contentResponse(c.req.param('id'), 'original', await worlds.openOriginal(c.req.param('id'), c.req.raw.signal),
-      c.req.method === 'HEAD', c.req.header('if-none-match'), true));
-  routes.get('/:id/resources/:path{.+}', async c =>
-    contentResponse(c.req.param('id'), c.req.param('path'), await worlds.openPackageFile(c.req.param('id'), c.req.param('path'), c.req.raw.signal),
-      c.req.method === 'HEAD', c.req.header('if-none-match')));
+  routes.get('/:id/original', async c => {
+    const id = c.req.param('id');
+    const file = await worlds.openOriginal(id, c.req.raw.signal);
+    return cachedFileResponse(file, () => worlds.downloadIdentity(id, 'original', file),
+      c.req.method === 'HEAD', c.req.header('if-none-match'), true);
+  });
   routes.get('/:id/components', async c => {
     const id = c.req.param('id'), epoch = cache.captureWorldRead(id), revision = worlds.require(id).revision;
     const components = await worlds.getComponents(id);

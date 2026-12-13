@@ -9,6 +9,19 @@ type Listener = (event: SessionEvent) => void;
 export class EventHub {
   private readonly listeners = new Map<string, Set<Listener>>();
 
+  private readonly namedListeners = new Map<string, Set<Listener>>();
+
+  subscribeByName(name: string, listener: Listener): () => void {
+    const set = this.namedListeners.get(name) ?? new Set<Listener>();
+    const subscription: Listener = event => listener(event);
+    set.add(subscription);
+    this.namedListeners.set(name, set);
+    return () => {
+      set.delete(subscription);
+      if (!set.size && this.namedListeners.get(name) === set) this.namedListeners.delete(name);
+    };
+  }
+
   subscribe(sessionId: string, listener: Listener): () => void {
     let listeners = this.listeners.get(sessionId);
     if (!listeners) {
@@ -27,11 +40,16 @@ export class EventHub {
   }
 
   broadcast(event:SessionEvent): void {
-    for (const sessionId of this.listeners.keys()) this.publish(sessionId,event);
+    this.deliver(this.namedListeners.get(event.event), event);
+    for (const listeners of this.listeners.values()) this.deliver(listeners, event);
   }
 
   publish(sessionId: string, event: SessionEvent): void {
-    const listeners = this.listeners.get(sessionId);
+    this.deliver(this.namedListeners.get(event.event), event);
+    this.deliver(this.listeners.get(sessionId), event);
+  }
+
+  private deliver(listeners: Set<Listener> | undefined, event: SessionEvent) {
     if (!listeners) return;
     for (const listener of [...listeners]) {
       if (!listeners.has(listener)) continue;

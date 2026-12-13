@@ -97,7 +97,7 @@ export function ModelsPage(){
        <ModelTags tags={selected.taskTags}/>
       </div>
       <div className={styles.detailActions} role="group" aria-label={t('modelConfigurationActions')}>
-       <ModelConnectionTest key={selected.id+":"+selected.updatedAt+":"+selected.credentialStatus} model={selected} disabled={busy||!!draft}/>
+       {supportsTextBinding(selected)&&<ModelConnectionTest key={selected.id+":"+selected.updatedAt+":"+selected.credentialStatus} model={selected} disabled={busy||!!draft}/>}
        <Button data-action="set-default-model" data-status={defaultId===selected.id?'default':undefined} size="compact" icon={defaultId===selected.id?<Check size={16}/>:<Star size={16}/>} disabled={busy||!settings.value||defaultId===selected.id||!supportsTextBinding(selected)} aria-label={defaultId===selected.id?t('currentDefaultModel'):t('setAsDefaultModel')} title={defaultId===selected.id?t('currentApplicationDefaultModel'):t('useAsDefaultForNewSessions')} onClick={()=>void selectDefault(selected.id)}>{defaultId===selected.id?t('currentDefault'):t('default')}</Button>
        <IconButton size="compact" icon={<Settings2 size={16}/>} aria-label={t('editModelConfiguration')} title={t('editModelConfiguration')} disabled={busy} onClick={()=>{setDraft(modelDraft(selected));}}/>
        <IconButton size="compact" intent="danger" icon={<Trash2 size={16}/>} aria-label={t('deleteModelConfiguration')} title={t('deleteModelConfiguration')} disabled={busy} onClick={()=>{setDeleting(selected);}}/>
@@ -137,7 +137,7 @@ export function ModelsPage(){
     </div>
     <Field label={t('connectionName')}><Input disabled={busy} value={draft.name} placeholder={draftModel?.name??t('forExampleEverydayStorytelling')} onChange={event=>setDraft({...draft,name:event.target.value})}/></Field>
     <Field label="API Key"><Input disabled={busy} type="password" autoComplete="off" value={draft.apiKey} placeholder={draft.id?(draft.original?.providerId===draft.providerId?t('leaveBlankToKeepTheSavedKey'):t('enterANewApiKeyAfterChanging')):t('enterApiKey')} onChange={event=>setDraft({...draft,apiKey:event.target.value})}/></Field>
-    {draftModel&&<ModelMetadata model={draftModel}/>}
+    {draftModel&&<><ModelTags tags={draftModel.taskTags??[]}/><ModelMetadata model={draftModel}/></>}
    </div>
   </Modal>}
   {deleting&&<Modal title={t('deleteModelConfiguration')} onBeforeClose={()=>!pending.current} onClose={()=>setDeleting(null)} footer={<><Button disabled={busy} onClick={()=>setDeleting(null)}>{t('cancel')}</Button><Button variant="primary" intent="danger" loading={busy} onClick={()=>void remove()}>{t('delete')}</Button></>}><p>{t('models:deleteConfirmation',{name:deleting.name})}</p></Modal>}

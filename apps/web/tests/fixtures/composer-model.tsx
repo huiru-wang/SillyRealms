@@ -94,7 +94,7 @@ async function run() {
   }
 
   await enter('saved');
-  await waitFor(()=>trigger().textContent?.includes('模型默认')===true,'saved capability');
+  await waitFor(()=>trigger().textContent===savedName+'默认','saved capability');
   if(patches.length)throw Error('Rewrote saved model');
   await click(trigger());
   const bounds=document.querySelector('[role="dialog"]')!.getBoundingClientRect();
@@ -109,6 +109,7 @@ async function run() {
   checkName(link);
   const reset=document.querySelector<HTMLButtonElement>('button[aria-label="恢复模型默认"]')!;
   const value=slider().parentElement!.nextElementSibling!;
+  if(value.textContent!=='默认')throw Error('Unexpected default depth label');
   const track=slider().getBoundingClientRect();
   if(link.getBoundingClientRect().right>reset.getBoundingClientRect().left ||
     reset.getBoundingClientRect().right>bounds.right || reset.getBoundingClientRect().bottom>track.top ||
@@ -133,7 +134,7 @@ async function run() {
   await waitFor(()=>patches.length===1&&trigger().textContent===savedName+'高'&&modelAvailable,'committed depth');
   if(patches[0].expectedModelConfigId!=='saved'||patches[0].runtimeConfig?.thinkingLevel!=='high')throw Error('Wrong depth patch');
   await click(document.querySelector('button[aria-label="恢复模型默认"]')!);
-  await waitFor(()=>patches.length===2&&trigger().textContent===savedName+'模型默认','reset depth');
+  await waitFor(()=>patches.length===2&&trigger().textContent===savedName+'默认','reset depth');
   rejectNext=true;
   await drag(1);
   await act(async()=>{slider().dispatchEvent(new KeyboardEvent('keyup',{key:'ArrowRight',bubbles:true}));});

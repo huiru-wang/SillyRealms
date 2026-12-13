@@ -17,6 +17,7 @@ export type CatalogModel = {
   providerId: string;
   modelId: string;
   name: string;
+  taskTags?: string[];
   contextWindow?: number;
   maxTokens?: number;
   reasoning?: boolean;

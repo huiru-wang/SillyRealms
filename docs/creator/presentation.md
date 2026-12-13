@@ -11,6 +11,7 @@
 | 世界详情介绍 | `data.presentation` 的组件分支 | 展示作品介绍、包内素材，按需读写 global |
 | 角色介绍 | `characters[].presentation` 的组件分支 | 展示玩家可读的角色资料，按需读写 global |
 | 开局预览 | `openings[].presentation` 的组件分支 | 展示这一开局的气氛和玩法说明，按需读写 global |
+| 正文旁的面板 | `data.ui.stage_extensions` 的 `sidebar` | 使用默认阅读器，在桌面侧栏或窄屏底部面板展示状态和图鉴。可从 `composer.button` 通过同一扩展 ID 开关面板 |
 | 会话舞台 Stage | `data.ui.stage_component` | 读取会话/历史/状态，组合官方正文，自定义交互 |
 | 消息中的局部组件 | `message_render.rules` 匹配文本 | 把标记显示为图片、卡片或行内提示 |
 
@@ -71,10 +72,10 @@ export default function MyStage() {
 
 ~~~tsx
 import React from 'react';
-import { useSRWorld } from '@sillyrealms/sdk';
+import { useSRAssetUrl } from '@sillyrealms/sdk';
 
 export default function Introduction() {
-  const cover = useSRWorld().assetUrl('sr-asset://assets/harbor.svg');
+  const cover = useSRAssetUrl('sr-asset://assets/harbor.svg');
   return <section>
     {cover && <img src={cover} alt="雾港与灯塔" style={{maxWidth: '100%'}} />}
     <h1>雾港来信</h1>
@@ -83,7 +84,7 @@ export default function Introduction() {
 }
 ~~~
 
-`world.assetUrl` 解析地址，不检查文件是否存在。不要把 `sr-asset://...` 原样赋给普通浏览器 img.src，也不要假定 iframe 与管理页同源。图片、音频、视频和字体的包内布局见[打包与分享](packaging.md)。
+`useSRAssetUrl` 解析地址，不检查文件是否存在。不要把 `sr-asset://...` 原样赋给普通浏览器 img.src，也不要假定 iframe 与管理页同源。图片、音频、视频和字体的包内布局见[打包与分享](packaging.md)。
 
 ## 3. 将正文标记变成插图
 

@@ -14,7 +14,8 @@ export type CreateModelConfig = z.input<typeof inputSchema>;
 export type UpdateModelConfig = z.input<typeof patchSchema>;
 
 /** Serialize each model's external credential workflow; no secret operation is inside a DB transaction. */
-export function createModelConfigUsecases({ models, credentials, catalog }: {
+export function createModelConfigUsecases({ models, credentials, catalog, isChatConfigReferenced }: {
+  isChatConfigReferenced?: (id: string) => boolean;
   models: ModelService; credentials: CredentialService; catalog: Pick<ModelCatalog, 'resolveTaskTags'>;
 }) {
   const pending = new Map<string, Promise<unknown>>();
@@ -38,6 +39,14 @@ export function createModelConfigUsecases({ models, credentials, catalog }: {
     }
   }
   return {
+    snapshot(id: string) {
+      return serialize(id, async () => {
+        const config = models.require(id);
+        const apiKey = await credentials.get(config.credentialRef);
+        if (!apiKey?.trim()) throw new AppError('CREDENTIAL_NOT_CONFIGURED');
+        return { config, apiKey };
+      });
+    },
     async create(input: CreateModelConfig) {
       const { apiKey, ...value } = inputSchema.parse(input);
       const taskTags = catalog.resolveTaskTags(value.providerId, value.modelId);
@@ -56,6 +65,8 @@ export function createModelConfigUsecases({ models, credentials, catalog }: {
         const taskTags = catalog.resolveTaskTags(providerId, modelId);
         if (taskTags === null && (providerId !== current.providerId || modelId !== current.modelId)) throw new AppError('MODEL_NOT_FOUND');
         const persist = (credentialRef = current.credentialRef) => {
+          if (taskTags?.length && !taskTags.some(tag => tag === 'text-generation' || tag === 'image-text-to-text')
+            && isChatConfigReferenced?.(id)) throw new AppError('REFERENCE_CONFLICT');
           const updated = models.update(id, { ...patch, taskTags: taskTags ?? current.taskTags, credentialRef });
           if (!updated) throw new AppError('MODEL_CONFIG_NOT_FOUND');
           return updated;

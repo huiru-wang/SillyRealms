@@ -63,6 +63,7 @@ export function decodeRun(row: Record<string, unknown>) {
   try {
     return {
       id: String(row.id), seq: Number(row.seq),
+      hasRunState: row.has_run_state === 1,
       status: runStatus.parse(row.status), stopReason: narrativeStopReasonSchema.nullable().parse(row.stop_reason),
       createdAt: Number(row.created_at), finishedAt: row.finished_at === null ? null : Number(row.finished_at),
       metrics: decodeMetrics(row.metrics_json),

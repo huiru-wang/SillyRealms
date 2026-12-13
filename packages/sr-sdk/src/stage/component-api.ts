@@ -12,7 +12,14 @@ export function pluginView(command: Command,pluginId:string): PluginView {
       runData: {
         getRecord: (...args) => {
           if (args.length !== 1 || typeof args[0] !== 'string') return Promise.reject(Error('INVALID_REQUEST'));
-          return command<PluginRunRecord | null>('plugin.runData.getRecord', {pluginId,runId:args[0]});
+          return command<PluginRunRecord[]>('plugin.runData.getRecord', {pluginId,runId:args[0]});
+        },
+        addRecord: (runId, data) =>
+          command<PluginRunRecord>('plugin.runData.addRecord', {pluginId, runId, data}),
+        updateRecord: (runId, id, data, expectedRevision) =>
+          command<PluginRunRecord>('plugin.runData.updateRecord', {pluginId, runId, id, data, expectedRevision}),
+        deleteRecord: async (runId, id, expectedRevision) => {
+          await command('plugin.runData.deleteRecord', {pluginId, runId, id, expectedRevision});
         },
       },
     };

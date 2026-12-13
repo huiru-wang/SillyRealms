@@ -11,10 +11,13 @@ import {readWorldDownload} from '../src/features/worlds/download.ts';
 import {createPreviewCompiler} from '../src/features/worlds/preview-compilation-cache.ts';
 test('world resource addresses retain the package directory and reject unsafe image paths',()=>{
  const base=worldAssetBaseUrl('http://127.0.0.1:5176','world');
- assert.equal(base,'http://127.0.0.1:5176/api/v1/worlds/world/resources/');
+ assert.equal(base,'http://127.0.0.1:5176/api/v1/assets/worlds/world/');
  assert.equal(safeImage('sr-asset://assets/cover.png',base),base+'assets/cover.png');
  assert.equal(safeImage('sr-asset://assets/../secret',base),undefined);
  assert.equal(safeImage('javascript:alert(1)',base),undefined);
+ assert.equal(safeImage('sr-asset://worlds/other/assets/scene.png',base),'http://127.0.0.1:5176/api/v1/assets/worlds/other/assets/scene.png');
+ assert.equal(safeImage('sr-asset://plugins/acme/reader/voices/a.wav',base),'http://127.0.0.1:5176/api/v1/assets/plugins/acme/reader/voices/a.wav');
+ assert.equal(safeImage('data:image/png;base64,YQ==',base),'data:image/png;base64,YQ==');
  assert.equal(safeImage(null,base),undefined);
  assert.equal(safeImage('https://user:secret@example.com/image.png',base),undefined);
  assert.equal(safeImage('sr-asset://assets/封面.png',base),base+'assets/'+encodeURIComponent('封面.png'));

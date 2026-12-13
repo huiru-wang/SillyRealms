@@ -60,7 +60,13 @@ it('prints the exact Pi inputs for a tool call, compaction and continuation alon
     expect(card).not.toContain('run.delta');
     expect(card).not.toContain('test-credential');
     expect([...card.matchAll(/^│ \[((?:run|session)\.[\w.]+)\]/gm)].map(match => match[1]))
-      .toEqual(emitted.filter(event => event !== 'run.delta'));
+      .toEqual(emitted.filter(event => event !== 'run.delta' && event !== 'run.state_update.requested'));
+    const tip = services.sessions.require('session').tipEntryId!;
+    const checked = services.sessions.getContextHistory('session', tip, true);
+    expect(checked.entries.filter(entry => entry.role === 'user').map(entry => entry.payload.message)).toContainEqual(
+      expect.objectContaining({content: '查账'}));
+    expect(checked.entries.some(entry => entry.type === 'model_message' && entry.role === 'toolResult')).toBe(true);
+    expect(new Set(checked.entries.map(entry => entry.id)).size).toBe(checked.entries.length);
     const inputs = [...card.matchAll(/^│ \[\n([\s\S]*?)\n│ \]$/gm)].map(match =>
       JSON.parse('[' + match[1]!.replace(/^│ /gm, '') + ']'));
     expect(inputs).toHaveLength(3);

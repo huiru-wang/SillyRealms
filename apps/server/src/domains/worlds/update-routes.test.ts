@@ -1,3 +1,4 @@
+import { mountAssetRoutes } from '../../app/mount.js';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -84,7 +85,9 @@ beforeEach(async () => {
   downloads.getArtifact.mockReset().mockImplementation(async release => artifacts.get(release.version)!);
   world = await createImportWorld(services)(artifacts.get('1.0.0')!);
   updates = createWorldUpdates({ ...services, events: new EventHub(), downloads });
-  app = new Hono().onError(errorHandler).route(base, createWorldRoutes({
+  app = new Hono().onError(errorHandler);
+  mountAssetRoutes(app, services);
+  app.route(base, createWorldRoutes({
     ...services, worldUpdates: updates, importWorld: createManualWorldImport({ ...services, events: new EventHub(), cancelUpdates: updates.cancelForWorld }), exportWorld: createExportWorld(services),
     deleteWorld: createDeleteWorld({ ...services, transaction: bindTransaction(db), onWorldDeleted: updates.cancelForWorld }),
   }));
@@ -158,37 +161,38 @@ describe('world update HTTP projection', () => {
   });
 
   it('revalidates unchanged resources and originals, then changes ETags and bytes across an installation', async () => {
+    const original = base + '/' + world.id + '/original';
     const cached = new Map<string, string>();
-    for (const suffix of ['/resources/assets/scene.txt', '/original']) {
-      const response = await app.request(base + '/' + world.id + suffix);
+    for (const path of ['/api/v1/assets/worlds/' + world.id + '/assets/scene.txt', original]) {
+      const response = await app.request(path);
       expect(response.status).toBe(200);
       expect(response.headers.get('Cache-Control')).toBe('no-cache');
       const etag = response.headers.get('ETag')!;
       expect(etag).toMatch(/^"[a-f0-9]{64}"$/);
-      cached.set(suffix, etag);
+      cached.set(path, etag);
       const bytes = Buffer.from(await response.arrayBuffer());
-      expect(bytes).toEqual(suffix === '/original' ? Buffer.from(artifacts.get('1.0.0')!.bytes) : Buffer.from('scene from 1.0.0'));
-      const unchanged = await app.request(base + '/' + world.id + suffix, { headers: { 'If-None-Match': 'W/' + etag } });
+      expect(bytes).toEqual(path === original ? Buffer.from(artifacts.get('1.0.0')!.bytes) : Buffer.from('scene from 1.0.0'));
+      const unchanged = await app.request(path, { headers: { 'If-None-Match': 'W/' + etag } });
       expect(unchanged.status).toBe(304);
       expect(unchanged.headers.get('ETag')).toBe(etag);
       expect(unchanged.headers.get('Cache-Control')).toBe('no-cache');
       expect(await unchanged.text()).toBe('');
-      const head = await app.request(base + '/' + world.id + suffix, { method: 'HEAD' });
+      const head = await app.request(path, { method: 'HEAD' });
       expect(head.status).toBe(200);
       expect(head.headers.get('ETag')).toBe(etag);
       expect(await head.text()).toBe('');
     }
     await data(await post('/versions/refresh'));
     await data(await post('/apply-version', applyBody()));
-    for (const [suffix, oldEtag] of cached) {
-      const response = await app.request(base + '/' + world.id + suffix, { headers: { 'If-None-Match': oldEtag } });
+    for (const [path, oldEtag] of cached) {
+      const response = await app.request(path, { headers: { 'If-None-Match': oldEtag } });
       expect(response.status).toBe(200);
       expect(response.headers.get('Cache-Control')).toBe('no-cache');
       const etag = response.headers.get('ETag')!;
       expect(etag).not.toBe(oldEtag);
-      expect(Buffer.from(await response.arrayBuffer())).toEqual(suffix === '/original'
+      expect(Buffer.from(await response.arrayBuffer())).toEqual(path === original
         ? Buffer.from(artifacts.get('2.0.0')!.bytes) : Buffer.from('scene from 2.0.0'));
-      const unchanged = await app.request(base + '/' + world.id + suffix, { headers: { 'If-None-Match': etag } });
+      const unchanged = await app.request(path, { headers: { 'If-None-Match': etag } });
       expect(unchanged.status).toBe(304);
       expect(await unchanged.text()).toBe('');
     }

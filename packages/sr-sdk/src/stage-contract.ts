@@ -1,3 +1,4 @@
+import type {TtsEventData,TtsStages} from './tts-contract.ts';
 import type { AgentEventData, AgentStages } from './agent-contract.ts';
 
 export type Value = null | boolean | number | string | Value[] | { [k: string]: Value };
@@ -16,7 +17,6 @@ export type WriteResult = {
   rulePath?: string;
 };
 export type ReadStatus = { loading: boolean; error: Error | null };
-export type AssetSource = 'world' | 'stage';
 export type StopReason =
   | 'cancelled'
   | 'server_shutdown'
@@ -62,6 +62,7 @@ export type BudgetFailure = {
 };
 export type Run = {
   budgetFailure?: BudgetFailure;
+  hasRunState: boolean;
   id: string;
   createdAt: number;
   messages: readonly Message[];
@@ -89,10 +90,9 @@ export type WorldView = {
   id: string;
   name: string;
   characters: readonly { id: string; name: string; avatar?: string }[];
-  assetUrl(ref: string | null | undefined, source?: AssetSource): string | null;
 };
 
-export type PluginRunRecord = { runId: string; dataVersion: number; data: Value };
+export type PluginRunRecord = { id: string; revision: number; data: Value };
 export type PluginView = {
   readonly kv: {
     get(key: string): Promise<Value | undefined>;
@@ -102,7 +102,10 @@ export type PluginView = {
     use<T>(key: string, fallback: T): [T, (next: T) => void];
   };
   readonly runData: {
-    getRecord(runId: string): Promise<PluginRunRecord | null>;
+    getRecord(runId: string): Promise<PluginRunRecord[]>;
+    addRecord(runId: string, data: Value): Promise<PluginRunRecord>;
+    updateRecord(runId: string, id: string, data: Value, expectedRevision: number): Promise<PluginRunRecord>;
+    deleteRecord(runId: string, id: string, expectedRevision: number): Promise<void>;
   };
 };
 
@@ -160,10 +163,12 @@ export type SessionEventData = {
   'run.completed': Saved;
   'run.stopped': Saved & { stop_reason: StopReason };
   'message.deleted': SourceMessage & { tipEntryId: string | null };
-  'state.changed': { scope: Scope; path: string; value: Value };
+  'state.changed': { runId?: string; scope: Scope; path: string; value: Value };
 };
 export type StageEvent<K extends string = keyof SessionEventData> = K extends keyof SessionEventData
   ? { event: K; data: SessionEventData[K] }
+  : K extends `${string}.tts.${infer Phase extends keyof TtsStages}`
+    ? {event:K; data:TtsEventData<Phase>}
   : K extends `${string}.run.${infer Phase extends keyof AgentStages}`
     ? { event: K; data: AgentEventData<Phase> }
   : K extends `plugin:${string}`

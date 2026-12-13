@@ -8,7 +8,7 @@ import {randomId} from '../random-id';
 import {stageURL} from '../stage-url';
 import {connectReadingStyle} from '../styles/reading-style';
 import {readAppearance} from '../styles/theme-colors';
-import {AgentScopes} from '../stage-host/agent-scopes';
+import {ComponentScopes} from '../stage-host/component-scopes';
 import {frameCommands} from '../stage-host/frame-commands';
 import {openAndroidLink} from '../transport/android';
 import {createPreviewDialogHost} from '../features/worlds/preview-dialog';
@@ -23,7 +23,7 @@ type Props = {
   deployment: (signal: AbortSignal) => Promise<unknown>;
   prepare: (signal: AbortSignal, refresh: boolean) => Promise<FrameRoot>;
   calibrate?: () => Promise<unknown>;
-  onConnect?: (port: MessagePort, owners: Set<string>, signal: AbortSignal, scopes: AgentScopes) => void;
+  onConnect?: (port: MessagePort, owners: Set<string>, signal: AbortSignal, scopes: ComponentScopes) => void;
   onCommandError?: (method: unknown, code: string) => void;
   onReadyChange?: (ready: boolean) => void;
   onFailure?: (error: string) => void;
@@ -53,7 +53,7 @@ export function ComponentFrame(props: Props) {
     let root: FrameRoot | undefined;
     let initialized = false;
     const owners = new Set<string>();
-    const scopes = new AgentScopes(worldId ?? '',signal);
+    const scopes = new ComponentScopes(worldId ?? null,signal);
     setURL(''); setReady(false); setError(''); setLink(''); setHeight(1);
     latest.current.onReadyChange?.(false);
     const fail = (reason: unknown) => {
@@ -88,7 +88,8 @@ export function ComponentFrame(props: Props) {
       for (const owner of Object.values(modules?.pluginOwners ?? {})) owners.add(owner);
       disconnectStyle = connectReadingStyle(port);
       update();
-      if (root.kind === 'stage') root = {...root, render:{...root.render, agentScopes:scopes.bind(root.render.modules)}};
+      if (root.kind === 'stage') root = {...root, render:{...root.render, componentScopes:scopes.bind(root.render.modules)}};
+      if (root.kind === 'component') root = {...root, componentScopes:scopes.bind(root.modules)};
       port.postMessage({type:'init',root});
       latest.current.onConnect?.(port,owners,signal,scopes);
     };

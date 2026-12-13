@@ -31,7 +31,8 @@ export type AppEventData = {
     revision: number;
     timestamp: number;
   };
-  'state.changed': { scope: StateScope; path: string; value: Json };
+  'run.state_update.requested': { sessionId: string; runId: string; tipEntryId: string };
+  'state.changed': { runId?: string; scope: StateScope; path: string; value: Json };
   'session.created': {
     sessionId: string;
     tipEntryId: string;

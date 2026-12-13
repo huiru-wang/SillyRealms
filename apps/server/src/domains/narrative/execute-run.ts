@@ -8,7 +8,7 @@ import { raceAbort } from '../../platform/race-abort.js';
 import { providerErrorCode } from '../models/index.js';
 import { configureNarrativeAgent } from './execute.js';
 import { recordRun, type PublishProgress } from './record-run.js';
-import { sessionTranscript } from './messages.js';
+import { requestActivation, sessionTranscript } from './messages.js';
 import type { Preset } from '../presets/index.js';
 import { createInputMeter } from './input-budget.js';
 import { createCompactor, requestBudget } from './compaction.js';
@@ -28,9 +28,8 @@ export async function executeRun({ sessions, context, agent, permit, userEntryId
   let ids: string[];
   try { ids = sessions.appendMaterials(permit, prepared.loadedMaterials); }
   catch { throw new AppError('MESSAGE_PERSIST_FAILED'); }
-  result.activation = prepared.activation;
-  const { messages, entries } = sessionTranscript(prepared, ids);
-  const recorder = recordRun(sessions, permit, entries, prepared.activation, publish, signal);
+  const { messages, entries, materialRefs } = sessionTranscript(prepared, ids);
+  const recorder = recordRun(sessions, permit, entries, publish, signal);
   const stream = agent.streamFunction;
   const policy = config.contextStrategy;
   const budget = requestBudget(agent.state.model, policy);
@@ -76,6 +75,7 @@ export async function executeRun({ sessions, context, agent, permit, userEntryId
     }
   };
   const measured = measuredStream(stream, result.metrics, () => {
+    result.activation = requestActivation(requestMessages, prepared.residentMaterials, materialRefs);
     recorder.startRequest();
     overflow = false;
     producedOutput = false;

@@ -3,7 +3,8 @@ import { migrateV37, V37_ENTRIES_SQL } from './migrate-v37.js';
 import { migrateV38, V38_RUNS_SQL } from './migrate-v38.js';
 import { migrateV39, V39_WORLDS_SQL, V39_WORLD_MODEL_INDEX_SQL } from './migrate-v39.js';
 import { migrateV40, V40_TAGS_SQL } from './migrate-v40.js';
-import { SCHEMA_SQL, TAGS_SQL } from './schema.js';
+import { migrateV41, V41_PLUGIN_RUN_DATA_SQL } from './migrate-v41.js';
+import { SCHEMA_SQL, TAGS_SQL, PLUGIN_RUN_DATA_SQL } from './schema.js';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -67,8 +68,9 @@ export function openDatabase(path: string, workspace?: string): DatabaseSync {
       db.exec('PRAGMA application_id=' + DATABASE_APPLICATION_ID);
       db.exec('PRAGMA user_version=' + DATABASE_VERSION);
     }
-    if ([36, 37, 38, 39, 40].includes(initial.version)) {
-      const expected = expectedObjects(SCHEMA_SQL.replace(TAGS_SQL, V40_TAGS_SQL));
+    if ([36, 37, 38, 39, 40, 41].includes(initial.version)) {
+      const schemaV41 = SCHEMA_SQL.replace(PLUGIN_RUN_DATA_SQL, V41_PLUGIN_RUN_DATA_SQL);
+      const expected = expectedObjects(initial.version < 41 ? schemaV41.replace(TAGS_SQL, V40_TAGS_SQL) : schemaV41);
       if (initial.version < 40) expected.set('worlds', V39_WORLDS_SQL).set('idx_world_model', V39_WORLD_MODEL_INDEX_SQL);
       if (initial.version < 39) expected.set('runs', V38_RUNS_SQL.split(';')[0]!);
       if (initial.version < 38) expected.set('entries', V37_ENTRIES_SQL);
@@ -80,7 +82,8 @@ export function openDatabase(path: string, workspace?: string): DatabaseSync {
       if (initial.version < 38) migrateV37(db);
       if (initial.version < 39) migrateV38(db);
       if (initial.version < 40) migrateV39(db);
-      migrateV40(db);
+      if (initial.version < 41) migrateV40(db);
+      migrateV41(db);
       db.exec('PRAGMA user_version=' + DATABASE_VERSION);
     }
     assertCompatible(inspectDatabase(db));

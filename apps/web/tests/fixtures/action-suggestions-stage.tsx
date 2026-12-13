@@ -34,7 +34,7 @@ async function test() {
     };`;
   const {port1,port2}=new MessageChannel();
   const stage=stageRoot({main:'World',world:INN,modules:{...empty,code:{World:world}},imports:[],
-    rules:[],assetBaseUrl:null,stageBaseUrl:null,debug:false},true,new FrameStartup(),port1,command);
+    rules:[],assetBaseUrl:null,debug:false},true,new FrameStartup(),port1,command);
   const root=createRoot(document.querySelector('#root')!);
   await act(async()=>root.render(<ErrorReporterContext.Provider value={s=>notices.push(s)}>{stage.element}</ErrorReporterContext.Provider>));
   const editor=()=>document.querySelector<HTMLElement>('[role=combobox]')!;
@@ -54,7 +54,7 @@ async function test() {
   const pick=()=>click(document.querySelector('[role=option]')!);
   const byText=(s:string)=>Array.from(document.querySelectorAll('button')).find(b=>b.textContent===s)!;
   const enable=async(on:boolean)=>act(async()=>stage.receive({type:'plugins',modules:on?PLUGIN:empty,
-    agentScopes:on?{'sillyrealms/action-suggestions/ActionSuggestions':'component-token'}:{}}));
+    componentScopes:on?{'sillyrealms/action-suggestions/ActionSuggestions':'component-token'}:{}}));
   const check=(ok:unknown,msg:string)=>{if(!ok)throw Error(msg+' '+JSON.stringify(notices));};
   await input('/');check(document.querySelectorAll('[role=option]').length===1,'world command only');
   await pick();check(chip()?.parentElement?.dataset.hint==='旧命令提示','legacy usage');

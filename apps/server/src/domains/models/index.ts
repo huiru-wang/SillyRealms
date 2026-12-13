@@ -1,4 +1,7 @@
 export { builtinModels } from '@earendil-works/pi-ai/providers/all';
+export { projectModels } from './providers/pi/index.js';
+export { listTtsModels } from './providers/tts/index.js';
+export { createModelOps } from './operations/media.js';
 export { createModelConfigUsecases } from './operations/model-config.js';
 export { createTestModel } from './operations/test-model.js';
 export { ModelService } from './service.js';

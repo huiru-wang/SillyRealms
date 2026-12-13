@@ -93,14 +93,12 @@ export function selectContextMaterials(input: MaterialSources) {
     bodies.push({ group: 'lore', position, id: 'lorebook.entries[' + index + '].prompt (id: ' + JSON.stringify(entry.id) + ')', prompt: entry.prompt });
     return [{ id: entry.id, ...(entry.title === undefined ? {} : { title: entry.title }) }];
   });
-  const activeCharacters: string[] = [];
   const roster: {id:string; name:string; avatar?:string}[] = [];
   for (const { character, index } of characters.map((character,index) => ({character,index}))
     .sort((a, b) => activationGroup(a.character) - activationGroup(b.character)
       || (a.character.load?.order ?? 0) - (b.character.load?.order ?? 0) || a.index - b.index)) {
     const { id, name, avatar, prompt } = character;
     if (!active(character, 'characters.' + id, { target: selection.characters, name, role: id === userCharacterId ? 'user' : 'character' })) continue;
-    activeCharacters.push(id);
     if (character.load?.mode === 'on_mention') {
       if (prompt) dynamic.push({ role: 'character', materialId: id, label: name, prompt, order: character.load?.order ?? 0 });
     } else {
@@ -114,6 +112,5 @@ export function selectContextMaterials(input: MaterialSources) {
       characters: roster, lorebook: { entries }, state: records },
     narrativeVariables: narrativeResourceVariables(world),
     dynamic, bodies, context: { history, summary: input.summary ?? '' }, diagnostics, selection,
-    activation: { lorebook: lore.map(({entry}) => entry.id), characters: activeCharacters },
   };
 }

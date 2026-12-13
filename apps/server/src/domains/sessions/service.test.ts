@@ -104,6 +104,20 @@ describe('run metrics, integrity and settlement', () => {
     requests:[{requestId:'q',modelId:'actual-model',provider:'provider',usage:null}],
     context:{requestId:'q',apiModelConfigId:'model',contextWindowTokens:8192,contextComposition:{systemBytes:12,historyBytes:23,summaryBytes:0}},
   };
+  it('projects only state presence from each saved run in list and detail reads', () => {
+    create();
+    sessions.createOpening('session', 'opening', body('intro', 'assistant', null), [{id:'coins', value:null}]);
+    const { permit } = begin('next');
+    sessions.settleRun(permit, null, null);
+    services.cache.releaseRun(permit);
+    sessions.setRunState('session', 'next', []);
+    const summary = () => sessions.listRuns('session').items.map(({id, hasRunState}) => [id, hasRunState]);
+    expect(summary()).toEqual([['next', false], ['opening', true]]);
+    expect(sessions.getRun('session', 'opening')).toMatchObject({hasRunState:true});
+    expect(sessions.getRun('session', 'opening')).not.toHaveProperty('state');
+    db.prepare("UPDATE runs SET state=NULL WHERE id='opening'").run();
+    expect(sessions.getRun('session', 'opening').hasRunState).toBe(false);
+  });
   it('checks both permit and execution identity, rolls back invalid messages and metrics, and releases without orphaning entries', () => {
     create();
     const {permit,user,assistantId} = begin('r');

@@ -2,7 +2,8 @@ import {markQuoteParts} from '../markdown/quote-parts.js';
 import {publicationLink} from './publication-link.js';
 import DOMPurify from 'dompurify';
 import {markdown, taskAttribute} from '../markdown/parser.js';
-import {parseSRAssetBaseUrl, resolveSRAssetUrl, validatePackagePath} from '../asset-url.js';
+import {parseAssetRequestPath} from '../asset-url.ts';
+import {resourceOrigin,resolveAssetUrl} from '../resource-url.ts';
 
 type Profile='document'|'message'|'releaseNotes';
 const properties=new Set(['color','background-color','font-size','font-family','font-weight','font-style','line-height','text-align','text-decoration','letter-spacing','white-space','word-break','overflow-wrap','display','margin','margin-top','margin-bottom','margin-left','margin-right','padding','padding-top','padding-bottom','padding-left','padding-right','border','border-color','border-width','border-style','border-radius','max-width','min-width','width','height','opacity','box-sizing','vertical-align','list-style-type','text-indent']);
@@ -37,7 +38,7 @@ function cleanStylesheet(text:string):{css:string;removed:boolean} {
     return {css,removed:removed||!!text.trim()&&!css};
   } catch {return {css:'',removed:!!text.trim()};}
 }
-function safeUrl(value:string,kind:'link'|'image',assetBaseUrl?:string|null):boolean {
+function safeUrl(value:string,kind:'link'|'image',assetBaseUrl?:string|null,origin?:string|null):boolean {
   const v=value.trim();
   if(!v||/[\u0000-\u0020\u007f]/.test(v))return false;
   if(kind==='link' && (v.startsWith('#')||v.startsWith('/')&&!v.startsWith('//')))return true;
@@ -45,10 +46,8 @@ function safeUrl(value:string,kind:'link'|'image',assetBaseUrl?:string|null):boo
     const url=new URL(v,document.baseURI);
     if(kind==='link')return ['http:','https:','mailto:'].includes(url.protocol);
     if(url.protocol==='https:')return true;
-    if(!assetBaseUrl)return false;
-    const base=parseSRAssetBaseUrl(assetBaseUrl);
-    if(url.origin!==base.origin||!url.pathname.startsWith(base.pathname)||url.username||url.password)return false;
-    validatePackagePath(decodeURIComponent(url.pathname.slice(base.pathname.length)),'assets');
+    if(url.origin!==resourceOrigin(assetBaseUrl,origin)||url.username||url.password)return false;
+    parseAssetRequestPath(url.pathname);
     return true;
   }catch{return false;}
 }
@@ -64,7 +63,7 @@ function markCode(root: ParentNode) {
   }
 }
 
-export function renderWorldDocument(source:string,options:{profile:Profile;slots?:ReadonlySet<string>;assetBaseUrl?:string|null}):{html:string;css:string;full:boolean;removedStyles:boolean;assetErrors:string[]} {
+export function renderWorldDocument(source:string,options:{profile:Profile;slots?:ReadonlySet<string>;assetBaseUrl?:string|null;origin?:string|null}):{html:string;css:string;full:boolean;removedStyles:boolean;assetErrors:string[]} {
   const full=/^\s*(?:<!doctype\s+html\b|<html(?:\s|>))/i.test(source);
   const parsed=full?source:String(markdown.parse(source,{async:false,breaks:true}));
   if (options.profile === 'releaseNotes') {
@@ -136,14 +135,14 @@ export function renderWorldDocument(source:string,options:{profile:Profile;slots
       if(/^sr-asset:/i.test(value.trim())){
         try {
           if(el.tagName!=='IMG')throw Error('此位置不支持包内资源');
-          el.setAttribute('src',resolveSRAssetUrl(value,options.assetBaseUrl)!);
+          el.setAttribute('src',resolveAssetUrl(value,options.assetBaseUrl,options.origin)!);
         }catch(error){
           el.removeAttribute('src');
           const reason=error instanceof Error?error.message:'包内图片地址无效';
           if(assetErrors.length<3&&!assetErrors.includes(reason))assetErrors.push(reason);
         }
       }
-      if(el.hasAttribute('src')&&!safeUrl(el.getAttribute('src')??'','image',options.assetBaseUrl))el.removeAttribute('src');
+      if(el.hasAttribute('src')&&!safeUrl(el.getAttribute('src')??'','image',options.assetBaseUrl,options.origin))el.removeAttribute('src');
     }
     const align = el.getAttribute('align')?.toLowerCase();
     if ((el.tagName==='TH' || el.tagName==='TD') && align && ['left','center','right'].includes(align))

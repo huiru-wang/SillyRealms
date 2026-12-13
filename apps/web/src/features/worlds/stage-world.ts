@@ -117,7 +117,6 @@ export async function loadStageRender(
       imports: work.modules.imports ?? [],
       rules: rescue ? [] : work.rules,
       assetBaseUrl: work.assetBaseUrl,
-      stageBaseUrl: useDefault ? null : work.assetBaseUrl,
       debug,
     },
   };

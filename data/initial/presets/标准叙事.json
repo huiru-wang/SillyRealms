@@ -19,7 +19,7 @@
         "kind": "system",
         "role": "system",
         "enabled": true,
-        "prompt": "<%- yaml(characters.map(({ name, id, prompt }) => ({ name, id, prompt }))) %>"
+        "prompt": "Character profiles describe a character’s identity, personality, and relationships. A <material kind=\"character\"> block provides dynamically loaded character lore. Use the opening, current scene state, and events so far to determine whether a character is present or a relationship has already formed.\n\n<%- yaml(characters.map(({ name, id, prompt }) => ({ name, id, prompt }))) %>"
       },
       {
         "id": "worldInfo",
@@ -27,7 +27,15 @@
         "kind": "system",
         "role": "system",
         "enabled": true,
-        "prompt": "<%- lorebook.entries.map(e => e.prompt.trim().replace(/[\\r\\n\\u2028\\u2029]+/g, ' ')).filter(Boolean).join('\\n') %>"
+        "prompt": "Worldbook entries describe the setting, its rules, and the people and places within it. A <material kind=\"lorebook\"> block provides dynamically loaded world lore. Apply each rule when its stated conditions are met. A roster identifies people who exist in the world; use the current scene to determine who is present.\n\n<%- lorebook.entries.map(e => e.prompt.trim().replace(/[\\r\\n\\u2028\\u2029]+/g, ' ')).filter(Boolean).join('\\n') %>"
+      },
+      {
+        "id": "messageState",
+        "name": "消息状态",
+        "kind": "system",
+        "role": "system",
+        "enabled": true,
+        "prompt": "<% if (state.run.length > 0) { %>\nRun state fields defined by the world author.\nEach id is a root field name.\n\n<%- yaml(state.run.map(({ id, type, description }) => ({ id, type, description }))) %>\n<% } %>"
       },
       {
         "id": "worldResources",

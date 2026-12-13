@@ -1,5 +1,11 @@
 /** Platform-owned text used by the isolated stage and world previews. Author content stays literal. */
 export const stageZh = {
+  turn: {
+    actions: '本轮操作', copy: '复制本轮正文', noText: '本轮暂无助手正文', copied: '已复制', state: '消息状态',
+    manual: '手动复制正文', body: '本轮正文', selectCopy: '已选中正文，可使用系统复制。', close: '关闭',
+    readFailed: '读取消息状态失败', retry: '重新读取', offline: '等待连接…', empty: '本轮暂无消息状态',
+    missing: '未设置', null: '空值', emptyText: '空文本', yes: '是', no: '否', emptyList: '空列表', emptyObject: '空对象',
+  },
   common: {retry: '重试', loading: '正在加载…', errorSeparator: '；'},
   host: {
     unavailable: '故事舞台暂时不可用', reload: '重新加载舞台', loading: '正在加载故事舞台…',
@@ -84,6 +90,12 @@ export const stageZh = {
 type Translated<T> = {[K in keyof T]: T[K] extends string ? string : Translated<T[K]>};
 
 export const stageEn: Translated<typeof stageZh> = {
+  turn: {
+    actions: 'Turn actions', copy: 'Copy reply', noText: 'No reply to copy', copied: 'Copied', state: 'Message state',
+    manual: 'Copy reply manually', body: 'Reply text', selectCopy: 'Text selected. Use the system copy action.', close: 'Close',
+    readFailed: 'Could not load message state', retry: 'Reload', offline: 'Waiting for connection…', empty: 'No state for this turn',
+    missing: 'Unset', null: 'Null', emptyText: 'Empty text', yes: 'Yes', no: 'No', emptyList: 'Empty list', emptyObject: 'Empty object',
+  },
   common: {retry: 'Retry', loading: 'Loading…', errorSeparator: '; '},
   host: {
     unavailable: 'The story stage is unavailable', reload: 'Reload stage', loading: 'Loading the story stage…',
@@ -177,6 +189,12 @@ export const stageEn: Translated<typeof stageZh> = {
 };
 
 export const stageJa: Translated<typeof stageZh> = {
+  turn: {
+    actions: 'ターンの操作', copy: 'このターンの本文をコピー', noText: 'コピーできる本文がありません', copied: 'コピーしました', state: 'メッセージ状態',
+    manual: '本文を手動でコピー', body: 'このターンの本文', selectCopy: '本文を選択しました。端末のコピー操作を使用できます。', close: '閉じる',
+    readFailed: 'メッセージ状態を読み込めませんでした', retry: '再読み込み', offline: '接続を待っています…', empty: 'このターンには状態がありません',
+    missing: '未設定', null: 'null', emptyText: '空の文字列', yes: 'はい', no: 'いいえ', emptyList: '空のリスト', emptyObject: '空のオブジェクト',
+  },
   common: {retry: '再試行', loading: '読み込み中…', errorSeparator: ' '},
   host: {
     unavailable: 'ストーリー画面を利用できません', reload: 'ストーリー画面を再読み込み', loading: 'ストーリー画面を読み込み中…',

@@ -106,7 +106,7 @@ describe('session context', () => {
       summary: '昨日抵达', summaryEntryId: 'summary' }, { input: { entryId: 'user' } });
     expect(prepared.rows.map(row => row.source)).toEqual(['summary', 'input', 'material']);
     expect(prepared.loadedMaterials.map(item => item.materialId)).toEqual(['port']);
-    expect(prepared.activation.lorebook).toEqual(['port']);
+    expect(prepared.rows.at(-1)?.material).toEqual({ role: 'lorebook', materialId: 'port' });
     expect(Object.values(prepared.composition).reduce((sum, size) => sum + size, 0)).toBe(
       prepared.rows.reduce((sum, row) => sum + Buffer.byteLength(String(row.message.content)) + 16, 0));
   });

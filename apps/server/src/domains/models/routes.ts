@@ -1,3 +1,4 @@
+import type {createModelOps} from './operations/media.js';
 import type { ModelCatalog } from './catalog.js';
 import { modelTaskSchema } from '../../shared/model-task-tags.js';
 import { AppError } from '../../platform/errors.js';
@@ -11,9 +12,13 @@ import type { CreateModelConfig, ModelConfigUsecases, UpdateModelConfig } from '
 
 export function createModelRoutes(
   models: ModelService, credentials: Pick<CredentialService, 'status'>, usecases: ModelConfigUsecases,
-  testModel: TestModel, shutdownSignal: AbortSignal, catalog: Pick<ModelCatalog, 'thinkingLevels'>,
+  testModel: TestModel, shutdownSignal: AbortSignal, catalog: Pick<ModelCatalog, 'thinkingLevels'>, describe:ReturnType<typeof createModelOps>['describe'],
 ) {
   const routes = new Hono();
+  routes.get('/:id/parameters', c => {
+    if ((c.req.query('operation') ?? 'tts') !== 'tts') throw new AppError('MODEL_CAPABILITY_UNSUPPORTED');
+    return success(c,describe(c.req.param('id'),'tts'));
+  });
   const view = async (model: ModelConfig) => ({
     id: model.id, name: model.name, providerId: model.providerId, modelId: model.modelId, taskTags: model.taskTags,
     createdAt: model.createdAt, updatedAt: model.updatedAt,

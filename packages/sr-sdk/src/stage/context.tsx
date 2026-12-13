@@ -10,24 +10,13 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DEFAULT_LOCALE, isAppLocale, type AppLocale } from '../locale';
-import { resolveSRAssetUrl } from '../asset-url.ts';
 import type { ReadStatus, SessionView, Target, Value, WorldView } from '../stage-contract.ts';
 import type { SessionRuntime } from './runtime.ts';
 
 export const RuntimeContext = createContext<SessionRuntime | null>(null);
 export const WorldContext = createContext<WorldView | null>(null);
 export const StateContext = createContext<SessionRuntime['state'] | null>(null);
-export type WorldInfo = Omit<WorldView, 'assetUrl'>;
-export function worldView(
-  info: WorldInfo,
-  worldBase: string | null,
-  stageBase: string | null
-): WorldView {
-  return {
-    ...info,
-    assetUrl: (ref, source) => resolveSRAssetUrl(ref, source === 'stage' ? stageBase : worldBase),
-  };
-}
+export type WorldInfo = WorldView;
 export function useSRLocale(): AppLocale {
   const { i18n } = useTranslation();
   return isAppLocale(i18n.resolvedLanguage) ? i18n.resolvedLanguage : DEFAULT_LOCALE;
@@ -102,6 +91,7 @@ export function useSRState(path: string, target: Target = { scope: 'run' }) {
     const off = runtime?.events.subscribe(['state.changed'], (e) => {
       if (
         e.data.scope === scope &&
+        (!e.data.runId || e.data.runId === (runId ?? runtime.latestRunId)) &&
         (!e.data.path ||
           e.data.path === path ||
           path.startsWith(e.data.path + '.') ||

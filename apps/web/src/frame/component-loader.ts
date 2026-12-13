@@ -1,3 +1,4 @@
+import {useBoundAssets} from '../../../../packages/sr-sdk/src/stage/asset-write';
 import {bindCommandHook, type CommandDirectory} from '../../../../packages/sr-sdk/src/stage/commands';
 import {randomId} from '../random-id';
 import React from 'react';
@@ -10,6 +11,18 @@ import {createCapabilities} from '../../../../packages/sr-sdk/src/stage/capabili
 import {pluginView} from '../../../../packages/sr-sdk/src/stage/component-api';
 import type {Command} from '../../../../packages/sr-sdk/src/stage-contract';
 import {UIState,useBoundState} from '../../../../packages/sr-sdk/src/stage/ui-state';
+
+function useComponentCapabilities(command:Command, scope?:string) {
+  const binding = React.useMemo(() => {
+    const life = {controller:new AbortController()};
+    return {life, capabilities:createCapabilities(command,scope,undefined,() => life.controller.signal)};
+  }, [command,scope]);
+  React.useLayoutEffect(() => {
+    if (binding.life.controller.signal.aborted) binding.life.controller = new AbortController();
+    return () => binding.life.controller.abort();
+  },[binding]);
+  return binding.capabilities;
+}
 
 export function componentLoader(modules:CompiledComponents,command:Command,store:(owner:string)=>UIState,
   importedPlugin?:(id:string)=>unknown, scopes:Record<string,string> = {}, session?:{worldId:string; commands:CommandDirectory}) {
@@ -28,13 +41,12 @@ export function componentLoader(modules:CompiledComponents,command:Command,store
         owners: modules.pluginOwners ?? {},
         importedComponent: importedPlugin,
         sdkForComponent(sdk,id) {
-          const capabilities = createCapabilities(command,scopes[id]);
           const plugin = modules.pluginOwners?.[id];
           const useSRCommand = session ? bindCommandHook(session.commands,
             plugin ? {kind:'plugin',id:plugin} : {kind:'world',id:session.worldId},
             (commandId, signal) => createCapabilities(command,scopes[id],{commandId,commandExecutionId:randomId(),signal})
           ) : SDK.useSRCommand;
-          return {...sdk as typeof SDK, useSRCapabilities: () => capabilities, useSRCommand};
+          return {...sdk as typeof SDK, useSRCapabilities: () => useComponentCapabilities(command,scopes[id]), useSRAssets: () => useBoundAssets(command, scopes[id]), useSRCommand};
         },
         sdkForPlugin(pluginId) {
           const state = store(pluginId);

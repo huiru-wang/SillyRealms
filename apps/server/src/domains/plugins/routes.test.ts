@@ -1,3 +1,4 @@
+import { EventHub } from '../../infrastructure/events/event-hub.js';
 import { bindSessionAccess } from '../../app/session-access.js';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,7 +25,8 @@ async function start(canAccessSession?: (id: string) => boolean) {
   const services = createServices(db, root, undefined, testPluginDistribution());
   const service = services.plugins;
   await service.initialize();
-  const routes = createPluginRoutes(service, createPluginUsecases(services, bindTransaction(db)), { requireSession: bindSessionAccess(services.sessions, canAccessSession) });
+  const events = new EventHub();
+  const routes = createPluginRoutes(service, createPluginUsecases({ ...services, events }, bindTransaction(db)), { requireSession: bindSessionAccess(services.sessions, canAccessSession) });
   routes.onError(errorHandler);
   async function upload(files: Record<string, string>, confirmation?: string) {
     const body = new FormData();
@@ -32,7 +34,7 @@ async function start(canAccessSession?: (id: string) => boolean) {
     body.set('file', new Blob([await zipPluginFiles(files)]), 'weather.zip');
     return routes.request('/install', {method:'POST', body});
   }
-  return {routes, services, service, upload};
+  return {routes, services, service, upload, events};
 }
 const files = {
   'manifest.json': JSON.stringify({id, specVersion:3, name:'Weather', version:'1.0.0', main:'main.js', ui:{setting:'sr-asset://components/Setting.tsx'}}),
@@ -240,7 +242,7 @@ it('admits one concurrent upload and installs packages without server hooks', as
 });
 
 it('reads an enabled component plugin’s Run data across worlds and enforces session and Run scope', async () => {
-  const { routes, services, service, upload } = await start(session => session !== 'denied');
+  const { routes, services, service, upload, events } = await start(session => session !== 'denied');
   const official = fixtureOfficialId;
   const manifest = {id, specVersion:3, name:'Weather', version:'1.0.0', components:[{id:'Weather',path:'sr-asset://components/Weather.tsx'}]};
   expect((await upload({'manifest.json':JSON.stringify(manifest),
@@ -274,15 +276,41 @@ it('reads an enabled component plugin’s Run data across worlds and enforces se
   expect(write.status).toBe(409);
   expect(service.getValue(id,'view/one')).toBeNull();
   service.enable(id,true);
-  expect((await (await query(id,'allowed')).json()).data).toBeNull();
+  expect((await (await query(id,'allowed')).json()).data).toEqual([]);
   expect((await query(id,'other')).status).toBe(200);
   expect((await query(id,'denied')).status).toBe(404);
   expect((await query(id,'allowed','denied-run')).status).toBe(404);
-  const insert = db.prepare("INSERT INTO plugin_run_data(session_id,run_id,plugin_id,data_version,data_json,created_at) VALUES('allowed','allowed-run',?,?,?,1)");
-  insert.run(id, 2, 'null');
-  insert.run(official, 1, '{"items":["继续"]}');
-  expect((await (await query(id,'allowed')).json()).data).toEqual({runId:'allowed-run',dataVersion:2,data:null});
-  expect((await (await query(official,'allowed')).json()).data).toEqual({
-    runId:'allowed-run',dataVersion:1,data:{items:['继续']},
-  });
+  const notifications: unknown[] = [];
+  events.subscribe('allowed', event => notifications.push(event));
+  const change = (action: string, body: Record<string, unknown>, plugin = id) =>
+    routes.request('/'+plugin+'/run-data/'+action, {method:'POST', headers:{'content-type':'application/json'},
+      body: JSON.stringify({sessionId:'allowed', runId:'allowed-run', ...body})});
+  // Cross the JS safe-integer boundary and then the decimal length boundary.
+  db.exec("INSERT INTO sqlite_sequence(name,seq) VALUES('plugin_run_data',9999999999999998)");
+  const first = {id:'9999999999999999', revision:1, data:null};
+  const second = {id:'10000000000000000', revision:1, data:null};
+  expect(await (await change('add', {data:null})).json()).toMatchObject({success:true, data:first});
+  expect(await (await change('add', {data:null})).json()).toMatchObject({success:true, data:second});
+  expect((await (await query(id,'allowed')).json()).data).toEqual([first,second]);
+  expect((await (await query(official,'allowed')).json()).data).toEqual([]);
+  const target = {id:first.id, expectedRevision:1};
+  const replacement = {id:first.id, revision:2, data:[1,2]};
+  expect(await (await change('update', {...target, data:[1,2]})).json()).toMatchObject({data:replacement});
+  expect((await change('update', {...target, data:false})).status).toBe(409);
+  expect((await change('delete', target)).status).toBe(409);
+  expect((await change('delete', {...target, expectedRevision:2}, official)).status).toBe(404);
+  expect((await change('update', {...target, sessionId:'other', runId:'other-run', data:false})).status).toBe(404);
+  expect((await change('add', {sessionId:'denied', runId:'denied-run', data:false})).status).toBe(404);
+  expect((await change('add', {})).status).toBe(400);
+  expect((await change('delete', {id:'9223372036854775808', expectedRevision:1})).status).toBe(400);
+  expect((await (await query(id,'allowed')).json()).data).toEqual([replacement,second]);
+  expect((await change('delete', {id:second.id, expectedRevision:1})).status).toBe(200);
+  const payload = [null, JSON.parse('{"__proto__":"field"}')];
+  const third = (await (await change('add', {data:payload})).json()).data;
+  expect(third).toEqual({id:'10000000000000001', revision:1, data:payload});
+  expect((await change('update', {id:second.id, expectedRevision:1, data:false})).status).toBe(404);
+  expect(notifications).toEqual(Array(5).fill({event:'plugin.runData.committed',
+    data:{pluginId:id, sessionId:'allowed', runId:'allowed-run'}}));
+  db.prepare("DELETE FROM runs WHERE id='allowed-run'").run();
+  expect(db.prepare('SELECT count(*) AS n FROM plugin_run_data').get()?.n).toBe(0);
 });

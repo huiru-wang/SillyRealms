@@ -4,7 +4,7 @@ import { mediaType } from '../../platform/media-type.js';
 import { z } from 'zod';
 import { isReleaseVersion } from '@sillyrealms/sdk/release-version';
 import type { WorldPublication } from './types.js';
-import { parseSRAssetUri, resolveSRAssetUrl } from '@sillyrealms/sdk/assets';
+import { parseSRAssetUri, validateExternalAsset } from '@sillyrealms/sdk/assets';
 import {
   openingStateOverrides, validateStateItems, validateStateSchema,
   type StateSchema, type StateItem,
@@ -48,7 +48,7 @@ const assetReference = nonblank.superRefine((value, ctx) => {
     if (/^sr-asset:/i.test(value)) parseSRAssetUri(value, 'assets');
     else {
       if (!/^https?:\/\//i.test(value)) throw new Error('Expected an absolute HTTP(S) URL');
-      resolveSRAssetUrl(value, null);
+      validateExternalAsset(value);
     }
   } catch {
     ctx.addIssue({ code: 'custom', message: 'Expected an HTTP(S) URL or sr-asset://assets/ package path' });

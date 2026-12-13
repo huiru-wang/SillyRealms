@@ -1,3 +1,4 @@
+import { mountAssetRoutes } from '../../app/mount.js';
 import { seedMessage } from '../../testing/run-fixtures.js';
 import { worldPublication } from '../../testing/fixtures.js';
 import { Hono } from 'hono';
@@ -63,7 +64,9 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'sr-v2-world-routes-'));
   services = createServices(db, root);
   services.settings.ensure({ defaultPresetId: null, defaultApiModelConfigId: null });
-  app = new Hono().onError(errorHandler).route(base, worldRoutes());
+  app = new Hono().onError(errorHandler);
+  mountAssetRoutes(app, services);
+  app.route(base, worldRoutes());
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -130,9 +133,9 @@ describe('world routes', () => {
     db.prepare('UPDATE worlds SET resources_json = ? WHERE id = ?').run(JSON.stringify([{ type: 'background', id: 'legacy', asset: 'sr-asset://' + file, prompt: 'Old' }]), world.id);
     await failure(await app.request(url), 'INVALID_WORLD_CARD', 422);
     await failure(await app.request(url + '/export'), 'INVALID_WORLD_CARD', 422);
-    const response = await app.request(url + '/resources/' + file);
+    const response = await app.request('/api/v1/assets/worlds/' + world.id + '/' + file);
     expect(await response.text()).toBe('image bytes');
-    expect((await app.request(url + '/resources/' + file, { headers: { 'if-none-match': response.headers.get('etag')! } })).status).toBe(304);
+    expect((await app.request('/api/v1/assets/worlds/' + world.id + '/' + file, { headers: { 'if-none-match': response.headers.get('etag')! } })).status).toBe(304);
     expect(Buffer.from(await (await app.request(url + '/original')).arrayBuffer())).toEqual(bytes);
   });
 
@@ -607,7 +610,7 @@ describe('world routes', () => {
     const form = new FormData();
     form.set('file', new File([new Uint8Array(bytes)], 'different-upload.zip'));
     const { item } = await data<{ item: WorldDetail }>(await app.request(base + '/import', { method: 'POST', body: form }), 201);
-    expect(await (await app.request(base + '/' + item.id + '/resources/assets/asset.txt')).text()).toBe('resource');
+    expect(await (await app.request('/api/v1/assets/worlds/' + item.id + '/assets/asset.txt')).text()).toBe('resource');
   });
 
   it('rejects invalid multipart and oversized files with the ordinary error envelope', async () => {
@@ -667,27 +670,70 @@ describe('world routes', () => {
 
   it('streams nested package resources with MIME headers and rejects unsafe or missing paths', async () => {
     const world = services.worlds.create(content());
-    await failure(await app.request(base + '/' + world.id + '/resources/assets/absent.png'), 'WORLD_PACKAGE_FILE_NOT_FOUND', 404);
+    expect((await app.request('/api/v1/assets/worlds/' + world.id + '/assets/absent.png')).status).toBe(404);
     const directory = services.worlds.paths(world.id).package;
     await mkdir(join(directory, 'assets'), { recursive: true });
     const media = Buffer.alloc(192 * 1024, 58);
     await writeFile(join(directory, 'assets', 'scene.mp4'), media);
-    const response = await app.request(base + '/' + world.id + '/resources/assets/scene.mp4');
+    const response = await app.request('/api/v1/assets/worlds/' + world.id + '/assets/scene.mp4');
     expect(response.status).toBe(200);
     expect(response.headers.get('Content-Type')).toBe('video/mp4');
     expect(response.headers.get('Content-Disposition')).toBeNull();
     expect(response.headers.get('Content-Security-Policy')).toContain('sandbox');
     expect(Buffer.from(await response.arrayBuffer())).toEqual(media);
-    const head = await app.request(base + '/' + world.id + '/resources/assets/scene.mp4', { method: 'HEAD' });
+    const head = await app.request('/api/v1/assets/worlds/' + world.id + '/assets/scene.mp4', { method: 'HEAD' });
     expect(head.status).toBe(200);
     expect(head.headers.get('Content-Length')).toBe(String(media.byteLength));
     expect(await head.text()).toBe('');
-    await failure(await app.request(base + '/' + world.id + '/resources/%2e%2e%2fsource%2foriginal.json'), 'INVALID_WORLD_PACKAGE_PATH', 400);
-    await failure(await app.request(base + '/' + world.id + '/resources/assets%5csecret'), 'INVALID_WORLD_PACKAGE_PATH', 400);
-    await failure(await app.request(base + '/' + world.id + '/resources/assets/absent.png'), 'WORLD_PACKAGE_FILE_NOT_FOUND', 404);
+    await failure(await app.request('/api/v1/assets/worlds/' + world.id + '/%2e%2e%2fsource%2foriginal.json'), 'INVALID_REQUEST', 400);
+    await failure(await app.request('/api/v1/assets/worlds/' + world.id + '/assets%5csecret'), 'INVALID_REQUEST', 400);
+    expect((await app.request('/api/v1/assets/worlds/' + world.id + '/assets/absent.png')).status).toBe(404);
     await writeFile(join(root, 'outside.txt'), 'outside');
     await symlink(join(root, 'outside.txt'), join(directory, 'assets', 'link.txt'));
-    await failure(await app.request(base + '/' + world.id + '/resources/assets/link.txt'), 'INVALID_WORLD_PACKAGE_FILE', 400);
-    await failure(await app.request(base + '/missing/resources/assets/scene.mp4'), 'WORLD_NOT_FOUND', 404);
+    await failure(await app.request('/api/v1/assets/worlds/' + world.id + '/assets/link.txt'), 'INVALID_WORLD_PACKAGE_FILE', 400);
+    expect((await app.request('/api/v1/assets/worlds/missing/assets/scene.mp4')).status).toBe(404);
+  });
+
+  it('serves audio ranges from either owner, with empty misses and no dependency on a session', async () => {
+    const world = services.worlds.create(content());
+    const packageDir = services.worlds.paths(world.id).package;
+    const pluginDir = join(root, 'plugin-data', 'acme', 'reader', 'media');
+    const wave = Buffer.alloc(2044);
+    wave.write('RIFF'); wave.writeUInt32LE(wave.length - 8, 4); wave.write('WAVEfmt ', 8);
+    wave.writeUInt32LE(16, 16); wave.writeUInt16LE(1, 20); wave.writeUInt16LE(1, 22);
+    wave.writeUInt32LE(8000, 24); wave.writeUInt32LE(16000, 28);
+    wave.writeUInt16LE(2, 32); wave.writeUInt16LE(16, 34); wave.write('data', 36);
+    wave.writeUInt32LE(wave.length - 44, 40);
+    for (const directory of [join(packageDir, 'assets', 'generated'), join(pluginDir, 'voices')]) {
+      await mkdir(directory, { recursive: true });
+      await writeFile(join(directory, '片段.wav'), wave);
+    }
+    const name = encodeURIComponent('片段.wav');
+    const paths = ['/api/v1/assets/worlds/' + world.id + '/assets/generated/' + name,
+      '/api/v1/assets/plugins/acme/reader/voices/' + name];
+    for (const path of paths) {
+      const full = await app.request(path);
+      expect(full.headers.get('content-type')).toBe('audio/wav');
+      expect(Buffer.from(await full.arrayBuffer())).toEqual(wave);
+      const partial = await app.request(path, { headers: {range:'bytes=40-51'} });
+      expect(partial.status).toBe(206);
+      expect(partial.headers.get('content-range')).toBe('bytes 40-51/2044');
+      expect(Buffer.from(await partial.arrayBuffer())).toEqual(wave.subarray(40,52));
+      const head = await app.request(path, { method:'HEAD', headers:{range:'bytes=-10'} });
+      expect(head.headers.get('content-length')).toBe('10');
+      expect(await head.text()).toBe('');
+      const outside = await app.request(path, {headers:{range:'bytes=2044-'}});
+      expect(outside.status).toBe(416);
+      expect(outside.headers.get('content-range')).toBe('bytes */2044');
+    }
+    await symlink(packageDir, join(pluginDir, 'other'));
+    for (const path of ['/api/v1/assets/plugins/acme/reader/other/assets/generated/' + name,
+      paths[1]!.replace('/acme/', '/other/'), paths[0]! + '.missing']) {
+      const missing = await app.request(path);
+      expect(missing.status).toBe(404);
+      expect(await missing.text()).toBe('');
+    }
+    for (const method of ['GET', 'HEAD'])
+      expect((await app.request(base + '/' + world.id + '/resources/assets/generated/' + name, {method})).status).toBe(404);
   });
 });

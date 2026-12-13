@@ -24,7 +24,7 @@ test('desktop selects native app data regardless of the source checkout', () => 
 
 test('only SPA documents and isolated stage entries may navigate', () => {
   assert.equal(managementPage(new URL('/worlds/world-one', webOrigin)), true);
-  for (const path of ['/api', '/api/v1/worlds/a/resources/file.svg', '/assets/index.js', '/frame.html']) {
+  for (const path of ['/api', '/api/v1/assets/worlds/a/file.svg', '/assets/index.js', '/frame.html']) {
     assert.equal(managementPage(new URL(path, webOrigin)), false);
   }
   assert.equal(managementPage(new URL(stageOrigin)), false);
@@ -45,11 +45,13 @@ test('business API requires the desktop secret, stage has no API; public assets 
   }
   assert.equal(await send('/api/v1/runtime/config'), 403);
   assert.equal(await send('/api/v1/runtime/config', 'GET', { [authHeader]: api.secret }), 200);
-  assert.equal(await send('/api/v1/worlds/w/resources/assets/a.png'), 200);
-  assert.equal(await send('/api/v1/worlds/w/resources/assets/a.png', 'POST'), 403);
+  assert.equal(await send('/api/v1/assets/worlds/w/assets/a.png'), 200);
+  assert.equal(await send('/api/v1/assets/worlds/w/assets/a.png', 'POST'), 403);
   assert.equal(await send('/api/v1/runtime/config', 'GET', { [authHeader]: api.secret }, true), 404);
   assert.equal(await send('/api/v1/runtime/config', 'GET', { host: 'example.org', [authHeader]: api.secret }), 400);
-  assert.equal(calls, 2);
+  assert.equal(await send('/api/v1/assets/plugins/acme/reader/voices/a.wav', 'HEAD'), 200);
+  assert.equal(await send('/api/v1/worlds/w/resources/assets/a.png'), 403);
+  assert.equal(calls, 3);
 });
 
 test('credential bridge preserves missing, update, failure and delete outcomes', async t => {

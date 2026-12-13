@@ -1,5 +1,5 @@
 import {closeSync,existsSync,openSync,readSync,readdirSync} from 'node:fs';
-export const DATABASE_VERSION = 41;
+export const DATABASE_VERSION = 42;
 export const DATABASE_APPLICATION_ID = 0x53525632; // SRV2; distinct from the old Server database.
 
 /** Reject an incompatible on-disk file before SQLite can create WAL sidecars. */
@@ -9,7 +9,7 @@ function checkFileVersion(path: string) {
   try {
     if (readSync(fd, header, 0, header.length, 0) !== header.length ||
         header.toString('ascii', 0, 16) !== 'SQLite format 3\0' ||
-        ![36, 37, 38, 39, 40, DATABASE_VERSION].includes(header.readUInt32BE(60)) || header.readUInt32BE(68) !== DATABASE_APPLICATION_ID)
+        ![36, 37, 38, 39, 40, 41, DATABASE_VERSION].includes(header.readUInt32BE(60)) || header.readUInt32BE(68) !== DATABASE_APPLICATION_ID)
       throw new Error('SERVER_DATABASE_INCOMPATIBLE: expected a supported SR workspace. Existing file: ' + path);
   } finally { closeSync(fd); }
 }

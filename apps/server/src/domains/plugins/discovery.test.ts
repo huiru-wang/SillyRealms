@@ -1,3 +1,4 @@
+import { EventHub } from '../../infrastructure/events/event-hub.js';
 import { bindSessionAccess } from '../../app/session-access.js';
 import {fixtureOfficialId as official, testPluginDistribution, zipPluginFiles} from '../../testing/plugin-distribution.js';
 import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -169,7 +170,7 @@ it('reads locale files on the first catalog request and caches each package unti
   const dir = join(root, 'plugins', thirdParty);
   const services = createServices(db, root);
   const plugins = services.plugins;
-  const routes = createPluginRoutes(plugins, createPluginUsecases(services, bindTransaction(db)), { requireSession: bindSessionAccess(services.sessions) });
+  const routes = createPluginRoutes(plugins, createPluginUsecases({ ...services, events: new EventHub() }, bindTransaction(db)), { requireSession: bindSessionAccess(services.sessions) });
   async function catalog() {
     const response = await routes.request('/');
     expect(response.status).toBe(200);

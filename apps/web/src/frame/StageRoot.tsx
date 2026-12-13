@@ -8,7 +8,7 @@ import '../styles/buttons.css';
 import React from 'react';
 import '@tailwindcss/browser';
 import * as SDK from '@sillyrealms/sdk';
-import { RuntimeContext, WorldContext, worldView } from '../../../../packages/sr-sdk/src/stage/context';
+import { RuntimeContext, WorldContext } from '../../../../packages/sr-sdk/src/stage/context';
 import { SRAssetProvider } from '../../../../packages/sr-sdk/src/asset-context';
 import { SessionRuntime } from '../../../../packages/sr-sdk/src/stage/runtime';
 import {
@@ -59,7 +59,7 @@ export function stageRoot(payload: StageRender, connected: boolean, initial: Fra
     }
     return component;
   }
-  const load = loader(payload.modules,payload.agentScopes);
+  const load = loader(payload.modules,payload.componentScopes);
   const worldExtensions = (payload.modules.extensions ?? []).filter(item=>item.owner==='world');
   let extensions = payload.modules.extensions ?? [];
   let instances = payload.modules.instances ?? {};
@@ -103,7 +103,7 @@ export function stageRoot(payload: StageRender, connected: boolean, initial: Fra
       throw reason;
     };
   }
-  const world = worldView(payload.world, payload.assetBaseUrl, payload.stageBaseUrl);
+  const world = payload.world;
   const rules: MessageRule[] = payload.rules ?? [];
   const components: Record<string, MessageComponent> = Object.create(null);
   const referenced = new Set(
@@ -157,7 +157,7 @@ export function stageRoot(payload: StageRender, connected: boolean, initial: Fra
   return {
     element,
     receive(data: MessageEvent['data']) {
-      if (data.type === 'plugins') updatePlugins(data.modules,data.agentScopes);
+      if (data.type === 'plugins') updatePlugins(data.modules,data.componentScopes);
       else if (data.type === 'event') r.accept(data.event);
       else if (data.type === 'connection' && r.connected !== data.connected) r.connection(data.connected === true);
     },

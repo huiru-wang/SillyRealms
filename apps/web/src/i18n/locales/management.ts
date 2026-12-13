@@ -251,6 +251,7 @@ export const managementZh = {
       "main": "主提示词",
       "characterInfo": "角色信息",
       "worldInfo": "世界书",
+      "messageState": "消息状态",
       "worldResources": "世界资源",
       "userInput": "用户输入"
     },
@@ -766,6 +767,7 @@ export const managementEn = {
       "main": "Main Prompt",
       "characterInfo": "Character Information",
       "worldInfo": "Lorebook",
+      "messageState": "Message state",
       "worldResources": "World Resources",
       "userInput": "User Input"
     },
@@ -1281,6 +1283,7 @@ export const managementJa = {
       "main": "メインプロンプト",
       "characterInfo": "キャラクター情報",
       "worldInfo": "ロアブック",
+      "messageState": "メッセージ状態",
       "worldResources": "ワールドリソース",
       "userInput": "ユーザー入力"
     },

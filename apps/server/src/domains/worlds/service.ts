@@ -6,6 +6,7 @@ import type { RuntimeCache, WorldUpdatePermit } from '../../infrastructure/cache
 import { AppError } from '../../platform/errors.js';
 import type { PresetReader } from '../presets/index.js';
 import { assertWorldId, exportFilename, WORLD_JSON_LIMIT, WORLD_ZIP_LIMIT, WorldFileStore, type OriginalFormat, type PackageFile, type ImportFileStage, type WorldDownload, type WorldOriginal, type WorldPaths, type ReleaseIndexSnapshot } from './files.js';
+import type { AssetBody } from '../../platform/asset-file-write.js';
 import { cardToWorld, worldToCard } from './parser.js';
 import { openingSchema, validateCharacters, validateWorldExtensions, validateWorldStateDefinition, validateWorldPublication } from './validation.js';
 import { readComponents } from './assets.js';
@@ -169,6 +170,13 @@ export class WorldService {
     const identity = this.#repository.fileIdentity(id);
     if (!identity) throw new AppError('WORLD_NOT_FOUND');
     return identity;
+  }
+
+  downloadIdentity(id: string, path: string, file: WorldContentDownload): string {
+    this.#dependencies.cache.assertWorldRead(id, file.readEpoch);
+    const world = this.requireFileIdentity(id);
+    if (world.revision !== file.revision) throw new AppError('WORLD_REVISION_CONFLICT');
+    return JSON.stringify([world.id, world.version, world.revision, path, file.size, file.identity]);
   }
 
   contentKey(worldId: string): string {
@@ -398,9 +406,29 @@ export class WorldService {
     return this.checkedDownload(world, download);
   }
 
-  async openPackageFile(worldId: string, relativePath: string, signal?: AbortSignal): Promise<WorldContentDownload> {
+  captureAssetOwner(worldId: string) {
+    const snapshot = this.captureRead(worldId);
+    const key = this.contentKey(worldId);
+    return () => {
+      this.assertRead(snapshot);
+      if (this.contentKey(worldId) !== key) throw new AppError('WORLD_REVISION_CONFLICT');
+    };
+  }
+
+  async writeAsset(worldId: string, path: string, body: AssetBody, signal?: AbortSignal, check?: () => void) {
     const world = this.captureRead(worldId);
-    const download = await this.#files.openPackageFile(worldId, relativePath, signal).catch(error => this.failRead(world, error));
+    const guard = () => {
+      check?.();
+      this.#dependencies.cache.assertWorldWrite(worldId);
+      this.assertRead(world);
+    };
+    guard();
+    return this.#files.writeAsset(worldId, path, body, signal, guard);
+  }
+
+  async openPackageFile(worldId: string, relativePath: string, signal?: AbortSignal, range?: string): Promise<WorldContentDownload> {
+    const world = this.captureRead(worldId);
+    const download = await this.#files.openPackageFile(worldId, relativePath, signal, range).catch(error => this.failRead(world, error));
     return this.checkedDownload(world, download);
   }
 

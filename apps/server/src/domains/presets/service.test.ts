@@ -35,7 +35,10 @@ describe('typed preset persistence', () => {
     for (const installed of [first]) {
       for (const config of [installed.config, presets.getDefault(installed.type).config]) {
         expect(config.nodes.at(-1)?.id).toBe('context');
-        expect(promptNode(config.nodes, 'characterInfo').prompt).toBe('<%- yaml(characters.map(({ name, id, prompt }) => ({ name, id, prompt }))) %>');
+        const characterPrompt = promptNode(config.nodes, 'characterInfo').prompt;
+        expect(characterPrompt).toContain('<material kind="character">');
+        expect(characterPrompt).toContain('<%- yaml(characters.map(({ name, id, prompt }) => ({ name, id, prompt }))) %>');
+        expect(promptNode(config.nodes, 'worldInfo').prompt).toContain('<material kind="lorebook">');
       }
     }
     const changed = presets.update(first.id, { name: 'My saved default' });

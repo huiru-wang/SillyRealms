@@ -11,7 +11,7 @@ export function narrativePreset(name = 'Story'): Extract<CreatePresetInput, { ty
     type: 'narrative', name, description: 'Narrative preset',
     config: {
       schemaVersion: 6,
-      nodes: [...(['main', 'characterInfo', 'worldInfo', 'worldResources'] as const).map(id => ({
+      nodes: [...(['main', 'characterInfo', 'worldInfo', 'messageState', 'worldResources'] as const).map(id => ({
         id, name: id, kind: 'system' as const, enabled: true,
         role: 'system' as const,
         prompt: '',

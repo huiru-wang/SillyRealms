@@ -94,6 +94,18 @@ CREATE TABLE world_tags (
 );
 CREATE INDEX idx_world_tags_tag ON world_tags(tag_id, world_id);`;
 
+export const PLUGIN_RUN_DATA_SQL = `CREATE TABLE plugin_run_data (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT NOT NULL,
+  run_id TEXT NOT NULL,
+  plugin_id TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0),
+  data_json TEXT NOT NULL CHECK (json_valid(data_json)),
+  created_at INTEGER NOT NULL,
+  FOREIGN KEY (session_id, run_id) REFERENCES runs(session_id, id) ON DELETE CASCADE
+);
+CREATE INDEX idx_plugin_run_data_lookup ON plugin_run_data(session_id, run_id, plugin_id, id);`;
+
 export const SCHEMA_SQL = `
 CREATE TABLE api_model_configs (
     id             TEXT PRIMARY KEY NOT NULL,
@@ -180,15 +192,5 @@ CREATE TABLE plugin_kv (
   PRIMARY KEY (plugin_id, key)
 );
 
-CREATE TABLE plugin_run_data (
-  session_id TEXT NOT NULL,
-  run_id TEXT NOT NULL,
-  plugin_id TEXT NOT NULL,
-  data_version INTEGER NOT NULL CHECK (data_version > 0),
-  data_json TEXT NOT NULL CHECK (json_valid(data_json)),
-  created_at INTEGER NOT NULL,
-  PRIMARY KEY (run_id, plugin_id),
-  FOREIGN KEY (session_id, run_id) REFERENCES runs(session_id, id) ON DELETE CASCADE
-);
-CREATE INDEX idx_plugin_run_data_session_plugin ON plugin_run_data(session_id, plugin_id);
+${PLUGIN_RUN_DATA_SQL}
 `;

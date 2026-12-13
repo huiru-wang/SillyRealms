@@ -3,9 +3,12 @@ export { MAX_PLUGIN_ZIP } from './archive.js';
 import { AppError } from '../../platform/errors.js';
 import { createHmac, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import type { RunDataChange, RunDataScope } from './run-data.js';
 import { PluginRepository } from './repository.js';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import type { AssetBody } from '../../platform/asset-file-write.js';
+import { writePluginMedia } from './media-files.js';
+import { dirname, join } from 'node:path';
 import { resourceError, type InitialPlugin } from '../../infrastructure/initial-data/catalog.js';
 import { comparePluginVersions } from '../../shared/plugin-identity.js';
 import { readPlugin, type PluginPackage } from './package.js';
@@ -198,6 +201,15 @@ export class PluginService {
     if (!p) throw new AppError('NOT_FOUND');
     return p;
   }
+  writeMedia(id: string, path: string, body: AssetBody, signal?: AbortSignal, check?: () => void) {
+    const plugin = this.requirePlugin(id);
+    const instance = plugin.instance;
+    return writePluginMedia(dirname(this.workspaceRoot), id, path, body, () => {
+      check?.();
+      if (this.requirePlugin(id) !== plugin || plugin.instance !== instance) throw new AppError('RESOURCE_CONFLICT');
+    }, signal);
+  }
+
   setting(id: string) {
     return this.registered.find((p) => p.manifest.id === id)?.setting ?? [];
   }
@@ -206,8 +218,11 @@ export class PluginService {
     if (!plugin.enabled || !plugin.components.length) throw new AppError('PLUGIN_RUN_DATA_UNAVAILABLE', id);
     return plugin;
   }
-  runRecord(id: string, sessionId: string, runId: string) {
-    return this.repository.record(id, sessionId, runId);
+  runRecords(scope: RunDataScope) {
+    return this.repository.records(scope);
+  }
+  changeRunRecord(scope: RunDataScope, change: RunDataChange) {
+    return this.repository.changeRecord(scope, change);
   }
   deleteValue(id: string, key: string) {
     this.repository.deleteValue(id, key);

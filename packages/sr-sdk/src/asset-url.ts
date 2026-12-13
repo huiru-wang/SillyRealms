@@ -1,3 +1,5 @@
+export const ASSET_WRITE_LIMIT = 100_000_000;
+
 /** Portable package paths are decoded text, never URL-encoded filesystem paths. */
 export type PackageRoot = 'assets' | 'components';
 const forbiddenPath = /[\\\u0000-\u001f\u007f%?#:*"<>|]/u;
@@ -32,36 +34,31 @@ export function parseSRAssetUri(uri: string, root?: PackageRoot): string {
   return path;
 }
 
-/** Validate the trusted Host-provided resource base; never resolve against location.origin. */
-export function parseSRAssetBaseUrl(value: string): URL {
-  let url: URL;
-  try { url = new URL(value); } catch { throw new Error('世界资源地址无效'); }
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
-      url.search || url.hash || !/^\/api\/v1\/worlds\/[^/]+\/resources\/$/.test(url.pathname)) {
-    throw new Error('世界资源地址无效');
+/** Relative to /api/v1/assets; IDs are stored in their canonical (unescaped) form. */
+export function parseAssetPath(path: string) {
+  const segments = validatePackagePath(path).split('/');
+  const [type, id, name] = segments;
+  if (type === 'worlds' && /^[a-z0-9][a-z0-9_-]{0,127}$/.test(id ?? '') && segments.length >= 3) {
+    return { type, id: id!, path: segments.slice(2).join('/') } as const;
   }
-  return url;
+  if (type === 'plugins' && /^[a-z0-9][a-z0-9_-]*$/.test(id ?? '') &&
+      /^[a-z0-9][a-z0-9_-]*$/.test(name ?? '') && segments.length >= 4) {
+    return { type, id: id! + '/' + name!, path: segments.slice(3).join('/') } as const;
+  }
+  throw new Error('资源路径无效');
 }
 
-/** Pure URL conversion. Existence, byte loading, caching and Range stay browser/server-owned. */
-export function resolveSRAssetUrl(
-  uri: string | null | undefined,
-  assetBaseUrl: string | null | undefined,
-): string | null {
-  if (uri == null) return null;
-  if (typeof uri !== 'string' || !uri || /[\u0000-\u001f\u007f]/u.test(uri)) {
-    throw new Error('资源地址无效');
-  }
-  if (/^sr-asset:/i.test(uri)) {
-    const path = parseSRAssetUri(uri, 'assets');
-    if (!assetBaseUrl) throw new Error('包内资源不可用：缺少当前世界的资源地址');
-    const base = parseSRAssetBaseUrl(assetBaseUrl);
-    return new URL(path.split('/').map(encodeURIComponent).join('/'), base).href;
-  }
-  let url: URL;
-  try { url = new URL(uri); } catch { throw new Error('资源地址必须使用 HTTP(S) 或 sr-asset://'); }
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
-    throw new Error('资源地址必须使用 HTTP(S) 或 sr-asset://');
-  }
-  return url.href;
+export function parseAssetRequestPath(pathname: string) {
+  const prefix = '/api/v1/assets/';
+  if (!pathname.startsWith(prefix)) throw new Error('资源地址无效');
+  const path = pathname.slice(prefix.length);
+  if (/%2f/i.test(path)) throw new Error('资源路径无效');
+  return parseAssetPath(decodeURIComponent(path));
+}
+
+export function validateExternalAsset(value: string): URL {
+  const url = new URL(value);
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
+      /[\u0000-\u001f\u007f]/u.test(value)) throw new Error('资源地址必须使用 HTTP(S)');
+  return url;
 }

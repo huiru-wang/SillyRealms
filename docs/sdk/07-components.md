@@ -48,6 +48,8 @@ export default function NotesButton() {
 
 同一插件的浮层可读取 `notes.visible` 决定是否显示。掷骰等一次性动作用 `<SR.ComposerButton onClick={rollDice}>掷骰</SR.ComposerButton>`，每次激活直接调用回调。可选的 `pressed` 控制高亮与 `aria-pressed`。通过 children 提供文字，通过 `className`、组件中的 CSS 或 `style` 定制颜色和外观；仅含图标时用 `aria-label` 提供名称。按钮支持 Enter 和空格。
 
+每个逻辑回合使用一个 `.sr-turn` 容器。回合结束后可复制该 run 内依次保存的助手 Markdown 正文。仅当 `run.hasRunState` 为 true 时，操作栏显示「消息状态」。打开面板后按该 runId 读取当前保存值，轮后写回通过 `state.changed` 刷新已打开的面板。详情可早于后台更新打开，此时看到的是该轮当时保存的值。[状态读取](./04-state.md)
+
 WorldStory 负责分页定位、流式跟随、输入框底部避让及居中的「回到最新」。从 SDK 包根使用 SR.WorldStory。
 
 [阅读器源码](../../packages/sr-sdk/src/stage/world-story.tsx) · [小饭馆清单](../../data/initial/worlds/xiaofanguan/world.json)

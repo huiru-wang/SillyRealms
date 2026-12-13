@@ -3,14 +3,14 @@ import type { AgentEvent, AgentMessage } from '@earendil-works/pi-agent-core';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
 import type { RunWritePermit } from '../../infrastructure/cache/index.js';
 import type { AppEventData } from '../../shared/events.js';
-import type { ContextActivation, SessionService } from '../sessions/index.js';
+import type { SessionService } from '../sessions/index.js';
 
 type ProgressName = 'run.delta' | 'run.tool' | 'run.summarizing' | 'run.summarized';
 export type PublishProgress = <K extends ProgressName>(event: K, data: Omit<AppEventData[K],
   'sessionId' | 'runId' | 'provider' | 'model' | 'timestamp'>) => void;
 
 export function recordRun(sessions: SessionService, permit: RunWritePermit, entries: Map<AgentMessage,string>,
-  activation: ContextActivation, publish: PublishProgress, signal: AbortSignal) {
+  publish: PublishProgress, signal: AbortSignal) {
   let generating = false, activeTools = 0;
   let output: { id: string; text: string } | undefined;
   function append(text: string, timestamp: number) {
@@ -65,12 +65,6 @@ export function recordRun(sessions: SessionService, permit: RunWritePermit, entr
           const id = randomUUID();
           sessions.saveModelMessage(permit, id, message);
           entries.set(message, id);
-          if (!message.isError && message.toolName === 'read_materials' && Array.isArray(message.details)) {
-            for (const item of message.details) {
-              const ids = item.role === 'character' ? activation.characters : activation.lorebook;
-              if (!ids.includes(item.materialId)) ids.push(item.materialId);
-            }
-          }
         }
       } else if (event.type === 'tool_execution_start') {
         if (++activeTools === 1) publish('run.tool', { active: true });

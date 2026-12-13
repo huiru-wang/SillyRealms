@@ -7,6 +7,8 @@ import { MessageContent } from '../message-content';
 import { ErrorNotification } from '../error-notification';
 import { ReadingViewport, ReadingContext, StorySlots } from './reading-viewport';
 import { createPortal } from 'react-dom';
+import { TurnActions, type TurnPanel } from './turn-actions';
+import { TurnDialog } from './run-state-dialog';
 
 const segmenter =
   typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
@@ -83,6 +85,79 @@ const styles = `.sr-loading-text { position: relative; display: inline-block; ma
 .sr-story .sr-chat-messages {
   min-width: 0; padding: clamp(20px, 4cqi, 40px) clamp(16px, 4cqi, 32px) 0; display: flex; flex-direction: column; align-items: center; gap: clamp(24px, 4cqi, 40px);
 }
+.sr-story .sr-turn {
+  width: 100%; max-width: 680px; min-width: 0; display: flex; flex-direction: column;
+}
+.sr-turn > .sr-message + .sr-message { margin-block-start: clamp(24px, 4cqi, 40px); }
+.sr-turn-actions {
+  margin-block-start: 8px; display: flex; align-items: center; gap: var(--control-gap, 4px);
+  color: var(--_story-muted); font-size: 12px;
+}
+.sr-turn-actions button, .sr-turn-dialog button {
+  border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer;
+  min-width: var(--touch-target, 32px); min-height: var(--touch-target, 32px); padding: 0 8px; border-radius: 6px;
+}
+.sr-turn-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.sr-turn-actions svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.sr-turn-actions button:disabled { opacity: .5; cursor: default; }
+.sr-turn-actions button:enabled:hover, .sr-turn-dialog button:hover { background: var(--_story-line); color: var(--_story-text); }
+.sr-turn-actions button:focus-visible, .sr-turn-dialog :is(button, summary, textarea):focus-visible {
+  outline: 2px solid var(--_story-focus); outline-offset: 2px;
+}
+.sr-turn-dialog {
+  box-sizing: border-box; width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - 32px);
+  padding: 0; margin: auto; overflow: hidden; border: 1px solid var(--_story-line); border-radius: var(--radius-panel, 12px);
+  background: var(--_story-surface); color: var(--_story-text); font: inherit;
+}
+.sr-turn-dialog[open] { display: flex; flex-direction: column; }
+.sr-turn-dialog[data-panel="state"] {
+  --state-gutter: 24px; --state-label-width: clamp(96px, 25%, 152px);
+  width: min(680px, calc(100% - 48px)); max-height: min(640px, 74dvh);
+}
+.sr-turn-dialog::backdrop { background: rgb(0 0 0 / .48); }
+.sr-turn-dialog header { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 8px 16px; border-bottom: 1px solid var(--_story-line); }
+.sr-turn-dialog header button { font-size: 20px; }
+.sr-turn-dialog[data-panel="state"] header { padding: 16px var(--state-gutter); gap: 12px; }
+.sr-turn-dialog[data-panel="state"] header > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 16px; }
+.sr-turn-dialog[data-panel="state"] header h2 { font-size: 20px; font-weight: 600; line-height: 1.4; }
+.sr-turn-dialog[data-panel="state"] header button { color: var(--_story-muted); }
+.sr-turn-dialog h2 { margin: 0; font-size: 18px; }
+.sr-turn-dialog time, .sr-state-field dt { color: var(--_story-muted); }
+.sr-turn-dialog time { font-size: 12px; }
+.sr-turn-dialog-body { overflow: auto; overscroll-behavior: contain; padding: 16px; overflow-wrap: anywhere; }
+.sr-turn-dialog[data-panel="state"] .sr-turn-dialog-body { padding: 4px var(--state-gutter) 12px; scrollbar-width: thin; }
+.sr-turn-dialog-body textarea { width: 100%; box-sizing: border-box; min-height: 8em; color: inherit; background: var(--_story-bg); }
+.sr-turn-dialog-body p { margin: 0; }
+.sr-state-group > summary {
+  box-sizing: border-box; display: flex; align-items: center; gap: 12px; list-style: none; cursor: pointer;
+  min-height: 36px; padding-block: 6px; font-size: 14px; font-weight: 600; line-height: 1.5;
+}
+.sr-state-group > summary::-webkit-details-marker { display: none; }
+.sr-state-group > summary::after {
+  content: ''; flex: none; width: 7px; height: 7px; margin-inline: auto 4px;
+  border: solid var(--_story-muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg);
+}
+.sr-state-group[open] > summary::after { transform: rotate(45deg); }
+.sr-state-group > summary:hover { color: var(--_story-accent); }
+.sr-turn-dialog-body > .sr-state-group > summary { min-height: 54px; font-size: 16px; }
+.sr-state-preview {
+  flex: 1; min-width: 0; text-align: end; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: 13px; font-weight: 400; color: var(--_story-muted);
+}
+.sr-state-group[open] { padding-bottom: 10px; }
+.sr-state-group .sr-state-group { margin-inline-start: 2px; padding-inline-start: 14px; border-inline-start: 1px solid var(--_story-line); }
+.sr-state-field { display: grid; grid-template-columns: var(--state-label-width) minmax(0, 1fr); gap: 16px; margin: 0; padding-block: 6px; font-size: 15px; line-height: 1.65; }
+.sr-state-field dd, .sr-state-value { margin: 0; white-space: pre-wrap; }
+.sr-state-value { font-size: 15px; line-height: 1.65; }
+.sr-turn-dialog-body > .sr-state-group + .sr-state-group { border-top: 1px solid var(--_story-line); }
+@container sr-story (max-width: 500px) {
+  .sr-turn-dialog { width: 100%; max-width: 100%; margin: auto auto 0; border-radius: 12px 12px 0 0; }
+  .sr-turn-dialog-body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .sr-turn-dialog[data-panel="state"] { width: 100%; --state-gutter: 16px; --state-label-width: min(28%, 96px); }
+  .sr-turn-dialog[data-panel="state"] header { padding-block: 12px; }
+  .sr-turn-dialog-body > .sr-state-group > summary { min-height: 48px; }
+  .sr-turn-dialog[data-panel="state"] .sr-turn-dialog-body { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+}
 .sr-story .sr-message {
   width: 100%; max-width: 680px; min-width: 0; flex: none; display: block; margin: 0;
   padding: 0; color: var(--_story-text); text-align: start;
@@ -91,8 +166,6 @@ const styles = `.sr-loading-text { position: relative; display: inline-block; ma
 .sr-story .sr-message.user {
   padding: 8px 14px; background: var(--_story-surface); border-radius: var(--radius-panel, 12px);
   width: fit-content; max-width: min(85%, 34em); align-self: flex-end;
-  /* Align to the reading column's right edge, including on very wide stages. */
-  margin-inline-end: max(0px, calc((100% - 680px) / 2));
 }
 .sr-story .sr-reasoning { margin: 0 0 12px; min-width: 0; }
 .sr-story .sr-reasoning summary {
@@ -118,7 +191,7 @@ const styles = `.sr-loading-text { position: relative; display: inline-block; ma
   padding-inline: 12px; border-inline-start: 2px solid var(--_story-line);
   color: var(--_story-muted); font-size: 13px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere;
 }
-@media(max-width:600px){.sr-story .sr-chat-messages{padding-inline:14px;gap:20px}}
+@media(max-width:600px){.sr-story .sr-chat-messages{padding-inline:14px;gap:20px}.sr-turn > .sr-message + .sr-message{margin-block-start:20px}}
 `;
 
 function waitingText(text: string) {
@@ -168,6 +241,7 @@ function Messages() {
   const viewport = React.useContext(ReadingContext)!;
   const slots = React.useContext(StorySlots);
   const { runs, events, status } = useSRSession();
+  const [panel, setPanel] = React.useState<TurnPanel | null>(null);
   const [page, renderPage] = React.useState(emptyPage),
     [toolActive, setToolActive] = React.useState(false);
   const [error, setError] = React.useState(''),
@@ -340,10 +414,14 @@ function Messages() {
         )}
         {error && <><ErrorNotification message={error}/><button onClick={() => retry((n) => n + 1)}>重试</button></>}
         {page.items.map(run => (
-          <React.Fragment key={run.id}>{run.messages.map(item => message(item, run.id))}</React.Fragment>
+          <section className="sr-turn" data-run={run.id} key={run.id}>
+            {run.messages.map(item => message(item, run.id))}
+            {run.finishedAt !== null && <TurnActions run={run} open={setPanel}/>}
+          </section>
         ))}
         {toolActive && waitingText('读取世界资料')}
       </div>
+      {panel && <TurnDialog panel={panel} close={() => setPanel(null)}/>}
     </section>
     {slots.after}
     {viewport.away && viewport.layer && createPortal(

@@ -1,5 +1,5 @@
 export const sessionsZh = {
-  thinking: {depth: '思考深度', resetDepth: '恢复模型默认', default: '模型默认', off: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高'},
+  thinking: {depth: '思考深度', resetDepth: '恢复模型默认', default: '默认', off: '关闭', minimal: '极低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高'},
   executeCommand: "执行命令",
   commands:'命令', commandGroup:{system:'系统',plugin:'插件',world:'世界卡'},
   commandUnavailable:'请选择一个可用命令',

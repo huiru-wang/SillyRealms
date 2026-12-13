@@ -24,7 +24,7 @@ const manifestSchema = z
     minHostVersion: z.string().refine(isReleaseVersion).optional(),
     locales: z.record(z.string(), z.string()).optional(),
     description: z.string().optional(),
-    runDataVersion: z.number().int().positive().default(1),
+    runDataVersion: z.number().int().positive().optional(),
     components: componentEntries.optional(),
     ui: z.object({
       setting: z.string().refine(value => {

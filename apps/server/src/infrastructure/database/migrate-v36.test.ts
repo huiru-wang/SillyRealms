@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { DATABASE_APPLICATION_ID, DATABASE_VERSION, openDatabase } from './connection.js';
 import { V36_ENTRIES_SQL, V36_PAGE_INDEX_SQL, V36_RUNS_SQL } from './migrate-v36.js';
+import { V41_PLUGIN_RUN_DATA_SQL } from './migrate-v41.js';
 import { V40_TAGS_SQL } from './migrate-v40.js';
 import { V39_WORLDS_SQL, V39_WORLD_MODEL_INDEX_SQL } from './migrate-v39.js';
-import { ENTRIES_SQL, RUNS_SQL, SCHEMA_SQL, TAGS_SQL, WORLDS_SQL } from './schema.js';
+import { ENTRIES_SQL, RUNS_SQL, PLUGIN_RUN_DATA_SQL, SCHEMA_SQL, TAGS_SQL, WORLDS_SQL } from './schema.js';
 
 let root: string, path: string;
 beforeEach(() => {
@@ -17,7 +18,7 @@ beforeEach(() => {
   try {
     const indexes = V36_PAGE_INDEX_SQL + "; CREATE UNIQUE INDEX idx_runs_session_active ON runs(session_id) WHERE status IN ('running','stopping');" +
       ' CREATE UNIQUE INDEX idx_runs_session_id ON runs(session_id, id);';
-    old.exec(SCHEMA_SQL.replace(TAGS_SQL, V40_TAGS_SQL).replace(WORLDS_SQL, V39_WORLDS_SQL).replace(RUNS_SQL, V36_RUNS_SQL + ';' + indexes).replace(ENTRIES_SQL, V36_ENTRIES_SQL + ';'));
+    old.exec(SCHEMA_SQL.replace(PLUGIN_RUN_DATA_SQL, V41_PLUGIN_RUN_DATA_SQL).replace(TAGS_SQL, V40_TAGS_SQL).replace(WORLDS_SQL, V39_WORLDS_SQL).replace(RUNS_SQL, V36_RUNS_SQL + ';' + indexes).replace(ENTRIES_SQL, V36_ENTRIES_SQL + ';'));
     old.exec(V39_WORLD_MODEL_INDEX_SQL);
     old.exec(`PRAGMA foreign_keys=ON; PRAGMA application_id=${DATABASE_APPLICATION_ID}; PRAGMA user_version=36;
       INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at)
@@ -43,7 +44,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 it('preserves entries, checkpoints, plugin rows and the highest allocated Run sequence', () => {
   const old = new DatabaseSync(path, { readOnly: true });
   const entries = old.prepare('SELECT * FROM entries ORDER BY seq').all();
-  const plugins = old.prepare('SELECT * FROM plugin_run_data').all();
+  const plugins = old.prepare('SELECT session_id,run_id,plugin_id,data_json,created_at FROM plugin_run_data').all();
   const runs = old.prepare('SELECT * FROM runs ORDER BY page_key').all().map(row => {
     const run = { ...row, seq: row.page_key };
     for (const key of ['page_key', 'assistant_entry_id', 'context_config_json']) Reflect.deleteProperty(run, key);
@@ -58,7 +59,7 @@ it('preserves entries, checkpoints, plugin rows and the highest allocated Run se
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     expect(db.prepare('SELECT * FROM runs ORDER BY seq').all()).toEqual(runs);
     expect(db.prepare('SELECT * FROM entries ORDER BY seq').all()).toEqual(entries);
-    expect(db.prepare('SELECT * FROM plugin_run_data').all()).toEqual(plugins);
+    expect(db.prepare('SELECT * FROM plugin_run_data').all()).toEqual(plugins.map(row => ({...row, id:1, revision:1})));
     expect(db.prepare('SELECT tip_entry_id FROM sessions').get()?.tip_entry_id).toBe('question');
     expect(db.prepare("INSERT INTO runs(id,session_id,status,created_at,finished_at) VALUES('next','s','completed',5,5)").run().lastInsertRowid).toBe(100);
   } finally { db.close(); }

@@ -17,19 +17,32 @@ test('bound proxy sends v15 identities, scopes, pagination and rejects unbound t
     await assert.rejects(host.dispatch(name,data,signal));
   }
 });
-test('plugin reads bind the package and session and pass cancellation to HTTP', async () => {
+test('plugin record operations bind package and session and preserve ids, revisions and JSON values', async () => {
   const allowed = 'acme/weather';
-  const record = {runId:'r', dataVersion:1, data:null};
+  const record = {id:'9007199254740993', revision:1, data:null};
+  const updated = {...record, revision:2, data:[false]};
+  const calls = [];
   const host = sessionOperations('s', 'world', async (path, options) => {
-    assert.equal(path, 'v1/plugins/acme/weather/run-data/query');
-    assert.deepEqual(JSON.parse(options.body), {sessionId:'s',runId:'r'});
     assert.equal(options.method, 'POST');
-    return record;
+    assert.ok(path.startsWith('v1/plugins/acme/weather/run-data/'));
+    const action = path.split('/').pop();
+    calls.push([action, JSON.parse(options.body)]);
+    return {query:[record], add:record, update:updated, delete:{}}[action];
   }, new Set([allowed]));
   const stage = new SessionRuntime((method, input, signal) => host.dispatch(method, input, signal));
-  assert.deepEqual(await stage.pluginView(allowed).runData.getRecord('r'), record);
-  await assert.rejects(stage.pluginView('other/package').runData.getRecord('r'), /API_NOT_ALLOWED/);
-  await assert.rejects(host.dispatch('plugin.runData.getRecord', {pluginId:allowed,sessionId:'other',runId:'r'}, signal),
+  const store = stage.pluginView(allowed).runData;
+  assert.deepEqual(await store.addRecord('r', null), record);
+  assert.deepEqual(await store.getRecord('r'), [record]);
+  assert.deepEqual(await store.updateRecord('r',record.id,[false],1), updated);
+  assert.equal(await store.deleteRecord('r',record.id,2), undefined);
+  const scope = {sessionId:'s', runId:'r'};
+  assert.deepEqual(calls, [
+    ['add', {...scope,data:null}], ['query', scope],
+    ['update', {...scope,id:record.id,data:[false],expectedRevision:1}],
+    ['delete', {...scope,id:record.id,expectedRevision:2}],
+  ]);
+  await assert.rejects(stage.pluginView('other/package').runData.addRecord('r', null), /API_NOT_ALLOWED/);
+  await assert.rejects(host.dispatch('plugin.runData.deleteRecord', {pluginId:allowed,sessionId:'other',runId:'r'}, signal),
     /INVALID_REQUEST/);
   stage.close();
 });
@@ -180,6 +193,11 @@ test('stopped story history shows saved content and only live failures notify', 
   await runBrowserFixture(fileURLToPath(new URL('./fixtures/story-stop-notices.tsx', import.meta.url)));
 });
 
+test('turn actions target the displayed run and refresh its open snapshot', {skip: !chrome}, async () => {
+  const entry = fileURLToPath(new URL('./fixtures/story-turn-actions.tsx', import.meta.url));
+  for (const size of ['1280,800', '375,700']) await runBrowserFixture(entry, {}, size);
+});
+
 test('composer restores saved models, fills empty sessions and saves thinking depth', {
   skip: chrome ? false : 'Set CHROME_PATH to run the browser component test',
 }, async () => {
@@ -196,9 +214,9 @@ test('typing, sending and stopping preserve the composer action layout', {
 
 test('agent RPC binds the importing component, revokes replaced plugin instances and leaves the composer idle', async () => {
   const {createCapabilities} = await import('../../../packages/sr-sdk/src/stage/capabilities.ts');
-  const {AgentScopes} = await import('../src/stage-host/agent-scopes.ts');
+  const {ComponentScopes} = await import('../src/stage-host/component-scopes.ts');
   const lifetime = new AbortController();
-  const scopes = new AgentScopes('world', lifetime.signal);
+  const scopes = new ComponentScopes('world', lifetime.signal);
   const modules = {code:{Card:'','acme/tools/Panel':''}, pluginOwners:{'acme/tools/Panel':'acme/tools'},
     instances:{'acme/tools':'instance-1'}, errors:{}};
   const tokens = scopes.bind(modules);
@@ -241,4 +259,73 @@ test('agent RPC binds the importing component, revokes replaced plugin instances
   assert.equal(runtime.status,'idle');
   lifetime.abort();
   assert.equal(calls[1].signal.aborted,true);
+});
+
+test('writes blobs as the importing component in settings, preview and session stages', async () => {
+  const {ComponentScopes} = await import('../src/stage-host/component-scopes.ts');
+  const blob = new Blob([new Uint8Array(3_000_000)]);
+  for (const [session, world, entry, root] of [
+    [null, null, 'Setting', 'plugins/acme/settings'],
+    [null, 'demo', 'Card', 'worlds/demo/assets'],
+    ['session', 'demo', 'Card', 'worlds/demo/assets'],
+  ]) {
+    const life = new AbortController();
+    const scopes = new ComponentScopes(world, life.signal);
+    const owners = {'acme/other/Audio':'acme/other'};
+    if (!world) owners.Setting = 'acme/settings';
+    const tokens = scopes.bind({code:{[entry]:'', 'acme/other/Audio':''}, errors:{}, pluginOwners:owners});
+    const calls = [];
+    const host = sessionOperations(session,world,async (url,options) => {
+      calls.push({url,options});
+      return 'assetPath';
+    },new Set(),scopes);
+    for (const [id, target] of [[entry,root],['acme/other/Audio','plugins/acme/other']]) {
+      const data = {file:blob,relativePath:'声音/a.wav',scope:tokens[id]};
+      assert.equal(await host.dispatch('assets.write',data,life.signal),'assetPath');
+      assert.equal(calls.at(-1).url, 'v1/assets/' + target + '/' + encodeURIComponent('声音') + '/a.wav');
+      assert.equal(calls.at(-1).options.body,blob);
+      assert.equal(calls.at(-1).options.headers['Content-Type'],'application/octet-stream');
+      await assert.rejects(host.dispatch('assets.write',{...data, owner:'other'},life.signal));
+    }
+    life.abort();
+    assert.ok(calls.every(({options}) => options.signal.aborted));
+  }
+});
+
+test('a settings component and its imported plugin each receive their own asset writer', {skip: !chrome}, async () => {
+  await runBrowserFixture(fileURLToPath(new URL('./fixtures/asset-write.tsx', import.meta.url)));
+});
+
+test('TTS reader keeps concurrent results attached to their messages', {skip: !chrome}, async () => {
+  await runBrowserFixture(fileURLToPath(new URL('./fixtures/tts-reader.tsx', import.meta.url)));
+});
+
+test('TTS model discovery is available without a session and generation requires a session',async () => {
+  const {createCapabilities} = await import('../../../packages/sr-sdk/src/stage/capabilities.ts');
+  const calls = [];
+  const host = sessionOperations(null,null,async url => {
+    calls.push(url);
+    return url.includes('parameters') ? {operation:'tts'} : {items:[],nextCursor:null,hasMore:false};
+  });
+  const caps = createCapabilities((method,input) => host.dispatch(method,input,signal),'scope');
+  await caps.models.list({task:'text-to-speech'});
+  assert.equal((await caps.models.describe({modelConfigId:'voice',operation:'tts'})).operation,'tts');
+  assert.deepEqual(calls,['v1/api-model-configs?task=text-to-speech','v1/api-model-configs/voice/parameters?operation=tts']);
+  await assert.rejects(caps.tts({text:'hi',modelConfigId:'voice'}),/SESSION_UNAVAILABLE/);
+});
+
+test('the TTS bridge allows the synthesis deadline and cancels pending calls when the frame disconnects', async t => {
+  const {StageBridge} = await import('../src/stage-frame-protocol.ts');
+  t.mock.timers.enable({apis:['setTimeout']});
+  const sent = [];
+  const bridge = new StageBridge();
+  bridge.connect({postMessage:value=>sent.push(value),close:()=>{}});
+  const pending = bridge.command('capabilities.tts',{});
+  t.mock.timers.tick(60_000);
+  assert.equal(sent.length,1);
+  bridge.receive({type:'response',id:sent[0].id,data:'done'});
+  assert.equal(await pending,'done');
+  const other = bridge.command('capabilities.tts',{timeoutMs:180_000});
+  bridge.disconnect();
+  await assert.rejects(other,/disconnected/);
 });

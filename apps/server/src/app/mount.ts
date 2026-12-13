@@ -1,4 +1,5 @@
-import { createAgentRoutes } from '../domains/capabilities/routes.js';
+import { createAssetRoutes } from '../module/assets/routes.js';
+import { createCapabilityRoutes } from '../domains/capabilities/routes.js';
 import { createNarrativeRoutes } from '../domains/narrative/routes.js';
 import { AppError } from '../platform/errors.js';
 import { createStageQuery } from '../module/stage/index.js';
@@ -17,6 +18,10 @@ import { createSessionRoutes } from '../domains/sessions/routes.js';
 import { createSettingsRoutes } from '../domains/settings/routes.js';
 import { createStateRoutes } from '../domains/state/routes.js';
 import { createWorldRoutes } from '../domains/worlds/routes.js';
+
+export function mountAssetRoutes(app: Hono, services: Pick<AppOptions['services'], 'worlds' | 'readPluginMedia' | 'assets'>) {
+  app.route('/api/v1/assets', createAssetRoutes(services.worlds, services.readPluginMedia, services.assets));
+}
 
 export function mountRoutes(
   app: Hono,
@@ -42,15 +47,16 @@ export function mountRoutes(
     }
   }));
   app.route('/api/v1/api-model-configs', createModelRoutes(
-    services.models, services.credentials, usecases.modelConfigs, usecases.testModel, shutdownSignal, services.catalog,
+    services.models, services.credentials, usecases.modelConfigs, usecases.testModel, shutdownSignal, services.catalog, usecases.modelOps.describe,
   ));
   app.route('/api/v1/providers', createProviderRoutes({ listProviders: usecases.listProviders }));
-  app.route('/api/v1/capabilities', createAgentRoutes(usecases.runAgent, access, shutdownSignal));
+  app.route('/api/v1/capabilities', createCapabilityRoutes(usecases.runAgent, usecases.tts, access, shutdownSignal));
   app.route('/api/v1/sessions', createNarrativeRoutes(usecases.narrative, access, shutdownSignal));
   app.route('/api/v1/sessions', createStageRoutes(createStageQuery(services, deploymentFor), access));
   app.route('/api/v1/themes', createThemeRoutes(services.themes, usecases.importTheme));
   app.route('/api/v1/markdown-styles', createMarkdownStyleRoutes(services.markdownStyles));
   app.route('/api/v1/app-settings', createSettingsRoutes(services.settings));
+  mountAssetRoutes(app, services);
   app.route('/api/v1/worlds', createWorldRoutes({
     worlds: services.worlds, sessions: services.sessions, cache: services.cache, worldUpdates: usecases.worldUpdates,
     importWorld: usecases.importWorld, exportWorld: usecases.exportWorld,

@@ -16,13 +16,13 @@ export default function WorldTitle() {
 
 | Hook | 成员、调用示例与适用范围 |
 |---|---|
-| useSRWorld() | 预览和会话。world.id/name/characters/resources 提供身份、人物简表与资源分组；world.assetUrl(ref, source?) 将 URI 转成显示地址，source 默认 world。 |
+| useSRWorld() | 预览和会话。world.id/name/characters/resources 提供身份、人物简表与资源分组；从 SDK 导入 useSRAssetUrl(assetPath)，在组件顶层解析图片或音频的显示地址。 |
 | useSRSession() | 会话。session.status 和 latestRunId 是响应式值。await session.runs.query({limit: 3}) 分页，limit 为 1–5；runs.get(runId) 取指定轮。send(text) 提交，setDraft(text) 改写草稿并返回含 ok 的结果。effect 内调用 events.subscribe(['state.changed'], listener)，返回取消函数用于清理。 |
 | useSRState(path, target?) | 单字段订阅。例：useSRState(path, {scope:'run',runId})，返回 value/loading/error、refresh() 和异步 set(value)。省略 target 跟随最新轮，历史消息用其 props.runId。 |
 | useSRStateAPI() | await api.query(target, paths?, {signal}?) 批读，省略路径返回全部根；await api.update(target, [{path,value}]) 返回逐项回执。检查 success 和 errorCode；增删对象键或数组项时替换完整父值。生成时可能遇到写锁。 |
 | useSRUIState(key, initial) | const [open,setOpen] = useSRUIState('ledger',false)。同来源组件在当前 frame 共享临时状态，控制标签页或面板；各条历史消息若需独立展开可用 React 局部状态。 |
 | useSRCapabilities() | 三种组件环境都可调用 `caps.models.list({task:'text-generation',limit:10})` 读取模型连接，按 nextCursor 翻页。 |
-| useSRPlugin() | 由组件加载器绑定到插件包。plugin.kv.get(key)、set(key,value)、delete(key)、list('view/*') 读写或列出私有键；组件顶层 kv.use(key,fallback) 取得响应值及 setter。会话内 runData.getRecord(runId) 取该插件的指定轮记录。 |
+| useSRPlugin() | 由组件加载器绑定到插件包。plugin.kv.get(key)、set(key,value)、delete(key)、list('view/*') 读写或列出私有键；组件顶层 kv.use(key,fallback) 取得响应值及 setter。会话内 runData.addRecord(runId,data) 追加，getRecord(runId) 返回有序记录列表。updateRecord(runId,id,data,expectedRevision) 和 deleteRecord(runId,id,expectedRevision) 修改或删除本插件的单条记录。 |
 
 | 组件 | 基本用法 |
 |---|---|

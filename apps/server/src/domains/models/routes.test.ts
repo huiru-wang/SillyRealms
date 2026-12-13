@@ -114,3 +114,28 @@ it('paginates only text-capable choices and exposes just their public names and 
   const last = (await (await app.request(base+'/options/text?limit=2&cursor='+first.nextCursor)).json()).data;
   expect(last.items).toEqual([{id:'d',name:'d'}]);
 });
+
+it('aggregates media candidates, saves a TTS config, filters its purpose and rejects a chat probe', async () => {
+  const providers = (await (await app.request('/api/v1/providers/models')).json()).data.items;
+  expect(providers.find((p:{providerId:string})=>p.providerId==='minimax-cn').models).toEqual(expect.arrayContaining([
+    expect.objectContaining({modelId:'MiniMax-H3-Image', taskTags:['text-to-image','image-text-to-image']}),
+    expect.objectContaining({modelId:'speech-2.8-hd', taskTags:['text-to-speech']}),
+  ]));
+  const saved = await app.request(base,write('POST',{name:'Speech',providerId:'xiaomi',modelId:'mimo-v2.5-tts',apiKey:'test'}));
+  expect(saved.status).toBe(201);
+  const item = (await saved.json()).data.item;
+  expect((await (await app.request(base+'?task=text-to-speech')).json()).data.items).toEqual([item]);
+  expect((await (await app.request(base+'/options/text')).json()).data.items).toEqual([]);
+  await expectFailure(await app.request(base+'/'+item.id+'/test',{method:'POST'}),422,'MODEL_CAPABILITY_UNSUPPORTED');
+});
+
+it('protects a default chat config during a change of model and credential', async () => {
+  const saved = await app.request(base,write('POST',{name:'Chat',providerId:'deepseek',modelId:'deepseek-flash',apiKey:'initial-test-key'}));
+  const {id} = (await saved.json()).data.item;
+  services.settings.update({defaultApiModelConfigId:id});
+  const changed = await app.request(base+'/'+id,write('PATCH',{providerId:'xiaomi',modelId:'mimo-v2.5-tts',apiKey:'replacement-test-key'}));
+  await expectFailure(changed,409,'REFERENCE_CONFLICT');
+  const current = services.models.require(id);
+  expect(current.modelId).toBe('deepseek-flash');
+  expect(await services.credentials.get(current.credentialRef)).toBe('initial-test-key');
+});
