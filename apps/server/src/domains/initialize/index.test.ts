@@ -222,7 +222,8 @@ describe('application initialization', () => {
     const world = services.worlds.require('sr-world-xiaofanguan');
     expect(services.worlds.list().map(item => item.id).sort()).toEqual(['sr-world-driving-lesson', 'sr-world-xiaofanguan']);
     expect(services.worlds.require('sr-world-driving-lesson')).toMatchObject({
-      name: '教妹妹开车', publication: { release: { version: '2.4.2' } },
+      name: '教妹妹开车', publication: { release: { version: '1.0.3' } },
+      state: { voiceDefaults: { enabled: false, modelConfigId: '', voiceId: '' } },
     });
     expect(world).toMatchObject({
       name: '小饭馆', tags: ['古风日常', '市井', '美食'], state: {}, cover: 'sr-asset://assets/cover.png',
