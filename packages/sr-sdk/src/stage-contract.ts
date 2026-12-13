@@ -42,6 +42,7 @@ export type Message = { id: string; content: string; timestamp: number } & (
   | { role: 'user'; status: 'complete' }
   | {
       role: 'assistant';
+      reasoning_content?: string;
       status: 'complete' | 'partial' | 'streaming';
     }
 );
@@ -137,8 +138,8 @@ type Execution = {
 type Saved = Execution & { savedMessageIds: readonly string[]; tipEntryId: string | null };
 type Output = {
   role: 'assistant';
-  delta: { content: string };
-  snapshot?: { content: string };
+  delta: { content: string; reasoning_content?: string };
+  snapshot?: { content: string; reasoning_content?: string };
 };
 type SourceMessage = { sessionId: string; runId: string; messageId: string };
 export type SessionEventData = {
@@ -158,7 +159,7 @@ export type SessionEventData = {
   'run.summarizing': Execution;
   'run.summarized': Execution & { entryId: string };
   'run.tool': Execution & { active: boolean };
-  'run.delta': Execution & { messageId: string; offset: number; status: 'streaming' | 'complete' | 'partial'; messages: readonly [Output] };
+  'run.delta': Execution & { messageId: string; offset: number; reasoningOffset?: number; status: 'streaming' | 'complete' | 'partial'; messages: readonly [Output] };
   'run.usage': Execution & { usage: RunUsage };
   'run.completed': Saved;
   'run.stopped': Saved & { stop_reason: StopReason };

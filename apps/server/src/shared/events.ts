@@ -51,11 +51,12 @@ export type AppEventData = {
   'run.delta': RunEventFields & {
     messageId: string;
     offset: number;
+    reasoningOffset?: number;
     status: 'streaming' | 'complete' | 'partial';
     messages: readonly [{
       role: 'assistant';
-      delta: { content: string };
-      snapshot?: { content: string };
+      delta: { content: string; reasoning_content?: string };
+      snapshot?: { content: string; reasoning_content?: string };
     }];
   };
   'run.usage': RunEventFields & {

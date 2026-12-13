@@ -6,6 +6,7 @@ export type TokenTotals = {
 };
 export type ContextComposition = { systemBytes: number; summaryBytes: number; historyBytes: number };
 export type LatestContext = {
+  cacheReadTokens: number | null;
   inputTokens: number | null; maxContextTokens: number | null; modelId: string;
   stale: boolean; legacyLimit?: boolean; contextComposition?: ContextComposition | null;
 };
@@ -44,10 +45,9 @@ export function contextSegments(composition?: ContextComposition | null): UsageS
     { key: 'history', label: i18n.t("sessions:history"), value: composition.historyBytes, color: 'var(--usage-history)' },
   ]);
 }
-/** The rate applies to recorded, known usage only; unknown calls make it incomplete. */
-export function cacheHitRate(usage: RecordedUsage): number | null {
-  return usage.unknownUsageRequestCount === 0 && usage.knownUsage.inputTokens > 0
-    ? usage.knownUsage.cacheReadTokens / usage.knownUsage.inputTokens : null;
+export function cacheHitRate(usage?: Pick<LatestContext, 'inputTokens' | 'cacheReadTokens'> | null): number | null {
+  if (usage?.inputTokens == null || usage.inputTokens <= 0 || usage.cacheReadTokens == null) return null;
+  return usage.cacheReadTokens / usage.inputTokens;
 }
 export function contextRatio(context?: LatestContext | null): number | null {
   return context && context.inputTokens !== null && context.maxContextTokens != null && context.maxContextTokens > 0

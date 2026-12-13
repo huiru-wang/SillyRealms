@@ -422,6 +422,8 @@ export const managementZh = {
   },
   "models": {
     "useProjectProxy": "使用项目代理",
+    "proxyEnabled": "已开启",
+    "proxyDisabled": "已关闭",
     "deleteConfirmation": "删除“{{name}}”及其凭据？被世界、会话或应用默认引用的配置不能删除。",
     "duration": {
       "days_one": "{{value}} 天",
@@ -939,6 +941,8 @@ export const managementEn = {
   },
   "models": {
     "useProjectProxy": "Use project proxy",
+    "proxyEnabled": "Enabled",
+    "proxyDisabled": "Disabled",
     "deleteConfirmation": "Delete “{{name}}” and its credentials? Configurations used by a world, session, or application default cannot be deleted.",
     "duration": {
       "days_one": "{{value}} day",
@@ -1456,6 +1460,8 @@ export const managementJa = {
   },
   "models": {
     "useProjectProxy": "プロジェクトのプロキシを使用",
+    "proxyEnabled": "有効",
+    "proxyDisabled": "無効",
     "deleteConfirmation": "「{{name}}」とその認証情報を削除しますか？ワールド、セッション、アプリのデフォルトとして使われている設定は削除できません。",
     "duration": {
       "days_one": "{{value}}日",

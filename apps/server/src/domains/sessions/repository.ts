@@ -389,22 +389,22 @@ export class SessionRepository {
     return this.#appendEntry(sessionId, { ...entry, runId, type: 'message', role: 'assistant', status }).id;
   }
 
-  updateAssistant(sessionId: string, runId: string, id: string, content: string, status: 'streaming' | 'complete' | 'partial') {
-    const result = this.#db.prepare("UPDATE entries SET payload=json_set(payload,'$.message.content',?),status=?,updated_at=? " +
+  updateAssistant(sessionId: string, runId: string, id: string, content: string, status: 'streaming' | 'complete' | 'partial', reasoning?: string) {
+    const result = this.#db.prepare("UPDATE entries SET payload=json_patch(payload,json_object('message',json_object('content',?,'reasoning_content',?))),status=?,updated_at=? " +
       "WHERE session_id=? AND run_id=? AND id=? AND role='assistant' AND status='streaming'")
-      .run(content, status, Date.now(), sessionId, runId, id);
+      .run(content, reasoning ?? null, status, Date.now(), sessionId, runId, id);
     if (!result.changes) throw new AppError('MESSAGE_PERSIST_FAILED');
     return id;
   }
 
-  saveModelMessage(sessionId: string, runId: string, id: string, message: import('@earendil-works/pi-ai').AssistantMessage | import('@earendil-works/pi-ai').ToolResultMessage, publicStatus?: 'complete' | 'partial') {
+  saveModelMessage(sessionId: string, runId: string, id: string, message: import('@earendil-works/pi-ai').AssistantMessage | import('@earendil-works/pi-ai').ToolResultMessage, publicStatus?: 'complete' | 'partial', retainedReasoning?: string) {
     // Pi messages may contain optional undefined fields. Store their JSON representation.
     const native = JSON.parse(JSON.stringify(message)) as JsonObject;
     if (publicStatus && message.role === 'assistant') {
       const content = message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('');
-      const changed = this.#db.prepare("UPDATE entries SET payload=json_set(payload,'$.message.content',?),ext_data=?,status=?,updated_at=? " +
+      const changed = this.#db.prepare("UPDATE entries SET payload=json_patch(payload,json_object('message',json_object('content',?,'reasoning_content',?))),ext_data=?,status=?,updated_at=? " +
         "WHERE session_id=? AND run_id=? AND id=? AND type='message' AND role='assistant' AND status='streaming'")
-        .run(content, encodeJson({ modelMessage: native }, 'object'), publicStatus, Date.now(), sessionId, runId, id);
+        .run(content, retainedReasoning ?? null, encodeJson({ modelMessage: native }, 'object'), publicStatus, Date.now(), sessionId, runId, id);
       if (!changed.changes) throw new AppError('MESSAGE_PERSIST_FAILED');
       return;
     }

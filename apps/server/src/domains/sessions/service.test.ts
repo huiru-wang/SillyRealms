@@ -118,6 +118,21 @@ describe('run metrics, integrity and settlement', () => {
     db.prepare("UPDATE runs SET state=NULL WHERE id='opening'").run();
     expect(sessions.getRun('session', 'opening').hasRunState).toBe(false);
   });
+  it('reads displayable thinking from older native messages and omits empty, redacted and signature fields', () => {
+    create();
+    sessions.createOpening('session', 'opening', body('intro', 'assistant', null), []);
+    const content = [{type:'text', text:'intro'}, {type:'thinking', thinking:'', thinkingSignature:'opaque'},
+      {type:'thinking', thinking:'hidden', redacted:true}];
+    function saveNative() {
+      db.prepare("UPDATE entries SET ext_data=? WHERE id='intro'").run(JSON.stringify({modelMessage:{role:'assistant', content}}));
+    }
+    saveNative();
+    const before = sessions.getRun('session','opening').messages[0]!;
+    expect(before).not.toHaveProperty('reasoning_content');
+    content.push({type:'thinking',thinking:'公开',thinkingSignature:'opaque'});
+    saveNative();
+    expect(sessions.listRuns('session').items[0]!.messages[0]).toEqual({...before,reasoning_content:'公开'});
+  });
   it('checks both permit and execution identity, rolls back invalid messages and metrics, and releases without orphaning entries', () => {
     create();
     const {permit,user,assistantId} = begin('r');
@@ -147,10 +162,27 @@ describe('run metrics, integrity and settlement', () => {
     sessions.settleRun(permit,null,main);
     services.cache.releaseRun(permit);
     expect(sessions.recordedUsage('session')).toMatchObject({recordedRequestCount:2,unknownUsageRequestCount:2,
-      latestContext:{stale:false,modelId:'actual-model',inputTokens:null,contextWindowTokens:8192,maxContextTokens:null}});
+      latestContext:{stale:false,modelId:'actual-model',inputTokens:null,cacheReadTokens:null,contextWindowTokens:8192,maxContextTokens:null}});
     services.models.update('model',{modelId:'renamed'});
     expect(sessions.recordedUsage('session').latestContext?.stale).toBe(true);
     expect(sessions.getEntry('session','c')).toMatchObject({status:null});
     expect(sessions.getRun('session','r').messages.map(m=>m.id)).toEqual([user.id,assistantId]);
+  });
+
+  it('keeps measured totals when the latest request is cancelled without usage', () => {
+    create();
+    const measured = {inputTokens:100, outputTokens:10, totalTokens:110, cacheReadTokens:40, cacheWriteTokens:0};
+    const first = begin('first');
+    sessions.settleRun(first.permit, null, {...main, requests:[{...main.requests[0]!, usage:measured}]});
+    services.cache.releaseRun(first.permit);
+    expect(sessions.recordedUsage('session').latestContext).toMatchObject({inputTokens:100, cacheReadTokens:40});
+
+    const next = begin('next');
+    sessions.settleRun(next.permit, 'cancelled', {requests:[{...main.requests[0]!, requestId:'cancelled-call'}]});
+    services.cache.releaseRun(next.permit);
+    expect(sessions.recordedUsage('session')).toMatchObject({
+      recordedRequestCount:2, unknownUsageRequestCount:1, knownUsage:measured,
+      latestContext:{inputTokens:null, cacheReadTokens:null},
+    });
   });
 });

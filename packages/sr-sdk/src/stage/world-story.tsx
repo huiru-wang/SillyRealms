@@ -232,6 +232,32 @@ function waitingText(text: string) {
   );
 }
 
+function Reasoning({ text, live }: { text: string; live: boolean }) {
+  const details = React.useRef<HTMLDetailsElement>(null);
+  const viewport = React.useRef<HTMLDivElement>(null);
+  const following = React.useRef(true);
+
+  React.useLayoutEffect(() => {
+    const el = viewport.current;
+    if (live && following.current && details.current?.open && el) el.scrollTop = el.scrollHeight;
+  }, [live, text]);
+
+  return (
+    <details className="sr-reasoning" ref={details} onToggle={event => {
+      const el = viewport.current;
+      if (!event.currentTarget.open || !el) return;
+      following.current = true;
+      el.scrollTop = live ? el.scrollHeight : 0;
+    }}>
+      <summary>{live ? waitingText('思考中') : '思考完成'}</summary>
+      <div ref={viewport} tabIndex={0} className="sr-reasoning-content" onScroll={event => {
+        const el = event.currentTarget;
+        following.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 2;
+      }}>{text}</div>
+    </details>
+  );
+}
+
 const emptyPage: RunPage = { items: [], nextCursor: null, hasMore: false, tipEntryId: null, activeRunId: null };
 export function WorldStory() {
   const viewport = React.useContext(ReadingContext);
@@ -277,8 +303,8 @@ function Messages() {
       if (next !== before) { setPage(() => next); return; }
       const run = before.items.find(item => item.id === runId);
       const message = run?.messages.find(item => item.id === event.data.messageId);
-      if (!run || (message && message.status !== 'streaming')
-        || event.data.offset <= (message?.content.length ?? 0)) return;
+      if (!run || (message && message.status !== 'streaming')) return;
+      // For a writable message, an unchanged page signals a gap in one of the two streams.
       const controller = new AbortController();
       const events = [event];
       repairs.set(runId, { controller, events });
@@ -388,7 +414,7 @@ function Messages() {
     const item = list.current?.querySelector<HTMLElement>('[data-message="' + CSS.escape(saved.id) + '"]');
     if (scroller && item) scroller.scrollTop += item.getBoundingClientRect().top - saved.offset;
   }, [page]);
-  function message(m: Pick<Message, 'id' | 'content' | 'role'>, runId: string) {
+  function message(m: Message, runId: string) {
     return (
       <article
         data-message={m.id}
@@ -396,7 +422,9 @@ function Messages() {
         className={'sr-message ' + m.role}
         aria-label={m.role === 'user' ? '玩家' : '故事'}
       >
-        <MessageContent styleByRole message={m} runId={runId} />
+        {m.role === 'assistant' && m.reasoning_content &&
+          <Reasoning text={m.reasoning_content} live={m.status === 'streaming' && !m.content} />}
+        {m.content && <MessageContent styleByRole message={m} runId={runId} />}
       </article>
     );
   }

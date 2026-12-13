@@ -211,9 +211,9 @@ export class SessionService {
     return this.#repository.appendAssistant(permit.sessionId, permit.runId, message, status);
   }
 
-  updateAssistant(permit: RunWritePermit, id: string, content: string, status: 'streaming' | 'complete' | 'partial') {
+  updateAssistant(permit: RunWritePermit, id: string, content: string, status: 'streaming' | 'complete' | 'partial', reasoning?: string) {
     this.#assertRunWrite(permit.sessionId, permit.runId, permit);
-    return this.#repository.updateAssistant(permit.sessionId, permit.runId, id, content, status);
+    return this.#repository.updateAssistant(permit.sessionId, permit.runId, id, content, status, reasoning);
   }
 
   appendMaterials(permit: RunWritePermit, materials: readonly LoadedMaterial[]) {
@@ -222,9 +222,9 @@ export class SessionService {
   }
 
   saveModelMessage(permit: RunWritePermit, id: string, message: Parameters<SessionRepository['saveModelMessage']>[3],
-    status?: 'complete' | 'partial') {
+    status?: 'complete' | 'partial', retainedReasoning?: string) {
     this.#assertRunWrite(permit.sessionId, permit.runId, permit);
-    this.#repository.saveModelMessage(permit.sessionId, permit.runId, id, message, status);
+    this.#repository.saveModelMessage(permit.sessionId, permit.runId, id, message, status, retainedReasoning);
   }
 
   latestMainRequest(sessionId: string) { return this.#repository.latestMain(sessionId); }
@@ -271,6 +271,7 @@ export class SessionService {
     const usage = aggregateUsage(records);
     const budgetFailure = records.at(-1)?.main?.budgetFailure;
     let latestContext: {
+      cacheReadTokens: number | null;
       inputTokens: number | null; contextWindowTokens: number | null; maxContextTokens: number | null; modelId: string; stale: boolean; legacyLimit?: true;
       contextComposition?: { systemBytes: number; summaryBytes: number; historyBytes: number };
     } | null = null;
@@ -286,6 +287,7 @@ export class SessionService {
         (snapshot !== undefined && snapshot.apiModelConfigId !== modelId);
       latestContext = {
         inputTokens: request.usage?.inputTokens ?? null,
+        cacheReadTokens: request.usage?.cacheReadTokens ?? null,
         contextWindowTokens: snapshot?.contextWindowTokens ?? null,
         maxContextTokens: request.effectiveInputLimit ?? latest.legacyMaxInputTokens ?? null,
         modelId: request.modelId, stale,

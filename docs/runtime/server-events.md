@@ -67,7 +67,7 @@ version 为实际安装的 publication.release.version，revision 为已提交�
 | --- | --- |
 | `run.created` | `messages[0]` 为已保存的玩家消息，`tipEntryId` 为受理后的会话尾部。 |
 | `run.summarizing`、`run.summarized` | 后者含新摘要的 `entryId`。 |
-| `run.delta` | `messageId, offset, status, messages[0]`。按消息 ID 归并。offset 是提交本次更新前的正文长度（UTF-16 码元）。增量位于 `delta.content`，定稿含完整 `snapshot.content`，覆盖旧正文。事件在该行写入后发送。 |
+| `run.delta` | `messageId, offset, status, messages[0]`。按消息 ID 归并。正文增量为 `delta.content`，可展示思考增量为可选的 `delta.reasoning_content`。`offset` 与可选的 `reasoningOffset` 分别记录更新前的正文和思考长度（UTF-16 码元）。纯思考增量的正文为空字符串，正文偏移保持原值。终态 `snapshot` 同时替换两段文本，缺省的思考视为空。事件在该行写入后发送。 |
 | `run.tool` | `active: true/false` 表示检索开始或结束。 |
 | `run.usage` | `usage` 汇总本轮每次模型调用和已采用的摘要。 |
 | `run.completed`、`run.stopped` | 含 `savedMessageIds` 和 `tipEntryId`，后者另含 `stop_reason`。可立即读取已提交的状态及消息。 |

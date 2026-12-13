@@ -10,11 +10,13 @@ test('cumulative segments separate cached input without counting it twice',()=>{
     {key:'input',value:50},{key:'read',value:40},{key:'write',value:10},{key:'output',value:30},
   ]);
   assert.equal(segments.reduce((sum,item)=>sum+item.value,0),130);
-  assert.equal(cacheHitRate({knownUsage,recordedRequestCount:2,unknownUsageRequestCount:0}),.4);
 });
-test('unknown calls and zero input do not masquerade as a complete cache rate',()=>{
-  assert.equal(cacheHitRate({knownUsage,recordedRequestCount:2,unknownUsageRequestCount:1}),null);
-  assert.equal(cacheHitRate({knownUsage:{...knownUsage,inputTokens:0,cacheReadTokens:0,cacheWriteTokens:0},recordedRequestCount:0,unknownUsageRequestCount:0}),null);
+test('cache rate uses measured input and distinguishes a cache miss from unknown usage',()=>{
+  assert.equal(cacheHitRate(knownUsage),.4);
+  assert.equal(cacheHitRate({inputTokens:100,cacheReadTokens:0}),0);
+  assert.equal(cacheHitRate({inputTokens:0,cacheReadTokens:0}),null);
+  assert.equal(cacheHitRate({inputTokens:null,cacheReadTokens:null}),null);
+  assert.equal(cacheHitRate(null),null);
 });
 test('context composition uses only recorded bytes and never derives categories from token usage',()=>{
   assert.deepEqual(contextSegments(undefined),[]);

@@ -68,7 +68,7 @@ await runData.deleteRecord(runId, saved.id, saved.revision);
 | `completed` | number | null |
 | `stopped` | number | 原始 `StopReason` |
 
-`messages` 按顺序包含本轮普通消息。开场轮可以只有助手消息，生成中或中止的轮次可以只有玩家消息。`Run.hasRunState` 表示本轮已保存的快照至少有一个状态根，值为 null、false 或 0 的根也计入。该标记随列表和单轮查询返回。每条 `Message` 有 `id`、`timestamp`、`role`、`content`、`status`。玩家消息为 `complete`，助手消息可以是 `streaming`、`complete` 或 `partial`。同一 Run 可包含多条助手消息，各有独立 ID。
+`messages` 按顺序包含本轮普通消息。开场轮可以只有助手消息，生成中或中止的轮次可以只有玩家消息。`Run.hasRunState` 表示本轮已保存的快照至少有一个状态根，值为 null、false 或 0 的根也计入。该标记随列表和单轮查询返回。每条 `Message` 有 `id`、`timestamp`、`role`、`content`、`status`。玩家消息为 `complete`，助手消息可以是 `streaming`、`complete` 或 `partial`。助手消息的可选字段 `reasoning_content` 保存可展示的思考文本，含生成中的当前前缀。同一 Run 可包含多条助手消息，各有独立 ID。
 
 `RunUsage.knownUsage` 汇总 inputTokens、outputTokens、totalTokens、cacheReadTokens、cacheWriteTokens。`recordedRequestCount` 是已记录请求数，`unknownUsageRequestCount` 是其中用量未知的请求数。
 

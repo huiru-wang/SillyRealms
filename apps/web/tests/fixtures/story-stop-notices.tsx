@@ -53,6 +53,33 @@ async function run() {
   await mount('reopened');
   checkHistory();
   if (notices.join()!=='stage:notices.output_limit_reached') throw Error('Unexpected notifications: '+notices);
+  const liveRun: Run = {...items[0], id:'thinking-run', status:'running', finishedAt:null, stopReason:null, messages:[]};
+  items.unshift(liveRun);
+  await mount('live');
+  const panel = () => document.querySelector<HTMLDetailsElement>('[data-message="a"] details');
+  const readThought = () => panel()?.querySelector('.sr-reasoning-content')?.textContent;
+  const emit = (offset:number, reasoningOffset:number, content:string, reasoning_content?:string) => act(async () => {
+    runtime.accept({event:'run.delta', data:{runId:liveRun.id, messageId:'a', timestamp:3, offset, reasoningOffset,
+      status:'streaming', messages:[{role:'assistant',delta:{content,reasoning_content}}]}});
+  });
+  await emit(0,0,'','甲🙂');
+  if (!panel() || panel()!.open || readThought() !== '甲🙂') throw Error('Missing initial collapsed thought');
+  await act(async () => panel()!.querySelector('summary')!.click());
+  await emit(0,3,'','乙');
+  if (!panel()!.open || readThought() !== '甲🙂乙') throw Error('Expanded thought did not stream before body');
+  liveRun.messages = [{role:'assistant',status:'streaming',id:'a',timestamp:3,content:'',reasoning_content:'甲🙂乙'}];
+  await mount('refresh-during-thinking');
+  await emit(0,0,'','甲🙂');
+  if (readThought() !== '甲🙂乙') throw Error('Concurrent snapshot duplicated a thinking prefix');
+  await act(async () => panel()!.querySelector('summary')!.click());
+  await emit(0,4,'正文');
+  if (!panel()!.open || panel()!.querySelector('summary')!.textContent !== '思考完成' ||
+    !document.querySelector('[data-message="a"] .sr-markdown')?.textContent?.includes('正文')) throw Error('Body transition lost output');
+  items[0] = {...liveRun,status:'stopped',stopReason:'cancelled',finishedAt:4,
+    messages:[{role:'assistant',status:'partial',id:'a',timestamp:3,content:'',reasoning_content:'甲🙂乙'}]};
+  await mount('partial-history');
+  if (readThought() !== '甲🙂乙' || panel()!.querySelector('summary')!.textContent !== '思考完成')
+    throw Error('Stopped thinking-only history was not restored');
   await act(async () => root.unmount());
   runtime.close();
 }

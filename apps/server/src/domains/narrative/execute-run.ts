@@ -42,7 +42,7 @@ export async function executeRun({ sessions, context, agent, permit, userEntryId
     })) });
   const sources = new Map<AgentMessage, MessageSource>(messages.map((message, index) => [message, prepared.rows[index]!.source]));
   let composition = prepared.composition;
-  let failure: unknown, overflow = false, forceCompaction = false, producedOutput = false;
+  let failure: unknown, overflow = false, forceCompaction = false;
   let requestMessages: AgentMessage[] = messages;
   let baseline: ReturnType<typeof meter.baseline>;
   // Pi translates thrown hooks into an assistant error. Retain the domain error for settlement.
@@ -78,7 +78,6 @@ export async function executeRun({ sessions, context, agent, permit, userEntryId
     result.activation = requestActivation(requestMessages, prepared.residentMaterials, materialRefs);
     recorder.startRequest();
     overflow = false;
-    producedOutput = false;
     const request = result.metrics.requests.at(-1)!;
     request.effectiveInputLimit = budget.input;
     result.metrics.context = { requestId: request.requestId, apiModelConfigId: config.modelConfigId,
@@ -88,13 +87,11 @@ export async function executeRun({ sessions, context, agent, permit, userEntryId
     { ...options, maxTokens: budget.output });
   const prompt = (input: AgentMessage[]) => promptAgent(agent, input, { signal, onEvent(event) {
     if (failure) return;
-    if (event.type === 'tool_execution_start' ||
-        (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta' && event.assistantMessageEvent.delta)) producedOutput = true;
     try { recorder.onEvent(event); }
     catch (error) { failure = error instanceof AppError ? error : new AppError('MESSAGE_PERSIST_FAILED'); throw error; }
   } });
   let reply = await prompt(messages);
-  if (!failure && !signal.aborted && !producedOutput && reply.stopReason === 'error' &&
+  if (!failure && !signal.aborted && !recorder.hasPublishedOutput() && reply.stopReason === 'error' &&
       !reply.content.some(block => block.type === 'toolCall' || (block.type === 'text' && block.text)) &&
       (overflow || providerErrorCode(reply) === 'PROVIDER_CONTEXT_WINDOW_EXCEEDED')) {
     forceCompaction = true;

@@ -109,6 +109,7 @@ export function ModelsPage(){
        <div><dt>{t('provider')}</dt><dd>{providers.find(provider=>provider.providerId===selected.providerId)?.name??selected.providerId}</dd></div>
        <div><dt>{t('model')}</dt><dd>{selectedModel?.name??selected.modelId}</dd></div>
        <div><dt>API Key</dt><dd className={styles.credential}>{selected.credentialStatus==='configured'?<><ShieldCheck size={16}/>{t('credentialsSaved')}</>:selected.credentialStatus==='unavailable'?t('credentialStorageIsUnavailable'):t('noSavedCredentials')}</dd></div>
+       <div><dt>{t('useProjectProxy')}</dt><dd>{selected.useProxy?t('proxyEnabled'):t('proxyDisabled')}</dd></div>
       </dl>
       <div className={styles.metadataSection}>
        {!draft&&catalogStatus}
@@ -138,7 +139,10 @@ export function ModelsPage(){
     </div>
     <Field label={t('connectionName')}><Input disabled={busy} value={draft.name} placeholder={draftModel?.name??t('forExampleEverydayStorytelling')} onChange={event=>setDraft({...draft,name:event.target.value})}/></Field>
     <Field label="API Key"><Input disabled={busy} type="password" autoComplete="off" value={draft.apiKey} placeholder={draft.id?(draft.original?.providerId===draft.providerId?t('leaveBlankToKeepTheSavedKey'):t('enterANewApiKeyAfterChanging')):t('enterApiKey')} onChange={event=>setDraft({...draft,apiKey:event.target.value})}/></Field>
-    <Field label={t('useProjectProxy')}><Switch label={t('useProjectProxy')} disabled={busy} checked={draft.useProxy} onChange={useProxy=>setDraft({...draft,useProxy})}/></Field>
+    <div className={styles.proxyRow}>
+     <label htmlFor="model-use-proxy">{t('useProjectProxy')}</label>
+     <Switch id="model-use-proxy" label={t('useProjectProxy')} disabled={busy} checked={draft.useProxy} onChange={useProxy=>setDraft({...draft,useProxy})}/>
+    </div>
     {draftModel&&<><ModelTags tags={draftModel.taskTags??[]}/><ModelMetadata model={draftModel}/></>}
    </div>
   </Modal>}

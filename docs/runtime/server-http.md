@@ -320,7 +320,7 @@ create-session 用例在同一个同步事务中校验选择、计算初始快�
 
 消息保持线性父链。parentId 可省略，默认当前 tip；显式值不匹配时返回 TIP_CONFLICT。追加只核对本会话当前 tip 与最大 seq。新条目、seq 与 tip 的原子更新归 SessionRepository；没有 setTip 或分支切换接口。
 
-普通消息的存储结构为 `payload: {message: {role, content, timestamp, ...}}`。role 必须与条目一致，content 是字符串，timestamp 是非负整数毫秒。助手消息还可保存 reasoning_content 和 tool_calls，包括中断时尚未完整的函数参数字符串。
+普通消息的存储结构为 `payload: {message: {role, content, timestamp, ...}}`。role 必须与条目一致，content 是字符串，timestamp 是非负整数毫秒。助手消息的流式快照可带 `reasoning_content`。定稿后轮次接口从 `ext_data.modelMessage` 提取可展示的思考文本；中断时可保留已经推送的思考前缀。工具调用、签名和已遮蔽的块仅供原生消息链路使用。
 
 消息读取使用公开 Message 投影。内部 entry 的父链、状态快照和摘要元数据留在 Server。
 
@@ -376,6 +376,7 @@ metrics.requests 每项为 `{requestId,provider,modelId,usage,effectiveInputLimi
 ```ts
 {
   inputTokens: number | null;
+  cacheReadTokens: number | null;
   contextWindowTokens: number | null;
   maxContextTokens: number | null;
   modelId: string;
@@ -390,6 +391,8 @@ metrics.requests 每项为 `{requestId,provider,modelId,usage,effectiveInputLimi
 组成按最终发给模型的 UTF-8 消息计算。原生摘要和对话各自计入 summary、history，并计入每条 16 B 的约定开销。userInput 节点渲染后的整段文字归 history，该节点开销和其他提示词节点归 system。自定义节点通过 EJS 引用用户输入时，输出随自定义节点计入 system。用量面板以这次调用的实际 inputTokens 除以该请求记录的 maxContextTokens 显示占比。缺少任一数值时省略占比。
 
 Run 列表和详情可带 `budgetFailure: { kind, estimatedInput, inputLimit, fixedTokens, nodes: [{name,tokens}] }`。kind 为 fixed（受保护内容超限）、boundary（无合适的历史边界）或 summary（摘要后超限）。用量接口单独返回最后一轮的 budgetFailure。latestContext 始终对应最近一次实际主请求，两者可来自不同轮次。
+
+用量面板的缓存命中率按缓存读取 token 数除以输入 token 数计算。最近请求使用同一条主请求的 `latestContext.cacheReadTokens` 和 `inputTokens`，两者在用量未知时均为 null。会话累计使用 `knownUsage` 的对应合计，跳过用量未知的请求，并提示缺少用量的请求数。输入量大于零时，缓存读取为零显示 0%。用量未知或输入量为零时省略对应百分比。
 
 ## 舞台部署配置
 

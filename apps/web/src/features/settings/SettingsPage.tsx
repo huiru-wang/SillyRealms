@@ -111,11 +111,6 @@ export function SettingsPage(){
      {!!coverMosaicError&&<div className={styles.mosaicNotice}><ErrorNotice message={coverMosaicError} onRetry={()=>void saveCoverMosaicDensity()}/></div>}
     </div>
    </Panel>
-   <Panel className="settings-group">
-    <div className="settings-group-title"><span className="settings-group-icon"><Network size={18}/></span><h2>{t('network')}</h2></div>
-    <Field label={t('modelProxyUrl')} description={t('modelProxyHint')}><Input type="url" value={proxyDraft??savedProxy} placeholder="http://127.0.0.1:7897" disabled={!settings.value||proxySaving} onChange={event=>setProxyDraft(event.target.value)}/></Field>
-    <div className="settings-row settings-row-action"><Button variant="primary" loading={proxySaving} disabled={proxyDraft===null||proxyDraft.trim()===savedProxy} onClick={()=>void saveProxy()}>{t('saveProxy')}</Button></div>
-   </Panel>
    <Panel className="settings-group"><div className="settings-group-title"><span className="settings-group-icon"><SlidersHorizontal size={18}/></span><h2>{t('defaults')}</h2></div>
     {presets.error&&<ErrorNotice message={presets.error} onRetry={presets.reload}/>}
     {models.error&&<ErrorNotice message={models.error} onRetry={models.reload}/>}
@@ -128,6 +123,11 @@ export function SettingsPage(){
      </SelectField>
      <div className="settings-row settings-row-action"><Button variant="primary" loading={saving} disabled={!dirty||localeSaving} onClick={()=>void save()}>{t('saveDefaults')}</Button></div>
     </div>}
+   </Panel>
+   <Panel className="settings-group">
+    <div className="settings-group-title"><span className="settings-group-icon"><Network size={18}/></span><h2>{t('network')}</h2></div>
+    <Field label={t('modelProxyUrl')}><Input type="url" value={proxyDraft??savedProxy} placeholder="http://127.0.0.1:7897" disabled={!settings.value||proxySaving} onChange={event=>setProxyDraft(event.target.value)}/></Field>
+    <div className="settings-row settings-row-action"><Button variant="primary" loading={proxySaving} disabled={proxyDraft===null||proxyDraft.trim()===savedProxy} onClick={()=>void saveProxy()}>{t('saveProxy')}</Button></div>
    </Panel>
   </div>
  </section>;

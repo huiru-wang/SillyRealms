@@ -187,6 +187,17 @@ test('WorldStory merges a concurrent snapshot and deltas per message in arrival 
   ]);
 });
 
+test('WorldStory detects missing thinking prefixes independently from body offsets and replaces both on settlement', () => {
+  const initial = {items:[{id:'r',messages:[{id:'a',role:'assistant',status:'streaming',content:'文',reasoning_content:'甲'}]}]};
+  const data = {runId:'r',messageId:'a',offset:1,reasoningOffset:3,timestamp:1,status:'streaming',
+    messages:[{role:'assistant',delta:{content:'',reasoning_content:'丁'}}]};
+  assert.equal(mergeOutput(initial,{data}), initial);
+  const settled = mergeOutput(initial,{data:{...data,status:'complete',
+    messages:[{role:'assistant',delta:{content:''},snapshot:{content:'定稿'}}]}});
+  assert.equal(settled.items[0].messages[0].content,'定稿');
+  assert.equal(settled.items[0].messages[0].reasoning_content,undefined);
+});
+
 test('stopped story history shows saved content and only live failures notify', {
   skip: chrome ? false : 'Set CHROME_PATH to run the browser component test',
 }, async () => {

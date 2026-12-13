@@ -107,9 +107,10 @@ test(
         const tools: boolean[] = [];
         runtime.events.subscribe(['run.tool'], event => tools.push(event.data.active));
         const visible: string[] = [];
+        const deltas: StageEvent<'run.delta'>[] = [];
         runtime.events.subscribe(['run.delta'], (event) => {
           const { delta } = event.data.messages[0];
-          assert.equal(Object.hasOwn(delta, 'reasoning_content'), false);
+          deltas.push(event);
           visible.push(delta.content ?? '');
         });
         function terminal() {
@@ -149,6 +150,13 @@ test(
         assert.notEqual(current.id, run.id);
         assert.deepEqual(await runtime.runs.get(run.id), run);
         assert.deepEqual(current.messages.map(m => m.role), ['user','assistant','assistant']);
+        const thinkingEvents = deltas.filter(e => e.data.messages[0].delta.reasoning_content);
+        assert.deepEqual(thinkingEvents.map(e => [e.data.messageId,e.data.offset,e.data.messages[0].delta]), [
+          [current.messages[1].id,0,{content:'',reasoning_content:'查账'}],
+          [current.messages[2].id,0,{content:'',reasoning_content:'翻页'}],
+        ]);
+        assert.deepEqual(current.messages.flatMap(m => m.role === 'assistant' ? [m.reasoning_content] : []), ['查账','翻页']);
+        assert.ok(deltas.filter(e => e.data.runId === run.id).every(e => !Object.hasOwn(e.data.messages[0].delta,'reasoning_content')));
         assert.deepEqual(tools, [true, false]);
         assert.deepEqual(calls, ['story', 'second-story', 'second-story']);
         assert.deepEqual(await runtime.state.query({ scope: 'run' }, ['收支账']), openingBalance);

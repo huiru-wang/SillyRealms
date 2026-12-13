@@ -20,7 +20,7 @@ const messageFields = { content: z.string(), timestamp: z.number().int().nonnega
 const messagePayloadSchema = z.object({
   message: z.discriminatedUnion('role', [
     z.object({ ...messageFields, role: z.literal('user') }).strict(),
-    z.object({ ...messageFields, role: z.literal('assistant') }).strict(),
+    z.object({ ...messageFields, role: z.literal('assistant'), reasoning_content: z.string().optional() }).strict(),
   ]),
 }).strict();
 

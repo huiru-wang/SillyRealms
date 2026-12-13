@@ -43,7 +43,8 @@ export function SessionTokenUsage({ sessionId, refreshKey }: {
   const contextParts = useMemo(() => contextSegments(composition), [composition,i18n.resolvedLanguage]);
   const cumulative = usage?.knownUsage;
   const cumulativeParts = useMemo(() => cumulative ? cumulativeSegments(cumulative) : [], [cumulative,i18n.resolvedLanguage]);
-  const hitRate = usage ? cacheHitRate(usage) : null;
+  const latestHitRate = cacheHitRate(usage?.latestContext);
+  const cumulativeHitRate = cacheHitRate(cumulative);
 
   return <>{error && <ErrorNotice message={usage ? 'sessions:usageRefreshFailed' : 'sessions:usageUnavailable'}/>}<SessionToolbarPopover onOpenChange={setOpen} key={sessionId} openOnHover label={i18n.t("sessions:usage")} sectionLabel={i18n.t("sessions:tokenUsage")} panelLabel={i18n.t("sessions:usageDetails")}>
       {error && <div><IconButton onClick={() => setRetry(value => value + 1)} aria-label={i18n.t("sessions:retryUsage")}><RefreshCw size={13} /></IconButton></div>}
@@ -55,7 +56,10 @@ export function SessionTokenUsage({ sessionId, refreshKey }: {
         </section>}
         <section className="host-usage-context" aria-label={i18n.t("sessions:recentContext")}>
           <div className="host-usage-heading">
-            <strong>{i18n.t("sessions:modelContext")}</strong>
+            <span>
+              <strong>{i18n.t("sessions:modelContext")}</strong>{' '}
+              {latestHitRate !== null && <span className="host-usage-cache-hit">{i18n.t("sessions:cacheHit",{rate:percent(latestHitRate)})}</span>}
+            </span>
             <span className="host-usage-context-total">
               {usage.latestContext ? contextSummary(usage.latestContext) : i18n.t("sessions:noRequestSnapshot")}
               {usage.latestContext?.legacyLimit && <em>{i18n.t("sessions:legacyPresetLimit")}</em>}
@@ -74,7 +78,10 @@ export function SessionTokenUsage({ sessionId, refreshKey }: {
         </section>
         <section className="host-usage-cumulative" aria-label={i18n.t("sessions:totalTokenUsage")}>
           <div className="host-usage-heading">
-            <span><strong>{i18n.t("sessions:sessionTotal")}</strong>{hitRate !== null && <span className="host-usage-cache-hit">{i18n.t("sessions:cacheHit",{rate:percent(hitRate)})}</span>}</span>
+            <span>
+              <strong>{i18n.t("sessions:sessionTotal")}</strong>{' '}
+              {cumulativeHitRate !== null && <span className="host-usage-cache-hit">{i18n.t("sessions:cacheHit",{rate:percent(cumulativeHitRate)})}</span>}
+            </span>
             <span className="host-usage-context-total"><b>{full(cumulative!.totalTokens)}</b> Tokens</span>
           </div>
           <div className="host-usage-bar cumulative" role="img" aria-label={i18n.t("sessions:cumulativeDescription",{input:full(cumulative!.inputTokens),output:full(cumulative!.outputTokens),read:full(cumulative!.cacheReadTokens),write:full(cumulative!.cacheWriteTokens)})}>

@@ -16,7 +16,7 @@
 
 ## SR.MessageBody
 
-会话内自定义阅读器可直接渲染已查询的消息，也可以传入本次执行累计的流式正文。必填 props 为 `message: Pick<Message, 'id' | 'role' | 'content'>` 和所属轮次的 `runId: string`。组件按角色应用世界卡声明的消息规则，并以 Markdown 渲染正文。思考文本可由外层单独呈现。
+会话内自定义阅读器可直接渲染已查询的消息，也可以传入本次执行累计的流式正文。必填 props 为 `message: Pick<Message, 'id' | 'role' | 'content'>` 和所属轮次的 `runId: string`。组件按角色应用世界卡声明的消息规则，并以 Markdown 渲染正文。标准阅读器在正文上方单独呈现可展开的思考文本，生成期间即可展开查看。自定义阅读器可使用助手消息的 `reasoning_content` 和对应的流式增量。
 
 ```tsx
 import React from 'react';

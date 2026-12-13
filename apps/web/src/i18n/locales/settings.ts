@@ -2,7 +2,6 @@ export const settingsZh = {
   "network": "网络",
   "modelProxyUrl": "模型代理地址",
   "invalidProxyUrl": "请输入 HTTP 或 HTTPS 代理地址，例如 http://127.0.0.1:7897。地址仅支持主机和端口。",
-  "modelProxyHint": "留空时沿用原有网络设置。",
   "saveProxy": "保存",
   "proxySaved": "代理地址已保存",
   "deleteNamedTheme": "删除主题「{{name}}」",
@@ -24,21 +23,20 @@ export const settingsZh = {
   "savingLanguage": "正在保存语言…",
   "theme": "主题",
   "mosaicDensity": "马赛克密度",
-  "defaults": "默认配置",
+  "defaults": "叙事配置",
   "loading": "读取配置…",
   "defaultModel": "默认模型",
   "unset": "未设置",
   "currentPreset": "当前预设（列表尚未加载）",
   "currentModel": "当前模型（列表尚未加载）",
-  "saveDefaults": "保存默认配置",
-  "defaultsSaved": "默认配置已保存。新导入的世界使用默认预设，新建会话使用默认模型。"
+  "saveDefaults": "保存叙事配置",
+  "defaultsSaved": "叙事配置已保存。新导入的世界使用默认预设，新建会话使用默认模型。"
 };
 
 export const settingsEn = {
   "network": "Network",
   "modelProxyUrl": "Model proxy address",
   "invalidProxyUrl": "Enter an HTTP or HTTPS proxy address with a host and optional port, such as http://127.0.0.1:7897.",
-  "modelProxyHint": "Leave blank to use the existing network settings.",
   "saveProxy": "Save",
   "proxySaved": "Proxy address saved.",
   "deleteNamedTheme": "Delete theme “{{name}}”",
@@ -60,21 +58,20 @@ export const settingsEn = {
   "savingLanguage": "Saving language…",
   "theme": "Theme",
   "mosaicDensity": "Mosaic density",
-  "defaults": "Default configuration",
+  "defaults": "Narrative settings",
   "loading": "Loading settings…",
   "defaultModel": "Default model",
   "unset": "Not set",
   "currentPreset": "Current preset (not loaded yet)",
   "currentModel": "Current model (not loaded yet)",
-  "saveDefaults": "Save defaults",
-  "defaultsSaved": "Defaults saved. The preset applies to new world imports and the model to new sessions."
+  "saveDefaults": "Save narrative settings",
+  "defaultsSaved": "Narrative settings saved. The preset applies to new world imports and the model to new sessions."
 };
 
 export const settingsJa = {
   "network": "ネットワーク",
   "modelProxyUrl": "モデル用プロキシのアドレス",
   "invalidProxyUrl": "ホストと任意のポートを含む HTTP または HTTPS プロキシアドレスを入力してください。例  http://127.0.0.1:7897",
-  "modelProxyHint": "空欄の場合は既存のネットワーク設定を使用します。",
   "saveProxy": "保存",
   "proxySaved": "プロキシのアドレスを保存しました。",
   "deleteNamedTheme": "テーマ「{{name}}」を削除",
@@ -96,12 +93,12 @@ export const settingsJa = {
   "savingLanguage": "言語を保存中…",
   "theme": "テーマ",
   "mosaicDensity": "モザイク密度",
-  "defaults": "既定の設定",
+  "defaults": "物語設定",
   "loading": "設定を読み込み中…",
   "defaultModel": "既定のモデル",
   "unset": "未設定",
   "currentPreset": "現在のプリセット（一覧は未読み込み）",
   "currentModel": "現在のモデル（一覧は未読み込み）",
-  "saveDefaults": "既定の設定を保存",
-  "defaultsSaved": "既定の設定を保存しました。プリセットは新しくインポートするワールドに、モデルは新しいセッションに適用されます。"
+  "saveDefaults": "物語設定を保存",
+  "defaultsSaved": "物語設定を保存しました。プリセットは新しくインポートするワールドに、モデルは新しいセッションに適用されます。"
 };

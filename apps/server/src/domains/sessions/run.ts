@@ -29,9 +29,22 @@ export type CompactionInput = {
   id: string; parentId: string; runId: string; text: string;
   firstKeptEntryId: string; retainedInputEntryId?: string; tokensBefore: number; metrics: RequestMetrics | null;
 };
+/** Only displayable text is public. Pi also stores opaque signatures and redacted blocks. */
+export function publicThinking(blocks: readonly unknown[]): string {
+  return blocks.flatMap(block => block && typeof block === 'object' && 'type' in block && block.type === 'thinking'
+    && !('redacted' in block && block.redacted) && 'thinking' in block && typeof block.thinking === 'string'
+    ? [block.thinking] : []).join('');
+}
+
 export function publicMessage(entry: SessionEntry) {
   if (entry.type !== 'message' || !entry.status) throw new AppError('INVALID_ENTRY_TYPE');
   const message = validateMessagePayload(entry.payload, entry.role);
+  const native = entry.extData.modelMessage;
+  if (message.role === 'assistant' && !message.reasoning_content && native && typeof native === 'object' && !Array.isArray(native)
+      && native.role === 'assistant' && Array.isArray(native.content)) {
+    const reasoning = publicThinking(native.content);
+    if (reasoning) message.reasoning_content = reasoning;
+  }
   return { id: entry.id, status: entry.status, ...message };
 }
 export type RunMessage = ReturnType<typeof publicMessage>;

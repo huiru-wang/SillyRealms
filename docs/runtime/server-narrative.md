@@ -64,7 +64,7 @@ sequenceDiagram
       N->>S: 原子保存摘要、firstKeptEntryId 与摘要用量
       N-->>H: run.summarized
     end
-    P-->>N: 生成正文增量和消息定稿
+    P-->>N: 生成思考或正文增量和消息定稿
     N->>S: 按 messageId 更新并保存原生响应
     N-->>H: run.delta，定稿含完整快照
     opt read_materials
@@ -77,7 +77,7 @@ sequenceDiagram
   N-->>H: 释放许可，激活通知、run.usage、completed 或 stopped
 ```
 
-订阅和受理响应可能交错，宿主按 runId 和 messageId 归并。每条真实助手消息首次输出正文时获得独立 ID，后续增量使用更新前的 UTF-16 偏移。终稿快照校正全文。工具前后的助手消息分别定稿。准备阶段回放的历史或作者消息仅参与提示词构建。断线时服务端继续执行，重连后阅读器先订阅再查询，偏移缺口按 Run 重读。
+订阅和受理响应可能交错，宿主按 runId 和 messageId 归并。每条真实助手消息首次输出可展示的思考或正文时获得独立 ID。两段文本按各自的 UTF-16 偏移累积，终稿快照校正两者。已发布任一段后发生上下文溢出时，保留本次可见输出并结束该轮。工具前后的助手消息分别定稿。准备阶段回放的历史或作者消息仅参与提示词构建。断线时服务端继续执行，重连后阅读器先订阅再查询，偏移缺口按 Run 重读。
 
 ## 轮后状态更新
 
@@ -92,9 +92,9 @@ sequenceDiagram
 | 条目 | 模型回放 | 舞台 |
 | --- | --- | --- |
 | message/user | 已保存的玩家正文 | 玩家消息 |
-| message/assistant | 原生内容保存在 extData.modelMessage，历史纯文本消息按文本回放 | payload.message 中的正文、时间和状态 |
+| message/assistant | 原生内容保存在 extData.modelMessage，历史纯文本消息按文本回放 | 正文、可选的思考文本、时间和状态 |
 | material | 本次关键词载入的正文快照 | 通过激活面板查看所选项 |
-| model_message | 无公开正文的工具调用及其 toolResult，保留 toolCallId、顺序和返回值 | 不占对白行 |
+| model_message | 无可展示输出的工具调用及其 toolResult，保留 toolCallId、顺序和返回值 | 不占对白行 |
 | compaction | 摘要正文、tokensBefore、firstKeptEntryId | 摘要阶段事件 |
 
 每次主请求（含工具续调）的有效输入上限为 `min(预设最大输入, 模型上下文窗口 − 有效输出上限)`。有效输出上限取预设与模型最大输出的较小值。请求记录保存实际输入上限、末端 entry ID 和模型消息内容指纹。当前模型、已渲染的历史前缀、预设节点与工具声明相符时，沿用该次实测输入并估算新增部分。缺少可比记录时用 Pi 估算，加上多字节文本的 UTF-8 修正。估算值可能与供应商计量不同。
@@ -107,7 +107,7 @@ sequenceDiagram
 
 摘要的 parentId 是发布时的会话末端，firstKeptEntryId 是保留历史的起点。若切点越过仍在等待回答的玩家消息，retainedInputEntryId 引用其原文。后续恢复使用最新已采用的摘要、该玩家条目（如有）和从切点起的历史。舞台仍能分页读取全部对白。取消、模型失败或候选摘要过长均保留原恢复边界，已经发起的摘要调用计入本轮用量。供应商明确拒绝上下文长度且该请求尚无可见输出或新工具调用时，最多尝试一次压缩后续调。
 
-SQLite v43 在事务中迁移 v36 至 v42 工作区。Run 级上下文配置快照移除，旧请求的预设输入上限保留作历史用量展示。旧 Run 级 checkpoint 继续用于恢复历史会话。主请求按调用记入 metrics.main，摘要调用记入 metrics.summaries。没有供应商计量的调用计为 unknown。预算失败的 Run 提供估算输入、输入上限、受保护内容大小和预设节点开销。已开始的 Run 停止时保留已提交消息，生成中的正文收为 partial。
+SQLite v43 在事务中迁移 v36 至 v42 工作区。Run 级上下文配置快照移除，旧请求的预设输入上限保留作历史用量展示。旧 Run 级 checkpoint 继续用于恢复历史会话。主请求按调用记入 metrics.main，摘要调用记入 metrics.summaries。没有供应商计量的调用计为 unknown。预算失败的 Run 提供估算输入、输入上限、受保护内容大小和预设节点开销。已开始的 Run 停止时保留已提交消息，生成中的助手消息收为 partial，并保留已发布的正文与思考文本。
 
 完整条目轨迹及后续回放顺序见[三轮历史和一次新发送的样本](../../plan/舞台叙事上下文演进示例.json)。端点与事件字段见[HTTP](server-http.md)及[会话事件](server-events.md)。
 

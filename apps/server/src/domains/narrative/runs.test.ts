@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type TranscriptContext } from '@earendil-works/pi-ai';
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, type TranscriptContext } from '@earendil-works/pi-ai';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createServices, type Services } from '../../app/services.js';
 import { openDatabase } from '../../infrastructure/database/connection.js';
@@ -99,6 +99,43 @@ describe('session narrative commands', () => {
     // Pi omits reasoning on the wire for an Agent with thinking disabled.
     const expected = level === 'high' ? 'high' : undefined;
     expect(levels).toEqual([expected,expected]);
+  });
+
+  it('commits each thinking prefix before publishing it, then starts body offsets at zero', async () => {
+    const updates: unknown[] = [];
+    events.subscribe('session', event => {
+      if (event.event !== 'run.delta') return;
+      const run = services.sessions.getRun('session', String(event.data.runId));
+      updates.push({ ...event.data, saved: run.messages.at(-1) });
+    });
+    faux.setResponses([fauxAssistantMessage([fauxThinking('甲🙂'), fauxThinking('乙'), fauxText('答')])]);
+    const done = terminal();
+    await narrative.submit('session', '问');
+    expect(await done).toBe('run.completed');
+    expect(updates).toMatchObject([
+      {offset:0, reasoningOffset:0, messages:[{delta:{content:'',reasoning_content:'甲🙂'}}],
+        saved:{content:'', reasoning_content:'甲🙂',status:'streaming'}},
+      {offset:0, reasoningOffset:3, saved:{content:'',reasoning_content:'甲🙂乙'}},
+      {offset:0, reasoningOffset:4, messages:[{delta:{content:'答'}}], saved:{content:'答',reasoning_content:'甲🙂乙'}},
+      {offset:1, messages:[{snapshot:{content:'答',reasoning_content:'甲🙂乙'}}], saved:{status:'complete',reasoning_content:'甲🙂乙'}},
+    ]);
+  });
+
+  it.each(['stop', 'overflow', 'cancel'] as const)('keeps thinking-only output on %s without retrying it', async mode => {
+    const thought = fauxThinking('已接收');
+    faux.setResponses([fauxAssistantMessage(thought, mode === 'overflow'
+      ? {stopReason:'error', errorMessage:'context_length_exceeded'} : {})]);
+    if (mode === 'cancel') events.subscribe('session', event => {
+      if (event.event === 'run.delta' && event.data.status === 'streaming') narrative.stop('session', String(event.data.runId));
+    });
+    const done = terminal();
+    const {runId} = await narrative.submit('session', '问');
+    expect(await done).toBe('run.stopped');
+    const run = services.sessions.getRun('session', runId);
+    expect(run.messages.at(-1)).toMatchObject({content:'', reasoning_content:'已接收'});
+    expect(faux.state.callCount).toBe(1);
+    if (mode === 'stop') expect(run.stopReason).toBe('model_output_invalid');
+    if (mode === 'cancel') expect(run.stopReason).toBe('cancelled');
   });
 
   it('settles an unavailable saved level before contacting the provider and permits a reset', async () => {
