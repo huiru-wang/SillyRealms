@@ -106,6 +106,9 @@ export const PLUGIN_RUN_DATA_SQL = `CREATE TABLE plugin_run_data (
 );
 CREATE INDEX idx_plugin_run_data_lookup ON plugin_run_data(session_id, run_id, plugin_id, id);`;
 
+export const MODEL_PROXY_COLUMN = 'use_proxy INTEGER NOT NULL DEFAULT 0 CHECK(use_proxy IN (0,1))';
+export const PROJECT_PROXY_COLUMN = 'proxy_url TEXT';
+
 export const SCHEMA_SQL = `
 CREATE TABLE api_model_configs (
     id             TEXT PRIMARY KEY NOT NULL,
@@ -116,7 +119,7 @@ CREATE TABLE api_model_configs (
     credential_ref TEXT NOT NULL,
     created_at     INTEGER NOT NULL,
     updated_at     INTEGER NOT NULL
-);
+, ${MODEL_PROXY_COLUMN});
 
 CREATE TABLE presets (
     id          TEXT PRIMARY KEY NOT NULL,
@@ -162,7 +165,7 @@ CREATE TABLE app_settings (
     default_api_model_config_id TEXT REFERENCES api_model_configs(id) ON DELETE RESTRICT,
     created_at                  INTEGER NOT NULL,
     updated_at                  INTEGER NOT NULL
-);
+, ${PROJECT_PROXY_COLUMN});
 
 CREATE INDEX idx_worlds_updated ON worlds(updated_at, id);
 CREATE INDEX idx_world_preset ON worlds(default_preset_id);

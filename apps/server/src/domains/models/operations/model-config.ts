@@ -7,6 +7,7 @@ import type { ModelService } from '../service.js';
 
 const inputSchema = z.object({
   name: z.string().trim().min(1), providerId: z.string().trim().min(1), modelId: z.string().trim().min(1),
+  useProxy: z.boolean().optional(),
   apiKey: z.string().trim().min(1).max(16384).regex(/^[^\r\n\0]+$/),
 }).strict();
 const patchSchema = inputSchema.partial().refine(value => Object.keys(value).length > 0, '更新不能为空');

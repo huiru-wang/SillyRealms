@@ -1,9 +1,10 @@
+import {ApiError} from '../../api';
 import {ReadingStyleField} from './ReadingStyleField';
 import {useNotify} from '../../components/ui/Notifications';
 import {useEffect,useRef,useState} from 'react';
 import {useTranslation} from 'react-i18next';
-import {MonitorCog,SlidersHorizontal,Upload} from 'lucide-react';
-import {Panel} from '../../components/ui/Field';
+import {Network,MonitorCog,SlidersHorizontal,Upload} from 'lucide-react';
+import {Field,Input,Panel} from '../../components/ui/Field';
 import {builtinTheme} from '../../styles/theme';
 import {deleteInterfaceTheme,importInterfaceTheme} from '../../styles/load-themes';
 import {Button,UploadButton} from '../../components/ui/Button';
@@ -46,6 +47,16 @@ export function SettingsPage(){
  const presets=usePresetStore(),models=usePagedResource<ModelConfig>('v1/api-model-configs?limit=100',modelsRevision,true);
  const [baseline,setBaseline]=useState<Defaults|null>(null),[draft,setDraft]=useState<Defaults|null>(null);
  const [saving,setSaving]=useState(false);
+ const [proxyDraft,setProxyDraft]=useState<string|null>(null);
+ const [proxySaving,setProxySaving]=useState(false);
+ const savedProxy=settings.value?.item.proxyUrl??'';
+ const saveProxy=async()=>{
+  if(proxyDraft===null||proxySaving)return;
+  setProxySaving(true);
+  try{await saveSettings({proxyUrl:proxyDraft.trim()||null});setProxyDraft(null);notify({key:'settings:proxySaved'});}
+  catch(error){notify({error:error instanceof ApiError&&error.errorCode==='INVALID_REQUEST'?'settings:invalidProxyUrl':error});}
+  finally{setProxySaving(false);}
+ };
  const pending=useRef(false);
  const dirty=JSON.stringify(baseline)!==JSON.stringify(draft);
  useEffect(()=>{if(settings.value&&!dirty){const value=defaults(settings.value.item);setBaseline(value);setDraft(value);}},[settings.value,dirty]);
@@ -99,6 +110,11 @@ export function SettingsPage(){
      </div>
      {!!coverMosaicError&&<div className={styles.mosaicNotice}><ErrorNotice message={coverMosaicError} onRetry={()=>void saveCoverMosaicDensity()}/></div>}
     </div>
+   </Panel>
+   <Panel className="settings-group">
+    <div className="settings-group-title"><span className="settings-group-icon"><Network size={18}/></span><h2>{t('network')}</h2></div>
+    <Field label={t('modelProxyUrl')} description={t('modelProxyHint')}><Input type="url" value={proxyDraft??savedProxy} placeholder="http://127.0.0.1:7897" disabled={!settings.value||proxySaving} onChange={event=>setProxyDraft(event.target.value)}/></Field>
+    <div className="settings-row settings-row-action"><Button variant="primary" loading={proxySaving} disabled={proxyDraft===null||proxyDraft.trim()===savedProxy} onClick={()=>void saveProxy()}>{t('saveProxy')}</Button></div>
    </Panel>
    <Panel className="settings-group"><div className="settings-group-title"><span className="settings-group-icon"><SlidersHorizontal size={18}/></span><h2>{t('defaults')}</h2></div>
     {presets.error&&<ErrorNotice message={presets.error} onRetry={presets.reload}/>}

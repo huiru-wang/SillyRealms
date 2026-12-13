@@ -4,10 +4,11 @@ export type ModelValue = {
   name: string;
   providerId: string;
   modelId: string;
+  useProxy: boolean;
   credentialRef: string;
   taskTags: ModelTaskTag[];
 };
-export type CreateModelInput = Omit<ModelValue, 'taskTags'> & { id?: string; taskTags?: ModelTaskTag[] };
+export type CreateModelInput = Omit<ModelValue, 'taskTags' | 'useProxy'> & { useProxy?: boolean; id?: string; taskTags?: ModelTaskTag[] };
 export type UpdateModelInput = Partial<ModelValue>;
 export type ModelListOptions = { limit?: number; offset?: number; task?: ModelTaskTag };
 export type ModelConfig = ModelValue & {

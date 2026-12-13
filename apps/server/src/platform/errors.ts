@@ -74,6 +74,8 @@ export const ERRORS = {
   MODEL_CAPABILITY_UNSUPPORTED: { message: '该模型不支持当前消息顺序或叙事能力', status: 422 },
   CREDENTIAL_NOT_CONFIGURED: { message: '该模型尚未配置凭据', status: 422 },
   PROVIDER_CONTEXT_WINDOW_EXCEEDED: { message: '模型供应商拒绝了超出上下文窗口的请求', status: 422 },
+  MODEL_PROXY_CONNECTION_FAILED: { message: '无法连接项目代理，请检查地址和代理服务', status: 502 },
+  MODEL_PROXY_UNSUPPORTED: { message: '当前模型的连接方式不支持项目代理', status: 422 },
   PROVIDER_ERROR: { message: '模型请求失败', status: 502 },
   MODEL_OUTPUT_INCOMPLETE: { message: '模型未返回完整的正常结束结果', status: 502 },
   MODEL_OUTPUT_INVALID: { message: '模型返回了不支持或不一致的正文', status: 502 },

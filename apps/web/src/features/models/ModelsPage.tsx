@@ -6,6 +6,7 @@ import {Check,KeyRound,LoaderCircle,Plus,Settings2,ShieldCheck,Star,Trash2} from
 import {WorkspaceItem} from '../../components/ui/WorkspaceItem';
 import {PageHeader} from '../../components/ui/PageHeader';
 import {Badge,Input,Field} from '../../components/ui/Field';
+import {Switch} from '../../components/ui/Switch';
 import {SelectField} from '../../components/ui/SelectField';
 import {Modal} from '../../components/ui/Modal';
 import {Button,IconButton} from '../../components/ui/Button';
@@ -53,7 +54,7 @@ export function ModelsPage(){
   if(validation){notify({error:validation});return;}
   pending.current=true;setBusy(true);
   try{
-   const body={name:connectionName(draft,draftModel),providerId:draft.providerId,modelId:draft.modelId,...(draft.apiKey.trim()?{apiKey:draft.apiKey.trim()}:{})};
+   const body={useProxy:draft.useProxy,name:connectionName(draft,draftModel),providerId:draft.providerId,modelId:draft.modelId,...(draft.apiKey.trim()?{apiKey:draft.apiKey.trim()}:{})};
    const result=await api<{item:ModelConfig}>('v1/api-model-configs'+(draft.id?'/'+encodeURIComponent(draft.id):''),{method:draft.id?'PATCH':'POST',body:json(body)});
    setDraft(null);refreshModels();navigate('/models/'+encodeURIComponent(result.item.id));notify({key:'models:modelConfigurationSaved'});
   }catch(reason){notify({error:reason instanceof Error?reason:t('couldNotSave')});}
@@ -137,6 +138,7 @@ export function ModelsPage(){
     </div>
     <Field label={t('connectionName')}><Input disabled={busy} value={draft.name} placeholder={draftModel?.name??t('forExampleEverydayStorytelling')} onChange={event=>setDraft({...draft,name:event.target.value})}/></Field>
     <Field label="API Key"><Input disabled={busy} type="password" autoComplete="off" value={draft.apiKey} placeholder={draft.id?(draft.original?.providerId===draft.providerId?t('leaveBlankToKeepTheSavedKey'):t('enterANewApiKeyAfterChanging')):t('enterApiKey')} onChange={event=>setDraft({...draft,apiKey:event.target.value})}/></Field>
+    <Field label={t('useProjectProxy')}><Switch label={t('useProjectProxy')} disabled={busy} checked={draft.useProxy} onChange={useProxy=>setDraft({...draft,useProxy})}/></Field>
     {draftModel&&<><ModelTags tags={draftModel.taskTags??[]}/><ModelMetadata model={draftModel}/></>}
    </div>
   </Modal>}

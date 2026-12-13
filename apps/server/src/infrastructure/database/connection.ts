@@ -4,6 +4,7 @@ import { migrateV38, V38_RUNS_SQL } from './migrate-v38.js';
 import { migrateV39, V39_WORLDS_SQL, V39_WORLD_MODEL_INDEX_SQL } from './migrate-v39.js';
 import { migrateV40, V40_TAGS_SQL } from './migrate-v40.js';
 import { migrateV41, V41_PLUGIN_RUN_DATA_SQL } from './migrate-v41.js';
+import { migrateV42, V42_SCHEMA_SQL } from './migrate-v42.js';
 import { SCHEMA_SQL, TAGS_SQL, PLUGIN_RUN_DATA_SQL } from './schema.js';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -68,9 +69,9 @@ export function openDatabase(path: string, workspace?: string): DatabaseSync {
       db.exec('PRAGMA application_id=' + DATABASE_APPLICATION_ID);
       db.exec('PRAGMA user_version=' + DATABASE_VERSION);
     }
-    if ([36, 37, 38, 39, 40, 41].includes(initial.version)) {
-      const schemaV41 = SCHEMA_SQL.replace(PLUGIN_RUN_DATA_SQL, V41_PLUGIN_RUN_DATA_SQL);
-      const expected = expectedObjects(initial.version < 41 ? schemaV41.replace(TAGS_SQL, V40_TAGS_SQL) : schemaV41);
+    if ([36, 37, 38, 39, 40, 41, 42].includes(initial.version)) {
+      const schemaV41 = V42_SCHEMA_SQL.replace(PLUGIN_RUN_DATA_SQL, V41_PLUGIN_RUN_DATA_SQL);
+      const expected = expectedObjects(initial.version < 41 ? schemaV41.replace(TAGS_SQL, V40_TAGS_SQL) : initial.version === 41 ? schemaV41 : V42_SCHEMA_SQL);
       if (initial.version < 40) expected.set('worlds', V39_WORLDS_SQL).set('idx_world_model', V39_WORLD_MODEL_INDEX_SQL);
       if (initial.version < 39) expected.set('runs', V38_RUNS_SQL.split(';')[0]!);
       if (initial.version < 38) expected.set('entries', V37_ENTRIES_SQL);
@@ -83,7 +84,8 @@ export function openDatabase(path: string, workspace?: string): DatabaseSync {
       if (initial.version < 39) migrateV38(db);
       if (initial.version < 40) migrateV39(db);
       if (initial.version < 41) migrateV40(db);
-      migrateV41(db);
+      if (initial.version < 42) migrateV41(db);
+      migrateV42(db);
       db.exec('PRAGMA user_version=' + DATABASE_VERSION);
     }
     assertCompatible(inspectDatabase(db));

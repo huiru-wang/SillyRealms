@@ -25,6 +25,7 @@ const authorization = (headers: HeadersInit | undefined) => new Headers(headers)
 function setup(providerId: string, modelId: string, transport = vi.fn<typeof fetch>()) {
   const config: ModelConfig = {
     id: 'saved',
+    useProxy: false,
     providerId,
     modelId,
     name: modelId,

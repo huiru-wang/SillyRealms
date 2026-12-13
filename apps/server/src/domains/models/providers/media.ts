@@ -6,7 +6,7 @@ export const mediaLimit = 64 * 1024 * 1024;
 export const assetRef = z.strictObject({ kind: z.literal('worldAsset'), uri: z.string().min(1) });
 export type Media = { bytes: Uint8Array; mimeType: string };
 export type ResolveRef = (ref: z.infer<typeof assetRef>, signal: AbortSignal) => Promise<Media>;
-export type Transport = { fetch: typeof fetch; apiKey: string; signal: AbortSignal };
+export type Transport = { openSocket?: (url: URL) => import('undici').WebSocket; fetch: typeof fetch; apiKey: string; signal: AbortSignal };
 
 export function invalidOutput(): never {
   throw new AppError('MODEL_OUTPUT_INVALID');

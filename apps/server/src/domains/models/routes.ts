@@ -20,7 +20,7 @@ export function createModelRoutes(
     return success(c,describe(c.req.param('id'),'tts'));
   });
   const view = async (model: ModelConfig) => ({
-    id: model.id, name: model.name, providerId: model.providerId, modelId: model.modelId, taskTags: model.taskTags,
+    id: model.id, name: model.name, useProxy: model.useProxy, providerId: model.providerId, modelId: model.modelId, taskTags: model.taskTags,
     createdAt: model.createdAt, updatedAt: model.updatedAt,
     credentialStatus: await credentials.status(model.credentialRef),
   });

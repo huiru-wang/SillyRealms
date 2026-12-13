@@ -6,12 +6,14 @@ import { raceAbort } from '../../../platform/race-abort.js';
 import type { CredentialService } from '../../credentials/index.js';
 import type { ModelCatalog } from '../catalog.js';
 import type { ModelService } from '../service.js';
+import { resolveModelProxy, type ReadProxyUrl } from '../transport.js';
 
-export function createTestModel({ models, credentials, catalog, registry }: {
+export function createTestModel({ models, credentials, catalog, registry, readProxyUrl }: {
   models: Pick<ModelService, 'require'>;
   credentials: Pick<CredentialService, 'get'>;
   catalog: Pick<ModelCatalog, 'requireChat'>;
   registry: Pick<Models, 'completeSimple'>;
+  readProxyUrl?: ReadProxyUrl;
 }) {
   return async (id: string, signal?: AbortSignal) => {
     const started = performance.now();
@@ -26,16 +28,18 @@ export function createTestModel({ models, credentials, catalog, registry }: {
       const apiKey = await raceAbort(credentials.get(config.credentialRef), active);
       active.throwIfAborted();
       if (!apiKey?.trim()) throw new AppError('CREDENTIAL_NOT_CONFIGURED');
+      const proxy = resolveModelProxy(config.useProxy, readProxyUrl);
       let reported = false, overflow = false;
       const message = await raceAbort(registry.completeSimple(model, {
         messages: [{ role: 'user', content: 'Reply with OK.', timestamp: Date.now() }],
       }, {
-        apiKey, signal: active, maxTokens: Math.min(64, model.maxTokens), maxRetries: 0,
+        ...proxy?.piOptions(model.api), apiKey, signal: active, maxTokens: Math.min(64, model.maxTokens), maxRetries: 0,
         onProviderStreamEvent(raw) {
           reported ||= hasInputUsageReport(raw);
           overflow ||= providerErrorCode(raw) === 'PROVIDER_CONTEXT_WINDOW_EXCEEDED';
         },
       }), active);
+      if (message.stopReason === 'error' && proxy?.failure) throw proxy.failure;
       if (message.stopReason === 'error') throw new AppError(overflow ? 'PROVIDER_CONTEXT_WINDOW_EXCEEDED' : providerErrorCode(message));
       if (message.stopReason === 'aborted') throw new AppError('RUN_STOPPED');
       if (message.stopReason === 'toolUse' || message.content.some(block => block.type === 'toolCall')) throw new AppError('MODEL_OUTPUT_INVALID');

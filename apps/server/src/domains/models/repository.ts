@@ -8,6 +8,7 @@ export type StoredModelConfig = {
   task_tags: ModelTaskTag[];
   provider_id: string;
   model_id: string;
+  use_proxy: boolean;
   credential_ref: string;
   created_at: number;
   updated_at: number;
@@ -16,6 +17,7 @@ export type StoredModelConfig = {
 function decode(row: Record<string, unknown>): StoredModelConfig {
   return {
     id: String(row.id), name: String(row.name), provider_id: String(row.provider_id),
+    use_proxy: row.use_proxy === 1,
     model_id: String(row.model_id), credential_ref: String(row.credential_ref),
     task_tags: taskTagsSchema.parse(JSON.parse(String(row.task_tags_json))),
     created_at: Number(row.created_at), updated_at: Number(row.updated_at),
@@ -49,13 +51,13 @@ export class ModelRepository {
 
   create(id: string, value: ModelValue): void {
     const now = Date.now();
-    this.db.prepare('INSERT INTO api_model_configs(id,name,provider_id,model_id,credential_ref,task_tags_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)')
-      .run(id, value.name, value.providerId, value.modelId, value.credentialRef, JSON.stringify(value.taskTags), now, now);
+    this.db.prepare('INSERT INTO api_model_configs(id,name,provider_id,model_id,credential_ref,use_proxy,task_tags_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
+      .run(id, value.name, value.providerId, value.modelId, value.credentialRef, Number(value.useProxy), JSON.stringify(value.taskTags), now, now);
   }
 
   update(id: string, value: ModelValue): void {
-    this.db.prepare('UPDATE api_model_configs SET name=?,provider_id=?,model_id=?,credential_ref=?,task_tags_json=?,updated_at=? WHERE id=?')
-      .run(value.name, value.providerId, value.modelId, value.credentialRef, JSON.stringify(value.taskTags), Date.now(), id);
+    this.db.prepare('UPDATE api_model_configs SET name=?,provider_id=?,model_id=?,credential_ref=?,use_proxy=?,task_tags_json=?,updated_at=? WHERE id=?')
+      .run(value.name, value.providerId, value.modelId, value.credentialRef, Number(value.useProxy), JSON.stringify(value.taskTags), Date.now(), id);
   }
 
   delete(id: string): boolean {

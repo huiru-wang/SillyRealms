@@ -52,13 +52,16 @@ describe('model configuration HTTP operations', () => {
     expect(item).not.toHaveProperty('credentialRef');
     expect(item).not.toHaveProperty('apiKey');
     const id = item.id;
+    expect(item.useProxy).toBe(false);
     const fetched = await app.request(base + '/' + id);
     expect((await fetched.json()).data.item).toEqual({ ...item, thinkingLevels: [] });
     const listed = await app.request(base + '?limit=1&offset=0');
     expect((await listed.json()).data).toMatchObject({ items: [expected], hasMore: false, nextCursor: null });
+    const proxy = await app.request(base + '/' + id, write('PATCH', {useProxy:true}));
+    expect((await proxy.json()).data.item).toMatchObject({useProxy:true,credentialStatus:'configured'});
     const updated = await app.request(base + '/' + id, write('PATCH', { modelId: 'google/gemini-3-pro-image' }));
     expect(updated.status).toBe(200);
-    expect((await updated.json()).data.item).toMatchObject({ ...expected, modelId: 'google/gemini-3-pro-image', taskTags: ['text-generation', 'image-text-to-text', 'image-text-to-image'] });
+    expect((await updated.json()).data.item).toMatchObject({ ...expected, useProxy: true, modelId: 'google/gemini-3-pro-image', taskTags: ['text-generation', 'image-text-to-text', 'image-text-to-image'] });
     const deleted = await app.request(base + '/' + id, { method: 'DELETE' });
     expect(await deleted.json()).toEqual({ success: true, errorCode: null, errorMessage: '', data: { id } });
     await expectFailure(await app.request(base + '/' + id), 404, 'MODEL_CONFIG_NOT_FOUND');

@@ -15,7 +15,7 @@ function realtime(
   url.searchParams.set('output_format', 'mp3_44100_128');
   if (language) url.searchParams.set('language_code', language);
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(url);
+    const socket = io.openSocket?.(url) ?? new WebSocket(url);
     const chunks: Buffer[] = [];
     let size = 0;
     function finish(error?: unknown) {
@@ -32,7 +32,7 @@ function realtime(
       socket.send(JSON.stringify({ inputs: [{ text, voice_id: voiceId }] }));
       socket.send(JSON.stringify({ close_socket: true }));
     };
-    socket.onmessage = (event) => {
+    socket.onmessage = (event: {data: unknown}) => {
       try {
         const msg = JSON.parse(String(event.data));
         if (msg.error) throw new Error('ElevenLabs dialogue failed');

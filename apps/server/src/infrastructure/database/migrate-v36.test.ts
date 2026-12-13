@@ -3,12 +3,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
+import { V42_SCHEMA_SQL } from './migrate-v42.js';
 import { DATABASE_APPLICATION_ID, DATABASE_VERSION, openDatabase } from './connection.js';
 import { V36_ENTRIES_SQL, V36_PAGE_INDEX_SQL, V36_RUNS_SQL } from './migrate-v36.js';
 import { V41_PLUGIN_RUN_DATA_SQL } from './migrate-v41.js';
 import { V40_TAGS_SQL } from './migrate-v40.js';
 import { V39_WORLDS_SQL, V39_WORLD_MODEL_INDEX_SQL } from './migrate-v39.js';
-import { ENTRIES_SQL, RUNS_SQL, PLUGIN_RUN_DATA_SQL, SCHEMA_SQL, TAGS_SQL, WORLDS_SQL } from './schema.js';
+import { ENTRIES_SQL, RUNS_SQL, PLUGIN_RUN_DATA_SQL, TAGS_SQL, WORLDS_SQL } from './schema.js';
 
 let root: string, path: string;
 beforeEach(() => {
@@ -18,7 +19,7 @@ beforeEach(() => {
   try {
     const indexes = V36_PAGE_INDEX_SQL + "; CREATE UNIQUE INDEX idx_runs_session_active ON runs(session_id) WHERE status IN ('running','stopping');" +
       ' CREATE UNIQUE INDEX idx_runs_session_id ON runs(session_id, id);';
-    old.exec(SCHEMA_SQL.replace(PLUGIN_RUN_DATA_SQL, V41_PLUGIN_RUN_DATA_SQL).replace(TAGS_SQL, V40_TAGS_SQL).replace(WORLDS_SQL, V39_WORLDS_SQL).replace(RUNS_SQL, V36_RUNS_SQL + ';' + indexes).replace(ENTRIES_SQL, V36_ENTRIES_SQL + ';'));
+    old.exec(V42_SCHEMA_SQL.replace(PLUGIN_RUN_DATA_SQL, V41_PLUGIN_RUN_DATA_SQL).replace(TAGS_SQL, V40_TAGS_SQL).replace(WORLDS_SQL, V39_WORLDS_SQL).replace(RUNS_SQL, V36_RUNS_SQL + ';' + indexes).replace(ENTRIES_SQL, V36_ENTRIES_SQL + ';'));
     old.exec(V39_WORLD_MODEL_INDEX_SQL);
     old.exec(`PRAGMA foreign_keys=ON; PRAGMA application_id=${DATABASE_APPLICATION_ID}; PRAGMA user_version=36;
       INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at)

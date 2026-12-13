@@ -38,6 +38,16 @@ async function expectFailure(response: Response, status: number, errorCode?: str
 
 const base = '/api/v1/app-settings';
 
+it('saves and clears the model proxy independently of other settings and rejects credentials or unsupported endpoints', async () => {
+  const patch = async (value: unknown) => app.request(base, write('PATCH',value));
+  expect((await (await patch({proxyUrl:'http://127.0.0.1:7897'})).json()).data.item.proxyUrl).toBe('http://127.0.0.1:7897');
+  expect((await (await patch({locale:'en'})).json()).data.item.proxyUrl).toBe('http://127.0.0.1:7897');
+  for (const url of ['https://user:pass@host','socks5://localhost:9000','http://host/path','http://host?key=1','http://host:70000']) {
+    await expectFailure(await patch({proxyUrl:url}),400,'INVALID_REQUEST');
+  }
+  expect((await (await patch({proxyUrl:null})).json()).data.item).toMatchObject({proxyUrl:null,locale:'en'});
+});
+
 describe('application settings HTTP operations', () => {
   it('resolves references through services, preserves settings on failure, and permits explicit clearing', async () => {
     const initial = await app.request(base);

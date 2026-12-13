@@ -14,10 +14,11 @@ const valueSchema = z.object({
   name: z.string().trim().min(1),
   providerId: z.string().trim().min(1),
   modelId: z.string().trim().min(1),
+  useProxy: z.boolean(),
   taskTags: taskTagsSchema,
   credentialRef: z.string().trim().min(1),
 }).strict();
-const createSchema = valueSchema.extend({ taskTags: taskTagsSchema.default([]), id: z.string().trim().min(1).optional() }).strict();
+const createSchema = valueSchema.extend({ useProxy: z.boolean().default(false), taskTags: taskTagsSchema.default([]), id: z.string().trim().min(1).optional() }).strict();
 const patchSchema = valueSchema.partial().strict()
   .refine(value => Object.values(value).some(item => item !== undefined), '模型配置更新不能为空');
 const listSchema = z.object({
@@ -33,6 +34,7 @@ function toModelConfig(record: StoredModelConfig): ModelConfig {
     providerId: record.provider_id,
     modelId: record.model_id,
     taskTags: record.task_tags,
+    useProxy: record.use_proxy,
     credentialRef: record.credential_ref,
     createdAt: record.created_at,
     updatedAt: record.updated_at,
@@ -91,6 +93,7 @@ export class ModelService {
     const current = this.get(id);
     if (!current) return null;
     const value = valueSchema.parse({
+      useProxy: patch.useProxy ?? current.useProxy,
       name: patch.name ?? current.name,
       providerId: patch.providerId ?? current.providerId,
       modelId: patch.modelId ?? current.modelId,

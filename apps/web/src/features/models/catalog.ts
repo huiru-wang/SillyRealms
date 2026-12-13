@@ -4,9 +4,9 @@ import type { CatalogModel, ModelConfig, ModelDraft, ProviderModelGroup } from '
 
 export function modelDraft(config?: ModelConfig): ModelDraft {
   return config ? {
-    id: config.id, name: config.name, providerId: config.providerId, modelId: config.modelId, apiKey: '',
+    useProxy: config.useProxy, id: config.id, name: config.name, providerId: config.providerId, modelId: config.modelId, apiKey: '',
     original: { providerId: config.providerId, modelId: config.modelId },
-  } : { name: '', providerId: '', modelId: '', apiKey: '' };
+  } : { useProxy: false, name: '', providerId: '', modelId: '', apiKey: '' };
 }
 
 export function findCatalogModel(groups: readonly ProviderModelGroup[], providerId: string, modelId: string): CatalogModel | undefined {

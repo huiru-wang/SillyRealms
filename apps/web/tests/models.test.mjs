@@ -24,6 +24,8 @@ test('provider selection resolves SDK models within the chosen group, including 
 
 test('new connections begin without inferred defaults and require a real catalog choice and a key',()=>{
  const draft=modelDraft();
+ assert.equal(draft.useProxy,false);
+ assert.equal(modelDraft({...saved(),useProxy:true}).useProxy,true);
  assert.equal(draft.providerId,'');assert.equal(draft.modelId,'');
  draft.name='My model';
  assert.equal(modelDraftError(draft,catalog()),'请选择服务商和模型。');

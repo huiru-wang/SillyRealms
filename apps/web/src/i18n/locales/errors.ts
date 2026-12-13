@@ -4,6 +4,8 @@ export const errorsZh = {
   "saveFailed": "保存失败，请重试。",
   "localeSaveFailed": "语言保存失败，请重试。",
   "codes": {
+    "MODEL_PROXY_CONNECTION_FAILED": "无法连接项目代理，请检查地址和代理服务。",
+    "MODEL_PROXY_UNSUPPORTED": "当前模型的连接方式不支持项目代理。",
     "WORLD_UPDATE_IN_PROGRESS": "世界卡正在应用版本，请稍后重试。",
     "WORLD_UPDATE_BUSY": "该世界有正在运行的叙事，结束后再应用版本。",
     "WORLD_UPDATE_NO_SOURCE": "作者未提供更新源。",
@@ -146,6 +148,8 @@ export const errorsEn = {
   "saveFailed": "Could not save. Try again.",
   "localeSaveFailed": "Could not save the language. Try again.",
   "codes": {
+    "MODEL_PROXY_CONNECTION_FAILED": "Cannot connect to the project proxy. Check the address and proxy service.",
+    "MODEL_PROXY_UNSUPPORTED": "This model connection does not support the project proxy.",
     "WORLD_UPDATE_IN_PROGRESS": "This world is applying a version. Try again shortly.",
     "WORLD_UPDATE_BUSY": "Narration is running in this world. Finish it before applying a version.",
     "WORLD_UPDATE_NO_SOURCE": "The creator has not provided an update source.",
@@ -288,6 +292,8 @@ export const errorsJa: typeof errorsZh = {
   saveFailed: '保存に失敗しました。もう一度お試しください。',
   localeSaveFailed: '言語設定の保存に失敗しました。もう一度お試しください。',
   codes: {
+    MODEL_PROXY_CONNECTION_FAILED: 'プロジェクトのプロキシに接続できません。アドレスとプロキシの状態を確認してください。',
+    MODEL_PROXY_UNSUPPORTED: 'このモデルの接続方式はプロジェクトのプロキシに対応していません。',
     "WORLD_UPDATE_IN_PROGRESS": "ワールドにバージョンを適用中です。しばらくしてから再試行してください。",
     "WORLD_UPDATE_BUSY": "このワールドで物語または AI 返信支援を生成中です。終了してから適用してください。",
     "WORLD_UPDATE_NO_SOURCE": "作者が更新元を指定していません。",

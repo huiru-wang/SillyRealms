@@ -421,6 +421,7 @@ export const managementZh = {
     "keepSystemNodesInTheirRequiredOrder": "请保持系统节点的先后顺序。"
   },
   "models": {
+    "useProjectProxy": "使用项目代理",
     "deleteConfirmation": "删除“{{name}}”及其凭据？被世界、会话或应用默认引用的配置不能删除。",
     "duration": {
       "days_one": "{{value}} 天",
@@ -937,6 +938,7 @@ export const managementEn = {
     "keepSystemNodesInTheirRequiredOrder": "Keep system nodes in their required order."
   },
   "models": {
+    "useProjectProxy": "Use project proxy",
     "deleteConfirmation": "Delete “{{name}}” and its credentials? Configurations used by a world, session, or application default cannot be deleted.",
     "duration": {
       "days_one": "{{value}} day",
@@ -1453,6 +1455,7 @@ export const managementJa = {
     "keepSystemNodesInTheirRequiredOrder": "システムノードの順序を維持してください。"
   },
   "models": {
+    "useProjectProxy": "プロジェクトのプロキシを使用",
     "deleteConfirmation": "「{{name}}」とその認証情報を削除しますか？ワールド、セッション、アプリのデフォルトとして使われている設定は削除できません。",
     "duration": {
       "days_one": "{{value}}日",

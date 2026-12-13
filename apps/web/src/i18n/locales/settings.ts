@@ -1,4 +1,10 @@
 export const settingsZh = {
+  "network": "网络",
+  "modelProxyUrl": "模型代理地址",
+  "invalidProxyUrl": "请输入 HTTP 或 HTTPS 代理地址，例如 http://127.0.0.1:7897。地址仅支持主机和端口。",
+  "modelProxyHint": "留空时沿用原有网络设置。",
+  "saveProxy": "保存",
+  "proxySaved": "代理地址已保存",
   "deleteNamedTheme": "删除主题「{{name}}」",
   "deleteImportedItemMessage": "确定删除「{{name}}」吗？",
   "deleteThemeMessage": "删除「{{name}}」后，将切换到内置主题「{{fallback}}」。",
@@ -29,6 +35,12 @@ export const settingsZh = {
 };
 
 export const settingsEn = {
+  "network": "Network",
+  "modelProxyUrl": "Model proxy address",
+  "invalidProxyUrl": "Enter an HTTP or HTTPS proxy address with a host and optional port, such as http://127.0.0.1:7897.",
+  "modelProxyHint": "Leave blank to use the existing network settings.",
+  "saveProxy": "Save",
+  "proxySaved": "Proxy address saved.",
   "deleteNamedTheme": "Delete theme “{{name}}”",
   "deleteImportedItemMessage": "Delete “{{name}}”?",
   "deleteThemeMessage": "Delete “{{name}}” and switch to the built-in “{{fallback}}” theme?",
@@ -59,6 +71,12 @@ export const settingsEn = {
 };
 
 export const settingsJa = {
+  "network": "ネットワーク",
+  "modelProxyUrl": "モデル用プロキシのアドレス",
+  "invalidProxyUrl": "ホストと任意のポートを含む HTTP または HTTPS プロキシアドレスを入力してください。例  http://127.0.0.1:7897",
+  "modelProxyHint": "空欄の場合は既存のネットワーク設定を使用します。",
+  "saveProxy": "保存",
+  "proxySaved": "プロキシのアドレスを保存しました。",
   "deleteNamedTheme": "テーマ「{{name}}」を削除",
   "deleteImportedItemMessage": "「{{name}}」を削除しますか？",
   "deleteThemeMessage": "「{{name}}」を削除して、内蔵テーマ「{{fallback}}」に切り替えますか？",

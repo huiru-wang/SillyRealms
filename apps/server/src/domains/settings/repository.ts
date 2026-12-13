@@ -5,6 +5,7 @@ import type { SettingsValues } from './types.js';
 
 export type StoredAppSettings = {
   id: 1;
+  proxy_url: string | null;
   locale: AppLocale;
   cover_mosaic_density: number;
   default_preset_id: string | null;
@@ -22,6 +23,7 @@ export class SettingsRepository {
     if (!row) return null;
     return {
       id: 1,
+      proxy_url: row.proxy_url === null ? null : String(row.proxy_url),
       locale: row.locale as AppLocale,
       cover_mosaic_density: Number(row.cover_mosaic_density),
       default_preset_id: row.default_preset_id === null ? null : String(row.default_preset_id),
@@ -39,14 +41,14 @@ export class SettingsRepository {
 
   ensure(value: SettingsValues): StoredAppSettings {
     const now = Date.now();
-    this.db.prepare('INSERT INTO app_settings(id,locale,cover_mosaic_density,default_preset_id,default_api_model_config_id,created_at,updated_at) VALUES(1,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING')
-      .run(value.locale, value.coverMosaicDensity, value.defaultPresetId, value.defaultApiModelConfigId, now, now);
+    this.db.prepare('INSERT INTO app_settings(id,proxy_url,locale,cover_mosaic_density,default_preset_id,default_api_model_config_id,created_at,updated_at) VALUES(1,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING')
+      .run(value.proxyUrl, value.locale, value.coverMosaicDensity, value.defaultPresetId, value.defaultApiModelConfigId, now, now);
     return this.get();
   }
 
   update(value: SettingsValues): StoredAppSettings {
-    this.db.prepare('UPDATE app_settings SET locale=?,cover_mosaic_density=?,default_preset_id=?,default_api_model_config_id=?,updated_at=? WHERE id=1')
-      .run(value.locale, value.coverMosaicDensity, value.defaultPresetId, value.defaultApiModelConfigId, Date.now());
+    this.db.prepare('UPDATE app_settings SET proxy_url=?,locale=?,cover_mosaic_density=?,default_preset_id=?,default_api_model_config_id=?,updated_at=? WHERE id=1')
+      .run(value.proxyUrl, value.locale, value.coverMosaicDensity, value.defaultPresetId, value.defaultApiModelConfigId, Date.now());
     return this.get();
   }
 }

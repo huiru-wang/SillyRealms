@@ -1,4 +1,5 @@
 import type { ImagesContext, Models } from '@earendil-works/pi-ai';
+import { resolveModelProxy, type ReadProxyUrl } from '../transport.js';
 import { z } from 'zod';
 import { AppError } from '../../../platform/errors.js';
 import { raceAbort } from '../../../platform/race-abort.js';
@@ -56,6 +57,7 @@ export function createModelOps(
   registry: Models,
   configs: Pick<ModelConfigUsecases, 'snapshot'>,
   transport: typeof fetch = fetch,
+  readProxyUrl?: ReadProxyUrl,
 ) {
   function describe(id: string, operation: 'tts') {
     if (operation !== 'tts') throw new AppError('MODEL_CAPABILITY_UNSUPPORTED');
@@ -77,12 +79,22 @@ export function createModelOps(
       const { modelConfigId, ...fields } = z.looseObject({ modelConfigId: z.string().min(1) }).parse(input);
       const { config, apiKey } = await raceAbort(configs.snapshot(modelConfigId), signal);
       const info = identity(config);
+      const proxy = resolveModelProxy(config.useProxy, readProxyUrl);
       if (operation === 'tts') {
         const synthesize = await raceAbort(
           requireTts(config).buildRequest(fields, { signal, resolveRef: resources?.resolveRef }),
           signal,
         );
-        return { ...info, operation, execute: (active) => synthesize({ apiKey, signal: active, fetch: transport }) };
+        return {
+          ...info, operation,
+          async execute(active) {
+            try {
+              return await synthesize({ apiKey, signal: active, fetch: proxy?.fetch ?? transport, openSocket: proxy?.openSocket });
+            } catch (error) {
+              throw proxy?.failure ?? error;
+            }
+          },
+        };
       }
       const request = imageInput.parse(fields);
       const refs = request.references ?? [];
@@ -90,6 +102,7 @@ export function createModelOps(
       if (!config.taskTags.includes(task)) throw new AppError('MODEL_CAPABILITY_UNSUPPORTED');
       const model = registry.getModelOfType('image', config.providerId, config.modelId);
       if (!model) throw new AppError('MODEL_NOT_FOUND');
+      const network = proxy?.piOptions(model.api) ?? { fetch: transport };
       const context: ImagesContext = { input: [] };
       if (request.prompt?.trim()) context.input.push({ type: 'text', text: request.prompt });
       let size = 0;
@@ -123,10 +136,11 @@ export function createModelOps(
             apiKey,
             signal: active,
             maxRetries: 0,
-            fetch: transport,
+            ...network,
             metadata: project ? metadata : undefined,
           });
           if (result.stopReason === 'aborted') throw new AppError('RUN_STOPPED');
+          if (result.stopReason !== 'stop' && proxy?.failure) throw proxy.failure;
           if (result.stopReason !== 'stop')
             throw new AppError(
               result.errorMessage === 'MODEL_OUTPUT_INVALID' ? 'MODEL_OUTPUT_INVALID' : 'PROVIDER_ERROR',

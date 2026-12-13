@@ -1,3 +1,5 @@
+import {createServer} from 'node:http';
+import type {AddressInfo} from 'node:net';
 import {AppError} from '../../platform/errors.js';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -14,6 +16,7 @@ import {fixtureOfficialId,testPluginDistribution} from '../../testing/plugin-dis
 import {worldPublication,narrativePreset} from '../../testing/fixtures.js';
 import {ttsFileLimit} from '@sillyrealms/sdk/tts-contract';
 
+const networkFetch = globalThis.fetch;
 const wav = Buffer.from('524946462600000057415645666d74201000000001000100803e0000007d00000200100064617461020000000000','hex');
 const frame = Buffer.alloc(417);
 frame.writeUInt32BE(0xfffb9000);
@@ -90,6 +93,28 @@ it('delivers audio through the installed providers, publishes ordered events and
     expect(events[2]?.data.result).toEqual(result);
   }
   expect(db.prepare('SELECT total_changes() AS n').get()).toEqual(before);
+});
+
+it('reports a failed proxy CONNECT through the normal Fish HTTP and stopped event', async () => {
+  services.settings.ensure({defaultPresetId:null,defaultApiModelConfigId:null});
+  services.models.update('s1',{useProxy:true});
+  const refused = createServer();
+  const targets: string[] = [];
+  refused.on('connect',(req,socket) => {
+    targets.push(req.url!);
+    socket.end('HTTP/1.1 407 Proxy Authentication Required\r\n\r\n');
+  });
+  await new Promise<void>(resolve => refused.listen(0,'127.0.0.1',resolve));
+  try {
+    upstream.mockImplementation(networkFetch);
+    services.settings.update({proxyUrl:'http://127.0.0.1:'+(refused.address() as AddressInfo).port});
+    const response = await submit({modelConfigId:'s1',voiceId:'voice'});
+    expect(response.status).toBe(502);
+    expect((await response.json()).errorCode).toBe('MODEL_PROXY_CONNECTION_FAILED');
+    expect(targets).toEqual(['api.fish.audio:443']);
+    expect(events.map(e => e.event)).toEqual(['world.tts.created','world.tts.stopped']);
+    expect(events[1]?.data).toMatchObject({reason:'provider_error',code:'MODEL_PROXY_CONNECTION_FAILED'});
+  } finally { await new Promise<void>(resolve => refused.close(() => resolve())); }
 });
 
 it('describes and resolves clone inputs through the same model and platform file APIs',async () => {

@@ -10,6 +10,8 @@ export function providerErrorCode(error: unknown, depth = 0): ErrorCode {
   if (depth > 3) return 'PROVIDER_ERROR';
   const value = record(error);
   if (!value) return 'PROVIDER_ERROR';
+  if (value.errorMessage === 'MODEL_PROXY_CONNECTION_FAILED' || value.errorMessage === 'MODEL_PROXY_UNSUPPORTED')
+    return value.errorMessage;
   const nested = record(value.error);
   const candidates = [value.code, value.type, nested?.code, nested?.type, value.errorMessage];
   if (candidates.some(code => code === 'PROVIDER_CONTEXT_WINDOW_EXCEEDED'

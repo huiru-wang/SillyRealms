@@ -6,7 +6,7 @@ import { createRunAgent, createTts, subscribeRunStateUpdates } from '../domains/
 import { createNarrative } from '../domains/narrative/index.js';
 import { createContextService } from '../domains/context/index.js';
 import { AppError } from '../platform/errors.js';
-import { createModelConfigUsecases, createModelOps, createTestModel } from '../domains/models/index.js';
+import { createModelConfigUsecases, createModelOps, createTestModel, resolveModelProxy } from '../domains/models/index.js';
 import { createDeletePreset } from '../domains/presets/index.js';
 import { createDeleteWorld, createExportWorld, createInstallInitialWorld, createManualWorldImport } from '../domains/worlds/index.js';
 import { createPluginUsecases } from '../domains/plugins/index.js';
@@ -25,10 +25,16 @@ export function createUsecases({ services, transaction, events }: {
   const installWorld = createInstallInitialWorld({ worlds, settings });
   const worldUpdates = createWorldUpdates({ worlds, sessions, cache: services.cache, events });
   const context = createContextService(services);
+  const readProxyUrl = () => settings.getOptional()?.proxyUrl ?? null;
   function createAgent(modelConfigId: string) {
     const config = services.models.require(modelConfigId, 'text-generation');
     const model = catalog.requireChat(config.providerId, config.modelId);
-    return createPiAgent(registry, model, async () => {
+    const streamSimple: typeof registry.streamSimple = (target, context, options) => {
+      const proxy = resolveModelProxy(services.models.require(modelConfigId).useProxy, readProxyUrl);
+      if (!proxy) return registry.streamSimple(target, context, options);
+      return proxy.stream(registry, target, context, options);
+    };
+    return createPiAgent({ streamSimple }, model, async () => {
       const key = await services.credentials.get(config.credentialRef);
       if (!key?.trim()) throw new AppError('CREDENTIAL_NOT_CONFIGURED');
       return key;
@@ -38,13 +44,13 @@ export function createUsecases({ services, transaction, events }: {
     settings.getOptional()?.defaultApiModelConfigId === id || sessions.usesModel(id) });
   const runAgent = createRunAgent({ ...services, context, createAgent, events });
   const stopRunStateUpdates = subscribeRunStateUpdates({ ...services, context, events, transaction, runAgent });
-  const modelOps = createModelOps(services.models, registry, modelConfigs);
+  const modelOps = createModelOps(services.models, registry, modelConfigs, fetch, readProxyUrl);
   return {
     modelConfigs, modelOps, tts:createTts({...services, modelOps, events}),
     worldUpdates, context, createAgent, runAgent, stopRunStateUpdates,
     narrative: createNarrative({ context, createAgent, sessions, presets, cache: services.cache, events }),
     createSession: createSessionUsecase({ worlds, sessions, settings, models: services.models, state: services.state, transaction, events }),
-    testModel: createTestModel({ ...services, catalog, registry }),
+    testModel: createTestModel({ ...services, catalog, registry, readProxyUrl }),
     listProviders: () => catalog.listProviders(),
     initialize: createInitialize({ presets, settings, worlds, sessions, initializePlugins: () => services.plugins.initialize(), initialWorlds: services.initialWorlds, installWorld, transaction }),
     state: createStateUsecase({ worlds, sessions, state: services.state, transaction, events, cache: services.cache }),

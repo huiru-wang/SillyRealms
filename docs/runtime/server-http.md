@@ -8,7 +8,7 @@
 
 Service 公共输入输出采用显式驼峰领域类型，存储行到领域对象的转换位于 Service，存储行及列名留在模块内部。HTTP 使用 V2 管理接口契约；跨模块展示字段由 route 调属主 Service 组合，不放回 Repository JOIN 或相互依赖的 Service 展示逻辑。作者 JSON、状态键及文档协议里的键不做递归改名。
 
-业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=42`。v36 至 v41 数据库在启动时迁移。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
+业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=43`。v36 至 v42 数据库在启动时迁移。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
 
 ## 普通 JSON 响应
 
@@ -82,7 +82,7 @@ Service 公共输入输出采用显式驼峰领域类型，存储行到领域对
 | GET / PATCH / DELETE | /api-model-configs/:id | 模型配置读取 / 修改 / 删除 |
 | POST | /api-model-configs/:id/test | 使用已保存配置执行一次短文本连通性检测 |
 | GET | /providers/models | 按 provider 分组的应用模型目录、能力参数与消息顺序兼容性 |
-| GET / PATCH | /app-settings | 读取 / 更新应用默认预设、模型、语言和封面马赛克密度 |
+| GET / PATCH | /app-settings | 读取 / 更新应用默认预设、模型、语言、封面马赛克密度和模型代理地址 |
 
 应用语言由 `AppSettings.locale` 保存，只接受 `zh-CN`、`en` 和 `ja`，新安装默认 `zh-CN`，重新打开当前格式数据库时保留已保存的语言。GET 返回 `data.item.locale`；PATCH `{"locale":"en"}` 只更新语言，未提交的默认预设/模型保持原值，其他字段更新也不重置语言。不接受 null、空字符串或未知语言。设置为应用实例共享值；切换成功后开始的新请求使用新语言，已捕获上下文的运行继续使用原语言。
 
@@ -107,6 +107,10 @@ Service 公共输入输出采用显式驼峰领域类型，存储行到领域对
 模型创建接收 `{name,providerId,modelId,apiKey}`，ID 由服务端生成；PATCH 接收上述字段的非空子集，省略 apiKey 保留原值，更换 providerId 必须同时提供新 apiKey。客户端不能传 credentialRef。响应为 `{id,name,providerId,modelId,taskTags,credentialStatus,createdAt,updatedAt}`，不返回密钥或引用。credentialStatus 为 configured（凭据存在）、missing（未保存或不属于当前存储）、unavailable（存储不可访问），不代表已验证模型调用。
 
 `GET /providers/models` 返回 `data.items: ProviderModelGroup[]`，服务端按 providerId 聚合 Pi 目录与独立 TTS 目录。每个型号都有只读 taskTags，同名服务商共用一组，同一型号具有聊天能力时保留聊天元数据。项目图像模型通过共享 Pi registry 注册，TTS 目录可离线读取。
+
+项目模型代理由两组既有管理接口配置。`GET/PATCH /app-settings` 的 `proxyUrl` 接受无认证的 HTTP/HTTPS 代理端点，提交 `null` 或空字符串清空。`POST /api-model-configs` 和 `PATCH /api-model-configs/:id` 接受布尔值 `useProxy`，默认关闭。PATCH 省略字段时保留原值，模型列表与详情返回开关。新请求只在开关开启且地址非空时使用项目代理；其他情况沿用原有网络路径。
+
+聊天、摘要、文本连接测试、TTS 和已有生图操作共用此规则，包括项目 WebSocket 和供应商结果下载。Pi 的 Bedrock 使用单次调用的代理环境，Codex Responses 启用代理时使用上游 SSE。Pi 1.5.0 的 Google Generative AI 与 Google Vertex 拒绝自定义 fetch，指定项目代理时返回 `MODEL_PROXY_UNSUPPORTED`；经支持的中转供应商调用同名模型时按所选供应商 API 判断。可识别的代理连接失败返回 `MODEL_PROXY_CONNECTION_FAILED`（502），不改直连重试。浏览器的资产加载和会话 SSE 沿用现有路径。
 
 创建、编辑和按用途查询配置共用五种标签：`text-generation`、`image-text-to-text`、`text-to-image`、`image-text-to-image`、`text-to-speech`。例如 `GET /api/v1/api-model-configs?task=text-to-speech` 分页返回已保存的语音连接。项目图像型号显式声明是否支持纯文本和参考图。下架型号允许保留原身份改名、更新凭据；由会话或默认设置引用的聊天连接改为纯媒体用途时返回 409 REFERENCE_CONFLICT。
 

@@ -10,13 +10,21 @@ export type { AppSettings, SettingsDefaults, SettingsPatch } from './types.js';
 
 export type SettingsReader = Pick<SettingsService, 'get' | 'getOptional'>;
 
+const proxyUrlSchema = z.string().trim().transform(value => value || null).nullable().refine(value => {
+  if (value === null) return true;
+  if (!/^https?:\/\/[^/?#@\\\s]+\/?$/i.test(value) || !URL.canParse(value)) return false;
+  return new URL(value).port !== '0';
+}, '请输入不含账号密码的 HTTP 或 HTTPS 代理地址');
+
 const valueSchema = z.object({
+  proxyUrl: proxyUrlSchema,
   locale: z.enum(SUPPORTED_LOCALES),
   coverMosaicDensity: z.number().int().min(8).max(64),
   defaultPresetId: z.string().trim().min(1).nullable(),
   defaultApiModelConfigId: z.string().trim().min(1).nullable(),
 }).strict();
 const defaultsSchema = valueSchema.extend({
+  proxyUrl: proxyUrlSchema.default(null),
   locale: valueSchema.shape.locale.default(DEFAULT_LOCALE),
   coverMosaicDensity: valueSchema.shape.coverMosaicDensity.default(24),
 });
@@ -25,6 +33,7 @@ const patchSchema = valueSchema.partial().refine(value => Object.values(value).s
 function toAppSettings(record: StoredAppSettings): AppSettings {
   return {
     id: record.id,
+    proxyUrl: record.proxy_url,
     locale: record.locale,
     coverMosaicDensity: record.cover_mosaic_density,
     defaultPresetId: record.default_preset_id,
@@ -70,6 +79,6 @@ export class SettingsService {
     const modelId = patch.defaultApiModelConfigId === undefined ? current.defaultApiModelConfigId : patch.defaultApiModelConfigId;
     if (presetId !== null) this.#services.presets.require(presetId, 'narrative');
     if (modelId !== null) this.#services.models.require(modelId, 'text-generation');
-    return toAppSettings(this.#repository.update({ locale, coverMosaicDensity, defaultPresetId: presetId, defaultApiModelConfigId: modelId }));
+    return toAppSettings(this.#repository.update({ proxyUrl: patch.proxyUrl === undefined ? current.proxyUrl : patch.proxyUrl, locale, coverMosaicDensity, defaultPresetId: presetId, defaultApiModelConfigId: modelId }));
   }
 }

@@ -1,4 +1,5 @@
 export type ModelConfig = {
+  useProxy: boolean;
   id: string;
   name: string;
   providerId: string;
@@ -31,6 +32,7 @@ export type CatalogModel = {
 export type ProviderModelGroup = { providerId: string; name: string; models: CatalogModel[] };
 export type ModelCatalog = { items: ProviderModelGroup[] };
 export type ModelDraft = {
+  useProxy: boolean;
   id?: string;
   name: string;
   providerId: string;
