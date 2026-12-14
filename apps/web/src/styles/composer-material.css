@@ -1,0 +1,43 @@
+.frame-composer {
+  --composer-glass-bg: color-mix(in srgb,var(--surface) 72%,transparent);
+  --composer-glass-edge: color-mix(in srgb,var(--stroke) 75%,transparent);
+  --composer-glass-shadow: inset 0 1px 0 rgb(255 255 255 / 8%),var(--glass-shadow);
+  /* Keep an opaque base even when the theme supplies a translucent fallback. */
+  --composer-solid-bg: linear-gradient(var(--glass-fallback),var(--glass-fallback)) var(--surface);
+}
+
+:where(.frame-composer) :where(.sr-composer,.sr-composer-button,[data-composer-expand]) {
+  border: 1px solid var(--composer-glass-edge);
+  background: var(--composer-glass-bg);
+  box-shadow: var(--composer-glass-shadow);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+}
+
+:where(.frame-composer) [data-composer-expand] {
+  border-color: color-mix(in srgb,var(--text) 22%,transparent);
+  background: linear-gradient(145deg,color-mix(in srgb,var(--surface-raised) 60%,transparent),color-mix(in srgb,var(--glass-bg) 38%,transparent));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 30%),inset 0 -1px 0 var(--shadow-color),var(--glass-shadow);
+}
+
+[data-composer-material="solid"] .frame-composer :is(.sr-composer,.sr-composer-button,[data-composer-expand]) {
+  background: var(--composer-solid-bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* The user's transparency preference and unsupported-filter fallback take precedence over theme paint. */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+  .frame-composer :is(.sr-composer,.sr-composer-button,[data-composer-expand]) {
+    background: var(--composer-solid-bg) !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (prefers-reduced-transparency:reduce) {
+  .frame-composer :is(.sr-composer,.sr-composer-button,[data-composer-expand]) {
+    background: var(--composer-solid-bg) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}

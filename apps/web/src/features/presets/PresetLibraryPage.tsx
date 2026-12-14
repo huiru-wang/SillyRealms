@@ -1,3 +1,4 @@
+import {themeClass} from '@sillyrealms/sdk/theme-contract';
 import {ErrorNotice} from '../../app/ui';
 import { systemNodeCanDisable } from '@sillyrealms/sdk/preset-nodes';
 import {useNotify} from '../../components/ui/Notifications';
@@ -324,14 +325,14 @@ export function PresetLibraryPage() {
         </div>
         {preset ? <form id={formId} key={preset.id} ref={contentRef} noValidate onSubmit={save} className={styles.editorContent} data-preset-content tabIndex={0} aria-label={t('presetConfigurationContent')}>
 
-          <section className={styles.formSection} aria-labelledby={formId + '-basic'} data-preset-section="basic">
+          <section className={styles.formSection+' '+themeClass('preset-section')} aria-labelledby={formId + '-basic'} data-preset-section="basic">
             <div className={styles.sectionHeading}><h3 id={formId + '-basic'}>{t('basicInformation')}</h3></div>
             <div className={styles.basicFields}>
               <label className={styles.field}>{t('presetName')}<Input ref={nameRef} aria-label={t('presetName')} required value={preset.name} onChange={event => update({ name: event.target.value })} /></label>
               <label className={styles.field}>{t('presetDescription')}<Input aria-label={t('presetDescription')} placeholder={t('brieflyDescribeThisPresetSStorytellingStyle')} value={preset.description} onChange={event => update({ description: event.target.value })} /></label>
             </div>
           </section>
-          <section className={styles.formSection} aria-labelledby={formId + '-context'} data-preset-section="context">
+          <section className={styles.formSection+' '+themeClass('preset-section')} aria-labelledby={formId + '-context'} data-preset-section="context">
             <div className={styles.sectionHeading}><h3 id={formId + '-context'}>{t('context')}</h3></div>
             <fieldset className={styles.strategyField}><legend>{t('historyStrategy')}</legend>
               <div className={styles.strategies}>{STRATEGIES.map(strategy => <label key={strategy.id} className={styles.strategyChoice}>
@@ -350,7 +351,7 @@ export function PresetLibraryPage() {
               <FileText size={16} aria-hidden="true" /><span><strong>{t('summaryPrompt')}</strong><small>{preset.contextStrategy === 'sliding_window' ? t('slidingWindowsDoNotUseSummaries') : t('editThePromptUsedToSummarizeHistory')}</small></span><ChevronRight size={16} aria-hidden="true" />
             </RowButton>
           </section>
-          <section className={styles.formSection} aria-labelledby={formId + '-nodes'} data-preset-section="nodes">
+          <section className={styles.formSection+' '+themeClass('preset-section')} aria-labelledby={formId + '-nodes'} data-preset-section="nodes">
             <div className={styles.sectionHeading}>
               <h3 id={formId + '-nodes'}>{t('promptArrangement')}</h3>
               <Button size="compact" variant="ghost" icon={<Plus size={15}/>} data-add-node onClick={()=>openCustom()}>{t('addNode')}</Button>

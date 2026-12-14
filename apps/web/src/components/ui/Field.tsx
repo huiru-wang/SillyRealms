@@ -9,6 +9,6 @@ export function Field({label,description,error,children}:{label:string;descripti
 export function Input({className='',...props}:InputHTMLAttributes<HTMLInputElement>&{ref?:Ref<HTMLInputElement>}){return <input {...props} className={'sr-input '+className}/>;}
 export function Textarea({className='',...props}:TextareaHTMLAttributes<HTMLTextAreaElement>&{ref?:Ref<HTMLTextAreaElement>}){return <textarea {...props} className={'sr-input sr-textarea '+className}/>;}
 export function Panel({className='',...props}:HTMLAttributes<HTMLElement>){return <section {...props} className={'sr-panel '+className}/>;}
-export function Badge({intent='neutral',className,...props}:HTMLAttributes<HTMLSpanElement>&{intent?:'neutral'|'success'|'danger'|'warning'}){
-  return <span {...props} className={['sr-badge',className].filter(Boolean).join(' ')} data-intent={intent}/>;
+export function Badge({intent='neutral',overflow,className,...props}:HTMLAttributes<HTMLSpanElement>&{intent?:'neutral'|'success'|'danger'|'warning';overflow?:'wrap'|'truncate'}){
+  return <span {...props} className={['sr-badge',className].filter(Boolean).join(' ')} data-intent={intent} data-overflow={overflow}/>;
 }

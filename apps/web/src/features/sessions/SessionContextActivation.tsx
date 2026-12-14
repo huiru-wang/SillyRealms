@@ -50,7 +50,7 @@ export function ActivationGroups({ result, worldId }: { result: ActivationResult
               <code title={id}>{id}</code>
               <span title={title ?? undefined}>{title}</span>
               <div className={styles.mechanism} title={mechanism || undefined}>
-                {mechanism ? <Badge>{mechanism}</Badge> : <small>{t('activationMissing')}</small>}
+                {mechanism ? <Badge overflow="truncate">{mechanism}</Badge> : <small>{t('activationMissing')}</small>}
               </div>
               <span className={styles.conditionDetail} title={detail || undefined}>{detail}</span>
             </li>;

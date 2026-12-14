@@ -119,6 +119,8 @@ Web 使用 React、CSS Modules 和 CSS 自定义属性。共享组件负责视�
 
 会话输入框的作者按钮在编辑行上方排列，展开时单行横向滚动，折叠时一同收起。默认胶囊使用输入框的材质、主题边线和可见焦点。受控按钮用 `aria-pressed` 表达选中态。
 
+Badge 默认单行。用 `overflow="wrap"` 展示需完整阅读的长名称，用 `overflow="truncate"` 在有全文提示的紧凑行中显示省略号。父容器控制相邻元素的间距和网格对齐。
+
 ## 表单、选择与状态
 
 - 单行与多行输入使用 `Input`、`Textarea`。多行输入尊重 `rows` 与内容用途，共享最小高度为 64px；长提示词编辑器保留自己的编辑高度，不把短标签输入框撑成大文本区。`Field` 关联可见 label、说明和错误；错误通知显示在视口右下角，错误说明通过 `aria-describedby` 与控件关联，控件设置 `aria-invalid`。
@@ -222,18 +224,20 @@ ZIP 中的 `manifest.json` 与 `theme.css` 必填，可选的 `reading.css` 提�
 
 ### 颜色与公共组件
 
-在 `theme.css` 中用 `.theme-light` 或 `.theme-dark` 声明这份主题的外观。未声明时固定为亮色。`body` 和 `:root` 可以直接定义变量。一个文件同时出现两种外观选择器时，整个主题会被拒绝。未指定的颜色沿用同模式的基础配色与派生规则。接受公开语义变量的十六进制或数值 RGB/RGBA；普通文字配对至少 4.5:1，焦点色与指定背景至少 3:1，control-border 与 canvas 至少 2:1。下表中的名称均为 CSS 类名。
+在 `theme.css` 中用 `.theme-light` 或 `.theme-dark` 声明这份主题的外观。未声明时固定为亮色。`body` 和 `:root` 可以直接定义变量。一个文件同时出现两种外观选择器时，整个主题会被拒绝。未指定的颜色沿用同模式的基础配色与派生规则。接受公开语义变量的十六进制或数值 RGB/RGBA；普通文字配对至少 4.5:1，焦点色与指定背景至少 3:1，control-border 与 canvas 至少 2:1。下表列出可在主题包中使用的类和对应的绘制部位。
 
 | 位置 | 公开组件选择器 |
 | --- | --- |
 | 公共操作 | `.sr-button`、`.sr-icon-button`、`.sr-row-button`、`.sr-spinner` |
 | 模型 → 配置列表、预设 → 预设列表、插件 → 插件列表 | `.sr-workspace-item`，父级分别为 `[data-model-list]`、`[data-preset-list]` 和 `[data-plugin-list]` |
-| 世界 → 世界列表 | `.sr-world-card` |
+| 世界 → 世界列表、世界详情 | `.sr-world-card` 修改卡框，`.sr-world-content` 修改详情内容面的背景或边线。详情页签可在 `[data-world-viewport]` 中限定 tab 按钮的当前态。 |
+| 预设 → 配置分组 | `.sr-preset-section` 修改编辑区分组的背景或边线。 |
+| 会话 → 侧栏与详情 | `.sr-session-row` 位于展开的侧栏分组内，当前行有 `[data-active="true"]`。详情顶栏表面为 `.sr-session-toolbar`。 |
 | 页面标题与说明 | `.sr-page-header`、`.sr-page-title`、`.sr-page-description` |
 | 表单与选择 | `.sr-field`、`.sr-field-caption`、`.sr-field-description`、`.sr-input`、`.sr-textarea`、`.sr-select-trigger`、`.sr-select-panel`、`.sr-select-option`、`.sr-switch`、`.sr-switch-track`、`.sr-switch-thumb`、`.sr-range` |
 | 面板、弹窗、菜单与通知 | `.sr-panel`、`.sr-badge`、`.sr-flyout`、`.sr-menu`、`.sr-menu-item`、`.sr-dialog`、`.sr-dialog-header`、`.sr-dialog-footer`、`.sr-dialog-backdrop`、`.sr-toast` |
-| 会话 → 输入区 | `.sr-composer`、`.sr-composer-editor`、`.sr-composer-placeholder`、`.sr-composer-button` |
-| 会话侧栏 | `.sr-session-row`，当前行带有 `[data-active="true"]` |
+| 会话 → 输入区 | `.sr-composer` 修改展开面板外观；`.sr-composer-editor` 的文字色应用到正文；`.sr-composer-placeholder` 修改空稿和命令参数提示的文字色。 |
+| 会话 → 输入区按钮与候选菜单 | `.sr-composer-button` 可用 `[aria-pressed="true"]`；`.sr-command-menu` 是候选面板，`.sr-command-option` 是候选按钮，支持 `[aria-selected="true"]` 与 `[aria-disabled="true"]`。 |
 
 普通选择器设置组件的共用外观；父级上下文限定生效位置。世界详情内容区、会话详情和设置页分别提供 `[data-world-content]`、`[data-session-detail]` 和 `.settings-page`。操作菜单通过菜单自身的 `.sr-preset-actions`、`.sr-world-actions`、`.sr-node-actions`、`.sr-session-actions` 区分来源，即使挂载到弹层容器也可区分。
 
@@ -252,10 +256,20 @@ ZIP 中的 `manifest.json` 与 `theme.css` 必填，可选的 `reading.css` 提�
 }
 ```
 
-- 组件可设置文字、背景和强调色，边框、圆角、阴影、字体族、字重、字距，以及 4px 内的按压平移。在根规则可设置 `--radius-control/item/panel/overlay/sm/md/xs/card`（例如 `--radius-control: 0`），取值为 0 或 0–32px 的整数。
-- 选择器支持逗号分组、模式前缀、一个可选上下文及组件状态。例如 `:hover`、`:focus-visible`、`:disabled`、`[data-variant="primary"]`、`[aria-current="page"]`。组件按自身语义暴露状态。可用的颜色和样式语法见[配色契约](../../packages/sr-sdk/src/theme-palette.ts)与[样式解析器](../../packages/sr-sdk/src/theme-style.ts)。
+以下示例使用实色输入条，分别修改候选高亮、预设分组、会话顶栏和世界详情当前页签。
+
+```css
+.theme-dark { --composer-material: solid; --radius-composer: 8px }
+.sr-command-option[aria-selected="true"] { background-color: var(--selection-bg); color: var(--selection-fg) }
+.sr-preset-section, .sr-session-toolbar { border-bottom: 2px solid var(--stroke-strong) }
+[data-world-viewport] .sr-button[data-variant="tab"][aria-current="page"] { color: var(--accent) }
+```
+
+- 输入条、收起按钮及默认 SDK 按钮共享材质。根变量 `--composer-material` 接受 `glass`（默认）和 `solid`；前者使用模糊与饱和度，后者使用实色底。减少透明度偏好或浏览器缺少滤镜时，平台优先在不透明表面上绘制回退色。新选择器和根变量需要支持该契约的客户端，更早版本按原有规则拒绝含未知语法的整包。
+- 组件可设置文字、背景和强调色，边框、圆角、阴影、字体族、字重、字距，以及 4px 内的按压平移。在根规则可设置 `--radius-control/item/panel/overlay/sm/md/xs/card/composer`（例如 `--radius-control: 0`），取值为 0 或 0–32px 的整数。
+- 选择器支持逗号分组、模式前缀、一个可选上下文及组件状态。例如 `:hover`、`:focus-visible`、`:disabled`、`[data-variant="primary"]`、`[aria-current="page"]`。组件按自身语义暴露状态。可用的颜色和样式语法见[配色契约](../../packages/sr-sdk/src/theme-palette.ts)、[公开目标与值域](../../packages/sr-sdk/src/theme-contract.ts)与[样式解析器](../../packages/sr-sdk/src/theme-style.ts)。
 - 所有规则在应用前验证。外部资源、任意 DOM 选择器、布局定位以及 `@import` 等 at-rule 会导致整份导入失败。每份主题的原始和展开样式均有大小上限，组件自行覆盖的文字／背景组合仍需作者检查可读性。
-- Host 发送完整颜色快照和当前模式的组件规则。隔离渲染器再次校验，将组件规则限定在平台渲染的输入区、通知等界面。切换主题替换上一份样式，在同一明暗模式间切换也会生效。
+- Host 发送完整颜色快照和当前模式的组件规则。隔离渲染器再次校验，新增输入按钮与候选规则限定在平台输入区，新的宿主场景不会向隔离文档应用。原有目标继续使用既有的输入区和外观表面作用域。切换主题替换上一份样式，在同一明暗模式间切换也会生效。
 - 舞台把阅读 token 映射为公开的 `--sr-story-*`，其中 `reading-border` 对应 `--sr-story-line`。SDK 独立使用时保留自身 fallback。
 - 世界介绍、角色及开局组件收到相同外观变量。主题热切换更新样式，不重建组件；作者明确指定的颜色不强制覆盖。静态文档 iframe 保持安全的独立文档渲染。世界详情的封面和页签固定，页签内容区负责纵向滚动。Markdown 预览随正文高度伸缩，世界书展开区在桌面以 384px 定高双栏展示正文与配置，窄于或等于 700px 的内容区以 336px 定高切换两栏；矮视口分别限制到 65svh 和 58svh。正文和配置分别滚动，切换视图保留阅读位置。
 - 外观消息不携带原始卡片、状态、API 凭据或请求能力；现有 origin、nonce、MessagePort 与 CSP 权限边界保持有效。

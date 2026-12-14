@@ -5,7 +5,7 @@
   --font-ui:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
   --font-10:10px; --font-11:11px; --font-12:12px; --font-13:13px;
   --font-14:14px; --font-16:16px; --font-20:20px; --font-28:28px;
-  --radius-xs:4px; --radius-sm:6px; --radius-md:8px; --radius-card:12px;
+  --radius-full:999px; --radius-xs:4px; --radius-sm:6px; --radius-md:8px; --radius-card:12px;
   --duration-quick:150ms; --duration-ui:190ms;
   --motion-fast:130ms; --motion-reveal:140ms; --motion-hide:90ms;
   --motion-layout:270ms; --motion-overlay:200ms;

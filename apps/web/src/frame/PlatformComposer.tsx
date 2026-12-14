@@ -217,7 +217,7 @@ export function PlatformComposer({ runtime: r, channel, buttons, commands }: { r
                 return false;
               }}/>
         {!expanded ? (
-          <button ref={expandButton} type="button" className={styles.expand}
+          <button ref={expandButton} type="button" className={styles.expand} data-composer-expand
             aria-label={t('sessions:expandComposer')} title={t('sessions:expandComposer')} aria-expanded={false}
             onClick={() => { focusOnExpand.current = true; expand(true); }}>
             {toggleIcon}

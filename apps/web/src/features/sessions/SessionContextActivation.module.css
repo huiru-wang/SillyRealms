@@ -16,9 +16,8 @@
   grid-template-rows:minmax(calc(1.5 * var(--font-12) + 2 * var(--space-1)),auto) 1.6em;
   align-items:center;column-gap:var(--space-3);row-gap:var(--space-1);border-bottom:1px solid var(--stroke)
 }
-.entries li>*,.mechanism :global(.sr-badge){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.entries li>*{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mechanism,.conditionDetail{text-align:end}
-.mechanism :global(.sr-badge){display:inline-block;max-width:100%;box-sizing:border-box;vertical-align:middle}
 .conditionDetail{color:var(--text-secondary)}
 .people{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 var(--space-2)}
 .people li{display:flex;gap:var(--space-2);align-items:center;min-width:0}

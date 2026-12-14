@@ -8,10 +8,13 @@ import {
   type ThemeDefinition,
 } from '@sillyrealms/sdk/theme-palette';
 export * from '@sillyrealms/sdk/theme-palette';
+import type {ComposerMaterial} from '@sillyrealms/sdk/theme-contract';
 import {parseThemeStyle} from '@sillyrealms/sdk/theme-style';
 const sheets = new WeakMap<HTMLElement, {source: string; node: HTMLStyleElement}>();
-function installSheet(root: HTMLElement, source: string, css: string) {
+function installSheet(root: HTMLElement, source: string, css: string, material?: ComposerMaterial) {
   const old = sheets.get(root);
+  if (material) root.dataset.composerMaterial = material;
+  else delete root.dataset.composerMaterial;
   if (!source) {
     old?.node.remove();
     sheets.delete(root);
@@ -29,8 +32,8 @@ export function applyTheme(
   sheet = ''
 ): ResolvedTheme {
   const resolved = resolveTheme(definition); // Validate the whole theme before touching the DOM.
-  const css = sheet ? parseThemeStyle(sheet, false, resolved.mode).sheet : '';
-  installSheet(root, sheet, css);
+  const parsed = sheet ? parseThemeStyle(sheet, false, resolved.mode) : undefined;
+  installSheet(root, sheet, parsed?.sheet ?? '', parsed?.material);
   for (const key of COLOR_TOKENS) root.style.setProperty('--' + key, resolved.colors[key]);
   root.classList?.toggle('theme-light', resolved.mode === 'light');
   root.classList?.toggle('theme-dark', resolved.mode === 'dark');
@@ -78,7 +81,8 @@ export function applyAppearance(value: unknown): boolean {
   const source = data.sheet ?? '';
   if (source !== (sheets.get(root)?.source ?? '') || (source && data.mode !== root.dataset.theme)) {
     try {
-      installSheet(root, source, parseThemeStyle(source, true, data.mode).sheet);
+      const parsed = parseThemeStyle(source, true, data.mode);
+      installSheet(root, source, parsed.sheet, parsed.material);
     } catch {
       return false;
     }

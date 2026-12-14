@@ -179,8 +179,8 @@ export function PluginsPage() {
       </>}>
       {overwrite.details.currentVersion === null ? (
         <dl className={styles.orphanSummary}>
-          <dt>{t('pluginOrphanPluginLabel')}</dt><dd><Badge>{overwrite.details.name} {overwrite.details.id}</Badge></dd>
-          <dt>{t('pluginOrphanVersionLabel')}</dt><dd><Badge>{overwrite.details.incomingVersion}</Badge></dd>
+          <dt>{t('pluginOrphanPluginLabel')}</dt><dd><Badge overflow="wrap">{overwrite.details.name} {overwrite.details.id}</Badge></dd>
+          <dt>{t('pluginOrphanVersionLabel')}</dt><dd><Badge overflow="wrap">{overwrite.details.incomingVersion}</Badge></dd>
         </dl>
       ) : <>
         <p><strong>{overwrite.details.name}</strong> <code>{overwrite.details.id}</code></p>

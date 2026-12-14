@@ -1,3 +1,4 @@
+import {checkThemeScenes} from './theme-scenes.mjs';
 import {spawn} from 'node:child_process';
 import {mkdtemp,readFile,writeFile,mkdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -44,6 +45,9 @@ try{
  const tab=(await(await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(t=>t.type==='page');ws=new WebSocket(tab.webSocketDebuggerUrl);await new Promise(r=>ws.addEventListener('open',r,{once:true}));
  ws.addEventListener('message',e=>{const d=JSON.parse(e.data);if(d.method==='Runtime.exceptionThrown')errors.push(d.params.exceptionDetails.exception?.description||d.params.exceptionDetails.text);if(d.id){const p=pending.get(d.id);pending.delete(d.id);d.error?p?.reject(Error(d.error.message)):p?.resolve(d.result);}});
  await call('Page.enable');await call('Runtime.enable');
+ const session=(await data('sessions?limit=1')).items[0];
+ await checkThemeScenes({origin,world,preset,session,call,evaluate,until,shot});
+ console.log('PASS: public theme scene styles, same-mode switching and available session stage material');
  // Read-only UI checks: no model calls, form saves, imports or fixture writes.
  for(const mode of ['light','dark']){
   for(const width of [320,375,820,1280]){
@@ -143,7 +147,6 @@ try{
   assert(await frameRead(`getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()` )===accent,'Preview did not receive same-mode theme');
  }
  await evaluate(`import('/src/styles/theme.ts').then(m=>m.setTheme(m.builtinTheme('dark')))`);
- const session=(await data('sessions?limit=1')).items[0];
  if(session){
   await call('Page.navigate',{url:origin+'/sessions?worldId='+encodeURIComponent(world.id)});
   await until('location.pathname==="/worlds" && !!document.querySelector("[data-page-header] h1")');

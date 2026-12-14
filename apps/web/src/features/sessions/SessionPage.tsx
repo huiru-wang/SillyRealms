@@ -1,3 +1,4 @@
+import {themeClass} from '@sillyrealms/sdk/theme-contract';
 import {ErrorNotice} from '../../app/ui';
 import {useManagement} from '../../app/ManagementData';
 import {Loading} from '../../components/ui/Loading';
@@ -168,7 +169,7 @@ function SessionScreen({ id }: { id: string }) {
   }
   return (
     <section ref={section} className={styles.detail} data-session-detail={id}>
-      <header className={styles.topbar}>
+      <header className={styles.topbar+' '+themeClass('session-toolbar')}>
         <SidebarToggle />
         <div className={styles.identity}>
           <h1 title={[session?.title, session?.worldName].filter(Boolean).join(' · ')}>

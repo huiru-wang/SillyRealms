@@ -108,7 +108,6 @@
 .content :global(.business-form)>.stateIntro{margin:0}
 
 .loreTitle{flex:1;min-width:0;overflow-wrap:anywhere}
-.loreTitle :global(.sr-badge){margin-inline-start:var(--space-2);vertical-align:middle}
 .loreMetadata{display:grid;grid-template-columns:minmax(88px,auto) 80px;align-items:center;gap:16px;flex:none;font-size:13px;font-weight:400;color:var(--text-muted);white-space:nowrap;text-align:left}
 .loreToggle .loreMetadata>span{display:inline-flex;align-items:center;gap:var(--space-1)}
 .loreMetadata [data-enabled]{color:var(--text-secondary)}

@@ -31,12 +31,12 @@ export function WorldImportDialog({conflict,busy,onClose,onChoose}:{
       <Button disabled={busy || !target} onClick={()=>onChoose({action:'replace',token,targetId:id})}>{t('overwriteWorld')}</Button>
       <Button disabled={busy} onClick={()=>onChoose({action:'copy',token})}>{t('importWorldCopy')}</Button>
     </>}>
-    <p className={styles.importVersion}><span>{t('incomingWorldVersion')}</span><Badge>{conflict.name} · v{conflict.version}</Badge></p>
+    <p className={styles.importVersion}><span>{t('incomingWorldVersion')}</span><Badge overflow="wrap" className={styles.versionBadge}>{conflict.name} · v{conflict.version}</Badge></p>
     {candidates.length>1 && <Select aria-label={t('selectImportTarget')} value={id} disabled={busy}
       onChange={event=>setId(event.target.value)}>
       <option disabled value="">{t('selectImportTarget')}</option>
       {candidates.map(item=><option key={item.id} value={item.id}>{item.name} · v{item.version} · {t('sessionCount',{count:item.sessionCount})} · {new Date(item.createdAt).toLocaleString(i18n.language)} · {item.id}</option>)}
     </Select>}
-    {target && <p className={styles.importVersion}><span>{t('installedWorldVersion')}</span><Badge>{target.name} · v{target.version}</Badge></p>}
+    {target && <p className={styles.importVersion}><span>{t('installedWorldVersion')}</span><Badge overflow="wrap" className={styles.versionBadge}>{target.name} · v{target.version}</Badge></p>}
   </Modal>;
 }

@@ -1,3 +1,4 @@
+import {themeClass} from '@sillyrealms/sdk/theme-contract';
 import {ErrorNotice} from '../../app/ui';
 import {Loading} from '../../components/ui/Loading';
 import {PageHeader} from '../../components/ui/PageHeader';
@@ -191,7 +192,7 @@ function WorldDetailView({world,onSaved,onSummary}:{world:WorldDetail;onSaved:(w
    </div>
    <nav className={styles.tabs} aria-label={t('worldSections')}>{sections.map(name=><Button variant="tab" key={name} data-world-section={name} aria-current={section===name?'page':undefined}
     onClick={()=>{const next=new URLSearchParams(query);next.set('tab',name);setQuery(next,{replace:true});}}>{t('worlds:tab.'+name)}</Button>)}</nav>
-   <article className={styles.content} data-world-content tabIndex={0} ref={content} aria-label={t('worlds:sectionDetails',{name:t('worlds:tab.'+section)})}>
+   <article className={styles.content+' '+themeClass('world-content')} data-world-content tabIndex={0} ref={content} aria-label={t('worlds:sectionDetails',{name:t('worlds:tab.'+section)})}>
     <div className={styles.contentInner}><WorldFrameProvider key={worldReleaseIdentity(world)} worldId={world.id}><WorldDetailContent section={section} world={world} onSaved={onSaved} inspectedCharacter={inspectedCharacter} onInspect={setInspected}/></WorldFrameProvider></div>
    </article>
   </div>;

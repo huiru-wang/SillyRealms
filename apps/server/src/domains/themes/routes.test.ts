@@ -56,7 +56,7 @@ it('imports the distributed ZIP, retains both source files across restarts and p
     const darkId = 'cream-wild-pixel-dark';
     const darkZip = await zipBytes([
       {name:'manifest.json',data:JSON.stringify({...JSON.parse(manifest),id:darkId})},
-      {name:'theme.css',data:'.theme-dark {--radius-item:0}'},
+      {name:'theme.css',data:'.theme-dark {--radius-item:0;--radius-composer:8px;--composer-material:solid} .sr-command-option[aria-selected="true"]{color:var(--text)}'},
     ]);
     expect((await upload(darkId + '.zip', darkZip)).status).toBe(200);
     const mixed = await zipBytes([

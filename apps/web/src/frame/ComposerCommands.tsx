@@ -1,3 +1,5 @@
+import {themeClass} from '@sillyrealms/sdk/theme-contract';
+import {contrast} from '@sillyrealms/sdk/theme-palette';
 import {useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject} from 'react';
 import {useTranslation} from 'react-i18next';
 import {CommandDirectory, commandText, type RegisteredCommand} from '../../../../packages/sr-sdk/src/stage/commands';
@@ -41,12 +43,7 @@ function parseCommand(text:string, entries:RegisteredCommand[], locale:string, s
 
 function chipStyle(input?:string) {
   if (!input || !/^#(?:[a-f\d]{3}|[a-f\d]{6})$/i.test(input)) return;
-  const hex = input.length === 4 ? input.slice(1).split('').map(c => c+c).join('') : input.slice(1);
-  const [r,g,b] = [0,2,4].map(i => {
-    const value = parseInt(hex.slice(i,i+2),16)/255;
-    return value <= 0.04045 ? value/12.92 : ((value+0.055)/1.055)**2.4;
-  });
-  return {backgroundColor:input,color:0.2126*r!+0.7152*g!+0.0722*b! > 0.179 ? '#000' : '#fff'};
+  return {backgroundColor:input, color:contrast('#000',input) >= contrast('#fff',input) ? '#000' : '#fff'};
 }
 
 export function useComposerCommands(directory:CommandDirectory | undefined, runtime:SessionRuntime,
@@ -152,12 +149,12 @@ export function useComposerCommands(directory:CommandDirectory | undefined, runt
   const multipleGroups = new Set(candidates.map(item=>item.owner.kind)).size > 1;
   const titles = candidates.map(item=>commandText(item.definition.title,locale));
   const duplicates = new Set(titles.filter((title,index)=>titles.indexOf(title)!==index));
-  const list = open && <div className={styles.commandMenu} id={menuId} ref={menu} role="listbox" aria-label={t('sessions:commands')}>
+  const list = open && <div className={styles.commandMenu+' '+themeClass('command-menu')} id={menuId} ref={menu} role="listbox" aria-label={t('sessions:commands')}>
     {groups.map(kind => {
       const rows = candidates.filter(item=>item.owner.kind===kind);
       return rows.length > 0 && <div key={kind} role="group" aria-label={t('sessions:commandGroup.'+kind)}>
         {multipleGroups && <strong>{t('sessions:commandGroup.'+kind)}</strong>}
-        {rows.map(item => <button type="button" role="option" key={item.key} id={menuId+candidates.indexOf(item)}
+        {rows.map(item => <button type="button" role="option" className={themeClass('command-option')} key={item.key} id={menuId+candidates.indexOf(item)}
           aria-selected={item===current} aria-disabled={!!item.definition.disabledReason}
           onMouseDown={e=>e.preventDefault()} onPointerMove={()=>setHighlight(item)} onClick={()=>choose(item)}>
           <span>{commandText(item.definition.title,locale)}</span>

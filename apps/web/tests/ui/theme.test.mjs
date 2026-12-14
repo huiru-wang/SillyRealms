@@ -207,3 +207,23 @@ test('the author selector table matches the SDK and its CSS examples are accepte
  assert.deepEqual(documented,Object.keys(themeTargets).map(themeClass).sort());
  for (const [,css] of docs.matchAll(/```css\n([\s\S]*?)```/g)) parseThemeStyle(css);
 });
+
+test('scene rules and bounded material values survive normalization and frame revalidation', async () => {
+ const {parseThemeStyle} = await import('@sillyrealms/sdk/theme-style');
+ const source = `.theme-dark {--composer-material:glass;--radius-composer:0}
+ body {--composer-material:solid;--radius-composer:32px}
+ .sr-command-option[aria-selected="true"],.sr-composer-button[aria-pressed="true"]{color:var(--text)}
+ .sr-session-toolbar,.sr-world-content,.sr-preset-section{border-radius:2px}
+ [data-world-viewport] .sr-button[aria-current="page"]{color:var(--accent)}`;
+ const normalized = parseThemeStyle(source).sheet;
+ const host = parseThemeStyle(normalized,false,'dark'), frame = parseThemeStyle(normalized,true,'dark');
+ assert.equal(host.sheet,normalized);
+ assert.equal(parseThemeStyle('[data-world-viewport]\t.sr-button{color:#fff}',true).sheet,'');
+ assert.equal(host.material,'solid');
+ assert.equal(frame.material,'solid');
+ assert.match(frame.sheet,/\.sr-command-option\[aria-selected="true"\]:where\(\[data-sr-composer-surface\] \*\)/);
+ assert.doesNotMatch(frame.sheet,/sr-session-toolbar|sr-world-content|sr-preset-section|data-world-viewport/);
+ for (const rule of ['body{--composer-material:inherit}','body{--radius-composer:33px}',
+   'body{--radius-composer:-1px}', '.sr-command-menu{backdrop-filter:blur(4px)}',
+   '.sr-composer-editor::placeholder{color:#fff}']) assert.throws(()=>parseThemeStyle(rule));
+});

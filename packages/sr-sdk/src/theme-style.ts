@@ -2,8 +2,8 @@ import {parse, type ChildNode} from 'postcss';
 import {COLOR_TOKENS, color, type ColorToken, type ThemeMode} from '@sillyrealms/sdk/theme-palette';
 
 import {
-  themeTargets, themeContexts, themeRadii, radiusValue,
-  themeState, visualProps, type ThemeTarget,
+  themeTargets, themeContexts, themeRadii, radiusValue, materialProperty, isComposerMaterial,
+  themeState, visualProps, type ThemeTarget, type ComposerMaterial,
 } from '@sillyrealms/sdk/theme-contract';
 
 export const MAX_THEME_CSS = 128 * 1024;
@@ -53,6 +53,7 @@ export function parseThemeStyle(source: unknown, isolated = false, expectedMode?
   const colors: Partial<Record<ColorToken, string>> = {};
   const rules: string[] = [];
   let mode = expectedMode;
+  let material: ComposerMaterial | undefined;
   let ruleBytes = 0;
   let declarationVisits = 0;
   const root = parse(source, {from: undefined});
@@ -83,7 +84,10 @@ export function parseThemeStyle(source: unknown, isolated = false, expectedMode?
           if (!color(value)) invalid(decl, '无效的颜色 ' + prop);
           colors[prop.slice(2) as ColorToken] = value;
         } else {
-          if (global ? !(themeRadii.has(prop) && radiusValue.test(value)) : !visualValue(prop, value))
+          if (global && prop === materialProperty) {
+            if (!isComposerMaterial(value)) invalid(decl, '不支持的材质 ' + value);
+            material = value;
+          } else if (global ? !(themeRadii.has(prop) && radiusValue.test(value)) : !visualValue(prop, value))
             invalid(decl, '不支持的属性或值 ' + prop);
           declarations.push(prop + ':' + value);
         }
@@ -100,5 +104,5 @@ export function parseThemeStyle(source: unknown, isolated = false, expectedMode?
       }
     }
   }
-  return {mode: mode ?? 'light', colors, sheet: rules.join('\n')};
+  return {mode: mode ?? 'light', colors, material, sheet: rules.join('\n')};
 }

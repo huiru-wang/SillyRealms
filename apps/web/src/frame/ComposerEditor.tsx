@@ -56,7 +56,10 @@ class CommandWidget extends WidgetType {
     span.className = styles.commandChip!;
     span.id = this.chip.id;
     span.textContent = this.chip.title;
-    if (this.chip.style) Object.assign(span.style,this.chip.style);
+    if (this.chip.style) {
+      span.style.setProperty('--command-brand-bg',this.chip.style.backgroundColor);
+      span.style.setProperty('--command-brand-fg',this.chip.style.color);
+    }
     wrapper.append(span);
     if (this.hint) {
       const hint = hintNode(this.hint);

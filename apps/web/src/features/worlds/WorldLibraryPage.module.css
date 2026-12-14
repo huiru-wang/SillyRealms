@@ -69,4 +69,4 @@
 .loadMore{display:block;margin:24px auto 0}
 .importError{margin-bottom:var(--space-6)}
 .importVersion{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:baseline;column-gap:var(--space-1)}
-.importVersion :global(.sr-badge){justify-self:start;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.versionBadge{justify-self:start}

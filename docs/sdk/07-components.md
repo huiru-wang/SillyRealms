@@ -46,7 +46,7 @@ export default function NotesButton() {
 }
 ```
 
-同一插件的浮层可读取 `notes.visible` 决定是否显示。掷骰等一次性动作用 `<SR.ComposerButton onClick={rollDice}>掷骰</SR.ComposerButton>`，每次激活直接调用回调。可选的 `pressed` 控制高亮与 `aria-pressed`。通过 children 提供文字，通过 `className`、组件中的 CSS 或 `style` 定制颜色和外观；仅含图标时用 `aria-label` 提供名称。按钮支持 Enter 和空格。
+同一插件的浮层可读取 `notes.visible` 决定是否显示。掷骰等一次性动作用 `<SR.ComposerButton onClick={rollDice}>掷骰</SR.ComposerButton>`，每次激活直接调用回调。可选的 `pressed` 控制高亮与 `aria-pressed`。通过 children 提供文字，通过 `className`、组件中的 CSS 或 `style` 定制颜色和外观；仅含图标时用 `aria-label` 提供名称。按钮支持 Enter 和空格。平台主题可通过 `.sr-composer-button` 和按下状态设置默认外观，作者可以用按钮的 style 显式定制。系统的减少透明度偏好优先。
 
 每个逻辑回合使用一个 `.sr-turn` 容器。回合结束后可复制该 run 内依次保存的助手 Markdown 正文。仅当 `run.hasRunState` 为 true 时，操作栏显示「消息状态」。打开面板后按该 runId 读取当前保存值，轮后写回通过 `state.changed` 刷新已打开的面板。详情可早于后台更新打开，此时看到的是该轮当时保存的值。[状态读取](./04-state.md)
 
@@ -74,7 +74,7 @@ useSRCommand({
 })
 ```
 
-命令的 id 是最多 64 字符的小写字母、数字或短横线，首字符为字母。同一世界或插件包内唯一。title 必填，description（候选说明）、placeholder（胶囊后的参数提示）和 disabledReason 可选，均可用字符串或带 default、translations 的对象。平台使用当前界面语言并逐字段回退。旧命令的 usage 仍可作为 placeholder 的回退。color 接受 #RGB 或 #RRGGBB，其他值使用主题色。
+命令的 id 是最多 64 字符的小写字母、数字或短横线，首字符为字母。同一世界或插件包内唯一。title 必填，description（候选说明）、placeholder（胶囊后的参数提示）和 disabledReason 可选，均可用字符串或带 default、translations 的对象。平台使用当前界面语言并逐字段回退。旧命令的 usage 仍可作为 placeholder 的回退。color 接受 #RGB 或 #RRGGBB。胶囊保留该品牌底色，平台比较黑、白前景的对比度并使用更清晰的一色。省略或无效颜色使用当前主题的表面色和文字色。
 
 在输入框开头键入 / 打开分组菜单。方向键移动，Enter、Tab 或点击选择；胶囊右侧编辑参数，发送键或 Ctrl/Cmd+Enter 执行。也可直接输入完整标题或本地 ID。重名时选择来源。// 用于发送以 / 开头的正文。胶囊占首行一个词的位置，手动换行和自动折行都回到输入区左边缘。已有胶囊时，点击胶囊不会打开候选列表，方向键用于移动文本光标。光标位于参数起点、没有选区且未组词时，按一次退格即可移除胶囊，参数保留在草稿中。在已有草稿开头插入 `/`，可重新选命令，原有文字、空格和换行会作为参数保留。
 
