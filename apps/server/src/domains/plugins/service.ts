@@ -3,7 +3,6 @@ export { MAX_PLUGIN_ZIP } from './archive.js';
 import { AppError } from '../../platform/errors.js';
 import { createHmac, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import type { RunDataChange, RunDataScope } from './run-data.js';
 import { PluginRepository } from './repository.js';
 import { existsSync } from 'node:fs';
 import type { AssetBody } from '../../platform/asset-file-write.js';
@@ -215,25 +214,7 @@ export class PluginService {
   }
   requireStagePlugin(id: string) {
     const plugin = this.requirePlugin(id);
-    if (!plugin.enabled || !plugin.components.length) throw new AppError('PLUGIN_RUN_DATA_UNAVAILABLE', id);
+    if (!plugin.enabled || !plugin.components.length) throw new AppError('STAGE_PLUGIN_UNAVAILABLE', id);
     return plugin;
-  }
-  runRecords(scope: RunDataScope) {
-    return this.repository.records(scope);
-  }
-  changeRunRecord(scope: RunDataScope, change: RunDataChange) {
-    return this.repository.changeRecord(scope, change);
-  }
-  deleteValue(id: string, key: string) {
-    this.repository.deleteValue(id, key);
-  }
-  listValues(id: string, pattern: string) {
-    return this.repository.listValues(id, pattern);
-  }
-  getValue(id: string, key: string) {
-    return this.repository.get(id, key);
-  }
-  setValue(id: string, key: string, value: unknown) {
-    this.repository.set(id, key, value);
   }
 }

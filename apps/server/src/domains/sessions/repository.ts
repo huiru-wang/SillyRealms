@@ -457,10 +457,6 @@ export class SessionRepository {
     return row ? String(row.id) : null;
   }
 
-  hasRun(sessionId: string, runId: string) {
-    return !!this.#db.prepare('SELECT 1 FROM runs WHERE session_id=? AND id=?').get(sessionId, runId);
-  }
-
   #runMessages(sessionId: string, runIds: string[]) {
     if (!runIds.length) return [];
     const placeholders = runIds.map(() => '?').join(',');

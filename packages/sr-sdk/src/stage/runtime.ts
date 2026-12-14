@@ -1,4 +1,4 @@
-import {pluginView,stateAPI} from './component-api.ts';
+import {stateAPI} from './component-api.ts';
 import type {
   Accepted,
   Command,
@@ -48,7 +48,6 @@ export class SessionRuntime {
     this.revision++;
     for (const listener of this.observers) listener();
   };
-  pluginView(pluginId:string) { return pluginView(this.command,pluginId); }
   readonly runs = {
     query: async (params: RunQuery = {}, options?: ReadOptions): Promise<RunPage> => {
       const page = await this.command<RunPage>('runs.query', params, options?.signal);

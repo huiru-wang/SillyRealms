@@ -5,7 +5,7 @@ import tseslint from 'typescript-eslint';
 
 const sourceRoot = fileURLToPath(new URL('./src/', import.meta.url));
 const tables = {
-  plugins: ['plugins','plugin_kv','plugin_run_data'],
+  plugins: ['plugins'],
   presets: ['presets'],
   models: ['api_model_configs'],
   settings: ['app_settings'],
@@ -85,7 +85,7 @@ const boundaries = {
     const isNarrativeTool = localPath.startsWith('domains/narrative/tools/');
     const agentRuntime = localPath.startsWith('module/agent/') || ['domains/capabilities/agent.ts', 'domains/capabilities/agent.test.ts'].includes(localPath);
     const readsPiModels = agentRuntime || isNarrativeRuntime || owner === 'models' || localPath === 'app/usecases.ts'
-      || localPath === 'domains/capabilities/action-suggestions.test.ts';
+      || localPath === 'domains/capabilities/stage-plugin.test.ts';
     const isServer = localPath === 'app/server.ts';
     const privateImports = new Set();
 

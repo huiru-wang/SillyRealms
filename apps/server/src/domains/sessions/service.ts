@@ -258,7 +258,6 @@ export class SessionService {
     return { ...page, items: selected.map(run => projectRun(run, messages.get(run.id)!)) };
   }
 
-  hasRun(sessionId:string,runId:string) { return this.#repository.hasRun(sessionId,runId); }
 
   getRun(sessionId: string, id: string) {
     const { run, entries } = this.#repository.readRun(sessionId, identifier.parse(id));

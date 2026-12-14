@@ -17,58 +17,6 @@ test('bound proxy sends v15 identities, scopes, pagination and rejects unbound t
     await assert.rejects(host.dispatch(name,data,signal));
   }
 });
-test('plugin record operations bind package and session and preserve ids, revisions and JSON values', async () => {
-  const allowed = 'acme/weather';
-  const record = {id:'9007199254740993', revision:1, data:null};
-  const updated = {...record, revision:2, data:[false]};
-  const calls = [];
-  const host = sessionOperations('s', 'world', async (path, options) => {
-    assert.equal(options.method, 'POST');
-    assert.ok(path.startsWith('v1/plugins/acme/weather/run-data/'));
-    const action = path.split('/').pop();
-    calls.push([action, JSON.parse(options.body)]);
-    return {query:[record], add:record, update:updated, delete:{}}[action];
-  }, new Set([allowed]));
-  const stage = new SessionRuntime((method, input, signal) => host.dispatch(method, input, signal));
-  const store = stage.pluginView(allowed).runData;
-  assert.deepEqual(await store.addRecord('r', null), record);
-  assert.deepEqual(await store.getRecord('r'), [record]);
-  assert.deepEqual(await store.updateRecord('r',record.id,[false],1), updated);
-  assert.equal(await store.deleteRecord('r',record.id,2), undefined);
-  const scope = {sessionId:'s', runId:'r'};
-  assert.deepEqual(calls, [
-    ['add', {...scope,data:null}], ['query', scope],
-    ['update', {...scope,id:record.id,data:[false],expectedRevision:1}],
-    ['delete', {...scope,id:record.id,expectedRevision:2}],
-  ]);
-  await assert.rejects(stage.pluginView('other/package').runData.addRecord('r', null), /API_NOT_ALLOWED/);
-  await assert.rejects(host.dispatch('plugin.runData.deleteRecord', {pluginId:allowed,sessionId:'other',runId:'r'}, signal),
-    /INVALID_REQUEST/);
-  stage.close();
-});
-test('plugin KV routes use the bound package and session, with no implicit Run selection', async () => {
-  const owner = 'acme/weather', calls = [];
-  const ops = sessionOperations('session','world', async (path, options) => {
-    calls.push([path,options.method,options.body]);
-    if (path.includes('pattern=')) return {items:[],nextCursor:null};
-    return options.method === 'PUT' ? {} : {value:false};
-  },new Set([owner]));
-  const runtime = new SessionRuntime((method,input) => ops.dispatch(method,input,signal));
-  const plugin = runtime.pluginView(owner);
-  await plugin.kv.set('a/b', null);
-  assert.equal(await plugin.kv.get('a/b'), false);
-  assert.deepEqual(await plugin.kv.list('a/*'),{items:[],nextCursor:null});
-  await plugin.kv.delete('a/b');
-  assert.deepEqual(calls,[
-    ['v1/plugins/acme/weather/kv?sessionId=session','PUT','{"key":"a/b","value":null}'],
-    ['v1/plugins/acme/weather/kv?sessionId=session&key=a%2Fb',undefined,undefined],
-    ['v1/plugins/acme/weather/kv?sessionId=session&pattern=a%2F*',undefined,undefined],
-    ['v1/plugins/acme/weather/kv?sessionId=session&key=a%2Fb','DELETE',undefined],
-  ]);
-  await assert.rejects(plugin.runData.getRecord(),/INVALID_REQUEST/);
-  await assert.rejects(runtime.pluginView('other/plugin').kv.get('a/b'),/API_NOT_ALLOWED/);
-  runtime.close();
-});
 const page={items:[],activeRunId:null,hasMore:false,nextCursor:null,tipEntryId:'a0'};
 test('session calibrates without components, preserves raw events and ignores stale acceptance after settlement',async()=>{
   const pending=[],calls=[];
@@ -150,7 +98,7 @@ test('plugin subscriptions match the origin once and preserve the business name'
   const event='plugin:acme/weather';
   runtime.accept({event,data:{name:'weather.ready'}});
   runtime.accept({event:'plugin:acme/test',data:{name:'weather.ready'}});
-  runtime.accept({event:'plugin.runData.committed',data:{}});
+  runtime.accept({event:'other.event',data:{}});
   off();
   runtime.accept({event,data:{name:'another'}});
   assert.deepEqual(names,[[event,'weather.ready'],['plugin:acme/test','weather.ready']]);
@@ -235,7 +183,7 @@ test('agent RPC binds the importing component, revokes replaced plugin instances
   const host = sessionOperations('session','world',async (url,options) => {
     calls.push({url,...JSON.parse(options.body),signal:options.signal});
     return {text:'ok'};
-  }, new Set(['acme/tools']), scopes);
+  }, scopes);
   const command = (method,data,signal) => host.dispatch(method,data,signal ?? lifetime.signal);
   const req = {modelConfigId:undefined,context:{kind:'session',input:'Suggestions?'},options:{maxOutputTokens:32}};
   const plugin = createCapabilities(command,tokens['acme/tools/Panel']);
@@ -289,7 +237,7 @@ test('writes blobs as the importing component in settings, preview and session s
     const host = sessionOperations(session,world,async (url,options) => {
       calls.push({url,options});
       return 'assetPath';
-    },new Set(),scopes);
+    },scopes);
     for (const [id, target] of [[entry,root],['acme/other/Audio','plugins/acme/other']]) {
       const data = {file:blob,relativePath:'声音/a.wav',scope:tokens[id]};
       assert.equal(await host.dispatch('assets.write',data,life.signal),'assetPath');

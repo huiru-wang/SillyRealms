@@ -54,7 +54,7 @@ WorldStory 负责分页定位、流式跟随、输入框底部避让及居中的
 
 [阅读器源码](../../packages/sr-sdk/src/stage/world-story.tsx) · [小饭馆清单](../../data/initial/worlds/xiaofanguan/world.json)
 
-同一公开组件在设置、世界详情和会话中使用同一网络策略。第三方 fetch 或 WebSocket 由组件直接发起。读取世界视图使用启动上下文，状态、插件 KV 和 Run 等业务调用由宿主携带实际绑定发往 SR Server。
+同一公开组件在设置、世界详情和会话中使用同一网络策略。第三方 fetch 或 WebSocket 由组件直接发起。读取世界视图使用启动上下文，状态和 Run 等业务调用由宿主携带实际绑定发往 SR Server。
 
 组件可以调用 `useSRLocale()` 读取当前应用界面语言（`zh-CN`、`en`、`ja`）。它会随宿主切换语言重新渲染，在会话、预览和插件设置页中均可使用。
 

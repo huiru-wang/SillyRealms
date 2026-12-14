@@ -73,8 +73,8 @@ Server 在监听前读取仓库的 [初始化资源清单](../../data/initial/ma
 ## 配置与检查
 
 - 默认数据根目录是仓库的 `data/`。SQLite 位于 `data/database.sqlite`，导入的世界卡原件与解包资源位于 `data/worlds/<worldId>/`。从插件页导入第三方 ZIP，安装到同级的 `plugins/<publisher>/<name>/`。备份时应一并保存数据库、世界卡和本地插件目录。
-- 新工作区使用 SQLite v43、世界卡 0.7 和预设 v6。通过 SERVER_DATA_ROOT 选择空目录。v36 至 v42 工作区会在一个事务中升级到 v43。v36 的 Run 分页序号、既有消息 ID 和插件历史随库保留。
-- 可通过 `SERVER_DATA_ROOT` 指定自定义绝对路径。已有部署若继续使用原目录，可将此变量指向该目录。迁移到新目录前先停止后端并整体移动数据；模型密钥按目录关联到 macOS Keychain，已有模型配置需在新目录下重新保存密钥。
+- 当前工作区使用 SQLite v44。首次启动使用空目录。v36–v43 工作区须用对应版本的程序打开；原有世界、会话和配置不会自动转入新工作区。世界卡版本为 0.7，预设版本为 v6。
+- 可通过 `SERVER_DATA_ROOT` 指定自定义绝对路径。已有 v44 工作区可直接指定原目录。迁移到新目录前先停止后端并整体移动数据；模型密钥按目录关联到 macOS Keychain，已有模型配置需在新目录下重新保存密钥。
 - `SERVER_PORT` 设置 API 监听端口，Web 的默认代理随之调整。显式设置 `SR_WEB_SERVER_URL` 可覆盖代理目标。
 - 外部部署时主站和舞台各用一个来源。前端来源变量在构建时生效，服务端在启动时读取配置。来源配对与 CSP 配置见 [Web 部署说明](web-management.md#作者内容预览与部署)。
 - `pnpm test:scripts` 检查启动、停服和进程归属，测试使用独立子进程，不启动业务服务。`pnpm test` 执行上述脚本测试和前后端测试，`pnpm test:web` 单独执行前端函数测试，`pnpm typecheck` 检查两端类型，`pnpm lint` 检查后端规则。

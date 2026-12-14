@@ -1,5 +1,3 @@
-import { EventHub } from '../../infrastructure/events/event-hub.js';
-import { bindSessionAccess } from '../../app/session-access.js';
 import {fixtureOfficialId as official, testPluginDistribution, zipPluginFiles} from '../../testing/plugin-distribution.js';
 import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,7 +6,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from '../../infrastructure/database/connection.js';
 import { createPluginUsecases } from './operations/index.js';
-import { bindTransaction } from '../../infrastructure/database/transaction.js';
 import { createPluginRoutes } from './routes.js';
 import { createServices } from '../../app/services.js';
 
@@ -47,11 +44,9 @@ it('ignores unregistered directories and restores existing installations and opt
   expect(plugins.list()).toContainEqual(expect.objectContaining({id: thirdParty, official: false, enabled: false}));
   expect(plugins.list().map(row => row.id)).not.toContain('acme/unknown');
   plugins.enable(thirdParty, true);
-  plugins.setValue(thirdParty, 'units', 'metric');
   plugins = start();
   await plugins.initialize();
   expect(plugins.requirePlugin(thirdParty).enabled).toBe(true);
-  expect(plugins.getValue(thirdParty, 'units')).toBe('metric');
   renameSync(join(root, 'plugins', thirdParty), join(root, 'removed'));
   await plugins.initialize();
   expect(plugins.list()).toContainEqual(expect.objectContaining({id: thirdParty, error: expect.any(String)}));
@@ -80,7 +75,7 @@ it('seeds a plugin once, upgrades newer ZIPs atomically, and skips equal and old
     const readBytes = vi.fn(() => zipPluginFiles({
       'manifest.json':JSON.stringify({id:zipId, version:zipVersion, name:'Weather', specVersion:3, main:'main.js', ui:{setting:'sr-asset://components/Panel.tsx'}}),
       'components/Panel.tsx':'export default function Panel(){return null}',
-      'main.js':"export default {'plugin:installed':{async handle(api){await api.kv.set('units','metric')}}}",
+      'main.js':"export default {'plugin:installed':{async handle(){throw Error('unexpected hook')}}}",
     }));
     const plugins = createServices(db, root, undefined, {...catalog, plugins:[
       {id:thirdParty, version, file:'weather.zip', official:false, readBytes},
@@ -90,14 +85,11 @@ it('seeds a plugin once, upgrades newer ZIPs atomically, and skips equal and old
   const first = release('1.9.0');
   await first.plugins.initialize();
   expect(first.plugins.requirePlugin(thirdParty).enabled).toBe(true);
-  expect(first.plugins.getValue(thirdParty, 'units')).toBeUndefined();
-  first.plugins.setValue(thirdParty, 'units', 'imperial');
   first.plugins.enable(thirdParty, false);
 
   const next = release('1.10.0-rc.10');
   await next.plugins.initialize();
   expect(next.plugins.requirePlugin(thirdParty)).toMatchObject({enabled:false, manifest:{version:'1.10.0-rc.10'}});
-  expect(next.plugins.getValue(thirdParty, 'units')).toBe('imperial');
   for (const version of ['1.10.0-rc.10', '1.10.0-rc.10+other', '1.10.0-rc.2', '1.9.0']) {
     const skipped = release(version);
     await skipped.plugins.initialize();
@@ -114,7 +106,6 @@ it('seeds a plugin once, upgrades newer ZIPs atomically, and skips equal and old
   await expect(release('2.0.0').plugins.initialize()).rejects.toThrow('test rollback');
   await stable.plugins.initialize();
   expect(stable.plugins.requirePlugin(thirdParty)).toMatchObject({enabled:false, manifest:{version:'1.10.0'}});
-  expect(stable.plugins.getValue(thirdParty, 'units')).toBe('imperial');
 });
 
 it('isolates a mismatched manifest, retries the same directory, and skips linked namespaces', async () => {
@@ -130,7 +121,7 @@ it('isolates a mismatched manifest, retries the same directory, and skips linked
   expect(plugins.requirePlugin(thirdParty).enabled).toBe(false);
 });
 
-it('retries a pending installation without executing its hook, then preserves edits across restarts', async () => {
+it('retries a pending installation without executing its hook, then preserves its enabled state across restarts', async () => {
   db.prepare("INSERT INTO plugins(id,version,settings_json) VALUES(?,'1.0.0',json_object('installPending',1))").run(thirdParty);
   const dir = join(root, 'plugins', thirdParty);
   mkdirSync(join(dir, 'config'), {recursive: true});
@@ -140,14 +131,7 @@ it('retries a pending installation without executing its hook, then preserves ed
     specVersion: 3, id: thirdParty, name: 'Weather', version: '1.0.0', main:'main.js', ui:{setting:'sr-asset://components/Panel.tsx'},
   }));
   writeFileSync(join(dir, 'config/defaults.json'), '{"units":"metric"}');
-  const source = `import defaults from './config/defaults.json';
-    export default {'plugin:installed': {async handle(api) {
-      if (Object.keys(api).join() !== 'kv') throw Error('unexpected installation API');
-      await api.kv.set('units', defaults.units);
-      await api.kv.set('summary', await api.kv.get('units'));
-      FINISH
-    }}};`;
-  writeFileSync(join(dir, 'main.js'), source.replace('FINISH', "throw Error('setup failed');"));
+  writeFileSync(join(dir, 'main.js'), "export default {'plugin:installed': {async handle() { throw Error('unexpected hook'); }}}");
   const plugins = start();
   await plugins.initialize();
   expect(() => plugins.requirePlugin(thirdParty)).toThrow();
@@ -155,14 +139,10 @@ it('retries a pending installation without executing its hook, then preserves ed
   await expect(plugins.retry(thirdParty)).rejects.toThrow('PLUGIN_INSTALL_CONFLICT');
   await retry;
   expect(plugins.requirePlugin(thirdParty).enabled).toBe(false);
-  expect(plugins.getValue(thirdParty, 'summary')).toBeUndefined();
-  expect(db.prepare("SELECT revision FROM plugin_kv WHERE plugin_id=? AND key='units'").get(thirdParty)?.revision).toBeUndefined();
-  plugins.setValue(thirdParty, 'units', 'imperial');
   plugins.enable(thirdParty, true);
   const reopened = start();
   await reopened.initialize();
   expect(reopened.requirePlugin(thirdParty).enabled).toBe(true);
-  expect(reopened.getValue(thirdParty, 'units')).toBe('imperial');
 });
 
 it('reads locale files on the first catalog request and caches each package until reloaded', async () => {
@@ -170,7 +150,7 @@ it('reads locale files on the first catalog request and caches each package unti
   const dir = join(root, 'plugins', thirdParty);
   const services = createServices(db, root);
   const plugins = services.plugins;
-  const routes = createPluginRoutes(plugins, createPluginUsecases({ ...services, events: new EventHub() }, bindTransaction(db)), { requireSession: bindSessionAccess(services.sessions) });
+  const routes = createPluginRoutes(plugins, createPluginUsecases(plugins));
   async function catalog() {
     const response = await routes.request('/');
     expect(response.status).toBe(200);

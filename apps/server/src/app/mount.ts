@@ -37,10 +37,8 @@ export function mountRoutes(
     if (new URL(c.req.url).search) throw new AppError('INVALID_REQUEST');
     return success(c, deploymentFor(new URL(c.req.url).origin));
   });
-  app.route('/api/v1/plugins', createPluginRoutes(services.plugins, usecases.plugins, {
-    requireSession: access,
-    catalogChanged: () => events.broadcast({ event: 'plugins.catalog.updated', data: {} }),
-  }));
+  app.route('/api/v1/plugins', createPluginRoutes(services.plugins, usecases.plugins,
+    () => events.broadcast({ event: 'plugins.catalog.updated', data: {} })));
   app.route('/api/v1/presets', createPresetRoutes(services.presets, usecases.deletePreset, presetId => {
     for (const { id } of services.sessions.listUsingPreset(presetId)) {
       events.publish(id, { event: 'session.configuration.updated', data: { sessionId: id } });

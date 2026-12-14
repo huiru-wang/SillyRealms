@@ -1,16 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { V42_SCHEMA_SQL } from './migrate-v42.js';
 import { DATABASE_APPLICATION_ID, DATABASE_VERSION, encodeJson, openDatabase } from './connection.js';
-import { V41_PLUGIN_RUN_DATA_SQL } from './migrate-v41.js';
-import { V40_TAGS_SQL } from './migrate-v40.js';
-import { V39_WORLDS_SQL, V39_WORLD_MODEL_INDEX_SQL } from './migrate-v39.js';
-import { ENTRY_INDEXES_SQL, PLUGIN_RUN_DATA_SQL, TAGS_SQL, WORLDS_SQL } from './schema.js';
-import { V38_RUNS_SQL } from './migrate-v38.js';
-import { V37_ENTRIES_SQL } from './migrate-v37.js';
 import { transaction } from './transaction.js';
 
 describe('V2 database lifecycle and constraints', () => {
@@ -27,34 +20,6 @@ describe('V2 database lifecycle and constraints', () => {
     return join(directory, 'nested', 'database.sqlite');
   };
 
-  function openV39Fixture(path: string) {
-    mkdirSync(join(path, '..'), { recursive: true });
-    const old = new DatabaseSync(path);
-    old.exec(V42_SCHEMA_SQL.replace(PLUGIN_RUN_DATA_SQL, V41_PLUGIN_RUN_DATA_SQL).replace(TAGS_SQL, V40_TAGS_SQL).replace(WORLDS_SQL, V39_WORLDS_SQL));
-    old.exec(V39_WORLD_MODEL_INDEX_SQL);
-    old.exec(`PRAGMA application_id=${DATABASE_APPLICATION_ID}; PRAGMA user_version=39`);
-    return old;
-  }
-
-  it('upgrades v42 settings and model references with proxies disabled and reopens cleanly', () => {
-    const path = file();
-    mkdirSync(join(path, '..'), {recursive:true});
-    const old = new DatabaseSync(path);
-    old.exec(V42_SCHEMA_SQL);
-    old.exec("INSERT INTO api_model_configs VALUES('saved','Model','[]','provider','model','ref',1,1)");
-    old.exec("INSERT INTO app_settings VALUES('en',24,1,null,'saved',1,1)");
-    old.exec('PRAGMA application_id=' + DATABASE_APPLICATION_ID + '; PRAGMA user_version=42');
-    old.close();
-    const upgraded = openDatabase(path);
-    try {
-      expect(upgraded.prepare('SELECT proxy_url,default_api_model_config_id FROM app_settings').get())
-        .toEqual({proxy_url:null,default_api_model_config_id:'saved'});
-      expect(upgraded.prepare('SELECT use_proxy,credential_ref FROM api_model_configs').get()).toEqual({use_proxy:0,credential_ref:'ref'});
-      expect(upgraded.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-    } finally { upgraded.close(); }
-    openDatabase(path).close();
-  });
-
   function seedSession() {
     db.prepare('INSERT INTO api_model_configs(id,name,provider_id,model_id,credential_ref,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('m', 'Model', 'provider', 'model', 'credential-ref', 1, 1);
     db.prepare('INSERT INTO presets(id,type,name,description,config_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('p', 'narrative', 'Preset', null, '{}', 1, 1);
@@ -62,7 +27,7 @@ describe('V2 database lifecycle and constraints', () => {
 
   it('initializes the workspace tables without inserting business data', () => {
     const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
-    expect(tables.map(row => row.name)).toEqual(['api_model_configs', 'app_settings', 'entries', 'plugin_kv', 'plugin_run_data', 'plugins', 'presets', 'runs', 'sessions', 'tags', 'world_tags', 'worlds']);
+    expect(tables.map(row => row.name)).toEqual(['api_model_configs', 'app_settings', 'entries', 'plugins', 'presets', 'runs', 'sessions', 'tags', 'world_tags', 'worlds']);
     expect(db.prepare("SELECT sql FROM sqlite_schema WHERE name='worlds'").get()?.sql).toMatch(/spec_version\s+TEXT NOT NULL,/);
     expect(db.prepare("SELECT sql FROM sqlite_schema WHERE name='worlds'").get()?.sql).not.toMatch(/CHECK\s*\([^;]*?\bspec_version\b/i);
     expect(db.prepare('PRAGMA foreign_keys').get()?.foreign_keys).toBe(1);
@@ -89,132 +54,7 @@ describe('V2 database lifecycle and constraints', () => {
     finally { second.close(); }
   });
 
-  it('migrates v41 plugin data to independently editable records and preserves ids on reopen', () => {
-    const path = file();
-    mkdirSync(join(path, '..'), {recursive:true});
-    const old = new DatabaseSync(path);
-    old.exec(V42_SCHEMA_SQL.replace(PLUGIN_RUN_DATA_SQL, V41_PLUGIN_RUN_DATA_SQL));
-    old.exec(`PRAGMA application_id=${DATABASE_APPLICATION_ID}; PRAGMA user_version=41;
-      INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at)
-        VALUES('w','0.7','{}','Inn','[]','[]','{}',1,1);
-      INSERT INTO presets(id,type,name,config_json,created_at,updated_at) VALUES('p','narrative','Preset','{}',1,1);
-      INSERT INTO sessions(id,world_id,runtime_config,user_character_id,state,created_at,updated_at)
-        VALUES('s','w','{"narrative_preset_id":"p"}','player','{}',1,1);
-      INSERT INTO runs(id,session_id,status,created_at,finished_at) VALUES('r','s','completed',1,1);
-      INSERT INTO plugin_run_data VALUES('s','r','one',5,'null',11),('s','r','two',3,'[1,2]',12);`);
-    old.close();
-    const expected = [
-      {id:1, plugin_id:'one', revision:1, data_json:'null', created_at:11},
-      {id:2, plugin_id:'two', revision:1, data_json:'[1,2]', created_at:12},
-    ];
-    for (let i = 0; i < 2; i++) {
-      const upgraded = openDatabase(path);
-      try {
-        expect(upgraded.prepare('SELECT id,plugin_id,revision,data_json,created_at FROM plugin_run_data ORDER BY id').all())
-          .toEqual(expected);
-        expect(upgraded.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-      } finally { upgraded.close(); }
-    }
-  });
-
-  it('migrates v40 bindings, card order and saved library positions', () => {
-    const path = file();
-    mkdirSync(join(path, '..'), { recursive: true });
-    const old = new DatabaseSync(path);
-    old.exec(V42_SCHEMA_SQL.replace(PLUGIN_RUN_DATA_SQL, V41_PLUGIN_RUN_DATA_SQL).replace(TAGS_SQL, V40_TAGS_SQL));
-    old.exec(`PRAGMA application_id=${DATABASE_APPLICATION_ID}; PRAGMA user_version=40;
-      INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at)
-        VALUES('one','0.7','{}','One','[]','[]','{}',1,1), ('two','0.7','{}','Two','[]','[]','{}',1,1);
-      INSERT INTO world_tags VALUES('one','B',0), ('one','A',1), ('two','A',0), ('two','B',1), ('two','C',2);
-      INSERT INTO world_tag_order VALUES('B',4), ('unused',5), ('A',6);`);
-    old.close();
-
-    const upgraded = openDatabase(path);
-    try {
-      expect(upgraded.prepare("SELECT name, position FROM tags WHERE type='world' ORDER BY name").all()).toEqual([
-        {name:'A', position:6}, {name:'B', position:4}, {name:'C', position:null}, {name:'unused', position:5},
-      ]);
-      const labels = upgraded.prepare(`SELECT t.name FROM world_tags w JOIN tags t ON t.id=w.tag_id
-        WHERE w.world_id=? ORDER BY w.sort_order`);
-      expect(labels.all('one').map(row => row.name)).toEqual(['B','A']);
-      expect(labels.all('two').map(row => row.name)).toEqual(['A','B','C']);
-      expect(upgraded.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-    } finally { upgraded.close(); }
-    openDatabase(path).close();
-  });
-
-  it('drops the world model in v39 while retaining app and session model references', () => {
-    const path = file(), old = openV39Fixture(path);
-    old.exec(`INSERT INTO api_model_configs(id,name,provider_id,model_id,credential_ref,created_at,updated_at)
-        VALUES ('a','A','test','a','ref',1,1), ('b','B','test','b','ref',1,1);
-      INSERT INTO app_settings(id,default_api_model_config_id,created_at,updated_at) VALUES(1,'a',1,1);
-      INSERT INTO presets(id,type,name,config_json,created_at,updated_at) VALUES('p','narrative','P','{}',1,1);
-      INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,default_preset_id,default_api_model_config_id,created_at,updated_at)
-        VALUES('w','0.7','{}','World','[]','[]','{}','p','b',1,1);
-      INSERT INTO sessions(id,world_id,user_character_id,runtime_config,state,created_at,updated_at)
-        VALUES('s','w','player','{"narrative_preset_id":"p","api_model_config_id":"b"}','{}',1,1);`);
-    old.close();
-    const upgraded = openDatabase(path);
-    try {
-      expect(upgraded.prepare('SELECT * FROM worlds').get()).not.toHaveProperty('default_api_model_config_id');
-      expect(upgraded.prepare('SELECT default_preset_id FROM worlds').get()?.default_preset_id).toBe('p');
-      expect(upgraded.prepare('SELECT default_api_model_config_id FROM app_settings').get()?.default_api_model_config_id).toBe('a');
-      expect(upgraded.prepare('SELECT model_ref FROM sessions').get()?.model_ref).toBe('b');
-      expect(upgraded.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-    } finally { upgraded.close(); }
-  });
-
-  it('upgrades an authentic v37 entries table and preserves the session tip and payloads', () => {
-    const path = file(), old = openV39Fixture(path);
-    old.exec('DROP TABLE entries; DROP TABLE runs');
-    old.exec(V38_RUNS_SQL);
-    old.exec(V37_ENTRIES_SQL);
-    old.exec(ENTRY_INDEXES_SQL);
-    old.exec("INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at) " +
-      "VALUES('world','0.7','{}','World','[]','[]','{}',1,1)");
-    old.exec("INSERT INTO presets(id,type,name,config_json,created_at,updated_at) VALUES('p','narrative','P','{}',1,1)");
-    old.prepare("INSERT INTO sessions(id,world_id,user_character_id,runtime_config,state,tip_entry_id,created_at,updated_at) " +
-      "VALUES('session','world','player',?,'{}','entry',1,1)").run(JSON.stringify({ narrative_preset_id: 'p' }));
-    old.exec("INSERT INTO runs(id,session_id,status,created_at,finished_at) VALUES('run','session','completed',1,1)");
-    old.exec("INSERT INTO entries(id,session_id,run_id,seq,type,role,timestamp,payload,status,created_at,updated_at) " +
-      "VALUES('entry','session','run',1,'message','assistant',1,'{}','complete',1,1)");
-    old.exec('PRAGMA user_version=37');
-    const prior = old.prepare('SELECT * FROM entries').all();
-    old.close();
-    const upgraded = openDatabase(path);
-    try {
-      expect(upgraded.prepare('PRAGMA user_version').get()?.user_version).toBe(DATABASE_VERSION);
-      expect(upgraded.prepare('SELECT * FROM entries').all()).toEqual(prior);
-      expect(upgraded.prepare('SELECT tip_entry_id FROM sessions').get()?.tip_entry_id).toBe('entry');
-    } finally { upgraded.close(); }
-  });
-
-  it('migrates the historical input limit only for actual requests and removes the Run config snapshot', () => {
-    const path = file(), old = openV39Fixture(path);
-    old.exec('DROP TABLE runs');
-    old.exec(V38_RUNS_SQL);
-    old.exec(`INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at)
-        VALUES('world','0.7','{}','World','[]','[]','{}',1,1);
-      INSERT INTO presets(id,type,name,config_json,created_at,updated_at) VALUES('p','narrative','P','{}',1,1);
-      INSERT INTO sessions(id,world_id,user_character_id,runtime_config,state,created_at,updated_at)
-        VALUES('s','world','p','{"narrative_preset_id":"p"}','{}',1,1);`);
-    const config = JSON.stringify({contextStrategy:{maxContextTokens:7000,maxOutputTokens:4096,summaryPrompt:'Old prompt'}});
-    const add = old.prepare('INSERT INTO runs(id,session_id,status,created_at,finished_at,context_config_json,metrics_json) ' +
-      "VALUES(?,'s','completed',1,2,?,?)");
-    const main = {requests:[{requestId:'request',modelId:'model',provider:'test',usage:null}]};
-    add.run('with-request',config,JSON.stringify({main,summaries:{}}));
-    add.run('without-request',config,JSON.stringify({main:null,summaries:{}}));
-    old.exec('PRAGMA user_version=38');
-    old.close();
-    const migrated = openDatabase(path);
-    try {
-      expect(migrated.prepare("SELECT name FROM pragma_table_info('runs') WHERE name='context_config_json'").get()).toBeUndefined();
-      const result = migrated.prepare('SELECT metrics_json FROM runs ORDER BY seq').all().map(row => JSON.parse(String(row.metrics_json)));
-      expect(result).toEqual([{main:{...main,legacyMaxInputTokens:7000},summaries:{}},{main:null,summaries:{}}]);
-    } finally { migrated.close(); }
-  });
-
-  it.each(Array.from({ length: 35 }, (_, index) => index + 1))('rejects previous V%s databases without modifying their data', version => {
+  it.each(Array.from({ length: DATABASE_VERSION - 1 }, (_, index) => index + 1))('rejects previous V%s databases without modifying their data', version => {
     const path = file();
     const previous = openDatabase(path);
     previous.prepare('INSERT INTO app_settings(id,created_at,updated_at) VALUES(1,123,456)').run();

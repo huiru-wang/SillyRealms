@@ -168,7 +168,11 @@ it('only the explicit messages are sent, even during a formal run, using the sel
 
 it('rejects invalid bindings/options before admission and stops unsolicited tool calls without a second request',async()=>{
   const {request,binding,faux,events} = fixture;
-  expect((await request({binding:{...binding,instance:'expired'}})).ok).toBe(false);
+  for (const invalid of [{...binding,instance:'expired'}, {...binding,componentId:'missing'}]) {
+    const response = await request({binding:invalid});
+    expect(response.status).toBe(409);
+    expect((await response.json()).errorCode).toBe('STAGE_PLUGIN_UNAVAILABLE');
+  }
   expect((await request({modelConfigId:'removed'})).ok).toBe(false);
   expect((await request({tools:[]})).ok).toBe(false);
   expect(events).toEqual([]);

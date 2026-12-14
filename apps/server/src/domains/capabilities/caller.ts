@@ -17,6 +17,6 @@ export function resolveStageCaller(binding: z.infer<typeof stageBinding>, worldI
   }
   const plugin = plugins.requireStagePlugin(binding.packageId);
   if (plugin.instance !== binding.instance || !plugin.components.some(component => component.id === binding.componentId))
-    throw new AppError('PLUGIN_RUN_DATA_UNAVAILABLE');
+    throw new AppError('STAGE_PLUGIN_UNAVAILABLE');
   return {kind:binding.kind, ownerId:plugin.manifest.id, componentId:binding.componentId};
 }

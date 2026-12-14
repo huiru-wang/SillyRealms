@@ -94,18 +94,6 @@ CREATE TABLE world_tags (
 );
 CREATE INDEX idx_world_tags_tag ON world_tags(tag_id, world_id);`;
 
-export const PLUGIN_RUN_DATA_SQL = `CREATE TABLE plugin_run_data (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  session_id TEXT NOT NULL,
-  run_id TEXT NOT NULL,
-  plugin_id TEXT NOT NULL,
-  revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0),
-  data_json TEXT NOT NULL CHECK (json_valid(data_json)),
-  created_at INTEGER NOT NULL,
-  FOREIGN KEY (session_id, run_id) REFERENCES runs(session_id, id) ON DELETE CASCADE
-);
-CREATE INDEX idx_plugin_run_data_lookup ON plugin_run_data(session_id, run_id, plugin_id, id);`;
-
 export const MODEL_PROXY_COLUMN = 'use_proxy INTEGER NOT NULL DEFAULT 0 CHECK(use_proxy IN (0,1))';
 export const PROJECT_PROXY_COLUMN = 'proxy_url TEXT';
 
@@ -185,15 +173,4 @@ CREATE TABLE plugins (
   settings_json TEXT NOT NULL DEFAULT '{}'
     CHECK (json_valid(settings_json) AND json_type(settings_json) = 'object')
 );
-
-CREATE TABLE plugin_kv (
-  plugin_id TEXT NOT NULL,
-  key TEXT NOT NULL,
-  value_json TEXT NOT NULL CHECK (json_valid(value_json)),
-  revision INTEGER NOT NULL CHECK (revision > 0),
-  updated_at INTEGER NOT NULL,
-  PRIMARY KEY (plugin_id, key)
-);
-
-${PLUGIN_RUN_DATA_SQL}
 `;

@@ -40,24 +40,6 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 }
 ```
 
-## 插件 KV 与轮次记录
-
-插件组件在顶层调用 `const plugin = useSRPlugin()`。插件设置和被导入的插件组件均可用 `plugin.kv.get(key)`、`set(key, value)`、`delete(key)`、`list(pattern)` 和 `use<T>(key, fallback)` 访问该插件的 KV。缺失键返回 `undefined`，已保存的 JSON `null` 保留原值。`list('view/*')` 按 SQLite GLOB 匹配，按键排序，一次返回全部匹配的 `{items, nextCursor: null}`。React 组件用 `const [value, setValue] = plugin.kv.use('limit', 3)` 订阅一个键。
-
-会话舞台通过 `plugin.runData.getRecord(runId)` 读取本插件在指定轮次的记录。需要最新轮次的组件用 `useSRSession()` 取得 `latestRunId` 和 `status`，在状态为 idle 且 ID 非空时发起读取。历史组件可直接传入所选 Run 的 ID。在 effect 清理时忽略过期响应。
-
-结果为 `Promise<PluginRunRecord[]>`。每项为 `{id: string, revision: number, data: Value}`，按追加顺序排列。空轮次返回 `[]`，保存 JSON null 后对应项的 `data` 为 null。旧插件从读取单对象改为逐项读取 data。设置页调用轮次接口会以 SESSION_UNAVAILABLE 失败。宿主绑定当前会话和插件，舞台内的世界与插件组件共用文档。
-
-```ts
-const { runData } = useSRPlugin();
-const row = await runData.addRecord(runId, { text: '留下' });
-const saved = await runData.updateRecord(runId, row.id, { text: '去北门' }, row.revision);
-const records = await runData.getRecord(runId);
-await runData.deleteRecord(runId, saved.id, saved.revision);
-```
-
-重复调用 addRecord 会产生独立记录。修改和删除携带最近读取的 revision，遇到 PLUGIN_RECORD_REVISION_CONFLICT 时重新读取列表后再决定如何处理。
-
 ## Run 与 Message
 
 `Run.id` 标识一次发送。通过 `createdAt` 和 `finishedAt` 读取毫秒时间戳。可按 `status` 收窄类型。
@@ -134,6 +116,4 @@ showSuggestions(result.text)
 - 结果字段为 invocationId、text、finishReason、usage、model 和 effective。length 表示带输出上限标记的部分文本。组件决定展示或保存。两种调用都不写剧情历史。
 - controls 支持 signal 与 timeoutMs，默认 120 秒，最长 300 秒。过程可通过已有 session.events.subscribe 精确订阅。帧关闭或插件实例被替换时，宿主取消对应绑定的请求。
 
-在 `useSRCommand` 的回调中使用 `call.capabilities.runAgent(request)`，模型请求会继承命令的取消信号和追踪标识。组件可以用 `session.setDraft(text)` 将建议填入草稿，或用 `session.send(text)` 把指定建议直接提交为正式叙事。send 将斜杠开头的文本也作为正式玩家输入提交。组件可以通过同一包的 KV 从会话中读取设置面板保存的提示词。
-
-[行动建议插件包](../../data/initial/plugins/action-suggestions-1.2.5.zip) 随应用初始化安装，默认启用，可在插件页停用。在包含 WorldStory 的会话中输入 `/行动建议`。设置页可模拟输入并直接编辑提示词模板。高亮片段代表 `{{args}}`，保存时保留原占位符。模拟输入仅作用于预览，恢复默认后点击保存才生效；建议显示在正文下方。点击建议文字填入草稿，点击同行箭头直接发送该建议并保留已有草稿。推进剧情后清除建议。
+在 `useSRCommand` 的回调中使用 `call.capabilities.runAgent(request)`，模型请求会继承命令的取消信号和追踪标识。组件可以用 `session.setDraft(text)` 将建议填入草稿，或用 `session.send(text)` 把指定建议直接提交为正式叙事。send 将斜杠开头的文本也作为正式玩家输入提交。

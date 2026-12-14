@@ -11,16 +11,23 @@ async function test() {
   Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
   const empty={code:{},errors:{},instances:{},extensions:[],pluginOwners:{}};
   const notices:string[]=[],calls:any[]=[],sends:string[]=[];
-  const fourSuggestions = ['问掌柜。','去后厨。','收拾行李。','次日去码头。'];
-  let answer = ['```json', JSON.stringify(fourSuggestions, null, 2), '```'].join('\n');
+  const moduleId = 'test/commands/Panel';
+  const plugin = {...empty, code:{[moduleId]:`
+    const {useSRCommand} = require('@sillyrealms/sdk');
+    exports.default = function Panel() {
+      useSRCommand({id:'suggest', title:{default:'测试命令',translations:{en:'Test command'}},
+        description:'命令说明',placeholder:{default:'参数',translations:{en:'Optional instructions'}},
+        execute:({rawArgs,capabilities}) => capabilities.runAgent({context:{kind:'session',input:rawArgs},options:{maxOutputTokens:64}})});
+      return null;
+    };`}, instances:{'test/commands':'test-install'}, pluginOwners:{[moduleId]:'test/commands'},
+    extensions:[{id:'panel',owner:'test/commands',component:'Panel',module:moduleId,slot:'story.after'}]};
   let next:((signal:AbortSignal)=>Promise<void>)|undefined;
   const page={items:[],hasMore:false,nextCursor:null,activeRunId:null,tipEntryId:null};
   async function command(method:string,data:any,signal?:AbortSignal) {
     if (method==='session.calibrate'||method==='runs.query') return page;
-    if (method==='plugin.kv.get') return {value:'A{{args}}B{{args}}'};
     if (method==='capabilities.runAgent') {
       calls.push(data);await next?.(signal!);
-      return {text:answer,finishReason:'stop'};
+      return {text:'done',finishReason:'stop'};
     }
     if (method==='session.send') { sends.push(data.text);return {runId:'new-run'}; }
     throw Error(method);
@@ -52,9 +59,8 @@ async function test() {
   const select=(from:number,to=from)=>view().dispatch({selection:{anchor:start()+from,head:start()+to}});
   const click=async(el:HTMLElement)=>act(async()=>el.click());
   const pick=()=>click(document.querySelector('[role=option]')!);
-  const byText=(s:string)=>Array.from(document.querySelectorAll('button')).find(b=>b.textContent===s)!;
-  const enable=async(on:boolean)=>act(async()=>stage.receive({type:'plugins',modules:on?PLUGIN:empty,
-    componentScopes:on?{'sillyrealms/action-suggestions/ActionSuggestions':'component-token'}:{}}));
+  const enable=async(on:boolean)=>act(async()=>stage.receive({type:'plugins',modules:on?plugin:empty,
+    componentScopes:on?{[moduleId]:'component-token'}:{}}));
   const check=(ok:unknown,msg:string)=>{if(!ok)throw Error(msg+' '+JSON.stringify(notices));};
   const badge=()=>document.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!;
   await click(badge());
@@ -74,10 +80,10 @@ async function test() {
   check(value()==='笔记 $&'&&!calls.length&&!sends.length,'local command writes draft');
   await input('文本中间 /notes');check(!document.querySelector('[role=listbox]'),'mid-text slash');
   await input('/missing');await submit();check(value()==='/missing'&&!sends.length,'unknown command');
-  await input('/行动建议');await enable(true);
-  check(document.querySelector('[role=option]')?.textContent?.includes('根据当前剧情生成可选行动'),'command description');
+  await input('/测试命令');await enable(true);
+  check(document.querySelector('[role=option]')?.textContent?.includes('命令说明'),'command description');
   await pick();await act(async()=>applyLocale('en'));
-  check(chip()?.textContent==='Action suggestions'&&chip()?.parentElement?.querySelector('.sr-composer-placeholder')?.textContent==='Optional instructions','localized chip');
+  check(chip()?.textContent==='Test command'&&chip()?.parentElement?.querySelector('.sr-composer-placeholder')?.textContent==='Optional instructions','localized chip');
   const original='保留参数\n\n第二段';
   await input(original);select(1);await key('Backspace');check(value()===original.slice(1)&&chip(),'delete argument text');
   await input(original);select(0,2);await key('Backspace');check(value()===original.slice(2)&&chip(),'delete selected text');
@@ -89,7 +95,7 @@ async function test() {
   await input('/'+original);check(document.querySelectorAll('[role=option]').length===2,'reopen before prose');
   await input('/sug'+original);select(4);await pick();check(chip()&&value()===original,'reselect with arguments');
   await input('\n\n\n');select(0);await key('Backspace');await input('/'+value());await pick();check(value()==='\n\n\n','preserve blank lines');
-  select(0);await key('Backspace');await input('/Action su');await pick();check(chip()&&value()==='','partial title');
+  select(0);await key('Backspace');await input('/Test co');await pick();check(chip()&&value()==='','partial title');
   await key('Backspace');await input('/sug  第一句\n第二句');await pick();check(value()===' 第一句\n第二句','preserve whitespace');
   select(0);await key('Backspace');await input('/suggest');await pick();
   await act(async()=>editor().dispatchEvent(new InputEvent('beforeinput',{inputType:'deleteContentBackward',cancelable:true,bubbles:true})));
@@ -100,28 +106,14 @@ async function test() {
   await click(document.querySelector('button[aria-label="Send message"]')!);
   check(!chip()&&!value(),'clear accepted command');await input('next draft');
   await act(async()=>release());next=undefined;
-  check(value()==='next draft'&&calls[0].request.context.input==='A快进$&{{args}}B快进$&{{args}}','literal substitution and draft preservation');
+  check(value()==='next draft'&&calls[0].request.context.input==='快进$&{{args}}','raw arguments and draft preservation');
   check(calls[0].trace.commandId==='suggest'&&calls[0].scope==='component-token','bound command');
-  check(document.querySelectorAll('.suggestion-results li').length===4 && byText('次日去码头。'),'all four suggestions are visible');
-  await click(byText('问掌柜。'));check(value()==='问掌柜。'&&!sends.length,'fill without sending');
-  answer = JSON.stringify(fourSuggestions);
-  await input('/Action suggestions');await submit();check(calls.at(-1).request.context.input==='AB','no arguments');
+  await input('/Test command');await submit();check(calls.at(-1).request.context.input==='','no arguments');
   next=()=>new Promise(resolve=>{release=resolve;});
-  const height=document.querySelector('.suggestion-card')!.getBoundingClientRect().height;
   await input('/suggest');await submit();
-  const status=()=>document.querySelector<HTMLElement>('.suggestion-card [role=status]');
-  check(!value()&&status()?.textContent==='Generating action suggestions…'&&!byText('问掌柜。'),'loading replaces results');
-  check(Math.abs(document.querySelector('.suggestion-card')!.getBoundingClientRect().height-height)<=1&&getComputedStyle(status()!).justifyContent==='center','stable loading layout');
-  check(!Array.from(document.querySelectorAll('button')).some(b=>b.textContent?.includes('Cancel command')),'no cancel button');
   await input('/suggest retry');const started=calls.length;await submit();
   check(calls.length===started&&value()==='/suggest retry','busy command refused');
-  await input('keep my draft');await act(async()=>applyLocale('ja'));check(status()?.textContent==='行動の候補を生成中…','live language');
-  answer='invalid';await act(async()=>release());next=undefined;
-  check(byText('问掌柜。')&&!status()&&value()==='keep my draft'&&notices.some(n=>n.includes('形式が正しく')),'restore results on error');
-  await act(async()=>applyLocale('en'));await click(document.querySelector('[aria-label="Send now: 去后厨。"]')!);
-  check(sends.join('')==='去后厨。'&&!byText('问掌柜。')&&value()==='keep my draft','direct send');
-  await input('/suggest while busy');await submit();check(value()==='/suggest while busy','disabled command');
-  await act(async()=>stage.receive({type:'event',event:{event:'run.completed',data:{runId:'new-run'}}}));
+  await act(async()=>release());
   let aborted=false;
   next=signal=>new Promise(resolve=>signal.addEventListener('abort',()=>{aborted=true;resolve();},{once:true}));
   await input('/suggest');await submit();await enable(false);check(aborted,'abort on unmount');

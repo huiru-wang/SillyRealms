@@ -42,7 +42,7 @@ export function StageHost(props: Props) {
   const prepare = useCallback(async () => ({
     kind:'stage' as const, render:props.render, connected:props.channel.connected,
   }),[props.render,props.channel]);
-  function connect(port: MessagePort, owners: Set<string>, signal: AbortSignal, scopes: ComponentScopes) {
+  function connect(port: MessagePort, signal: AbortSignal, scopes: ComponentScopes) {
     setVoicePort(port);
     let refresh:AbortController | undefined;
     let catalogRevision=props.render.catalogRevision;
@@ -61,8 +61,6 @@ export function StageHost(props: Props) {
         const next = JSON.stringify(modules.instances ?? {});
         if (instances === next) return;
         instances = next;
-        owners.clear();
-        for (const owner of Object.values(modules.pluginOwners ?? {})) owners.add(owner);
         port.postMessage({type:'plugins',modules,componentScopes:scopes.bind(modules,true)});
       } catch (reason) {
         if (!request.signal.aborted && !signal.aborted) notify({error:String(reason)});

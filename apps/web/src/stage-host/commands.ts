@@ -42,17 +42,11 @@ export function sessionOperations(
   sessionId: string | null,
   worldId: string | null,
   request = api,
-  pluginIds: ReadonlySet<string> = new Set(),
   scopes?: ComponentScopes,
 ) {
   const base = 'v1/sessions/' + (sessionId ? encodeURIComponent(id(sessionId)) : '');
   const runs = base + '/runs';
   const narrativeRuns = base + '/narrative/runs';
-  function pluginPath(value: unknown) {
-    const pluginId = id(value);
-    if (!pluginIds.has(pluginId)) throw Error('API_NOT_ALLOWED');
-    return 'v1/plugins/' + pluginId.split('/').map(encodeURIComponent).join('/');
-  }
   return {
     async dispatch(method: unknown, input: unknown, signal: AbortSignal) {
       const data = object(input);
@@ -95,40 +89,9 @@ export function sessionOperations(
         return {nextCursor: page.nextCursor, hasMore: page.hasMore,
           items: page.items.map(({id, name, providerId, modelId, taskTags}) => ({id, name, providerId, modelId, taskTags}))};
       }
-      if (!sessionId && !(typeof method === 'string' && (method.startsWith('plugin.kv.') || method.startsWith('state.'))))
+      if (!sessionId && !(typeof method === 'string' && method.startsWith('state.')))
         throw Error('SESSION_UNAVAILABLE');
       switch (method) {
-        case 'plugin.runData.getRecord': {
-          fields(data, ['pluginId', 'runId']);
-          return post(pluginPath(data.pluginId) + '/run-data/query', { sessionId, runId: id(data.runId) });
-        }
-        case 'plugin.runData.addRecord': {
-          fields(data, ['pluginId', 'runId', 'data']);
-          return post(pluginPath(data.pluginId) + '/run-data/add', {sessionId, runId: id(data.runId), data: data.data});
-        }
-        case 'plugin.runData.updateRecord':
-        case 'plugin.runData.deleteRecord': {
-          const updating = method === 'plugin.runData.updateRecord';
-          fields(data, updating ? ['pluginId','runId','id','expectedRevision','data'] : ['pluginId','runId','id','expectedRevision']);
-          const target = { sessionId, runId: id(data.runId), id: id(data.id), expectedRevision: data.expectedRevision };
-          const path = pluginPath(data.pluginId) + '/run-data/';
-          return updating ? post(path + 'update', {...target, data: data.data}) : post(path + 'delete', target);
-        }
-        case 'plugin.kv.delete':
-        case 'plugin.kv.get':
-        case 'plugin.kv.list':
-        case 'plugin.kv.set': {
-          const field = method === 'plugin.kv.list' ? 'pattern' : 'key';
-          const writing = method === 'plugin.kv.set';
-          fields(data, writing ? ['pluginId', 'key', 'value'] : ['pluginId', field]);
-          const path = pluginPath(data.pluginId) + '/kv';
-          const key = data[field];
-          if (typeof key !== 'string' || !key.length || key.length > 256) throw Error('INVALID_REQUEST');
-          const query = new URLSearchParams(sessionId ? {sessionId} : {});
-          if (writing) return request(path + '?' + query, {method: 'PUT', body: encodeBody({key, value: data.value}), signal});
-          query.set(field, key);
-          return request(path + '?' + query, {method: method === 'plugin.kv.delete' ? 'DELETE' : undefined, signal, cache: 'no-store'});
-        }
         case 'runs.query': {
           fields(data, ['limit', 'cursor']);
           const query = new URLSearchParams();

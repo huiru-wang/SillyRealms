@@ -24,7 +24,7 @@ async function run() {
     calls.push(path);
     if (!(options.body instanceof Blob) || options.body.size !== 5) throw Error('invalid upload');
     return 'sr-asset://' + path;
-  }) as typeof import('../../src/api').api,new Set(),scopes);
+  }) as typeof import('../../src/api').api,scopes);
   const load = componentLoader(modules, (method,input,signal) => ops.dispatch(method,input,signal ?? life.signal),
     componentStores(),undefined,scopes.bind(modules));
   const Setting = load('Setting');

@@ -8,7 +8,6 @@ import * as SDK from '@sillyrealms/sdk';
 import type {CompiledComponents} from '@sillyrealms/ui-compiler';
 import {createModuleLoader} from '../../../../packages/sr-ui-compiler/src/loader';
 import {createCapabilities} from '../../../../packages/sr-sdk/src/stage/capabilities';
-import {pluginView} from '../../../../packages/sr-sdk/src/stage/component-api';
 import type {Command} from '../../../../packages/sr-sdk/src/stage-contract';
 import {UIState,useBoundState} from '../../../../packages/sr-sdk/src/stage/ui-state';
 
@@ -50,8 +49,7 @@ export function componentLoader(modules:CompiledComponents,command:Command,store
         },
         sdkForPlugin(pluginId) {
           const state = store(pluginId);
-          const view = pluginView(command,pluginId);
-          return { ...SDK, useSRUIState:<T,>(key:string,initial:T)=>useBoundState(state,key,initial), useSRPlugin: () => view };
+          return { ...SDK, useSRUIState:<T,>(key:string,initial:T)=>useBoundState(state,key,initial) };
         },
       },
       modules.npmBundle,

@@ -93,23 +93,6 @@ export type WorldView = {
   characters: readonly { id: string; name: string; avatar?: string }[];
 };
 
-export type PluginRunRecord = { id: string; revision: number; data: Value };
-export type PluginView = {
-  readonly kv: {
-    get(key: string): Promise<Value | undefined>;
-    list(pattern: string): Promise<{ items: { key: string; value: Value }[]; nextCursor: string | null }>;
-    delete(key: string): Promise<void>;
-    set(key: string, value: Value): Promise<void>;
-    use<T>(key: string, fallback: T): [T, (next: T) => void];
-  };
-  readonly runData: {
-    getRecord(runId: string): Promise<PluginRunRecord[]>;
-    addRecord(runId: string, data: Value): Promise<PluginRunRecord>;
-    updateRecord(runId: string, id: string, data: Value, expectedRevision: number): Promise<PluginRunRecord>;
-    deleteRecord(runId: string, id: string, expectedRevision: number): Promise<void>;
-  };
-};
-
 export type SessionStatus = 'unknown' | 'idle' | 'generating';
 export type SetDraftResult =
   | { ok: true }
@@ -143,7 +126,6 @@ type Output = {
 };
 type SourceMessage = { sessionId: string; runId: string; messageId: string };
 export type SessionEventData = {
-  'plugin.runData.committed': {sessionId:string;runId:string;pluginId:string};
   'session.created': {
     sessionId: string;
     tipEntryId: string;

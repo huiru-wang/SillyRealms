@@ -57,7 +57,7 @@ function reason(code:AppError['code']):TtsStopReason {
     case 'RUN_STOPPED': return 'cancelled';
     case 'MODEL_OUTPUT_INVALID': return 'invalid_output';
     case 'MODEL_PROXY_CONNECTION_FAILED': case 'PROVIDER_ERROR': return 'provider_error';
-    case 'SESSION_NOT_FOUND': case 'PLUGIN_RUN_DATA_UNAVAILABLE': case 'NOT_FOUND':
+    case 'SESSION_NOT_FOUND': case 'STAGE_PLUGIN_UNAVAILABLE': case 'NOT_FOUND':
     case 'WORLD_NOT_FOUND': case 'WORLD_UPDATE_IN_PROGRESS': case 'WORLD_REVISION_CONFLICT': return 'binding_invalid';
     case 'STORAGE_UNAVAILABLE': case 'RESOURCE_CONFLICT': case 'INVALID_REQUEST':
     case 'INVALID_WORLD_PACKAGE_PATH': case 'INVALID_WORLD_DIRECTORY': case 'AMBIGUOUS_WORLD_PACKAGE_PATH': return 'storage_error';

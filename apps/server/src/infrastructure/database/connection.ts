@@ -1,11 +1,4 @@
-import { migrateV36Runs, V36_ENTRIES_SQL, V36_PAGE_INDEX_SQL, V36_RUNS_SQL } from './migrate-v36.js';
-import { migrateV37, V37_ENTRIES_SQL } from './migrate-v37.js';
-import { migrateV38, V38_RUNS_SQL } from './migrate-v38.js';
-import { migrateV39, V39_WORLDS_SQL, V39_WORLD_MODEL_INDEX_SQL } from './migrate-v39.js';
-import { migrateV40, V40_TAGS_SQL } from './migrate-v40.js';
-import { migrateV41, V41_PLUGIN_RUN_DATA_SQL } from './migrate-v41.js';
-import { migrateV42, V42_SCHEMA_SQL } from './migrate-v42.js';
-import { SCHEMA_SQL, TAGS_SQL, PLUGIN_RUN_DATA_SQL } from './schema.js';
+import { SCHEMA_SQL } from './schema.js';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -25,7 +18,7 @@ function expectedObjects(schema: string) {
   } finally { reference.close(); }
 }
 const expectedSchema = expectedObjects(SCHEMA_SQL);
-const normalizeSql = (sql: string) => sql.replace(/"worlds"/g, 'worlds').replace(/\s+/g, ' ').trim().toLowerCase();
+const normalizeSql = (sql: string) => sql.replace(/\s+/g, ' ').trim().toLowerCase();
 
 function inspectDatabase(db: DatabaseSync) {
   return {
@@ -39,15 +32,15 @@ function isEmpty(info: ReturnType<typeof inspectDatabase>) {
   return info.version === 0 && info.applicationId === 0 && info.objects.length === 0;
 }
 
-function assertCompatible(info: ReturnType<typeof inspectDatabase>, version = DATABASE_VERSION, schema = expectedSchema) {
-  if (info.version !== version || info.applicationId !== DATABASE_APPLICATION_ID) {
+function assertCompatible(info: ReturnType<typeof inspectDatabase>) {
+  if (info.version !== DATABASE_VERSION || info.applicationId !== DATABASE_APPLICATION_ID) {
     throw new Error('SERVER_DATABASE_INCOMPATIBLE: expected an independent V2 database at version '
-      + version + ', found version ' + info.version + ' (application_id=' + info.applicationId
+      + DATABASE_VERSION + ', found version ' + info.version + ' (application_id=' + info.applicationId
       + '). Choose a V2 data directory; the existing database was not migrated or reset.');
   }
-  if (info.objects.length !== schema.size || info.objects.some(row =>
-    !schema.has(String(row.name))
-    || normalizeSql(String(row.sql)) !== normalizeSql(schema.get(String(row.name))!))) {
+  if (info.objects.length !== expectedSchema.size || info.objects.some(row =>
+    !expectedSchema.has(String(row.name))
+    || normalizeSql(String(row.sql)) !== normalizeSql(expectedSchema.get(String(row.name))!))) {
     throw new Error('SERVER_DATABASE_SCHEMA_MISMATCH: the V2 schema is incomplete or different; no automatic repair was performed');
   }
 }
@@ -60,36 +53,15 @@ export function openDatabase(path: string, workspace?: string): DatabaseSync {
   }
   const db = new DatabaseSync(path);
   try {
-    // Rebuilding runs with foreign keys enabled would cascade into plugin_run_data.
-    // This connection is private until the transaction and the foreign key check succeed.
-    db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE');
+    db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; BEGIN IMMEDIATE');
     const initial = inspectDatabase(db);
     if (isEmpty(initial)) {
       db.exec(SCHEMA_SQL);
       db.exec('PRAGMA application_id=' + DATABASE_APPLICATION_ID);
       db.exec('PRAGMA user_version=' + DATABASE_VERSION);
     }
-    if ([36, 37, 38, 39, 40, 41, 42].includes(initial.version)) {
-      const schemaV41 = V42_SCHEMA_SQL.replace(PLUGIN_RUN_DATA_SQL, V41_PLUGIN_RUN_DATA_SQL);
-      const expected = expectedObjects(initial.version < 41 ? schemaV41.replace(TAGS_SQL, V40_TAGS_SQL) : initial.version === 41 ? schemaV41 : V42_SCHEMA_SQL);
-      if (initial.version < 40) expected.set('worlds', V39_WORLDS_SQL).set('idx_world_model', V39_WORLD_MODEL_INDEX_SQL);
-      if (initial.version < 39) expected.set('runs', V38_RUNS_SQL.split(';')[0]!);
-      if (initial.version < 38) expected.set('entries', V37_ENTRIES_SQL);
-      if (initial.version === 36) {
-        expected.set('runs', V36_RUNS_SQL).set('entries', V36_ENTRIES_SQL).set('idx_runs_session_page', V36_PAGE_INDEX_SQL);
-      }
-      assertCompatible(initial, initial.version, expected);
-      if (initial.version === 36) migrateV36Runs(db);
-      if (initial.version < 38) migrateV37(db);
-      if (initial.version < 39) migrateV38(db);
-      if (initial.version < 40) migrateV39(db);
-      if (initial.version < 41) migrateV40(db);
-      if (initial.version < 42) migrateV41(db);
-      migrateV42(db);
-      db.exec('PRAGMA user_version=' + DATABASE_VERSION);
-    }
     assertCompatible(inspectDatabase(db));
-    db.exec('COMMIT; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL');
+    db.exec('COMMIT; PRAGMA journal_mode=WAL');
     return db;
   } catch (error) {
     db.close();

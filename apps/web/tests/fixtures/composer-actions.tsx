@@ -22,7 +22,7 @@ async function run() {
   const rpc = new MessageChannel();
   bridge.connect(rpc.port1);
   rpc.port1.onmessage = ({data}) => bridge.receive(data);
-  const dispatch = frameCommands(rpc.port2, new AbortController().signal, null, null, new Set(),
+  const dispatch = frameCommands(rpc.port2, new AbortController().signal, null, null,
     (method, code) => notifySessionCommandError(method, code, notice => hostNotices.push(notice.error)));
   rpc.port2.onmessage = ({data}) => void dispatch(data);
   let rejectCommands = false;

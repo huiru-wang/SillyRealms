@@ -56,7 +56,7 @@ export function createUsecases({ services, transaction, events }: {
     state: createStateUsecase({ worlds, sessions, state: services.state, transaction, events, cache: services.cache }),
     deleteWorld: createDeleteWorld({ worlds, sessions, transaction, onWorldDeleted: worldUpdates.cancelForWorld }),
     importTheme: createImportTheme(services),
-    plugins: createPluginUsecases({ ...services, events }, transaction),
+    plugins: createPluginUsecases(services.plugins),
     importWorld: createManualWorldImport({ ...services, events, cancelUpdates: worldUpdates.cancelForWorld }),
     exportWorld: createExportWorld({ worlds }),
     deletePreset: createDeletePreset(services, transaction),

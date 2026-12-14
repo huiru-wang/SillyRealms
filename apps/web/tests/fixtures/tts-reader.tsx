@@ -29,7 +29,7 @@ async function run() {
     if (url !== 'v1/capabilities/tts' || data.binding.packageId !== owner ||
       data.binding.componentId !== 'Reader' || data.sessionId !== 'session') throw Error('wrong binding');
     return new Promise(resolve => calls.set(data.text,{finish:resolve,signal:options!.signal!}));
-  },new Set([owner]),scopes);
+  },scopes);
   const Reader = componentLoader(modules,(method,input,signal)=>ops.dispatch(method,input,signal ?? life.signal),
     componentStores(),undefined,scopes.bind(modules))(id);
   const view = document.createElement('div');

@@ -23,7 +23,7 @@ type Props = {
   deployment: (signal: AbortSignal) => Promise<unknown>;
   prepare: (signal: AbortSignal, refresh: boolean) => Promise<FrameRoot>;
   calibrate?: () => Promise<unknown>;
-  onConnect?: (port: MessagePort, owners: Set<string>, signal: AbortSignal, scopes: ComponentScopes) => void;
+  onConnect?: (port: MessagePort, signal: AbortSignal, scopes: ComponentScopes) => void;
   onCommandError?: (method: unknown, code: string) => void;
   onReadyChange?: (ready: boolean) => void;
   onFailure?: (error: string) => void;
@@ -52,7 +52,6 @@ export function ComponentFrame(props: Props) {
     let port: MessagePort | undefined;
     let root: FrameRoot | undefined;
     let initialized = false;
-    const owners = new Set<string>();
     const scopes = new ComponentScopes(worldId ?? null,signal);
     setURL(''); setReady(false); setError(''); setLink(''); setHeight(1);
     latest.current.onReadyChange?.(false);
@@ -84,19 +83,17 @@ export function ComponentFrame(props: Props) {
     const init = () => {
       if (!port || !root || initialized || signal.aborted) return;
       initialized = true;
-      const modules = root.kind === 'stage' ? root.render.modules : root.kind === 'component' ? root.modules : undefined;
-      for (const owner of Object.values(modules?.pluginOwners ?? {})) owners.add(owner);
       disconnectStyle = connectReadingStyle(port);
       update();
       if (root.kind === 'stage') root = {...root, render:{...root.render, componentScopes:scopes.bind(root.render.modules)}};
       if (root.kind === 'component') root = {...root, componentScopes:scopes.bind(root.modules)};
       port.postMessage({type:'init',root});
-      latest.current.onConnect?.(port,owners,signal,scopes);
+      latest.current.onConnect?.(port,signal,scopes);
     };
     function connect(channel: MessagePort) {
       port = channel;
       frame.current?.addEventListener(PREVIEW_FOCUS_EVENT,focus,{signal});
-      const dispatch = frameCommands(channel,signal,sessionId ?? null,worldId ?? null,owners,
+      const dispatch = frameCommands(channel,signal,sessionId ?? null,worldId ?? null,
         latest.current.onCommandError, latest.current.calibrate, scopes);
       channel.onmessage = ({data}) => {
         if (!initialized || !data || signal.aborted || dialog.receive(data)) return;
