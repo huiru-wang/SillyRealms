@@ -1,3 +1,4 @@
+import type { RequireSessionAccess } from '../../platform/http/admission.js';
 import { createHash } from 'node:crypto';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -7,7 +8,7 @@ import { AppError, ERRORS } from '../../platform/errors.js';
 import type { PluginUsecases } from './operations/index.js';
 import { MAX_PLUGIN_ZIP, type PluginService } from './service.js';
 
-export function createPluginRoutes(plugins: PluginService, usecases: PluginUsecases, catalogChanged?: () => void) {
+export function createPluginRoutes(plugins: PluginService, usecases: PluginUsecases, access: RequireSessionAccess, catalogChanged?: () => void) {
   const routes = new Hono();
   const path = '/:publisher/:name';
   const toggle = z.object({ enabled: z.boolean() }).strict();
@@ -58,5 +59,22 @@ export function createPluginRoutes(plugins: PluginService, usecases: PluginUseca
     const items = plugins.setting(c.req.param('publisher') + '/' + c.req.param('name'));
     return success(c, {entry: items.length ? 'Setting' : null, items});
   });
+  for (const op of ['get', 'list', 'set', 'delete'] as const) {
+    routes.post(path + '/data/' + op, async c => {
+      const id = c.req.param('publisher') + '/' + c.req.param('name');
+      const input = await readJson(c);
+      const sessionId = c.req.query('sessionId');
+      const instance = c.req.query('instance');
+      if (sessionId !== undefined) {
+        await access(sessionId, c.req.raw);
+        if (plugins.requireStagePlugin(id).instance !== instance) throw new AppError('STAGE_PLUGIN_UNAVAILABLE');
+      } else {
+        if (instance !== undefined) throw new AppError('INVALID_REQUEST');
+        plugins.requirePlugin(id);
+      }
+      c.req.raw.signal.throwIfAborted();
+      return success(c, plugins[`${op}Data`](id, input));
+    });
+  }
   return routes;
 }

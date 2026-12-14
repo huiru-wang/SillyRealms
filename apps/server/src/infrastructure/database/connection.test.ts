@@ -1,8 +1,9 @@
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
+import { SCHEMA_V44 } from './schema.js';
+import { mkdirSync, copyFileSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DATABASE_APPLICATION_ID, DATABASE_VERSION, encodeJson, openDatabase } from './connection.js';
 import { transaction } from './transaction.js';
 
@@ -27,7 +28,7 @@ describe('V2 database lifecycle and constraints', () => {
 
   it('initializes the workspace tables without inserting business data', () => {
     const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
-    expect(tables.map(row => row.name)).toEqual(['api_model_configs', 'app_settings', 'entries', 'plugins', 'presets', 'runs', 'sessions', 'tags', 'world_tags', 'worlds']);
+    expect(tables.map(row => row.name)).toEqual(['api_model_configs', 'app_settings', 'entries', 'plugin_data', 'plugins', 'presets', 'runs', 'sessions', 'tags', 'world_tags', 'worlds']);
     expect(db.prepare("SELECT sql FROM sqlite_schema WHERE name='worlds'").get()?.sql).toMatch(/spec_version\s+TEXT NOT NULL,/);
     expect(db.prepare("SELECT sql FROM sqlite_schema WHERE name='worlds'").get()?.sql).not.toMatch(/CHECK\s*\([^;]*?\bspec_version\b/i);
     expect(db.prepare('PRAGMA foreign_keys').get()?.foreign_keys).toBe(1);
@@ -54,7 +55,35 @@ describe('V2 database lifecycle and constraints', () => {
     finally { second.close(); }
   });
 
-  it.each(Array.from({ length: DATABASE_VERSION - 1 }, (_, index) => index + 1))('rejects previous V%s databases without modifying their data', version => {
+  it('recovers an interrupted v44 upgrade and preserves a stopped v44 backup', () => {
+    const path = file();
+    mkdirSync(join(path, '..'), {recursive:true});
+    const original = new DatabaseSync(path);
+    original.exec(SCHEMA_V44);
+    original.exec('PRAGMA application_id=' + DATABASE_APPLICATION_ID + '; PRAGMA user_version=44');
+    original.exec("INSERT INTO plugins VALUES('acme/panel','1.0.0',0,'{}')");
+    original.close();
+    const backup = path + '.backup';
+    copyFileSync(path, backup);
+    const exec = DatabaseSync.prototype.exec;
+    const fault = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function(this:DatabaseSync, sql:string) {
+      if (sql === 'PRAGMA user_version=45') throw Error('interrupted');
+      exec.call(this, sql);
+    });
+    try { expect(() => openDatabase(path)).toThrow('interrupted'); } finally { fault.mockRestore(); }
+    expect(readFileSync(path)).toEqual(readFileSync(backup));
+    for (const restore of [false,true]) {
+      if (restore) copyFileSync(backup, path);
+      const upgraded = openDatabase(path);
+      expect(upgraded.prepare('PRAGMA user_version').get()?.user_version).toBe(45);
+      expect(upgraded.prepare('SELECT * FROM plugin_data').all()).toEqual([]);
+      expect(upgraded.prepare('PRAGMA foreign_key_list(plugin_data)').all()).toEqual([]);
+      expect(upgraded.prepare('SELECT enabled FROM plugins').get()?.enabled).toBe(0);
+      upgraded.close();
+    }
+  });
+
+  it.each(Array.from({ length: 43 }, (_, index) => index + 1))('rejects previous V%s databases without modifying their data', version => {
     const path = file();
     const previous = openDatabase(path);
     previous.prepare('INSERT INTO app_settings(id,created_at,updated_at) VALUES(1,123,456)').run();

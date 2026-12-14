@@ -9,6 +9,7 @@ export const ERRORS = {
   PLUGIN_IN_USE: {message:'该插件正在参与会话生成，请在本轮结束后重试',status:409},
   PLUGIN_INSTALL_CONFLICT: {message:'插件已安装、正在安装或使用了保留 ID',status:409},
   PLUGIN_INSTALL_FAILED: {message:'插件安装未完成，请重试或重新导入',status:422},
+  PLUGIN_DATA_CONFLICT: {message:'插件记录已变更，请重新读取',status:409},
   STAGE_PLUGIN_UNAVAILABLE: {message:'插件未启用或未提供舞台组件',status:409},
   WORLD_RELEASE_NOT_FOUND: { message: '目标版本不在当前公开目录中', status: 404 },
   WORLD_RELEASE_UNSUPPORTED: { message: '当前 SR 不支持此发行版的卡片格式', status: 422 },

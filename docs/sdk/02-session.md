@@ -117,3 +117,21 @@ showSuggestions(result.text)
 - controls 支持 signal 与 timeoutMs，默认 120 秒，最长 300 秒。过程可通过已有 session.events.subscribe 精确订阅。帧关闭或插件实例被替换时，宿主取消对应绑定的请求。
 
 在 `useSRCommand` 的回调中使用 `call.capabilities.runAgent(request)`，模型请求会继承命令的取消信号和追踪标识。组件可以用 `session.setDraft(text)` 将建议填入草稿，或用 `session.send(text)` 把指定建议直接提交为正式叙事。send 将斜杠开头的文本也作为正式玩家输入提交。
+
+## 插件私有数据
+
+在插件设置或舞台组件中调用 `useSRPlugin().data`。宿主按组件所属包绑定身份。插件自行定义分组、键、值和清理时机。同组同键唯一，跨组或跨插件可复用键名。scope 和 key 必填非空，scopeId 无实例时填空串，三个字段各限 256 个 UTF-16 代码单元，按原文匹配。
+
+```tsx
+const {data} = useSRPlugin()
+const group = {scope: 'settings', scopeId: ''}
+const address = {...group, key: 'promptTemplate'}
+const saved = await data.set({...address, value: '给出四个行动建议'})
+const item = await data.get(address)
+const page = await data.list({...group, limit: 20})
+await data.delete({...address, ifMatch: {id: saved.id, version: saved.version}})
+```
+
+`PluginDataRow` 返回 id、scope、scopeId、key、value、sort、version、createdAt、updatedAt。id 为精确的十进制字符串，时间为 Unix 毫秒。get 对缺失键返回 null，保存 JSON null 的记录仍返回一行。无条件 set 原子新增或覆盖，保留已有 ID、创建时间和省略的 sort，version 从 1 开始随成功保存递增。sort 可以是有符号安全整数。set 和 delete 可指定已读行的 `{id,version}` 作为 ifMatch；过期或已删除的记录返回冲突。无条件删除缺失键也会成功。
+
+list 在指定分组内按 sort、id 升序返回，默认 50 条，最多 100 条。后续页原样传回 nextCursor，末页为 null。修改排序可能改变实时分页结果。设置页可在停用时使用；舞台沿用当前会话和插件实例的准入。删除 Run、会话或世界后，插件仍持有自己的记录。

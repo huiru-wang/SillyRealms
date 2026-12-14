@@ -82,7 +82,7 @@ describe('Server architecture boundaries', () => {
       expect(await boundaryMessages(file, "import { transaction } from '../../infrastructure/database/transaction.js';")).toContain('storage');
       expect(await boundaryMessages(file, "db.prepare('SELECT * FROM entries');")).toContain('sqlLayer');
     }
-    for (const table of ['entries', 'runs', 'plugins']) {
+    for (const table of ['entries', 'runs', 'plugins', 'plugin_data']) {
       expect(await boundaryMessages(repo, `db.prepare('SELECT * FROM ${table}');`)).toContain('table');
     }
     expect(await boundaryMessages('domains/sessions/repository.ts', "db.prepare('DELETE FROM tags');")).toContain('table');

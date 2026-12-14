@@ -8,7 +8,7 @@
 
 Service 公共输入输出采用显式驼峰领域类型，存储行到领域对象的转换位于 Service，存储行及列名留在模块内部。HTTP 使用 V2 管理接口契约；跨模块展示字段由 route 调属主 Service 组合，不放回 Repository JOIN 或相互依赖的 Service 展示逻辑。作者 JSON、状态键及文档协议里的键不做递归改名。
 
-业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=44`。首次启动使用空工作区，旧格式数据库由对应版本的程序打开。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
+业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=45`。首次启动使用空工作区，旧格式数据库由对应版本的程序打开。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
 
 ## 普通 JSON 响应
 
@@ -518,3 +518,16 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 `GET /api/v1/api-model-configs/:id/parameters?operation=tts` 返回选定型号的 modelConfigId、providerId、modelId、operation、schemaVersion 和 requestSchema。省略 operation 按 tts 查询。MiMo 语音克隆 schemaVersion 为 2，其 providerOptions.referenceAudio 接受 sr-asset:// 字符串。
 
 `POST /api/v1/capabilities/tts` 接收 JSON，包含 sessionId、舞台 world/plugin binding、modelConfigId 和 text，以及可选的 directory、voiceId、textFormat、options、providerOptions、timeoutMs。服务端复用模型域 prepare 和 synthesizeSpeech，等待资源写入，200 成功信封的 data 为 `{invocationId,model:{modelConfigId,providerId,modelId},result:{audio}}`。格式和长度约束见 [SDK](../sdk/02-session.md#会话语音合成)。执行抛错使用标准错误信封，超时为 504 TTS_TIMEOUT。函数的返回或异常决定调用结果。文件系统和 SSE 由各自模块管理。每次请求独立执行。
+
+## 插件私有数据
+
+四个 POST 接口共用前缀 `/api/v1/plugins/:publisher/:name/data/`。请求体为 JSON 对象，响应沿用标准封装。宿主在舞台请求的查询参数中携带真实的 `sessionId` 和当前包的 `instance`，服务端校验会话访问权与已启用的舞台实例。设置页只需已登记并加载成功的插件。
+
+| 路径后缀 | 请求字段 | 成功响应的 data |
+|---|---|---|
+| get | scope、scopeId、key | `{item: Row 或 null}` |
+| list | scope、scopeId，可选 limit、cursor | `{items, nextCursor}` |
+| set | scope、scopeId、key、value，可选 sort、ifMatch | `{item: Row}` |
+| delete | scope、scopeId、key，可选 ifMatch | `{}` |
+
+行字段、分页和条件写语义见[组件 SDK](../sdk/02-session.md#插件私有数据)。非法参数返回 400，未知插件或不可访问的会话返回 404，舞台实例失效或条件写冲突返回 409。版本不匹配的错误码为 `PLUGIN_DATA_CONFLICT`。

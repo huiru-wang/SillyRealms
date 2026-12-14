@@ -52,6 +52,18 @@ export function sessionOperations(
       const data = object(input);
       const post = (path: string, body: object) =>
         request(path, { method: 'POST', body: encodeBody(body), signal });
+      if (method === 'plugin.data.get' || method === 'plugin.data.list' ||
+          method === 'plugin.data.set' || method === 'plugin.data.delete') {
+        fields(data, ['token', 'input']);
+        if (!scopes) throw Error('API_NOT_ALLOWED');
+        const {binding, signal: lifetime} = scopes.resolve(data.token);
+        if (binding.kind !== 'plugin' || (sessionId && !binding.instance)) throw Error('API_NOT_ALLOWED');
+        const query = sessionId ? '?' + new URLSearchParams({sessionId, instance: binding.instance!}) : '';
+        const path = binding.packageId.split('/').map(encodeURIComponent).join('/');
+        return request('v1/plugins/' + path + '/data/' + method.slice('plugin.data.'.length) + query, {
+          method: 'POST', body: encodeBody(object(data.input)), signal: AbortSignal.any([signal, lifetime]),
+        });
+      }
       if (method === 'assets.write') {
         fields(data, ['scope','relativePath','file']);
         if (!scopes) throw Error('API_NOT_ALLOWED');

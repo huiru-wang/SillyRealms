@@ -34,3 +34,5 @@ export default function WorldTitle() {
 主叙事可随成功回复向已有 run 路径提交赋值；global/session 的程序写入使用 SDK。只有组件挂载时才会执行其代码，不能假设详情预览、历史组件或关闭的面板会承担常驻后台更新。查看消息时的读取和按钮写回可以有不同目标。
 
 [SDK 公共导出](../../../packages/sr-sdk/src/stage/index.tsx) · [API 公共类型](../../../packages/sr-sdk/src/stage-contract.ts) · [事件与订阅](../../../docs/sdk/03-events.md)
+
+插件组件通过 `useSRPlugin().data` 按 `{scope,scopeId,key}` 保存本包 JSON，设置和舞台共享数据。[四个操作及示例](../../../docs/sdk/02-session.md#插件私有数据)

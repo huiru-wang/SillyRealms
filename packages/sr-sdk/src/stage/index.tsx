@@ -47,3 +47,7 @@ export type { AgentRequest, AgentControls, AgentCaller, TextResult } from '../ag
 
 export {useSRCommand} from './commands';
 export type {SessionCommand, CommandCall, CommandText} from './commands';
+
+export {useSRPlugin} from './component-api';
+export type {PluginView, PluginDataGroup, PluginDataAddress, PluginDataMatch, PluginDataRow,
+  PluginDataList, PluginDataPage, PluginDataSet, PluginDataDelete} from '../stage-contract.js';

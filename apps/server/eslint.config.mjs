@@ -5,7 +5,7 @@ import tseslint from 'typescript-eslint';
 
 const sourceRoot = fileURLToPath(new URL('./src/', import.meta.url));
 const tables = {
-  plugins: ['plugins'],
+  plugins: ['plugins','plugin_data'],
   presets: ['presets'],
   models: ['api_model_configs'],
   settings: ['app_settings'],

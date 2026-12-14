@@ -1,4 +1,5 @@
-import { SCHEMA_SQL } from './schema.js';
+import { ADD_PLUGIN_DATA_SQL } from './migrate-v44.js';
+import { SCHEMA_SQL, SCHEMA_V44 } from './schema.js';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -17,6 +18,7 @@ function expectedObjects(schema: string) {
       .all().map(row => [String(row.name), String(row.sql)]));
   } finally { reference.close(); }
 }
+const baseline44 = expectedObjects(SCHEMA_V44);
 const expectedSchema = expectedObjects(SCHEMA_SQL);
 const normalizeSql = (sql: string) => sql.replace(/\s+/g, ' ').trim().toLowerCase();
 
@@ -32,15 +34,15 @@ function isEmpty(info: ReturnType<typeof inspectDatabase>) {
   return info.version === 0 && info.applicationId === 0 && info.objects.length === 0;
 }
 
-function assertCompatible(info: ReturnType<typeof inspectDatabase>) {
-  if (info.version !== DATABASE_VERSION || info.applicationId !== DATABASE_APPLICATION_ID) {
+function assertCompatible(info: ReturnType<typeof inspectDatabase>, version = DATABASE_VERSION, schema = expectedSchema) {
+  if (info.version !== version || info.applicationId !== DATABASE_APPLICATION_ID) {
     throw new Error('SERVER_DATABASE_INCOMPATIBLE: expected an independent V2 database at version '
-      + DATABASE_VERSION + ', found version ' + info.version + ' (application_id=' + info.applicationId
+      + version + ', found version ' + info.version + ' (application_id=' + info.applicationId
       + '). Choose a V2 data directory; the existing database was not migrated or reset.');
   }
-  if (info.objects.length !== expectedSchema.size || info.objects.some(row =>
-    !expectedSchema.has(String(row.name))
-    || normalizeSql(String(row.sql)) !== normalizeSql(expectedSchema.get(String(row.name))!))) {
+  if (info.objects.length !== schema.size || info.objects.some(row =>
+    !schema.has(String(row.name))
+    || normalizeSql(String(row.sql)) !== normalizeSql(schema.get(String(row.name))!))) {
     throw new Error('SERVER_DATABASE_SCHEMA_MISMATCH: the V2 schema is incomplete or different; no automatic repair was performed');
   }
 }
@@ -58,6 +60,10 @@ export function openDatabase(path: string, workspace?: string): DatabaseSync {
     if (isEmpty(initial)) {
       db.exec(SCHEMA_SQL);
       db.exec('PRAGMA application_id=' + DATABASE_APPLICATION_ID);
+      db.exec('PRAGMA user_version=' + DATABASE_VERSION);
+    } else if (initial.version === 44) {
+      assertCompatible(initial, 44, baseline44);
+      db.exec(ADD_PLUGIN_DATA_SQL);
       db.exec('PRAGMA user_version=' + DATABASE_VERSION);
     }
     assertCompatible(inspectDatabase(db));

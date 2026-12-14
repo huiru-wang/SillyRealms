@@ -1,4 +1,4 @@
-import type {Command,Field,ReadOptions,Target,Write,WriteResult} from '../stage-contract.ts';
+import type {Command,PluginView,PluginDataRow,PluginDataPage,Field,ReadOptions,Target,Write,WriteResult} from '../stage-contract.ts';
 
 export function stateAPI(command:Command, changed?:()=>void) {
   return {
@@ -10,4 +10,17 @@ export function stateAPI(command:Command, changed?:()=>void) {
       return result;
     },
   };
+}
+
+export function useSRPlugin(): PluginView {
+  throw Error('API_NOT_ALLOWED');
+}
+
+export function boundPlugin(command: Command, token: string): PluginView {
+  return {data: {
+    async get(input) { return (await command<{item: PluginDataRow | null}>('plugin.data.get', {token, input})).item; },
+    list(input) { return command<PluginDataPage>('plugin.data.list', {token, input}); },
+    async set(input) { return (await command<{item: PluginDataRow}>('plugin.data.set', {token, input})).item; },
+    async delete(input) { await command('plugin.data.delete', {token, input}); },
+  }};
 }

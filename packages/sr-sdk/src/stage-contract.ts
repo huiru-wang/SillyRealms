@@ -166,3 +166,22 @@ export type Accepted = {
   tipEntryId: string | null;
 };
 export type Command = <T>(method: string, input: object, signal?: AbortSignal) => Promise<T>;
+
+export type PluginDataGroup = {scope: string; scopeId: string};
+export type PluginDataAddress = PluginDataGroup & {key: string};
+export type PluginDataMatch = {id: string; version: number};
+export type PluginDataRow = PluginDataAddress & PluginDataMatch & {
+  value: Value; sort: number; createdAt: number; updatedAt: number;
+};
+export type PluginDataList = PluginDataGroup & {cursor?: string; limit?: number};
+export type PluginDataPage = {items: PluginDataRow[]; nextCursor: string | null};
+export type PluginDataDelete = PluginDataAddress & {ifMatch?: PluginDataMatch};
+export type PluginDataSet = PluginDataDelete & {value: Value; sort?: number};
+export type PluginView = {
+  readonly data: {
+    get(input: PluginDataAddress): Promise<PluginDataRow | null>;
+    list(input: PluginDataList): Promise<PluginDataPage>;
+    set(input: PluginDataSet): Promise<PluginDataRow>;
+    delete(input: PluginDataDelete): Promise<void>;
+  };
+};

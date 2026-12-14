@@ -1,3 +1,4 @@
+import {boundPlugin} from '../../../../packages/sr-sdk/src/stage/component-api';
 import {useBoundAssets} from '../../../../packages/sr-sdk/src/stage/asset-write';
 import {bindCommandHook, type CommandDirectory} from '../../../../packages/sr-sdk/src/stage/commands';
 import {randomId} from '../random-id';
@@ -40,12 +41,13 @@ export function componentLoader(modules:CompiledComponents,command:Command,store
         owners: modules.pluginOwners ?? {},
         importedComponent: importedPlugin,
         sdkForComponent(sdk,id) {
-          const plugin = modules.pluginOwners?.[id];
+          const plugin = Object.hasOwn(modules.pluginOwners ?? {}, id) ? modules.pluginOwners?.[id] : undefined;
+          const view = plugin && scopes[id] ? boundPlugin(command, scopes[id]) : undefined;
           const useSRCommand = session ? bindCommandHook(session.commands,
             plugin ? {kind:'plugin',id:plugin} : {kind:'world',id:session.worldId},
             (commandId, signal) => createCapabilities(command,scopes[id],{commandId,commandExecutionId:randomId(),signal})
           ) : SDK.useSRCommand;
-          return {...sdk as typeof SDK, useSRCapabilities: () => useComponentCapabilities(command,scopes[id]), useSRAssets: () => useBoundAssets(command, scopes[id]), useSRCommand};
+          return {...sdk as typeof SDK, useSRPlugin: view ? () => view : SDK.useSRPlugin, useSRCapabilities: () => useComponentCapabilities(command,scopes[id]), useSRAssets: () => useBoundAssets(command, scopes[id]), useSRCommand};
         },
         sdkForPlugin(pluginId) {
           const state = store(pluginId);

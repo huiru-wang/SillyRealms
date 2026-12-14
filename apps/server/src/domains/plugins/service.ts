@@ -1,3 +1,4 @@
+import {addressSchema, listSchema, setSchema, deleteSchema} from './data.js';
 import { cleanInstallStages, stageArchive } from './archive.js';
 export { MAX_PLUGIN_ZIP } from './archive.js';
 import { AppError } from '../../platform/errors.js';
@@ -207,6 +208,20 @@ export class PluginService {
       check?.();
       if (this.requirePlugin(id) !== plugin || plugin.instance !== instance) throw new AppError('RESOURCE_CONFLICT');
     }, signal);
+  }
+
+  getData(id: string, input: unknown) {
+    return {item: this.repository.getData(id, addressSchema.parse(input))};
+  }
+  listData(id: string, input: unknown) {
+    return this.repository.listData(id, listSchema.parse(input));
+  }
+  setData(id: string, input: unknown) {
+    return {item: this.repository.setData(id, setSchema.parse(input))};
+  }
+  deleteData(id: string, input: unknown) {
+    this.repository.deleteData(id, deleteSchema.parse(input));
+    return {};
   }
 
   setting(id: string) {

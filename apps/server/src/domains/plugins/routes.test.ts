@@ -1,3 +1,4 @@
+import { bindSessionAccess } from '../../app/session-access.js';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,7 +22,7 @@ async function start() {
   const services = createServices(db, root, undefined, testPluginDistribution());
   const service = services.plugins;
   await service.initialize();
-  const routes = createPluginRoutes(service, createPluginUsecases(service));
+  const routes = createPluginRoutes(service, createPluginUsecases(service), bindSessionAccess(services.sessions));
   routes.onError(errorHandler);
   async function upload(files: Record<string, string>, confirmation?: string) {
     const body = new FormData();
@@ -223,4 +224,72 @@ it('admits one concurrent upload and installs packages without server hooks', as
   };
   expect((await upload(ui)).status).toBe(201);
   expect(service.requirePlugin('acme/panel')).not.toHaveProperty('hooks');
+});
+
+it('isolates plugin groups, keeps exact row IDs through pagination, and arbitrates conditional writes', async () => {
+  const {upload, routes, service} = await start();
+  expect((await upload(files)).status).toBe(201);
+  service.enable(id, false);
+  const addr = {scope:'arbitrary', scopeId:'', key:'template'};
+  const send = (op: string, body: object, owner = id, query = '') => routes.request('/'+owner+'/data/'+op+query, {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body),
+  });
+  const result = async (op: string, body: object, owner = id) => {
+    const response = await send(op, body, owner);
+    expect(response.status).toBe(200);
+    return (await response.json()).data;
+  };
+  expect(await result('get',addr)).toEqual({item:null});
+  const firstWrites = await Promise.all([result('set',{...addr,value:null,sort:-2}), result('set',{...addr,value:null})]);
+  const initial = firstWrites.map(r=>r.item).sort((a,b)=>a.version-b.version);
+  expect(initial[1]).toMatchObject({...addr,value:null,id:initial[0].id,createdAt:initial[0].createdAt,sort:-2,version:2});
+  const ifMatch = {id:initial[1].id, version:2};
+  const attempts = await Promise.all([1,2].map(value=>send('set',{...addr,value,ifMatch})));
+  expect(attempts.map(r=>r.status).sort()).toEqual([200,409]);
+  expect(await (await attempts.find(r=>r.status===409)!).json()).toMatchObject({errorCode:'PLUGIN_DATA_CONFLICT'});
+  expect((await send('delete',{...addr,ifMatch})).status).toBe(409);
+  await result('set',{...addr,value:'other'},fixtureOfficialId);
+  await result('set',{...addr,scopeId:'other',value:true});
+  expect((await result('get',addr,fixtureOfficialId)).item.value).toBe('other');
+  expect((await result('get',{...addr,scopeId:'other'})).item.value).toBe(true);
+  db.exec("UPDATE sqlite_sequence SET seq=9007199254740992 WHERE name='plugin_data'");
+  await result('delete',addr);
+  await result('delete',addr);
+  const replacement = (await result('set',{...addr,value:JSON.parse('{"__proto__":1}')})).item;
+  expect(replacement.id).toBe('9007199254740993');
+  expect(replacement.value).toEqual(JSON.parse('{"__proto__":1}'));
+  const stale = {id:initial[0].id,version:1};
+  for (const op of ['set','delete']) {
+    expect((await send(op,{...addr,ifMatch:stale,...(op==='set'?{value:'old'}:{})})).status).toBe(409);
+  }
+  const next = (await result('set',{...addr,key:'b',value:[0,false]})).item;
+  const page = await result('list',{scope:addr.scope,scopeId:'',limit:1});
+  expect(page.items).toEqual([replacement]);
+  const group = {scope:addr.scope,scopeId:'',cursor:page.nextCursor};
+  expect(await result('list',group)).toEqual({items:[next],nextCursor:null});
+  expect((await send('list',{...group,scopeId:'other'})).status).toBe(400);
+  expect((await send('list',group,fixtureOfficialId)).status).toBe(400);
+  for (const input of [{...addr,scope:''},{...addr,key:'x'.repeat(257)},{...addr,pluginId:fixtureOfficialId}])
+    expect((await send('get',input)).status).toBe(400);
+  for (const input of [addr,{...addr,value:2,sort:1.1},{...addr,value:null,ifMatch:{id:'bad',version:1}}])
+    expect((await send('set',input)).status).toBe(400);
+  expect((await send('list',{...group,cursor:'?' })).status).toBe(400);
+  expect((await send('get',addr,'absent/plugin')).status).toBe(404);
+  expect((await send('get',addr,id,'?sessionId=missing')).status).toBe(404);
+  await result('delete',{...addr,ifMatch:{id:replacement.id,version:1}});
+});
+
+it('reopens plugin data after a complete database and service restart', async () => {
+  const first = await start();
+  await first.upload(files);
+  const addr = {scope:'my group', scopeId:'', key:'setting'};
+  const {item} = first.service.setData(id,{...addr,value:{enabled:false}});
+  db.close();
+  db = openDatabase(join(root,'database.sqlite'));
+  const restarted = await start();
+  const result = await restarted.routes.request('/'+id+'/data/get',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(addr),
+  });
+  expect(result.status).toBe(200);
+  expect((await result.json()).data.item).toEqual(item);
 });
