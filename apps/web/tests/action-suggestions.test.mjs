@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {transform} from 'esbuild';
 import {runBrowserFixture,chrome} from './browser-fixture.mjs';
-import {readInnFixture} from './fixtures/inn-package.mjs';
+import {readWorldFixture} from './fixtures/world-package.mjs';
 import {startPluginDataServer} from './fixtures/plugin-data-server.mjs';
 
 test('released action suggestions save and reset one key in settings and read it in the stage command', {skip:!chrome}, async () => {
@@ -40,7 +40,7 @@ test('released action suggestions save and reset one key in settings and read it
     const pkg=plugins.components().find(p=>p.packageId===id);
     const modules={...await compile(pkg.items,id+'/'),instances:{[id]:pkg.instance},
       extensions:pkg.extensions.map(e=>({...e,owner:id,module:id+'/'+e.component}))};
-    const {world}=await readInnFixture();
+    const {world}=await readWorldFixture('sr-world-xiaofanguan');
     await run('stage',{ADDRESS:JSON.stringify(address),PLUGIN:JSON.stringify(modules),
       INN:JSON.stringify({id:world.id,name:world.name,characters:world.characters,resources:world.resources})},'390,780');
   } finally { await host.close(); }

@@ -11,8 +11,10 @@ import { writePluginMedia } from './media-files.js';
 import { dirname, join } from 'node:path';
 import { resourceError, type InitialPlugin } from '../../infrastructure/initial-data/catalog.js';
 import { comparePluginVersions } from '../../shared/plugin-identity.js';
-import { readPlugin, type PluginPackage } from './package.js';
+import { readPlugin, type ParsePreset, type PluginPackage } from './package.js';
 
+export type InstallConfirmation = {token: string; selectedPresetIds: string[]};
+type Publish = (register: () => void, pkg: PluginPackage) => void;
 type StagedPlugin = Awaited<ReturnType<typeof stageArchive>>;
 type PackageLocation = { root: string; official: boolean };
 type Plugin = PluginPackage & {
@@ -30,7 +32,8 @@ export class PluginService {
   constructor(
     db: DatabaseSync,
     private workspaceRoot: string,
-    private initialPlugins: InitialPlugin[] = [],
+    private initialPlugins: InitialPlugin[],
+    private readonly parsePreset: ParsePreset,
   ) {
     this.repository = new PluginRepository(db);
   }
@@ -52,20 +55,22 @@ export class PluginService {
   }
 
   private publishPackage(stage: StagedPlugin, inspected: PluginPackage,
-    existing: ReturnType<PluginRepository['installation']>, target: string | null, location: PackageLocation) {
+    existing: ReturnType<PluginRepository['installation']>, target: string | null, location: PackageLocation,
+    commit: Publish = register => register()) {
     const {id} = stage;
     const enabled = this.repository.installation(id)?.enabled ?? true;
     const revision = randomUUID();
     const pkg = stage.replace(existing?.revision ?? null, target, () => {
-      const published = readPlugin(location.root, id);
-      this.repository.publishReplacement(id, inspected.manifest.version, revision, !!existing, location.official);
+      const published = readPlugin(location.root, id, this.parsePreset);
+      commit(() => this.repository.publishReplacement(id, inspected.manifest.version, revision, !!existing, location.official), published);
       return published;
     });
     this.packages.set(id, location);
     this.ready(pkg, location, location.official || enabled);
   }
 
-  async installStaged(stage: StagedPlugin, confirmation?: string) {
+  async installStaged(stage: StagedPlugin, confirmation: InstallConfirmation | undefined,
+    existingPresetIds: (ids: string[]) => Set<string>, commit: Publish) {
     const {id} = stage;
     const existing = this.repository.installation(id);
     if (this.installing.has(id) ||
@@ -75,47 +80,40 @@ export class PluginService {
     try {
       let inspected, target: string | null;
       try {
-        inspected = readPlugin(stage.sourceRoot, id);
-        target = await stage.checkTarget();
+        inspected = readPlugin(stage.sourceRoot, id, this.parsePreset);
+        target = stage.checkTarget();
       } catch (error) { throw new AppError('INVALID_PLUGIN_PACKAGE', String(error)); }
-      if (existing || target !== null) {
-        const incoming = inspected.manifest;
-        const token = createHmac('sha256', this.confirmationKey)
-          .update(JSON.stringify([id, existing?.version, existing?.revision, existing?.pending, existing ? null : target, stage.digest])).digest('hex');
-        if (confirmation !== token) {
-          return {kind:'confirmation' as const, conflict:{
-            id, name:incoming.name, currentVersion:existing?.version ?? null, incomingVersion:incoming.version,
-            pending:existing?.pending ?? false, token,
-          }};
-        }
-        try {
-          this.publishPackage(stage, inspected, existing, target, location);
-          return {kind:existing ? 'replaced' as const : 'installed' as const, item:this.catalogItem(this.requirePlugin(id))};
-        } catch (error) {
-          if (error instanceof AppError) throw error;
-          throw new AppError('PLUGIN_INSTALL_FAILED', String(error));
-        }
+      const ids = inspected.presets.map(preset => preset.id);
+      const found = ids.length ? existingPresetIds(ids) : new Set<string>();
+      const presets = ids.map(id => ({id, exists: found.has(id)}));
+      // Both uploads are parsed independently. Sign the exact archive and the state shown to the user.
+      const token = createHmac('sha256', this.confirmationKey)
+        .update(JSON.stringify([id, stage.digest, existing?.version, existing?.revision, existing ? null : target, presets]))
+        .digest('hex');
+      if (confirmation?.token !== token) {
+        return {kind:'confirmation' as const, preview:{
+          id, publisher:id.split('/')[0]!, exists:!!existing || target !== null,
+          currentVersion:existing?.version ?? null, incomingVersion:inspected.manifest.version, presets, token,
+        }};
       }
-      if (confirmation) throw new AppError('PLUGIN_INSTALL_CONFLICT');
-      const {enabled} = this.repository.register(id, inspected.manifest.version, 'import');
-      this.packages.set(id, location);
+      const declared = new Set(ids);
+      for (const selected of confirmation.selectedPresetIds) {
+        if (!declared.delete(selected)) throw new AppError('INVALID_REQUEST');
+      }
       try {
-        await stage.publish();
-        // Locale files are lazy, so bind the loader to the published directory.
-        const pkg = readPlugin(location.root, id);
-        this.repository.completeInstallation(id);
-        this.ready(pkg, location, enabled);
+        this.publishPackage(stage, inspected, existing, target, location, commit);
       } catch (error) {
-        this.errors.set(id, String(error));
+        if (error instanceof AppError) throw error;
         throw new AppError('PLUGIN_INSTALL_FAILED', String(error));
       }
-      return {kind:'installed' as const, item:this.catalogItem(this.requirePlugin(id))};
+      return {kind:existing ? 'replaced' as const : 'installed' as const,
+        item:this.catalogItem(this.requirePlugin(id)), importedPresetIds:confirmation.selectedPresetIds};
     } finally { this.installing.delete(id); }
   }
 
   private async loadRegistered(id: string, location: PackageLocation) {
-    const pkg = readPlugin(location.root, id);
-    const {pending, enabled} = this.repository.register(id, pkg.manifest.version, location.official ? 'official' : 'registered');
+    const pkg = readPlugin(location.root, id, this.parsePreset);
+    const {pending, enabled} = this.repository.register(id, pkg.manifest.version, location.official);
     if (pending) this.repository.completeInstallation(id);
     this.ready(pkg, location, enabled);
   }
@@ -124,16 +122,15 @@ export class PluginService {
     const existing = this.repository.installation(entry.id);
     if (existing) {
       const order = comparePluginVersions(entry.version, existing.version);
-      // Older releases kept official code outside the workspace. Restore a missing
-      // directory from the matching ZIP, but never replace a newer installation.
+      // A matching distribution can restore missing files, but cannot downgrade the installation.
       if (order < 0 || (order === 0 && existsSync(join(this.workspaceRoot, entry.id)))) return;
     }
     const stage = await this.stageInstall(await entry.readBytes());
     try {
       if (stage.id !== entry.id) throw Error('插件 ID 与初始化清单不一致');
-      const inspected = readPlugin(stage.sourceRoot, entry.id);
+      const inspected = readPlugin(stage.sourceRoot, entry.id, this.parsePreset);
       if (inspected.manifest.version !== entry.version) throw Error('插件版本与初始化清单不一致');
-      this.publishPackage(stage, inspected, existing, await stage.checkTarget(),
+      this.publishPackage(stage, inspected, existing, stage.checkTarget(),
         {root:this.workspaceRoot, official:entry.official});
     } finally { await stage.cleanup(); }
   }
@@ -186,7 +183,7 @@ export class PluginService {
   components() {
     return this.registered
       .filter((p) => p.enabled)
-      .map((p) => ({ packageId: p.manifest.id, instance:p.instance, official: p.official, items: p.components, exports: (p.manifest.components ?? []).map(item => item.id), extensions:p.manifest.ui?.stage_extensions ?? [] }));
+      .map((p) => ({ packageId: p.manifest.id, instance:p.instance, official: p.official, items: p.components, exports: (p.manifest.ui?.components ?? []).map(item => item.id), extensions:p.manifest.ui?.stage_slots ?? [], rules:p.manifest.ui?.message_rules ?? [] }));
   }
   enable(id: string, enabled: boolean) {
     const p = this.requirePlugin(id);

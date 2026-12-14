@@ -39,7 +39,7 @@ beforeEach(async () => {
     services.models.create({id,name:id,providerId,modelId:id,credentialRef,taskTags:['text-to-speech']});
     await services.credentials.set(credentialRef,'test');
   }
-  services.worlds.create({id:'world',name:'World',specVersion:'0.7',publication:worldPublication(),
+  services.worlds.create({id:'world',name:'World',specVersion:'0.8',publication:worldPublication(),
     characters:[{id:'p',name:'Player',user_selectable:true}],openings:[{id:'start',name:'Start',content:'Opening'}]});
   services.presets.create({...narrativePreset(),id:'story'});
   services.sessions.create({id:'s',worldId:'world',userCharacterId:'p',runtimeConfig:{apiModelConfigId:null,narrativePresetId:'story'}});
@@ -236,7 +236,7 @@ it('rejects generation if the session disappears or the world package changes du
 });
 
 it('opens local and cross-world references and checks the reference limit before contacting the provider',async () => {
-  const other = services.worlds.create({id:'other',name:'Other',specVersion:'0.7',publication:worldPublication(),
+  const other = services.worlds.create({id:'other',name:'Other',specVersion:'0.8',publication:worldPublication(),
     characters:[{id:'p',name:'Player',user_selectable:true}],openings:[{id:'start',name:'Start',content:'Opening'}]});
   for (const [worldId,ref,size] of [
     ['other','sr-asset://worlds/other/assets/语音/ref.wav',ttsFileLimit],

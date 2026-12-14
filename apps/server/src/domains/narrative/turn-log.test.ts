@@ -29,7 +29,7 @@ it('prints the exact Pi inputs for a tool call, compaction and continuation alon
     const preset = narrativePreset();
     Object.assign(preset.config.contextStrategy, { maxContextTokens: 2100, maxOutputTokens: 400 });
     services.presets.create({ ...preset, id: 'preset' });
-    services.worlds.create({ id: 'world', name: 'World', specVersion: '0.7', publication: worldPublication(),
+    services.worlds.create({ id: 'world', name: 'World', specVersion: '0.8', publication: worldPublication(),
       characters: [{ id: 'player', name: 'Player', user_selectable: true }],
       openings: [{ id: 'start', name: 'Start', content: '开场' }],
       lorebook: { entries: [{ id: 'ledger', title: 'Ledger', prompt: 'X'.repeat(6000),

@@ -17,7 +17,7 @@ function sources(): MaterialSources {
   return {
     locale: 'zh-CN',
     world: {
-      id: 'world', revision: 1, specVersion: '0.7', publication: worldPublication(), name: 'World', presentation: null, cover: null,
+      id: 'world', revision: 1, specVersion: '0.8', publication: worldPublication(), name: 'World', presentation: null, cover: null,
       characters: [{ id: 'traveler', name: 'Robin', user_selectable: true, prompt: 'You are {{user.name}}.' }],
       openings: [], resources: null, lorebook: null, messageRender: null, components: null,
       stateDefinition: {

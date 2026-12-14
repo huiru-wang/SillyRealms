@@ -1,8 +1,8 @@
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
-import {RuntimeContext,StateContext} from '../../../packages/sr-sdk/src/stage/context';
-import DrivingStage from '../../../data/initial/worlds/driving-lesson/components/DrivingStage';
+import {RuntimeContext,StateContext,CapabilitiesContext} from '../../../packages/sr-sdk/src/stage/context';
+import DrivingStage from 'driving-stage';
 
 const root=createRoot(document.getElementById('root'));
 const subscriptions=new Set();
@@ -21,7 +21,7 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,40));
 function check(condition,detail){if(!condition)throw Error(detail);}
 (async()=>{
   flushSync(()=>root.render(<StateContext.Provider value={state}>
-    <RuntimeContext.Provider value={runtime}><DrivingStage/></RuntimeContext.Provider>
+    <RuntimeContext.Provider value={runtime}><CapabilitiesContext.Provider value={{models:{}}}><DrivingStage/></CapabilitiesContext.Provider></RuntimeContext.Provider>
   </StateContext.Provider>));await wait();
   const ids={runId:'r1',messageId:'a1',offset:0};
   const created={...ids,messages:[{id:'u1',role:'user',content:'慢慢向右。'}]};

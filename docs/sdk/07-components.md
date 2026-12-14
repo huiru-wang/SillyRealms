@@ -20,7 +20,7 @@ export default function Stage() {
 | `composer.button` | 输入框上排的作者按钮，随输入框一起折叠，窄屏单行横滑 |
 | `floating` | 舞台上层，由组件自行控制遮罩与关闭 |
 
-世界卡 0.7 的 `data.ui.stage_extensions` 和插件 v3 的 `ui.stage_extensions` 均接受有序的 `{id, slot, component}` 数组，component 引用同包 components 表的 ID。世界扩展在前，其后按插件 ID 及声明顺序挂载。自定义舞台挂载 WorldStory 即接收两个正文扩展。输入框由平台固定提供。
+世界卡 0.8 的 `data.ui.stage_slots` 和插件 v4 的 `ui.stage_slots` 均接受有序的 `{id, slot, component}` 数组，component 引用同包 components 表的 ID。世界扩展在前，其后按插件 ID 及声明顺序挂载。自定义舞台挂载 WorldStory 即接收两个正文扩展。输入框由平台固定提供。
 
 同一来源在同一会话 frame 中，通过 `const [open, setOpen] = useSRUIState('inn-ledger', false)` 共享临时 UI 状态。sidebar 扩展 ID 对应此面板的布尔开关，其他键由作者解释。切换舞台实例或替换插件会释放相应状态。
 
@@ -60,7 +60,7 @@ WorldStory 负责分页定位、流式跟随、输入框底部避让及居中的
 
 ## 组件声明斜杠命令
 
-会话组件可在顶层使用 `useSRCommand(definition)`；挂载即注册，卸载即注销。返回 null 的组件也适用。设置页和预览不向会话注册命令。插件可以把组件声明为现有的 `ui.stage_extensions`，例如 `story.after` 会随 WorldStory 的正文末尾挂载。组件没有实际挂载时，命令也不会出现。
+会话组件可在顶层使用 `useSRCommand(definition)`；挂载即注册，卸载即注销。返回 null 的组件也适用。设置页和预览不向会话注册命令。插件可以把组件声明为现有的 `ui.stage_slots`，例如 `story.after` 会随 WorldStory 的正文末尾挂载。组件没有实际挂载时，命令也不会出现。
 
 ```tsx
 const [visible, setVisible] = useState(false)

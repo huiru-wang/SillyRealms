@@ -25,7 +25,7 @@ async function fixture(t: TestContext) {
   const directory = join(temporary, 'world');
   await mkdir(directory);
   const card = {
-    spec_version: '0.7',
+    spec_version: '0.8',
     data: {
       name: '测试旅店',
       id: 'f52b3090-3d5f-4d09-89b4-b6507cb1a4f6',
@@ -99,8 +99,8 @@ test('packs current presentation fields, character content and display replaceme
       presentation: { type: 'component', component: 'CharacterIntro' } }],
     openings: [{ ...f.card.data.openings[0],
       presentation: { type: 'markdown', text: '一个适合初次探索的起点。' } }],
-    components: [{ id: 'CharacterIntro', path: 'sr-asset://components/CharacterIntro.tsx' }],
-    message_render: { rules: [{ id: 'inn', roles: ['assistant'], pattern: '旅店',
+    ui: {components: [{ id: 'CharacterIntro', path: 'sr-asset://components/CharacterIntro.tsx' }],
+    message_rules: [{ id: 'inn', roles: ['assistant'], pattern: '旅店',
       replacement: { type: 'markdown', text: '![旅店](sr-asset://assets/inn.svg)' } }] },
   } };
   await mkdir(join(f.directory,'components'));
@@ -148,10 +148,10 @@ test('rejects invalid state and missing component references with exact location
   const state = run(['check', f.directory], f.temporary);
   assert.equal(state.status, 1);
   assert.match(state.report.message, /openings\[0\]\.state.*run\.coins/);
-  await f.save({ ...f.card, data: { ...f.card.data, stage_component: 'Missing' } });
+  await f.save({ ...f.card, data: { ...f.card.data, ui: {stage_main: 'Missing'} } });
   const component = run(['check', f.directory], f.temporary);
   assert.equal(component.status, 1);
-  assert.match(component.report.message, /stage_component/);
+  assert.match(component.report.message, /stage_main/);
 });
 
 test('rejects missing package assets and package URIs in a standalone JSON', async t => {
@@ -178,7 +178,7 @@ test('component checks reject syntax, unsupported imports and cycles before publ
   for (const components of invalid) {
     await mkdir(join(f.directory,'components'),{recursive:true});
     for (const {id,component} of components) await writeFile(join(f.directory,'components',id+'.tsx'),component);
-    await f.save({ ...f.card, data: { ...f.card.data, components:components.map(({id})=>({id,path:'sr-asset://components/'+id+'.tsx'})), ui:{stage_component: 'Stage'} } });
+    await f.save({ ...f.card, data: { ...f.card.data, ui:{components:components.map(({id})=>({id,path:'sr-asset://components/'+id+'.tsx'})), stage_main: 'Stage'} } });
     const result = run(['pack', f.directory], f.temporary);
     assert.equal(result.status, 1);
     assert.equal(result.report.code, 'INVALID_WORLD_COMPONENT');
@@ -198,7 +198,7 @@ test('packs browser npm roots and scoped subpaths once and resolves default and 
   const component = "import Scene from '@fixture/geometry'; import {createScene} from '@fixture/geometry/loader'; export default function Stage(){return createScene() instanceof Scene}";
   await mkdir(join(f.directory,'components'));
   await writeFile(join(f.directory,'components/Stage.tsx'),component);
-  await f.save({...f.card,data:{...f.card.data,ui:{stage_component:'Stage'},components:[{id:'Stage',path:'sr-asset://components/Stage.tsx'}]}});
+  await f.save({...f.card,data:{...f.card.data,ui:{stage_main:'Stage',components:[{id:'Stage',path:'sr-asset://components/Stage.tsx'}]}}});
   const zip = join(f.temporary,'geometry.zip');
   assert.equal(run(['check',f.directory],f.temporary).status,0);
   const packed = run(['pack',f.directory,'--out',zip],f.temporary);
@@ -221,7 +221,7 @@ test('checks declared TSX files without executing them', async t => {
   await writeFile(join(f.directory, 'components', 'Stage.tsx'),
     "throw new Error('CHECKER_MUST_NOT_EXECUTE_AUTHOR_CODE'); export default function Stage(){ return null; }");
   await f.save({ ...f.card, data: { ...f.card.data,
-    components: [{ id: 'Stage', path: 'sr-asset://components/Stage.tsx' }], ui:{stage_component: 'Stage'},
+    ui: {components: [{ id: 'Stage', path: 'sr-asset://components/Stage.tsx' }], stage_main: 'Stage'},
   } });
   const result = run(['pack', f.directory], f.temporary);
   assert.equal(result.status, 0, result.stderr);

@@ -43,7 +43,7 @@ let root: string;
 let services: ReturnType<typeof createServices>;
 let app: Hono;
 const base = '/api/v1/worlds';
-const content = () => ({ id: 'world-one', name: '雾港', specVersion: '0.7', publication: worldPublication(), characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
+const content = () => ({ id: 'world-one', name: '雾港', specVersion: '0.8', publication: worldPublication(), characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
 
 it('projects the world view and rendering settings without transmitting the author card', async () => {
   const world = services.worlds.create({...content(), characters:[{id:'traveler',name:'Traveler',user_selectable:true,prompt:'private'}],
@@ -269,7 +269,7 @@ describe('world routes', () => {
     });
     const response = await data<{ item: WorldDetail }>(await app.request(base + '/' + world.id));
     expect(response).toMatchObject({ item: {
-      id: world.id, specVersion: '0.7', publication: worldPublication(), revision: 1, defaultPresetId: presetId,
+      id: world.id, specVersion: '0.8', publication: worldPublication(), revision: 1, defaultPresetId: presetId,
       presentation, stateDefinition: definition, stageComponent: 'intro',
       characters: [{ ...content().characters[0], prompt: 'Only model facts', presentation: { type: 'markdown', text: 'Public role introduction' } }],
       openings: [{ ...content().openings[0], presentation }], extensions: { custom_key: 1 },
@@ -467,7 +467,7 @@ describe('world routes', () => {
   it.each([false, true])('imports a stage referencing an absent plugin and opens its session (legacy declaration: %s)', async legacy => {
     const fixture = worldCardFixture();
     const components = [{id:'MyStage',path:'sr-asset://components/MyStage.tsx'}];
-    const card = {...fixture, data:{...fixture.data,components,ui:{stage_component:'MyStage'},...(legacy && {required_plugins:['acme/weather']})}};
+    const card = {...fixture, data:{...fixture.data,ui:{components,stage_main:'MyStage'},...(legacy && {required_plugins:['acme/weather']})}};
     const form = new FormData();
     const archive=await zipBytes([{name:'world.json',data:JSON.stringify(card)},{name:'components/MyStage.tsx',data:"import Panel from 'acme/weather/Panel'; export default Panel"}]);
     form.set('file',new File([new Uint8Array(archive)],'world.zip'));
@@ -485,7 +485,7 @@ describe('world routes', () => {
     const files = await unzipBytes(new Uint8Array(await exported.arrayBuffer()));
     const exportedData = JSON.parse(files['world.json']!.toString()).data;
     expect(exportedData).not.toHaveProperty('required_plugins');
-    expect(exportedData.components).toEqual(components);
+    expect(exportedData.ui.components).toEqual(components);
   });
 
   function upload(card: ReturnType<typeof worldCardFixture>, fields: Record<string, string> = {}) {
@@ -587,7 +587,7 @@ describe('world routes', () => {
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     const exported = await unzipBytes(new Uint8Array(await response.arrayBuffer()));
     const card = JSON.parse(exported['world.json']!.toString());
-    expect(card).toMatchObject({ spec_version: '0.7', data: { name: '新 名称', tags: ['现在'] } });
+    expect(card).toMatchObject({ spec_version: '0.8', data: { name: '新 名称', tags: ['现在'] } });
     expect(card).not.toHaveProperty('spec');
     expect(card.data.resources).toEqual(sprites);
     const source = await app.request(base + '/' + imported.item.id + '/original');

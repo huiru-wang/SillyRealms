@@ -12,15 +12,17 @@ type Dependencies = {
   settings: Pick<SettingsService, 'ensure' | 'getOptional' | 'update'>;
   worlds: Pick<WorldService, 'exists' | 'importCandidates' | 'listUsingDefaultPreset' | 'updateManagement' | 'require'>;
   sessions: Pick<SessionService, 'listUsingPreset' | 'update'>;
+  initializeThemes?: () => Promise<void>;
   initializePlugins?: () => Promise<void>;
   initialWorlds: readonly InitialWorld[];
   installWorld: ReturnType<typeof createInstallInitialWorld>;
   transaction: TransactionRunner;
 };
 
-export function createInitialize({ presets, settings, worlds, sessions, initializePlugins, initialWorlds, installWorld, transaction }: Dependencies) {
+export function createInitialize({ presets, settings, worlds, sessions, initializePlugins, initializeThemes, initialWorlds, installWorld, transaction }: Dependencies) {
   return async () => {
     await initializePlugins?.();
+    await initializeThemes?.();
     const defaults = transaction(() => {
       const reset = presets.prepareV5Reset();
       if (reset) {

@@ -68,12 +68,11 @@ export class PluginRepository {
   installedIds() {
     return this.db.prepare('SELECT id FROM plugins ORDER BY id').all().map(row => String(row.id));
   }
-  register(id: string, version: string, source: 'import' | 'official' | 'registered') {
-    const official = source === 'official';
+  register(id: string, version: string, official: boolean) {
     return transaction(this.db, () => {
       this.db.prepare(
         'INSERT INTO plugins(id,version,enabled,settings_json) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,enabled=max(plugins.enabled,?) WHERE plugins.version<>excluded.version OR plugins.enabled<?',
-      ).run(id, version, Number(official || source === 'import'), '{"installPending":true}', Number(official), Number(official));
+      ).run(id, version, Number(official), '{"installPending":true}', Number(official), Number(official));
       return this.installation(id)!;
     });
   }

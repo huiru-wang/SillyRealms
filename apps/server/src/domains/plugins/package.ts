@@ -1,6 +1,7 @@
-import {componentEntries,extensionList} from '../../shared/stage-ui.js';
+import type {PresetReader} from '../presets/index.js';
+import {pluginUI} from '../../shared/stage-ui.js';
 import {parseSRAssetUri} from '@sillyrealms/sdk/assets';
-import type { SRPluginTranslation } from '@sillyrealms/plugin-sdk';
+import type { SRPluginManifest, SRPluginTranslation } from '@sillyrealms/plugin-sdk';
 import { SUPPORTED_LOCALES, type AppLocale } from '@sillyrealms/sdk/locale';
 import host from '../../../package.json' with { type: 'json' };
 import { compareReleaseVersion, isReleaseVersion } from '@sillyrealms/sdk/release-version';
@@ -13,7 +14,7 @@ import { pluginId, pluginVersion } from '../../shared/plugin-identity.js';
 const pathSchema = z.string().regex(/^(?:[\w-]+\/)*[\w.-]+$/);
 const manifestSchema = z
   .object({
-    specVersion: z.literal(3),
+    specVersion: z.literal(4),
     id: pluginId,
     version: pluginVersion,
     name: z.string().min(1),
@@ -24,20 +25,18 @@ const manifestSchema = z
     minHostVersion: z.string().refine(isReleaseVersion).optional(),
     locales: z.record(z.string(), z.string()).optional(),
     description: z.string().optional(),
-    components: componentEntries.optional(),
-    ui: z.object({
-      setting: z.string().refine(value => {
-        try { return parseSRAssetUri(value, 'components').endsWith('.tsx'); }
-        catch { return false; }
-      }, 'Expected a component TSX URI').optional(),
-      stage_extensions: extensionList.optional(),
-    }).strict().optional(),
+    presets: z.array(z.object({
+      id: z.string().trim().min(1),
+      path: pathSchema,
+    }).strict()).optional(),
+    ui: pluginUI.optional(),
   }).strict().superRefine((manifest, ctx) => {
-  const ids = new Set(manifest.components?.map(entry => entry.id));
-  manifest.ui?.stage_extensions?.forEach((entry,i) => {
-    if (!ids.has(entry.component)) ctx.addIssue({code:'custom',path:['ui','stage_extensions',i,'component'],message:'Component not found'});
+    const ids = new Set<string>();
+    manifest.presets?.forEach(({id}, index) => {
+      if (ids.has(id)) ctx.addIssue({code:'custom', path:['presets', index, 'id'], message:'Duplicate preset ID'});
+      ids.add(id);
+    });
   });
-});
 
 type Translations = Partial<Record<AppLocale, SRPluginTranslation>>;
 
@@ -62,7 +61,9 @@ function readTranslations(id: string, paths: Record<string, string>, read: (path
   return translations;
 }
 
-export function readPlugin(root: string, id: string) {
+export type ParsePreset = PresetReader['parseDocument'];
+
+export function readPlugin(root: string, id: string, parsePreset: ParsePreset) {
   if (!lstatSync(root).isDirectory()) throw Error('无效的插件目录 ' + root);
   function read(relative: string) {
     let path = root;
@@ -74,15 +75,12 @@ export function readPlugin(root: string, id: string) {
     if (!lstatSync(path).isFile()) throw Error('插件文件不存在 ' + relative);
     return readFileSync(path, 'utf8');
   }
-  // Mixed legacy packages can still provide UI. Never read the old server entry.
-  const fields = z.record(z.string(), z.unknown()).parse(JSON.parse(read('manifest.json')));
-  delete fields.main;
-  const manifest = manifestSchema.parse(fields);
+  const manifest = manifestSchema.parse(JSON.parse(read('manifest.json'))) satisfies SRPluginManifest;
   if (id !== manifest.id) throw Error('插件 ID 无效');
-  const entries = (manifest.components ?? []).map(({id,path}) => ({id,path:parseSRAssetUri(path,'components')}));
+  const entries = (manifest.ui?.components ?? []).map(({id,path}) => ({id,path:parseSRAssetUri(path,'components')}));
   if (
     !entries.length &&
-    !manifest.ui?.setting
+    !manifest.ui?.settings && !manifest.ui?.message_rules?.length && !manifest.presets?.length
   )
     throw Error('插件缺少入口');
   if (id === 'sillyrealms/stage-components') throw Error('内置舞台组件包 ID 已保留');
@@ -95,16 +93,23 @@ export function readPlugin(root: string, id: string) {
   );
   let setting;
   try {
-    setting = pluginComponents(manifest.ui?.setting ? [{id: 'Setting', path: parseSRAssetUri(manifest.ui.setting, 'components')}] : [], read);
+    setting = pluginComponents(manifest.ui?.settings ? [{id: 'Setting', path: parseSRAssetUri(manifest.ui.settings, 'components')}] : [], read);
   } catch (reason) {
-    throw new Error('ui.setting: ' + String(reason), {cause:reason});
+    throw new Error('ui.settings: ' + String(reason), {cause:reason});
   }
+  const presets = (manifest.presets ?? []).map(({id, path}) => {
+    try {
+      return {id, document: parsePreset(JSON.parse(read(path)))};
+    } catch (error) {
+      throw Error(path + ': ' + String(error), {cause: error});
+    }
+  });
   // The catalog is optional at runtime. Cache only within this loaded package instance.
   let translations: Translations | undefined;
   function getTranslations() {
     if (!manifest.locales) return undefined;
     return translations ??= readTranslations(id, manifest.locales, read);
   }
-  return { manifest, components, setting, getTranslations };
+  return { manifest, components, setting, presets, getTranslations };
 }
 export type PluginPackage = ReturnType<typeof readPlugin>;

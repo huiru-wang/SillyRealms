@@ -27,7 +27,7 @@ export type PreparedWorldSourcePackage = {
 };
 
 async function componentSources(card: WorldCard, root: string | null) {
-  const result = await readComponents(card.data.components ?? [], path => {
+  const result = await readComponents(card.data.ui?.components ?? [], path => {
     if (root === null) throw new AppError('INVALID_WORLD_CARD', '包内组件需要 ZIP 或源码目录');
     return resolvePackagePath(root, path);
   });

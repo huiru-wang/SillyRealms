@@ -1,6 +1,6 @@
 import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { existsSync, lstatSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { crc32 } from 'node:zlib';
 import { fromBufferPromise } from 'yauzl';
@@ -104,24 +104,19 @@ export async function stageArchive(root: string, bytes: Uint8Array) {
     await directory(dirname(source));
     await rename(unpacked, source);
     const target = join(root, id);
-    function targetIdentity() {
-      if (!lstatSync(dirname(target)).isDirectory()) throw Error('无效的插件目录');
+    function checkTarget() {
+      const publisher = lstatSync(dirname(target), {throwIfNoEntry:false});
+      if (!publisher) return null;
+      if (!publisher.isDirectory()) throw Error('无效的插件目录');
       const stat = lstatSync(target, {bigint:true, throwIfNoEntry:false});
       if (!stat) return null;
       if (!stat.isDirectory()) throw Error('插件目标目录已占用');
       return [stat.dev, stat.ino, stat.ctimeNs].join(':');
     }
-    async function checkTarget() {
-      await directory(dirname(target));
-      return targetIdentity();
-    }
-    async function publish() {
-      if (targetIdentity() !== null) throw Error('插件目标目录已占用');
-      await rename(source, target);
-    }
     // Keep the directory swap and the SQLite commit in one synchronous turn.
     function replace<T>(previousRevision: string | null, expectedTarget: string | null, commit: () => T) {
-      if (targetIdentity() !== expectedTarget) throw Error('插件目标目录已变化');
+      mkdirSync(dirname(target), {recursive:true, mode:0o700});
+      if (checkTarget() !== expectedTarget) throw Error('插件目标目录已变化');
       const hadTarget = expectedTarget !== null;
       const journal = join(stage, 'replacement.json');
       writeFileSync(journal + '.tmp', JSON.stringify({id, previousRevision, hadTarget}), {flag:'wx'});
@@ -140,7 +135,7 @@ export async function stageArchive(root: string, bytes: Uint8Array) {
       }
     }
     const digest = createHash('sha256').update(bytes).digest('hex');
-    return {id, digest, sourceRoot, checkTarget, publish, replace, cleanup};
+    return {id, digest, sourceRoot, checkTarget, replace, cleanup};
   } catch (error) {
     await cleanup();
     throw error;

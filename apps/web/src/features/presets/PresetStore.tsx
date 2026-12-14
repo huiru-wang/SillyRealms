@@ -21,10 +21,11 @@ function useStore(){
   const running=requests.current.get(id);if(running)return running;
   setDetailsLoading(s=>({...s,[id]:true}));setDetailErrors(s=>({...s,[id]:''}));
   const task=api<{item:PresetDetail}>('v1/presets/'+encodeURIComponent(id)).then(({item})=>{
+   if (requests.current.get(id) !== task) return;
    const value=fromServer(item);
    change(s=>({...s,savedById:{...s.savedById,[id]:value},draftById:{...s.draftById,[id]:clone(value)},conflicts:{...s.conflicts,[id]:false}}));
-  }).catch(error=>{setDetailErrors(s=>({...s,[id]:error instanceof Error?error:i18n.t('presets:couldNotLoadPreset')}));})
-   .finally(()=>{requests.current.delete(id);setDetailsLoading(s=>({...s,[id]:false}));});
+  }).catch(error=>{if(requests.current.get(id)!==task)return;setDetailErrors(s=>({...s,[id]:error instanceof Error?error:i18n.t('presets:couldNotLoadPreset')}));})
+   .finally(()=>{if(requests.current.get(id)!==task)return;requests.current.delete(id);setDetailsLoading(s=>({...s,[id]:false}));});
   requests.current.set(id,task);return task;
  },[change]);
  const mutate=async<T,>(fn:()=>Promise<T>):Promise<T>=>{
@@ -66,6 +67,24 @@ function useStore(){
  const editPreset=(id:string,fn:(p:WebPreset)=>WebPreset)=>change(s=>({...s,draftById:{...s.draftById,[id]:fn(clone(s.draftById[id]))}}));
  const revertPreset=(id:string)=>change(s=>({...s,draftById:{...s.draftById,[id]:clone(s.savedById[id])}}));
  const isDirty=(id:string)=>JSON.stringify(state.draftById[id])!==JSON.stringify(state.savedById[id]);
+ function refreshImported(ids: string[]) {
+  if (!ids.length) return;
+  catalog.reload();
+  const next = {...current.current, savedById:{...current.current.savedById},
+    draftById:{...current.current.draftById}, conflicts:{...current.current.conflicts}};
+  for (const id of ids) {
+   if (isDirty(id)) {
+    next.conflicts[id] = true;
+    continue;
+   }
+   requests.current.delete(id);
+   delete next.savedById[id];
+   delete next.draftById[id];
+   delete next.conflicts[id];
+  }
+  setDetailsLoading(previous => ({...previous,...Object.fromEntries(ids.map(id=>[id,false]))}));
+  change(() => next);
+ }
  const dirty=Object.keys(state.draftById).some(isDirty);
  useEffect(()=>{if(!dirty)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[dirty]);
  const sortedPresets=useMemo(
@@ -74,7 +93,7 @@ function useStore(){
  );
  return {...state,sortedPresets,presets:catalog.page?.items??[],defaultPresetId:settings.value?.item.defaultPresetId??null,
   loading:catalog.loading,error:catalog.error,busy,reload:catalog.reload,loadDetail,detailErrors,detailsLoading,
-  getDefaultPrompt,importPreset,createPreset,savePreset,duplicatePreset,deletePreset,setDefaultPreset,editPreset,revertPreset,isDirty};
+  getDefaultPrompt,refreshImported,importPreset,createPreset,savePreset,duplicatePreset,deletePreset,setDefaultPreset,editPreset,revertPreset,isDirty};
 }
 const Context=createContext<ReturnType<typeof useStore>|null>(null);
 export function PresetProvider({children}:{children:ReactNode}){

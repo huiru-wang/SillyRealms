@@ -1,5 +1,4 @@
-import { ADD_PLUGIN_DATA_SQL } from './migrate-v44.js';
-import { SCHEMA_SQL, SCHEMA_V44 } from './schema.js';
+import { SCHEMA_SQL } from './schema.js';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -18,7 +17,6 @@ function expectedObjects(schema: string) {
       .all().map(row => [String(row.name), String(row.sql)]));
   } finally { reference.close(); }
 }
-const baseline44 = expectedObjects(SCHEMA_V44);
 const expectedSchema = expectedObjects(SCHEMA_SQL);
 const normalizeSql = (sql: string) => sql.replace(/\s+/g, ' ').trim().toLowerCase();
 
@@ -34,7 +32,8 @@ function isEmpty(info: ReturnType<typeof inspectDatabase>) {
   return info.version === 0 && info.applicationId === 0 && info.objects.length === 0;
 }
 
-function assertCompatible(info: ReturnType<typeof inspectDatabase>, version = DATABASE_VERSION, schema = expectedSchema) {
+function assertCompatible(info: ReturnType<typeof inspectDatabase>) {
+  const version = DATABASE_VERSION, schema = expectedSchema;
   if (info.version !== version || info.applicationId !== DATABASE_APPLICATION_ID) {
     throw new Error('SERVER_DATABASE_INCOMPATIBLE: expected an independent V2 database at version '
       + version + ', found version ' + info.version + ' (application_id=' + info.applicationId
@@ -60,10 +59,6 @@ export function openDatabase(path: string, workspace?: string): DatabaseSync {
     if (isEmpty(initial)) {
       db.exec(SCHEMA_SQL);
       db.exec('PRAGMA application_id=' + DATABASE_APPLICATION_ID);
-      db.exec('PRAGMA user_version=' + DATABASE_VERSION);
-    } else if (initial.version === 44) {
-      assertCompatible(initial, 44, baseline44);
-      db.exec(ADD_PLUGIN_DATA_SQL);
       db.exec('PRAGMA user_version=' + DATABASE_VERSION);
     }
     assertCompatible(inspectDatabase(db));

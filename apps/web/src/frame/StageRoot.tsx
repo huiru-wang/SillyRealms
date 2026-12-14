@@ -86,6 +86,7 @@ export function stageRoot(payload: StageRender, connected: boolean, initial: Fra
     errors = modules.errors;
     extensions = [...worldExtensions,...(modules.extensions ?? [])];
     instances = next;
+    story = storyConfiguration(modules.messageRules ?? []);
     listeners.forEach(listener=>listener());
   }
   const loadContribution = (id:string) => (pluginLoaders.get(id) ?? load)(id);
@@ -104,51 +105,58 @@ export function stageRoot(payload: StageRender, connected: boolean, initial: Fra
     };
   }
   const world = payload.world;
-  const rules: MessageRule[] = payload.rules ?? [];
-  const components: Record<string, MessageComponent> = Object.create(null);
-  const referenced = new Set(
-    rules.flatMap((rule) => (rule.replacement.type === 'component' ? [rule.replacement.component] : []))
-  );
-  for (const id of referenced) {
-    let resolved = false,
-      component: MessageComponent | undefined;
-    Object.defineProperty(components, id, {
-      enumerable: true,
-      get() {
-        if (resolved) return component;
-        resolved = true;
-        try {
-          const candidate = load(id) as MessageComponent;
-          if (
-            candidate.srDisplay !== undefined &&
-            candidate.srDisplay !== 'inline' &&
-            candidate.srDisplay !== 'block'
-          )
-            throw Error('stage:frame.invalidMessageDisplay');
-          component = candidate;
-        } catch (error) {
-          report('message-error', error instanceof Error ? error.message : String(error), id);
-        }
-        return component;
-      },
-    });
+  const worldRules = payload.rules.map(rule => ({...rule, id: JSON.stringify(['world', rule.id])}));
+  function storyConfiguration(pluginRules: MessageRule[]) {
+    const rules = [...worldRules, ...pluginRules];
+    const components: Record<string, MessageComponent> = Object.create(null);
+    const referenced = new Set(
+      rules.flatMap((rule) => (rule.replacement.type === 'component' ? [rule.replacement.component] : []))
+    );
+    for (const id of referenced) {
+      let resolved = false,
+        component: MessageComponent | undefined;
+      Object.defineProperty(components, id, {
+        enumerable: true,
+        get() {
+          if (resolved) return component;
+          resolved = true;
+          try {
+            const candidate = loadContribution(id) as MessageComponent;
+            if (
+              candidate.srDisplay !== undefined &&
+              candidate.srDisplay !== 'inline' &&
+              candidate.srDisplay !== 'block'
+            )
+              throw Error('stage:frame.invalidMessageDisplay');
+            component = candidate;
+          } catch (error) {
+            report('message-error', error instanceof Error ? error.message : String(error), id);
+          }
+          return component;
+        },
+      });
+    }
+    return {
+      debug: payload.debug,
+      beginMatch: initial.hold,
+      components,
+      rules,
+      match: (text: string, role: 'user' | 'assistant') => matcher.match(text, role, rules) as Promise<{
+        matches: MessageMatch[]; warning: boolean;
+      }>,
+    };
+  }
+  let story = storyConfiguration(payload.modules.messageRules ?? []);
+  function LiveStory({children}: {children: React.ReactNode}) {
+    const value = React.useSyncExternalStore(subscribe, () => story);
+    return <StoryContext.Provider value={value}>{children}</StoryContext.Provider>;
   }
   const element = (
     <SRAssetProvider baseUrl={payload.assetBaseUrl}>
       <RuntimeContext.Provider value={r}>
         <WorldContext.Provider value={world}>
           <UIContext.Provider value={store('world')}>
-            <StoryContext.Provider value={{
-              debug: payload.debug,
-              beginMatch: initial.hold,
-              components,
-              rules,
-              match: (text, role) => matcher.match(text, role, rules) as Promise<{
-                matches: MessageMatch[]; warning: boolean;
-              }>,
-            }}>
-              <LiveStage><Component /></LiveStage>
-            </StoryContext.Provider>
+            <LiveStory><LiveStage><Component /></LiveStage></LiveStory>
           </UIContext.Provider>
         </WorldContext.Provider>
       </RuntimeContext.Provider>

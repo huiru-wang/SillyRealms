@@ -11,7 +11,7 @@ import type { CreatePresetInput, Preset, PresetListOptions, PresetPage, PresetSu
 export type { CreatePresetInput, Preset, PresetListOptions, PresetPage, PresetSummary, UpdatePresetInput } from './types.js';
 export type { NarrativePresetConfig, PresetNode } from './schema.js';
 export type { PresetDocument } from './schema.js';
-export type PresetReader = Pick<PresetService, 'get' | 'require' | 'list' | 'listPage' | 'getDefault'>;
+export type PresetReader = Pick<PresetService, 'get' | 'require' | 'list' | 'listPage' | 'getDefault' | 'parseDocument'>;
 
 const presetType = z.literal('narrative');
 const patchSchema = z.object({
@@ -26,7 +26,7 @@ const listSchema = z.object({
 
 function toPreset(record: StoredPreset): Preset {
   return {
-    id: record.id,
+    id: record.id, source: record.source,
     revision: record.revision,
     ...presetValueSchema.parse({
       type: record.type,
@@ -95,6 +95,22 @@ export class PresetService {
     return this.#defaultId;
   }
 
+  existingIds(ids: string[]) {
+    return this.#repository.existingIds(ids);
+  }
+
+  importFromPlugin(id: string, source: string, document: PresetDocument) {
+    let name = document.name;
+    for (let suffix = 1; this.#repository.nameTaken(name, id); suffix++) {
+      name = document.name + '(' + suffix + ')';
+    }
+    this.#repository.importFromPlugin(id, source, {...document, name});
+  }
+
+  parseDocument(input: unknown): PresetDocument {
+    return presetDocumentSchema.parse(input);
+  }
+
   importDocument(input: unknown): Preset {
     // Earlier v6 exports included sampling overrides alongside the context strategy.
     const legacy = z.object({ config: z.object({ modelParameters: z.unknown() }).passthrough() }).passthrough().safeParse(input);
@@ -103,7 +119,7 @@ export class PresetService {
       Reflect.deleteProperty(config, 'modelParameters');
       input = { ...legacy.data, config };
     }
-    return this.installDocument(presetDocumentSchema.parse(input));
+    return this.installDocument(this.parseDocument(input));
   }
 
   private installDocument(value: PresetDocument, builtinId?: string): Preset {
@@ -147,7 +163,7 @@ export class PresetService {
     const records = this.#repository.listSummaries({ ...page, limit: page.limit + 1 });
     const visible = records.slice(0, page.limit);
     const items: PresetSummary[] = visible.map(record => ({
-      id: record.id, type: presetType.parse(record.type), name: record.name, description: record.description,
+      id: record.id, source: record.source, type: presetType.parse(record.type), name: record.name, description: record.description,
       revision: record.revision, createdAt: record.created_at, updatedAt: record.updated_at,
     }));
     return { items, hasMore: records.length > page.limit };

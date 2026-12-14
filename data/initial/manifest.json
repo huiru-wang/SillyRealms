@@ -22,6 +22,12 @@
     "neutral-gray",
     "warm-white"
   ],
+  "themes": [
+    {
+      "id": "cream-wild-pixel-classic",
+      "file": "cream-wild-pixel-classic.zip"
+    }
+  ],
   "plugins": [
     {
       "id": "sillyrealms/action-suggestions",

@@ -1,3 +1,4 @@
+import {bindTransaction} from '../../infrastructure/database/transaction.js';
 import { bindSessionAccess } from '../../app/session-access.js';
 import {fixtureOfficialId as official, testPluginDistribution, zipPluginFiles} from '../../testing/plugin-distribution.js';
 import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -21,8 +22,8 @@ function put(id: string, name: string, manifestId = id, locales?: Record<string,
   mkdirSync(join(directory,'components'),{recursive:true});
   writeFileSync(join(directory,'components/Panel.tsx'),'export default function Panel(){return null}');
   writeFileSync(join(directory, 'manifest.json'), JSON.stringify({
-    specVersion: 3, id: manifestId, name, version: '1.0.0', locales,
-    main:'main.js', ui:{setting:'sr-asset://components/Panel.tsx'},
+    specVersion: 4, id: manifestId, name, version: '1.0.0', locales,
+    ui:{settings:'sr-asset://components/Panel.tsx'},
   }));
   writeFileSync(join(directory, 'main.js'), 'export default {}');
 }
@@ -74,7 +75,7 @@ it('seeds a plugin once, upgrades newer ZIPs atomically, and skips equal and old
   const catalog = testPluginDistribution();
   function release(version: string, zipVersion = version, zipId = thirdParty) {
     const readBytes = vi.fn(() => zipPluginFiles({
-      'manifest.json':JSON.stringify({id:zipId, version:zipVersion, name:'Weather', specVersion:3, main:'main.js', ui:{setting:'sr-asset://components/Panel.tsx'}}),
+      'manifest.json':JSON.stringify({id:zipId, version:zipVersion, name:'Weather', specVersion:4, ui:{settings:'sr-asset://components/Panel.tsx'}}),
       'components/Panel.tsx':'export default function Panel(){return null}',
       'main.js':"export default {'plugin:installed':{async handle(){throw Error('unexpected hook')}}}",
     }));
@@ -129,7 +130,7 @@ it('retries a pending installation without executing its hook, then preserves it
   mkdirSync(join(dir,'components'),{recursive:true});
   writeFileSync(join(dir,'components/Panel.tsx'),'export default function Panel(){return null}');
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify({
-    specVersion: 3, id: thirdParty, name: 'Weather', version: '1.0.0', main:'main.js', ui:{setting:'sr-asset://components/Panel.tsx'},
+    specVersion: 4, id: thirdParty, name: 'Weather', version: '1.0.0', ui:{settings:'sr-asset://components/Panel.tsx'},
   }));
   writeFileSync(join(dir, 'config/defaults.json'), '{"units":"metric"}');
   writeFileSync(join(dir, 'main.js'), "export default {'plugin:installed': {async handle() { throw Error('unexpected hook'); }}}");
@@ -151,7 +152,7 @@ it('reads locale files on the first catalog request and caches each package unti
   const dir = join(root, 'plugins', thirdParty);
   const services = createServices(db, root);
   const plugins = services.plugins;
-  const routes = createPluginRoutes(plugins, createPluginUsecases(plugins), bindSessionAccess(services.sessions));
+  const routes = createPluginRoutes(plugins, createPluginUsecases(services, bindTransaction(db)), bindSessionAccess(services.sessions));
   async function catalog() {
     const response = await routes.request('/');
     expect(response.status).toBe(200);

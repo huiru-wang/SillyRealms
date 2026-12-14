@@ -9,6 +9,7 @@
     "./agent-contract": "./src/agent-contract.ts",
     "./stage-ui": "./src/stage-ui.ts",
     "./preset-nodes": "./src/preset-nodes.ts",
+    "./world-card-version": "./src/world-card-version.ts",
     "./world-resources": "./src/world-resources.ts",
     "./assets": "./src/asset-url.ts",
     "./id-selector": "./src/id-selector.ts",

@@ -1,4 +1,5 @@
-import {componentEntries,extensionList} from '../../shared/stage-ui.js';
+import { WORLD_CARD_VERSION } from '@sillyrealms/sdk/world-card-version';
+import {componentEntries, worldUI} from '../../shared/stage-ui.js';
 import { builtinResourceMedia } from '@sillyrealms/sdk/world-resources';
 import { mediaType } from '../../platform/media-type.js';
 import { z } from 'zod';
@@ -107,28 +108,6 @@ function unique(items:{id:string}[],ctx:z.RefinementCtx) {
 }
 const characters = z.array(character).superRefine(unique)
   .refine(items => items.some(item => item.user_selectable === true), 'Expected a selectable user character');
-const boundedBytes=(limit:number)=>z.string().refine(value=>Buffer.byteLength(value,'utf8')<=limit,`Exceeds ${limit} bytes`);
-const renderRule=z.object({
-  id,
-  name:z.string().optional(),
-  roles:z.array(z.enum(['user','assistant'])).min(1),
-  pattern:z.string().min(1).max(2000),
-  flags:z.string().optional(),
-  replacement:z.discriminatedUnion('type',[
-    z.object({type:z.literal('markdown'),text:boundedBytes(100000)}).strict(),
-    z.object({type:z.literal('html'),text:boundedBytes(100000)}).strict(),
-    z.object({type:z.literal('component'),component:componentId}).strict(),
-  ]),
-}).strict().superRefine((rule,ctx)=>{
-  const flags=rule.flags??'g';
-  if(!/^[gimsu]*$/.test(flags) || new Set(flags).size!==flags.length) {
-    ctx.addIssue({code:'custom',path:['flags'],message:'Invalid regular expression flags'});return;
-  }
-  try {new RegExp(rule.pattern,flags);} catch {ctx.addIssue({code:'custom',path:['pattern'],message:'Invalid regular expression'});}
-});
-const messageRender=z.object({
-  rules:z.array(renderRule).max(100).superRefine(unique).optional(),
-}).strict();
 const extensions = z.custom<Record<string, unknown>>(
   value => value !== null && typeof value === 'object' && !Array.isArray(value), 'Expected extension object',
 ).superRefine((value, ctx) => {
@@ -164,9 +143,9 @@ const worldData=z.object({
   characters,
   openings:z.array(openingSchema).min(1).superRefine(unique),state:atomicStateSchema.optional(),
   resources:resourceGroups.optional(),
-  lorebook:z.object({entries:z.array(lore).superRefine(unique)}).strict().optional(),message_render:messageRender.optional(),components:componentEntries.optional(),ui:z.object({stage_component:componentId.optional(),stage_extensions:extensionList.optional()}).strict().optional(),extensions:extensions.optional()
+  lorebook:z.object({entries:z.array(lore).superRefine(unique)}).strict().optional(),ui:worldUI.optional(),extensions:extensions.optional()
 }).strict();
-const schema = z.object({ spec_version: z.literal('0.7'), data: worldData }).strict();
+const schema = z.object({ spec_version: z.literal(WORLD_CARD_VERSION), data: worldData }).strict();
 export type WorldCard = z.infer<typeof schema>;
 
 export class CardError extends AppError {
@@ -216,7 +195,7 @@ export function validateCard(raw: unknown): WorldCard {
   card.data.lorebook?.entries.forEach((entry, i) => {
     if (characterIds.has(entry.id)) throw new CardError('$.data.lorebook.entries[' + i + '].id', 'Duplicate material ID: ' + entry.id);
   });
-  const components = new Set(card.data.components?.map(component => component.id));
+  const components = new Set(card.data.ui?.components?.map(component => component.id));
   const reference = (id: string | undefined, path: string) => {
     if (id !== undefined && !components.has(id)) throw new CardError(path, 'Component not found');
   };
@@ -227,8 +206,6 @@ export function validateCard(raw: unknown): WorldCard {
   card.data.characters.forEach((character, index) => {
     presentationReference(character.presentation, '$.data.characters[' + index + '].presentation');
   });
-  reference(card.data.ui?.stage_component, '$.data.ui.stage_component');
-  card.data.ui?.stage_extensions?.forEach((item,i) => reference(item.component, '$.data.ui.stage_extensions['+i+'].component'));
   const selectableIds = new Set(card.data.characters.filter(character => character.user_selectable).map(character => character.id));
   card.data.openings.forEach((opening, index) => {
     const path = '$.data.openings[' + index + ']';
@@ -243,9 +220,6 @@ export function validateCard(raw: unknown): WorldCard {
     if (!opening.state?.length) return;
     try { openingStateOverrides(card.data.state?.run ?? [], opening.state); }
     catch (error) { throw new CardError(path + '.state', error instanceof Error ? error.message : 'Invalid opening state'); }
-  });
-  card.data.message_render?.rules?.forEach((rule, index) => {
-    if (rule.replacement.type === 'component') reference(rule.replacement.component, '$.data.message_render.rules[' + index + '].replacement.component');
   });
   return card;
 }

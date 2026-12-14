@@ -4,7 +4,7 @@
 
 | 字段 | 填写方法 |
 |---|---|
-| `spec_version`、`data` | 根对象使用 SR 格式版本字符串 `"0.7"`，作品字段放在 `data`。 |
+| `spec_version`、`data` | 根对象使用 SR 格式版本字符串 `"0.8"`，作品字段放在 `data`。 |
 | `data.id`、`data.name` | 用原作显示名称；世界 ID 首次生成后长期保留，匹配 `^[a-z0-9][a-z0-9_-]{0,127}$`。 |
 | `data.tags`、`data.cover` | 沿用原标签。有封面时将图像放入 `assets/` 并添加 `cover` URI，或沿用可访问的原图地址。缺失的可选字段可省略。 |
 | `data.publication.authors`、`creator_notes` | 核对作者、二创或迁移署名及可选作者 URL。authors 至少一项，每项含 name；作者说明保留原意。署名来源不足时列为待确认。 |

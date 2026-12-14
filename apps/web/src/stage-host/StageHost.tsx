@@ -13,7 +13,7 @@ import styles from '../features/sessions/Sessions.module.css';
 
 export type StageRender = {
   world: WorldInfo;
-  modules: StageWorld['modules'];
+  modules: import('../features/worlds/stage-package').StagePackage;
   main: string;
   imports:string[];
   catalogRevision:number;
@@ -55,7 +55,7 @@ export function StageHost(props: Props) {
       refresh = request;
       try {
         const {loadStagePackage} = await import('../features/worlds/stage-package');
-        const modules = await loadStagePackage(request.signal,props.render.imports,true,await props.channel.readCatalog());
+        const modules = await loadStagePackage(request.signal,props.render.imports,true,await props.channel.readCatalog(),props.render.rules.length);
         if (request.signal.aborted || signal.aborted) return;
         catalogRevision=revision;
         const next = JSON.stringify(modules.instances ?? {});

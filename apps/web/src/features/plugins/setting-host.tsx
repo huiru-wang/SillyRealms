@@ -14,6 +14,6 @@ export function PluginSetting({plugin}: {plugin: PluginItem}) {
     const {items,entry} = await api<{items:ComponentSource[];entry:string}>('v1/plugins/'+plugin.id+'/setting',{signal});
     const modules = await loadComponents({kind:'setting',owner:plugin.id,items,entry},signal);
     return {kind:'component' as const,entry,modules};
-  },[plugin.id,plugin.version,plugin.ui?.setting]);
+  },[plugin.id,plugin.version,plugin.ui?.settings]);
   return <ComponentFrame size="setting" title={t('pluginSettings')} prepare={prepare} deployment={deployment}/>;
 }

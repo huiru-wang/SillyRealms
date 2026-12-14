@@ -115,7 +115,7 @@ describe('export world use case', () => {
     expect(Object.keys(entries).sort()).toEqual(['assets/scene.txt', 'world.json']);
     expect(entries['assets/scene.txt']!.toString()).toBe('current resource');
     const card = JSON.parse(entries['world.json']!.toString());
-    expect(card).toMatchObject({ spec_version: '0.7', data: {
+    expect(card).toMatchObject({ spec_version: '0.8', data: {
       name: '新的世界', tags: ['当前标签'], state: raw.data.state, extensions: { author_key: 'current' },
     } });
     expect(card).not.toHaveProperty('spec');
@@ -190,7 +190,7 @@ describe('export world use case', () => {
     const next = await unzipBytes(bytes);
     const card = JSON.parse(next['world.json']!.toString());
     expect(card.data).toMatchObject({
-      presentation, characters: fields.characters, openings: fields.openings, message_render: fields.messageRender,
+      presentation, characters: fields.characters, openings: fields.openings, ui: {message_rules: fields.messageRender.rules},
     });
     expect(card.data).not.toHaveProperty('description');
     expect(card.data.characters[0]).not.toHaveProperty('content');

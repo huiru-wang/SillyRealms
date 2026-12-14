@@ -118,7 +118,7 @@ describe('world card protocol', () => {
     }
   });
 
-  it.each(['0.7'])('validates ordered resource groups for world %s', version => {
+  it.each(['0.8'])('validates ordered resource groups for world %s', version => {
     const raw = worldCardFixture();
     const parse = (resources: unknown) => parseCard({ spec_version: version, data: { ...raw.data, resources } });
     const item = { id: 'smile', asset: 'sr-asset://assets/smile.webp', prompt: '微笑' };
@@ -158,20 +158,21 @@ describe('world card protocol', () => {
     }
   });
 
-  it('validates v0.7 UI references and rejects obsolete versions',()=>{
-    const data={...worldCardFixture().data,components:[{id:'Book',path:'sr-asset://components/Book.tsx'}]};
+  it('validates v0.8 UI references and rejects obsolete versions',()=>{
+    const data = worldCardFixture().data;
+    const components = [{id:'Book',path:'sr-asset://components/Book.tsx'}];
     const entry={id:'book',slot:'story.after',component:'Book'};
-    const read=(items:unknown[])=>parseCard({spec_version:'0.7',data:{...data,ui:{stage_extensions:items}}});
+    const read=(items:unknown[])=>parseCard({spec_version:'0.8',data:{...data,ui:{components,stage_slots:items}}});
     const capsule = {id:'dice',slot:'composer.button',component:'Book'};
     const card = read([entry, capsule]);
     const world = cardToWorld(card);
     expect(world.stageExtensions).toEqual([entry, capsule]);
     expect(worldToCard({ ...world, tags: world.tags ?? [] } as Parameters<typeof worldToCard>[0])).toEqual(card);
     expect(() => read([{id:'dice',slot:'composer.button',label:'掷骰'}])).toThrow();
-    expect(()=>read([{...entry,component:'Missing'}])).toThrow('stage_extensions[0].component');
+    expect(()=>read([{...entry,component:'Missing'}])).toThrow('stage_slots[0].component');
     for(const slot of ['overlay','composer.actions']) expect(()=>read([{...entry,slot}])).toThrow('slot');
     expect(()=>read([entry,entry])).toThrow('Duplicate ID');
-    for (const spec_version of ['0.5','0.6','0.8', undefined]) expect(()=>parseCard({spec_version,data})).toThrow();
+    for (const spec_version of ['0.5','0.6','0.7','0.9', undefined]) expect(()=>parseCard({spec_version,data})).toThrow();
   });
   it('accepts the current spec_version and rejects the retired spec marker', () => {
     const raw = worldCardFixture();
@@ -180,7 +181,7 @@ describe('world card protocol', () => {
     expect(card).toEqual(raw);
     expect(card).not.toHaveProperty('spec');
     const content = cardToWorld(card);
-    expect(content.specVersion).toBe('0.7');
+    expect(content.specVersion).toBe('0.8');
     expect(content.characters).toEqual(raw.data.characters);
     expect(content.state).toEqual({ coins: 3 });
     expect(content.stateDefinition).toEqual(raw.data.state);
@@ -188,8 +189,8 @@ describe('world card protocol', () => {
 
   it('validates component references and package component paths', () => {
     const raw = worldCardFixture();
-    expect(() => parseCard({ ...raw, data: { ...raw.data, ui:{stage_component: 'absent'} } })).toThrow('Component not found');
-    expect(() => parseCard({ ...raw, data: { ...raw.data, components: [{ id: 'intro', path: '../intro.tsx' }] } })).toThrow('INVALID_WORLD_CARD');
+    expect(() => parseCard({ ...raw, data: { ...raw.data, ui:{stage_main: 'absent'} } })).toThrow('Component not found');
+    expect(() => parseCard({ ...raw, data: { ...raw.data, ui: {components: [{ id: 'intro', path: '../intro.tsx' }]} } })).toThrow('INVALID_WORLD_CARD');
     expect(() => parseCard({ ...raw, data: { ...raw.data, description: 'plain text' } })).toThrow('INVALID_WORLD_CARD');
   });
 
@@ -272,8 +273,8 @@ describe('world content and presentation contract', () => {
       presentation: { type: 'markdown', text: '# World introduction' },
       characters: [{ ...raw.data.characters[0], prompt: 'Model facts {{user.name}}', presentation }],
       openings: [{ ...raw.data.openings[0], presentation }],
-      components: [{ id: 'Intro', path: 'sr-asset://components/Intro.tsx' }],
-      message_render: { rules: [{ id: 'display', roles: ['assistant'], pattern: 'BEGIN', replacement: { type: 'markdown', text: '**Start**' } }] },
+      ui: {components: [{ id: 'Intro', path: 'sr-asset://components/Intro.tsx' }],
+      message_rules: [{ id: 'display', roles: ['assistant'], pattern: 'BEGIN', replacement: { type: 'markdown', text: '**Start**' } }] },
     } });
     const world = cardToWorld(card);
     expect(worldToCard({ ...world, tags: world.tags ?? [] } as Parameters<typeof worldToCard>[0])).toEqual(card);
@@ -297,6 +298,10 @@ describe('world content and presentation contract', () => {
       { ...base, presentation: 'Old shorthand' },
       { ...base, presentation: { type: 'markdown', content: 'Wrong payload' } },
       { ...base, presentation: { type: 'markdown', text: ' ' } },
+      { ...base, components: [] },
+      { ...base, ui: { settings: 'sr-asset://components/Setting.tsx' } },
+      { ...base, ui: { stage_extensions: [] } },
+      { ...base, ui: { message_rules: [{ id: 'bad', roles: ['assistant'], pattern: 'x', replacement: { type: 'markdown', content: 'Old payload' } }] } },
       { ...base, message_render: { rules: [{ id: 'old', roles: ['assistant'], pattern: 'x', replacement: { type: 'markdown', content: 'Old payload' } }] } },
     ];
     for (const data of invalidData) expect(() => parseCard({ ...raw, data })).toThrow('INVALID_WORLD_CARD');

@@ -1,3 +1,4 @@
+import { WORLD_CARD_VERSION } from '@sillyrealms/sdk/world-card-version';
 import { z } from 'zod';
 import { isReleaseVersion } from '@sillyrealms/sdk/release-version';
 import { AppError } from '../../platform/errors.js';
@@ -39,7 +40,7 @@ export function applyWorldVersion(ctx: WorldUpdatesContext, worldId: string, inp
       const cached = await readIndex(ctx, source);
       const release = requireRelease(cached.index, value.version);
       if (release.artifact.sha256 !== value.expectedSha256) throw new AppError('WORLD_UPDATE_CONFLICT');
-      if (release.spec_version !== '0.7') throw new AppError('WORLD_RELEASE_UNSUPPORTED');
+      if (release.spec_version !== WORLD_CARD_VERSION) throw new AppError('WORLD_RELEASE_UNSUPPORTED');
       assertActive(ctx, controller.signal);
       const artifact = await ctx.downloads.getArtifact(release, controller.signal);
       assertActive(ctx, controller.signal);

@@ -5,7 +5,7 @@ import { parseSRAssetUri } from '@sillyrealms/sdk/assets';
 import { CardError, validateComponents, type WorldCard } from './validation.js';
 import type { PackageFile } from './files.js';
 
-type Components = NonNullable<WorldCard['data']['components']>;
+type Components = NonNullable<NonNullable<WorldCard['data']['ui']>['components']>;
 type FileResolver = (path: string) => Promise<PackageFile>;
 export const COMPONENT_LIMIT = 1024 * 1024;
 const COMPONENT_TOTAL = 2 * 1024 * 1024;
@@ -50,8 +50,8 @@ function resourceReferences(card:WorldCard):ResourceReference[] {
     presentation(item.presentation,'$.data.openings['+index+'].presentation');
   });
   card.data.lorebook?.entries.forEach((item,index)=>prose(item.prompt,'$.data.lorebook.entries['+index+'].prompt'));
-  card.data.message_render?.rules?.forEach((item,index)=>{
-    if(item.replacement.type!=='component')prose(item.replacement.text,'$.data.message_render.rules['+index+'].replacement.text');
+  card.data.ui?.message_rules?.forEach((item,index)=>{
+    if(item.replacement.type!=='component')prose(item.replacement.text,'$.data.ui.message_rules['+index+'].replacement.text');
   });
   return references;
 }
@@ -76,8 +76,8 @@ async function readComponent(component:Components[number], resolve:FileResolver)
 
 export async function validateAssets(card:WorldCard, resolve:FileResolver|null):Promise<void> {
   let total=0;
-  for(const [index,item] of (card.data.components??[]).entries()){
-    const location='$.data.components['+index+']';
+  for(const [index,item] of (card.data.ui?.components??[]).entries()){
+    const location='$.data.ui.components['+index+']';
     if(item.path!==undefined&&!resolve)throw new CardError(location+'.path','JSON 导入不支持包内组件，请使用 ZIP');
     try {
       const source=await readComponent(item,resolve??(async()=>{throw new Error('世界没有资源包');}));

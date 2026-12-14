@@ -1,6 +1,6 @@
 # 打包与分享
 
-一份可分享的作品需要让接收者取得同样的内容、组件和素材。最小文字世界可以只交付 JSON；包含外置组件或包内资源的作品使用 ZIP。需要正式作者署名、发行版本和在线更新时，按[作者发行指南](world-publishing.md)使用 0.7 publication 与 `pnpm world:release`。
+一份可分享的作品需要让接收者取得同样的内容、组件和素材。最小文字世界可以只交付 JSON；包含外置组件或包内资源的作品使用 ZIP。需要正式作者署名、发行版本和在线更新时，按[作者发行指南](world-publishing.md)使用 0.8 publication 与 `pnpm world:release`。
 
 ## 包内布局
 
@@ -25,9 +25,11 @@ ZIP 根必须直接包含固定名称 `world.json`，不能再包一层同名目
 ~~~json
 {
   "cover": "sr-asset://assets/images/cover.svg",
-  "components": [
-    {"id": "Status", "path": "sr-asset://components/panels/Status.tsx"}
-  ]
+  "ui": {
+    "components": [
+      {"id": "Status", "path": "sr-asset://components/panels/Status.tsx"}
+    ]
+  }
 }
 ~~~
 
@@ -74,7 +76,7 @@ pnpm world:check dist/worlds/my-first-world.zip
 
 ## JSON 与 ZIP 的区别
 
-单独导入 JSON 时，可以使用内联组件和可访问的外部资源；不能使用依赖包内文件的 components.path 或 `sr-asset://assets/...`。把一个引用本地资源的 world.json 单独发给别人会丢失这些文件。
+单独导入 JSON 时，可以使用可访问的外部资源。不能使用依赖包内文件的 ui.components[].path 或 `sr-asset://assets/...`。把一个引用本地资源的 world.json 单独发给别人会丢失这些文件。
 
 ZIP 可以带齐素材，减少对图片外链的依赖。它使素材随作品分发，**不代表模型推理能够离线运行**；远程模型仍需要接收者配置连接。引用外部媒体时，是否加载还受网络、源站和隔离策略影响。
 

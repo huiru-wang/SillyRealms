@@ -26,8 +26,18 @@
   position:relative;flex:none;padding-inline:var(--space-1);border:0;border-radius:0;
 }
 .sr-button[data-variant="tab"][aria-current="page"]{--button-fg:var(--text);font-weight:var(--weight-strong)}
-.sr-button[data-variant="tab"][aria-current="page"]::after{
-  content:"";position:absolute;inset-inline:var(--space-1);bottom:0;border-bottom:2px solid currentColor;
+.sr-tab-indicator{
+  visibility:hidden;pointer-events:none;position:absolute;inset-inline:var(--space-1);bottom:0;
+  border-bottom:2px solid currentColor;transform-origin:left center;
+}
+.sr-button[aria-current="page"]>.sr-tab-indicator{visibility:visible}
+@media(prefers-reduced-motion:reduce){
+  .sr-tab-indicator{transition-property:none}
+}
+@media(prefers-reduced-motion:no-preference){
+  .sr-tab-indicator{transition:transform var(--motion-fast) var(--ease-standard)}
+  .sr-tab-panel:not([hidden]){animation:sr-tab-reveal var(--motion-reveal) var(--ease-standard)}
+  @keyframes sr-tab-reveal{from{opacity:.55}to{opacity:1}}
 }
 @media(hover:hover) and (pointer:fine){
   .sr-button[data-variant="tab"]:not(:disabled):hover{--button-fg:var(--text)}

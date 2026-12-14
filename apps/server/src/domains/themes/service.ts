@@ -145,5 +145,22 @@ export function createThemeFiles(dataRoot: string, defaults: BasicColors = {}) {
     }
     return {id};
   }
-  return {list, prepareImport, install, remove};
+  async function initializePackage(id: string, importPackage: () => Promise<unknown>) {
+    if (!available()) throw new AppError('INVALID_REQUEST', '主题目录不可用');
+    const receipt = join(directory, '.initialized-' + id);
+    if (lstatSync(receipt, {throwIfNoEntry: false})) return;
+    try {
+      await importPackage();
+    } catch (error) {
+      // An existing theme or companion stylesheet belongs to the workspace.
+      if (!(error instanceof AppError) || error.code !== 'RESOURCE_CONFLICT') throw error;
+      console.info('Keeping existing workspace styles for initial theme', id);
+    }
+    try {
+      writeFileSync(receipt, '', {flag: 'wx'});
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+  }
+  return {list, prepareImport, install, remove, initializePackage};
 }

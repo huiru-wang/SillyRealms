@@ -55,13 +55,39 @@ describe('application initialization', () => {
     expect(services.models.list()).toEqual([]);
   });
 
+  it('loads the distributed theme and reading style once and respects deletion after restart', async () => {
+    const id = 'cream-wild-pixel-classic';
+    const entry = services.initialThemes.find(theme => theme.id === id)!;
+    const example = readFileSync(new URL('../../../../../docs/design/examples/themes/cream-wild-pixel-classic.zip', import.meta.url));
+    expect(await entry.readBytes()).toEqual(example);
+    const boot = () => createUsecases({services, events: new EventHub(), transaction: bindTransaction(database)}).initialize();
+    await boot();
+    expect(services.themes.list().items).toContainEqual(expect.objectContaining({file: id}));
+    const reading = services.markdownStyles.read('theme-' + id);
+    expect(reading.source.length).toBeGreaterThan(0);
+    services.themes.remove(id);
+    services.markdownStyles.remove(reading.id);
+    services = createServices(database, dataRoot, memoryCredentials());
+    await boot();
+    expect(services.themes.list().items).toEqual([]);
+    expect(services.markdownStyles.list().items).toEqual([]);
+  });
+
+  it('preserves an existing conflicting reading style while initializing the workspace', async () => {
+    const id = 'cream-wild-pixel-classic';
+    const style = services.markdownStyles.import('theme-' + id + '.css', Buffer.from('p {color: red}'));
+    await createUsecases({services, events: new EventHub(), transaction: bindTransaction(database)}).initialize();
+    expect(services.markdownStyles.read(style.id)).toEqual(style);
+    expect(services.themes.list().items).toEqual([]);
+  });
+
   it('resets v5 presets atomically and rebinds old selections without dropping session history', async () => {
     const standard = (await initialize()).defaultPresetId!;
     services.presets.update(standard, {name:'Old edited default'});
     const model = services.models.create({name:'Model',providerId:'test',modelId:'test',credentialRef:'ref'});
     const custom = services.presets.create(narrativePreset('标准叙事'));
     services.settings.update({defaultPresetId:custom.id});
-    const world = services.worlds.create({id:'world', name:'World', specVersion:'0.7', publication:worldPublication(),
+    const world = services.worlds.create({id:'world', name:'World', specVersion:'0.8', publication:worldPublication(),
       defaultPresetId:custom.id, characters:[{id:'player',name:'Player',user_selectable:true}],
       openings:[{id:'start',name:'Start',content:'Hello'}]});
     const run = createUsecases({services,events:new EventHub(),transaction:bindTransaction(database)}).createSession({
@@ -352,7 +378,7 @@ describe('application initialization', () => {
 
   it('skips existing initial worlds without interpreting their saved resource declarations', async () => {
     const entry = services.initialWorlds[0]!;
-    const world = services.worlds.create({ id: entry.id, specVersion: '0.7', name: 'Saved',
+    const world = services.worlds.create({ id: entry.id, specVersion: '0.8', name: 'Saved',
       publication: worldPublication(), characters: [{ id: 'me', name: 'Me', user_selectable: true }],
       openings: [{ id: 'start', name: 'Start', content: 'Hello' }],
     });

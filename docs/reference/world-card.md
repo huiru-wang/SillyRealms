@@ -1,8 +1,8 @@
 # 世界卡格式参考
 
-本页对应当前仓库的导入器。世界卡使用 `spec_version: "0.7"`，状态定义跟随世界卡版本，公开版本目录使用 `schema_version: 1`。这些版本与作者的 `publication.release.version` 各自独立。
+本页对应当前仓库的导入器。世界卡使用 `spec_version: "0.8"`，状态定义跟随世界卡版本，公开版本目录使用 `schema_version: 1`。这些版本与作者的 `publication.release.version` 各自独立。
 
-先做作品请读[第一张世界卡](../creator/first-world.md)；正式发行字段见 [0.7 示例](../world-card.json)，内置作品见[小饭馆](../../data/initial/worlds/xiaofanguan/world.json)。字段校验以[世界卡校验器](../../apps/server/src/domains/worlds/validation.ts)、[状态校验器](../../packages/sr-sdk/src/state-validation.ts)为准；通过 `pnpm world:check` 使用实际契约检查。
+先做作品请读[第一张世界卡](../creator/first-world.md)；正式发行字段见 [0.8 示例](../world-card.json)，内置作品见[小饭馆](../../data/initial/worlds/xiaofanguan/world.json)。字段校验以[世界卡校验器](../../apps/server/src/domains/worlds/validation.ts)、[状态校验器](../../packages/sr-sdk/src/state-validation.ts)为准；通过 `pnpm world:check` 使用实际契约检查。
 
 ## 目录
 
@@ -24,7 +24,7 @@
 
 ~~~json
 {
-  "spec_version": "0.7",
+  "spec_version": "0.8",
   "data": {
     "id": "my-world",
     "name": "我的世界",
@@ -46,7 +46,7 @@
 }
 ~~~
 
-这是 0.7 正式卡的结构最小值，示例 id 应替换为自己作品首次生成并长期保留的值。实际作品应补充角色 prompt 和世界资料，让模型知道应该怎样继续故事。每张卡都必须声明 publication；不配置 update_url 即可作为离线作品使用。
+这是 0.8 正式卡的结构最小值，示例 id 应替换为自己作品首次生成并长期保留的值。实际作品应补充角色 prompt 和世界资料，让模型知道应该怎样继续故事。每张卡都必须声明 publication；不配置 update_url 即可作为离线作品使用。
 
 | 字段（位于 data） | 必填 | 类型 / 约束 |
 | --- | --- | --- |
@@ -61,12 +61,13 @@
 | `resources` | 否 | 按 type 分组的有序资源目录；条目 ID 全卡唯一 |
 | `lorebook` | 否 | `{entries: [...世界书条目]}` |
 | `state` | 否 | 状态定义与运行时 定义 |
-| `components` | 否 | 组件声明数组，最多 100 项 |
-| `ui.stage_component` | 否 | 0.7 的舞台根组件 ID，引用本卡登记的组件 |
-| `message_render` | 否 | `{rules: [...显示规则]}` |
+| `ui.components` | 否 | 组件声明数组，最多 100 项 |
+| `ui.stage_main` | 否 | 0.8 的舞台根组件 ID，引用本卡登记的组件 |
+| `ui.stage_slots` | 否 | 有序插槽数组，最多 100 项 |
+| `ui.message_rules` | 否 | 有序显示规则数组，最多 100 项 |
 | `extensions` | 否 | 扩展元数据对象；平台识别已约定的保留键，其余作者元数据原样保留 |
 
-不要在世界卡中加入模型 Key、运行时会话数据或本机默认配置 ID。`data.ui` 不被接受。固定结构中的未知字段会在导入时报错。自定义作者扩展放在 extensions，并在作品说明中解释；正式作品身份、作者和发行版本使用 publication。
+不要在世界卡中加入模型 Key、运行时会话数据或本机默认配置 ID。`data.ui` 可省略。所有 UI 入口只接受上表中的字段，`settings` 仅供插件使用。固定结构中的未知字段会在导入时报错。自定义作者扩展放在 extensions，并在作品说明中解释；正式作品身份、作者和发行版本使用 publication。
 
 ### 正文、展示与说明
 
@@ -91,7 +92,7 @@ Markdown 的 text 必须非空且不超过 100000 UTF-8 字节，纯文本也使
 
 世界没有 presentation 时显示暂无介绍；角色没有 presentation 时不展示可能含隐藏设定的 prompt；开局没有 presentation 时展示公开的 content。角色 prompt 不因有无介绍而改变原有 load、排序或变量规则。
 
-旧 data.description、角色 content/sprites/description、开局平铺 type/component 和消息替换中的 content 均被拒绝，不静默丢弃。消息显示替换保留外层 replacement，舞台保留 stage_component；它们不改名为 presentation。状态的 description 与立绘资源的 prompt 仍为字符串。
+旧 data.description、角色 content/sprites/description、开局平铺 type/component 和消息替换中的 content 均被拒绝，不静默丢弃。消息显示替换保留外层 replacement，舞台使用 ui.stage_main；它们不改名为 presentation。状态的 description 与立绘资源的 prompt 仍为字符串。
 
 ### 封面马赛克
 
@@ -214,7 +215,7 @@ on_demand 要求非空 prompt。Agent 在工具说明中看到 ID、类别、名
 
 ## 世界资源目录
 
-世界卡 0.7 使用一个可选的有序分组数组。type 在卡内唯一，items 中的 id 跨组唯一。资源组不声明 media。内置 sprite、background 接受图片，music、sound 接受音频。自定义 type 可以包含图片或音频，需要非空白的分类 prompt。内置组的 prompt 可省略。每一项都需要 id、asset 和非空白的 prompt。资源说明以原文提供。
+世界卡 0.8 使用一个可选的有序分组数组。type 在卡内唯一，items 中的 id 跨组唯一。资源组不声明 media。内置 sprite、background 接受图片，music、sound 接受音频。自定义 type 可以包含图片或音频，需要非空白的分类 prompt。内置组的 prompt 可省略。每一项都需要 id、asset 和非空白的 prompt。资源说明以原文提供。
 
 ```json
 {"resources":[{"type":"evidence","prompt":"调查时可展示的证物。","items":[{"id":"receipt","asset":"sr-asset://assets/receipt.webp","prompt":"柜台上的收据。"}]}]}
@@ -279,11 +280,11 @@ state 可包含 global、session、run 三个数组。域内按 id 唯一，省�
 | 世界介绍 | `data.presentation: {type:"component", component:"Introduction"}` |
 | 角色介绍 | `characters[].presentation: {type:"component", component:"CharacterIntroduction"}` |
 | 开局预览 | `openings[].presentation: {type:"component", component:"OpeningPreview"}` |
-| 会话舞台 | `data.ui.stage_component` |
-| 舞台扩展 | 0.7 使用 `data.ui.stage_extensions: [{id, slot, component}]`，其中 `composer.button` 引用输入框上排的同包组件，全部位置见[舞台组件与插槽](../sdk/07-components.md) |
+| 会话舞台 | `data.ui.stage_main` |
+| 舞台扩展 | 0.8 使用 `data.ui.stage_slots: [{id, slot, component}]`，其中 `composer.button` 引用输入框上排的同包组件，全部位置见[舞台组件与插槽](../sdk/07-components.md) |
 | 消息片段 | 显示规则的 replacement.component |
 
-所有显式组件引用都必须存在；stage_component 也不例外。不指定 stage_component 才使用官方舞台。仅登记组件不会自动挂载。
+所有显式组件引用都必须存在；stage_main 也不例外。不指定 stage_main 才使用官方舞台。仅登记组件不会自动挂载。
 
 每个模块必须默认导出；内部依赖通过 `./组件ID` 默认静态导入。内置模块包括 react、react-dom/client、react/jsx-runtime 和 @sillyrealms/sdk。世界卡会话舞台还支持静态导入由作者打进 ZIP 的浏览器 npm 包和子路径。组件源码不支持 SDK 子路径、动态 import、require、转发导出或循环依赖。[npm 依赖打包](../creator/packaging.md#会话舞台使用-npm) · [编译规则](../../packages/sr-ui-compiler/src/modules.ts)
 
@@ -291,7 +292,7 @@ state 可包含 global、session、run 三个数组。域内按 id 唯一，省�
 
 ## 消息显示规则
 
-`data.message_render.rules` 最多 100 项，每项包含：
+`data.ui.message_rules` 最多 100 项，每项包含：
 
 | 字段 | 必填 | 约束 |
 | --- | --- | --- |

@@ -13,7 +13,7 @@ import InnLedger from 'inn-fixture/InnLedger';
 declare const EXPECT_SHEET: boolean;
 const state = new UIState();
 const components = { InnHeader, InnLedger };
-const entries = card.data.ui.stage_extensions.map(entry => ({
+const entries = card.data.ui.stage_slots.map(entry => ({
   ...entry, owner: 'world', module: entry.component, slot: entry.slot as StageSlot,
 }));
 const runtime = new SessionRuntime(async <T,>(method: string): Promise<T> => {

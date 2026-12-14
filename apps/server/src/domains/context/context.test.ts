@@ -18,7 +18,7 @@ beforeEach(() => {
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'ref' });
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
-    id: 'world', specVersion: '0.7', publication: worldPublication(), name: 'World',
+    id: 'world', specVersion: '0.8', publication: worldPublication(), name: 'World',
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, prompt: 'Traveler prompt' }],
     openings: [{ id: 'start', name: 'Start', content: 'Opening stays unused' }], state: { day: 2 },
   });

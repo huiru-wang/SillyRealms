@@ -3,6 +3,7 @@ import { Copy, Upload } from 'lucide-react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useNotify } from '../../components/ui/Notifications';
+import { useTabIndicator } from '../../components/ui/useTabIndicator';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Modal } from '../../components/ui/Modal';
 import { Button, IconButton, UploadButton } from '../../components/ui/Button';
@@ -14,16 +15,27 @@ import { useResource } from '../../data';
 import { api, ApiError } from '../../api';
 import { pluginDisplayText, type PluginItem } from './catalog';
 import { currentLocale } from '../../i18n/instance';
+import { usePresetStore } from '../presets/PresetStore';
 import { PluginSetting } from './setting-host';
 import styles from './Plugins.module.css';
 
-type Overwrite = {id:string; name:string; currentVersion:string | null; incomingVersion:string; pending:boolean; token:string};
-function isOverwrite(value: unknown): value is Overwrite {
+type Preview = {
+  publisher: string;
+  incomingVersion: string;
+  exists: boolean;
+  currentVersion: string | null;
+  presets: {id: string; exists: boolean}[];
+  token: string;
+};
+type ImportDialog = {file: File; details: Preview; selected: Set<string>};
+
+function isPreview(value: unknown): value is Preview {
   if (!value || typeof value !== 'object') return false;
   const fields = value as Record<string, unknown>;
-  return ['id','name','incomingVersion','token'].every(key => typeof fields[key] === 'string')
+  return ['publisher','incomingVersion','token'].every(key => typeof fields[key] === 'string')
     && (fields.currentVersion === null || typeof fields.currentVersion === 'string')
-    && typeof fields.pending === 'boolean';
+    && typeof fields.exists === 'boolean' && Array.isArray(fields.presets)
+    && fields.presets.every(preset => typeof preset?.id === 'string' && typeof preset.exists === 'boolean');
 }
 
 function PluginStatus({ plugin }: { plugin: PluginItem }) {
@@ -36,12 +48,13 @@ function PluginStatus({ plugin }: { plugin: PluginItem }) {
 
 function PluginDetailSections({ plugin, children }: { plugin: PluginItem; children: ReactNode }) {
   const { t } = useTranslation('common');
-  const [active, setActive] = useState<'settings' | 'management'>('settings');
-  const hasSettings = !!plugin.ui?.setting && !plugin.error;
+  const [active, setActive] = useState<'settings' | 'management'>('management');
+  const hasSettings = !!plugin.ui?.settings && !plugin.error;
   const showSettings = hasSettings && active === 'settings';
+  const tabs = useTabIndicator(showSettings ? 'settings' : 'management');
 
   return <>
-    <nav className={styles.tabs} aria-label={plugin.name || plugin.id}>
+    <nav ref={tabs} className={styles.tabs} aria-label={plugin.name || plugin.id}>
       <Button variant="tab" aria-current={!showSettings ? 'page' : undefined} onClick={() => setActive('management')}>
         {t('pluginManagement')}
       </Button>
@@ -49,10 +62,10 @@ function PluginDetailSections({ plugin, children }: { plugin: PluginItem; childr
         {t('pluginSettings')}
       </Button>}
     </nav>
-    {showSettings && <section className={styles.detailBody} aria-label={t('pluginSettings')}>
+    {showSettings && <section className={styles.detailBody+' sr-tab-panel'} aria-label={t('pluginSettings')}>
       <PluginSetting plugin={plugin}/>
     </section>}
-    <section className={styles.detailBody} aria-label={t('pluginManagement')} hidden={showSettings}>
+    <section className={styles.detailBody+' sr-tab-panel'} aria-label={t('pluginManagement')} hidden={showSettings}>
       {children}
     </section>
   </>;
@@ -61,7 +74,8 @@ function PluginDetailSections({ plugin, children }: { plugin: PluginItem; childr
 export function PluginsPage() {
   const { t } = useTranslation('common');
   const navigate = useNavigate();
-  const [overwrite, setOverwrite] = useState<{file: File; details: Overwrite}>();
+  const [dialog, setDialog] = useState<ImportDialog>();
+  const {refreshImported} = usePresetStore();
   const [installRevision, setInstallRevision] = useState(0);
   const [installing, setInstalling] = useState(false);
   const { publisher, name } = useParams();
@@ -97,22 +111,29 @@ export function PluginsPage() {
       setBusy(false);
     }
   }
-  async function install(file: File, confirmation?: string) {
+  async function install(file: File, confirmation?: ImportDialog) {
     if (installing) return;
     setInstalling(true);
     try {
       const body = new FormData();
       body.set('file', file);
-      if (confirmation) body.set('confirmation', confirmation);
+      if (confirmation) {
+        body.set('confirmation', confirmation.details.token);
+        body.set('selectedPresetIds', JSON.stringify([...confirmation.selected]));
+      }
       const {item} = await api<{item: PluginItem}>('v1/plugins/install', {method: 'POST', body});
       const others = (catalog.value?.items ?? []).filter(plugin => plugin.id !== item.id);
       catalog.replace({items: [...others, item].sort((a, b) => a.id.localeCompare(b.id))});
-      setOverwrite(undefined);
+      if (confirmation) refreshImported([...confirmation.selected]);
+      setDialog(undefined);
       setInstallRevision(n => n+1);
       navigate('/plugins/' + item.id);
     } catch (error) {
-      if (error instanceof ApiError && error.errorCode === 'PLUGIN_OVERWRITE_CONFIRMATION' && isOverwrite(error.data)) {
-        setOverwrite({file, details:error.data});
+      if (error instanceof ApiError && error.errorCode === 'PLUGIN_INSTALL_CONFIRMATION' && isPreview(error.data)) {
+        const details = error.data;
+        const ids = details.presets.map(preset => preset.id);
+        const selected = new Set(ids.filter(id => !confirmation || confirmation.selected.has(id)));
+        setDialog({file, details, selected});
       } else {
         notify({error});
         catalog.reload();
@@ -154,7 +175,7 @@ export function PluginsPage() {
           </header>
           <PluginDetailSections plugin={selected}>
             <dl className={styles.facts}>
-              <dt>{t('pluginId')}</dt>
+              <dt>{t('pluginPublisher')}</dt>
               <dd className={styles.identifier}><code>{selected.id}</code>{typeof navigator.clipboard?.writeText === 'function' && <IconButton size="compact" aria-label={t('pluginCopyId')} onClick={() => void copyId(selected.id)}><Copy size={14}/></IconButton>}</dd>
               {selected.version && <><dt>{t('pluginVersion')}</dt><dd>{selected.version}</dd></>}
               {selected.description && <><dt>{t('pluginIntro')}</dt><dd>{selected.description}</dd></>}
@@ -171,25 +192,32 @@ export function PluginsPage() {
         </section> : publisher && <div className={styles.empty}><p>{t('pluginMissing')}</p></div>}
       </>}
     </div>
-    {overwrite && <Modal title={t(overwrite.details.currentVersion === null ? 'pluginOrphanTitle' : 'pluginOverwriteTitle')} onClose={() => setOverwrite(undefined)} onBeforeClose={() => !installing}
+    {dialog && <Modal title={t(dialog.details.exists ? 'pluginOverwriteTitle' : 'pluginImportTitle')}
+      onClose={() => setDialog(undefined)} onBeforeClose={() => !installing}
       footer={<>
-        <Button disabled={installing} onClick={() => setOverwrite(undefined)}>{t('cancel')}</Button>
+        <Button disabled={installing} onClick={() => setDialog(undefined)}>{t('cancel')}</Button>
         <Button variant="primary" loading={installing} disabled={installing}
-          onClick={() => void install(overwrite.file, overwrite.details.token)}>{t('pluginOverwriteConfirm')}</Button>
+          onClick={() => void install(dialog.file, dialog)}>{t('pluginImportConfirm')}</Button>
       </>}>
-      {overwrite.details.currentVersion === null ? (
-        <dl className={styles.orphanSummary}>
-          <dt>{t('pluginOrphanPluginLabel')}</dt><dd><Badge overflow="wrap">{overwrite.details.name} {overwrite.details.id}</Badge></dd>
-          <dt>{t('pluginOrphanVersionLabel')}</dt><dd><Badge overflow="wrap">{overwrite.details.incomingVersion}</Badge></dd>
-        </dl>
-      ) : <>
-        <p><strong>{overwrite.details.name}</strong> <code>{overwrite.details.id}</code></p>
-        <dl className={styles.facts}>
-          <dt>{t('pluginCurrentVersion')}</dt><dd>{overwrite.details.currentVersion}</dd>
-          <dt>{t('pluginIncomingVersion')}</dt><dd>{overwrite.details.incomingVersion}</dd>
-        </dl>
-      </>}
-      {overwrite.details.pending && <p>{t('pluginInstallPending')}</p>}
+      <dl className={styles.facts}>
+        <dt>{t('pluginPublisher')}</dt><dd>{dialog.details.publisher}</dd>
+        <dt>{t('pluginIncomingVersion')}</dt><dd>{dialog.details.incomingVersion}</dd>
+        {dialog.details.exists && <>
+          <dt>{t('pluginCurrentVersion')}</dt><dd>{dialog.details.currentVersion ?? t('pluginUnknownVersion')}</dd>
+        </>}
+      </dl>
+      {dialog.details.presets.map(({id, exists}) => (
+        <label key={id} className={styles.preset}>
+          <input type="checkbox" checked={dialog.selected.has(id)} disabled={installing} onChange={event => {
+            const selected = new Set(dialog.selected);
+            if (event.target.checked) selected.add(id);
+            else selected.delete(id);
+            setDialog({...dialog, selected});
+          }}/>
+          <code>{id}</code>
+          {exists && <span>{t('pluginPresetExists')}</span>}
+        </label>
+      ))}
     </Modal>}
   </section>;
 }

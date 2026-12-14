@@ -80,7 +80,7 @@ describe('typed preset persistence', () => {
   it('round-trips the one versioned config and preserves omitted fields on a partial update', () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
     const created = presets.create({ ...preset(), id: 'preset-story' });
-    expect(created).toEqual({ ...preset(), id: 'preset-story', revision: 1, createdAt: 1000, updatedAt: 1000 });
+    expect(created).toEqual({ ...preset(), id: 'preset-story', source:null, revision: 1, createdAt: 1000, updatedAt: 1000 });
     const stored = db.prepare('SELECT config_json FROM presets WHERE id=?').get(created.id)!;
     expect(JSON.parse(String(stored.config_json))).toEqual(created.config);
     expect(created).not.toHaveProperty('config_json');

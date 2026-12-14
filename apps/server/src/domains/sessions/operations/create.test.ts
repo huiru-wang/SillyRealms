@@ -30,7 +30,7 @@ beforeEach(() => {
   services.presets.create({ ...preset, id: 'preset' });
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'not-read-on-create' });
   services.worlds.create({
-    id: 'world', name: 'World', specVersion: '0.7', publication: worldPublication(),
+    id: 'world', name: 'World', specVersion: '0.8', publication: worldPublication(),
     characters: [{ id: 'traveler', name: '掌柜', user_selectable: true }, { id: 'npc', name: 'NPC' }],
     openings: [{ id: 'start', name: '夜归', content: '{{user.name}}，欢迎回来。{{user.name}}！', state: [{ id: "coins", value: 20 }, { id: "bag", value: { gold: 5 } }] }],
     stateDefinition: {

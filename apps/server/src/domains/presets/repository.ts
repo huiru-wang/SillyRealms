@@ -5,6 +5,7 @@ import type { PresetValue } from './types.js';
 
 export type StoredPreset = {
   id: string;
+  source: string | null;
   revision: number;
   type: string;
   name: string;
@@ -18,7 +19,7 @@ export type StoredPresetSummary = Omit<StoredPreset, 'config_json'>;
 
 function decode(row: Record<string, unknown>): StoredPreset {
   return {
-    id: String(row.id), revision: Number(row.revision), type: String(row.type), name: String(row.name),
+    id: String(row.id), source: row.source === null ? null : String(row.source), revision: Number(row.revision), type: String(row.type), name: String(row.name),
     description: row.description === null ? null : String(row.description),
     config_json: JSON.parse(String(row.config_json)),
     created_at: Number(row.created_at), updated_at: Number(row.updated_at),
@@ -54,12 +55,29 @@ export class PresetRepository {
   }
 
   listSummaries({ type, limit, offset }: { type: string; limit: number; offset: number }): StoredPresetSummary[] {
-    return this.db.prepare(`SELECT id,type,name,description,revision,created_at,updated_at
+    return this.db.prepare(`SELECT id,source,type,name,description,revision,created_at,updated_at
       FROM presets WHERE type=? ORDER BY created_at DESC,id LIMIT ? OFFSET ?`)
       .all(type, limit, offset).map(row => ({
-        id: String(row.id), type: String(row.type), name: String(row.name), description: row.description === null ? null : String(row.description),
+        id: String(row.id), source: row.source === null ? null : String(row.source), type: String(row.type), name: String(row.name), description: row.description === null ? null : String(row.description),
         revision: Number(row.revision), created_at: Number(row.created_at), updated_at: Number(row.updated_at),
       }));
+  }
+
+  existingIds(ids: string[]): Set<string> {
+    const rows = this.db.prepare('SELECT id FROM presets WHERE id IN (SELECT value FROM json_each(?))')
+      .all(JSON.stringify(ids));
+    return new Set(rows.map(row => String(row.id)));
+  }
+
+  importFromPlugin(id: string, source: string, value: PresetDocument) {
+    const now = Date.now();
+    this.db.prepare(`
+      INSERT INTO presets(id,source,type,name,description,config_json,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET
+        source=excluded.source, type=excluded.type, name=excluded.name, description=excluded.description,
+        config_json=excluded.config_json, updated_at=excluded.updated_at, revision=presets.revision+1
+    `).run(id, source, value.type, value.name, value.description, encodeJson(value.config, 'object'), now, now);
   }
 
   create(id: string, value: PresetValue): void {

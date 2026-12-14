@@ -77,7 +77,7 @@ describe('import world use case', () => {
   it('imports ZIP resources after validating component and image references', async () => {
     const raw = worldCardFixture();
     const card = { ...raw, data: { ...raw.data, cover: 'sr-asset://assets/cover.png',
-      components: [{ id: 'intro', path: 'sr-asset://components/intro.tsx' }],
+      ui: {components: [{ id: 'intro', path: 'sr-asset://components/intro.tsx' }]},
       presentation: { type: 'component', component: 'intro' },
     } };
     const bytes = await zipBytes([

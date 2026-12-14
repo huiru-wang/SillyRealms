@@ -44,6 +44,7 @@ export function createUsecases({ services, transaction, events }: {
     settings.getOptional()?.defaultApiModelConfigId === id || sessions.usesModel(id) });
   const runAgent = createRunAgent({ ...services, context, createAgent, events });
   const stopRunStateUpdates = subscribeRunStateUpdates({ ...services, context, events, transaction, runAgent });
+  const importTheme = createImportTheme(services);
   const modelOps = createModelOps(services.models, registry, modelConfigs, fetch, readProxyUrl);
   return {
     modelConfigs, modelOps, tts:createTts({...services, modelOps, events}),
@@ -52,11 +53,19 @@ export function createUsecases({ services, transaction, events }: {
     createSession: createSessionUsecase({ worlds, sessions, settings, models: services.models, state: services.state, transaction, events }),
     testModel: createTestModel({ ...services, catalog, registry, readProxyUrl }),
     listProviders: () => catalog.listProviders(),
-    initialize: createInitialize({ presets, settings, worlds, sessions, initializePlugins: () => services.plugins.initialize(), initialWorlds: services.initialWorlds, installWorld, transaction }),
+    initialize: createInitialize({
+      presets, settings, worlds, sessions, initializePlugins: () => services.plugins.initialize(),
+      initializeThemes: async () => {
+        for (const {id, file, readBytes} of services.initialThemes) {
+          await services.themes.initializePackage(id, async () => importTheme(file, await readBytes(), id));
+        }
+      },
+      initialWorlds: services.initialWorlds, installWorld, transaction,
+    }),
     state: createStateUsecase({ worlds, sessions, state: services.state, transaction, events, cache: services.cache }),
     deleteWorld: createDeleteWorld({ worlds, sessions, transaction, onWorldDeleted: worldUpdates.cancelForWorld }),
-    importTheme: createImportTheme(services),
-    plugins: createPluginUsecases(services.plugins),
+    importTheme,
+    plugins: createPluginUsecases(services, transaction),
     importWorld: createManualWorldImport({ ...services, events, cancelUpdates: worldUpdates.cancelForWorld }),
     exportWorld: createExportWorld({ worlds }),
     deletePreset: createDeletePreset(services, transaction),

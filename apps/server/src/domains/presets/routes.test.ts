@@ -57,7 +57,7 @@ describe('preset HTTP operations', () => {
     services.settings.update({ defaultPresetId: preset.id });
     services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'm', credentialRef: 'ref' });
     const world = services.worlds.create({
-      id: 'world', name: '小饭馆', specVersion: '0.7', publication: worldPublication(), defaultPresetId: preset.id,
+      id: 'world', name: '小饭馆', specVersion: '0.8', publication: worldPublication(), defaultPresetId: preset.id,
       characters: [{ id: 'traveler', name: '掌柜', user_selectable: true }],
       openings: [{ id: 'opening', name: '开局', content: '开门' }],
     });
@@ -92,7 +92,7 @@ describe('preset HTTP operations', () => {
     expect(created.status).toBe(201);
     expect(await created.json()).toEqual({
       success: true, errorCode: null, errorMessage: '',
-      data: { item: { ...input, revision: 1, createdAt: expect.any(Number), updatedAt: expect.any(Number) } },
+      data: { item: { ...input, source:null, revision: 1, createdAt: expect.any(Number), updatedAt: expect.any(Number) } },
     });
     expect(services.presets.require('story').config).toMatchObject({
       schemaVersion: 6, nodes: input.config.nodes,
@@ -104,7 +104,7 @@ describe('preset HTTP operations', () => {
     const page = (await listed.json()).data;
     expect(page).toEqual({
       items: [{
-        id: 'story', revision: 1, type: 'narrative', name: 'Story', description: input.description,
+        id: 'story', source:null, revision: 1, type: 'narrative', name: 'Story', description: input.description,
         createdAt: expect.any(Number), updatedAt: expect.any(Number),
       }],
       hasMore: false, nextCursor: null,

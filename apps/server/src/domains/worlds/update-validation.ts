@@ -1,3 +1,4 @@
+import { WORLD_CARD_VERSION } from '@sillyrealms/sdk/world-card-version';
 import type { StateSchema, StateScope } from '@sillyrealms/sdk/state-validation';
 import { AppError } from '../../platform/errors.js';
 import type { WorldContent } from './types.js';
@@ -21,7 +22,7 @@ export function assertWorldReplacementCompatible(
   const fail = (detail: string): never => { throw new AppError('WORLD_UPDATE_INCOMPATIBLE', detail); };
   const identityMatches = match === 'name' ? current.name.trim() === next.name.trim()
     : current.id === next.id;
-  if (next.specVersion !== '0.7' ||
+  if (next.specVersion !== WORLD_CARD_VERSION ||
     !identityMatches) fail('data.id 或卡片协议不匹配');
   const selectableCharacterIds = new Set(validateCharacters(next.characters).filter(character => character.user_selectable === true).map(character => character.id));
   for (const id of userCharacterIds) if (!selectableCharacterIds.has(id)) fail('会话玩家角色不可用：' + id);

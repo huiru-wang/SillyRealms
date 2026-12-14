@@ -1,9 +1,8 @@
-import { SCHEMA_V44 } from './schema.js';
-import { mkdirSync, copyFileSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DATABASE_APPLICATION_ID, DATABASE_VERSION, encodeJson, openDatabase } from './connection.js';
 import { transaction } from './transaction.js';
 
@@ -37,6 +36,9 @@ describe('V2 database lifecycle and constraints', () => {
     expect(db.prepare("SELECT name FROM sqlite_schema WHERE type='trigger'").all()).toEqual([]);
     expect(db.prepare('SELECT * FROM app_settings').all()).toEqual([]);
     expect(db.prepare('SELECT * FROM presets').all()).toEqual([]);
+    expect(db.prepare('PRAGMA table_info(presets)').all()).toContainEqual(expect.objectContaining({name:'source', type:'TEXT', notnull:0}));
+    expect(db.prepare('SELECT * FROM plugin_data').all()).toEqual([]);
+    expect(db.prepare('PRAGMA foreign_key_list(plugin_data)').all()).toEqual([]);
   });
 
   it('stores the world format as text without a database version allowlist', () => {
@@ -55,35 +57,7 @@ describe('V2 database lifecycle and constraints', () => {
     finally { second.close(); }
   });
 
-  it('recovers an interrupted v44 upgrade and preserves a stopped v44 backup', () => {
-    const path = file();
-    mkdirSync(join(path, '..'), {recursive:true});
-    const original = new DatabaseSync(path);
-    original.exec(SCHEMA_V44);
-    original.exec('PRAGMA application_id=' + DATABASE_APPLICATION_ID + '; PRAGMA user_version=44');
-    original.exec("INSERT INTO plugins VALUES('acme/panel','1.0.0',0,'{}')");
-    original.close();
-    const backup = path + '.backup';
-    copyFileSync(path, backup);
-    const exec = DatabaseSync.prototype.exec;
-    const fault = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function(this:DatabaseSync, sql:string) {
-      if (sql === 'PRAGMA user_version=45') throw Error('interrupted');
-      exec.call(this, sql);
-    });
-    try { expect(() => openDatabase(path)).toThrow('interrupted'); } finally { fault.mockRestore(); }
-    expect(readFileSync(path)).toEqual(readFileSync(backup));
-    for (const restore of [false,true]) {
-      if (restore) copyFileSync(backup, path);
-      const upgraded = openDatabase(path);
-      expect(upgraded.prepare('PRAGMA user_version').get()?.user_version).toBe(45);
-      expect(upgraded.prepare('SELECT * FROM plugin_data').all()).toEqual([]);
-      expect(upgraded.prepare('PRAGMA foreign_key_list(plugin_data)').all()).toEqual([]);
-      expect(upgraded.prepare('SELECT enabled FROM plugins').get()?.enabled).toBe(0);
-      upgraded.close();
-    }
-  });
-
-  it.each(Array.from({ length: 43 }, (_, index) => index + 1))('rejects previous V%s databases without modifying their data', version => {
+  it.each(Array.from({ length: DATABASE_VERSION - 1 }, (_, index) => index + 1))('rejects previous V%s databases without modifying their data', version => {
     const path = file();
     const previous = openDatabase(path);
     previous.prepare('INSERT INTO app_settings(id,created_at,updated_at) VALUES(1,123,456)').run();
@@ -110,6 +84,19 @@ describe('V2 database lifecycle and constraints', () => {
     expect(() => openDatabase(path)).toThrow('SERVER_DATABASE_INCOMPATIBLE');
     expect(readFileSync(path)).toEqual(bytes);
     expect(readdirSync(join(path,'..'))).toEqual(['old.sqlite']);
+  });
+
+  it('creates the active database beside bundled resources and untouched backups', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sr-workspace-backups-'));
+    directories.push(root);
+    mkdirSync(join(root, 'initial'));
+    mkdirSync(join(root, 'backups'));
+    const backup = join(root, 'backups', 'previous.sqlite');
+    writeFileSync(backup, 'saved backup');
+    const active = openDatabase(join(root, 'database.sqlite'), root);
+    try { expect(active.prepare('PRAGMA user_version').get()?.user_version).toBe(DATABASE_VERSION); }
+    finally { active.close(); }
+    expect(readFileSync(backup, 'utf8')).toBe('saved backup');
   });
 
   it('rejects an occupied workspace before creating any database files',()=>{
@@ -162,7 +149,7 @@ describe('V2 database lifecycle and constraints', () => {
     seedSession();
     expect(() => db.prepare('INSERT INTO presets(id,type,name,description,config_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('p2', 'narrative', 'Preset', null, '{}', 1, 1)).toThrow();
     expect(() => db.prepare('INSERT INTO presets(id,type,name,description,config_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('p2', 'narrative', 'Other', null, '[]', 1, 1)).toThrow();
-    db.prepare("INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at) VALUES('w','0.7','{}','World','[]','[]','{}',1,1)").run();
+    db.prepare("INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at) VALUES('w','0.8','{}','World','[]','[]','{}',1,1)").run();
     db.exec("INSERT INTO tags(id,type,name) VALUES(1,'world','adventure'); INSERT INTO world_tags VALUES('w',1,0)");
     db.prepare("INSERT INTO sessions(id,world_id,runtime_config,user_character_id,state,created_at,updated_at) VALUES('s','w',?,'traveler','{}',1,1)").run(
       JSON.stringify({ narrative_preset_id: 'p', api_model_config_id: 'm', reply_assist_goal: '', font_size: 16 }));

@@ -2,7 +2,7 @@ import type { World, WorldCard } from './service.js';
 
 export function projectStage(world: World, contentKey: string) {
   const characters = world.characters as unknown as WorldCard['data']['characters'];
-  const components = world.components as WorldCard['data']['components'] | null;
+  const components = world.components as NonNullable<WorldCard['data']['ui']>['components'] | null;
   return {
     id: world.id, contentKey, version: world.publication.release.version,
     specVersion: world.specVersion, components: components?.map(({id,path}) => ({id,path})) ?? null,

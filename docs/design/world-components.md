@@ -2,29 +2,31 @@
 
 ## Web 内容库边界
 
-- 0.7 世界卡使用 `spec_version/data`；HTTP 管理详情使用顶层驼峰领域字段，不包含运行 state。世界、角色和开局的展示统一为 presentation 对象，支持 markdown/text 和 component/component；角色正文为 prompt，状态 description 和立绘资源 prompt 保留字符串语义说明。不接受旧字段或字符串展示简写。
+- 0.8 世界卡使用 `spec_version/data`；HTTP 管理详情使用顶层驼峰领域字段，不包含运行 state。世界、角色和开局的展示统一为 presentation 对象，支持 markdown/text 和 component/component；角色正文为 prompt，状态 description 和立绘资源 prompt 保留字符串语义说明。不接受旧字段或字符串展示简写。
 - 世界内容库只读展示作者角色、开局、世界书及状态定义。角色介绍在角色页签内就地切换。开始会话读取开局页所选的角色和开局，并允许配置本次会话。服务端初始化状态和首条消息。
 - 图片、音频、字体及组件文件来自 `/api/v1/assets/worlds/:id/*`，SDK 从该资源根目录解析包内地址。
 - 世界介绍、角色介绍与开局组件使用独立组件来源的 `frame.html`，开发默认 127.0.0.1:5177；Web 默认 127.0.0.1:5176。预览来源不得与管理来源相同。构建及部署配置见 [Web 管理](../runtime/web-management.md)。
 - 预览保留 sandbox、CSP、窗口/来源/nonce 校验。宿主从当前世界绑定 global 查询和更新，省略 paths 可读全部根，写入服从服务端写锁。主题按 appearance 契约传递。组件错误局部展示并允许重试；详情内切换保留有界预览实例，淘汰、重试和离开详情时销毁对应文档与连接。
-- 0.7 组件声明使用唯一 ID 与包内 TSX path。世界管理不启动 Stage，不执行消息展示规则或状态规则。
+- 0.8 组件声明使用唯一 ID 与包内 TSX path。世界管理不启动 Stage，不执行消息展示规则或状态规则。
 
-世界卡保持 `spec_version / data` 包装。组件相关字段位于 `data` 根层：
+世界卡保持 `spec_version / data` 包装。组件登记与舞台、消息入口位于 `data.ui`，各展示对象按 ID 引用组件：
 
 ```json
 {
-  "ui": {"stage_component": "WorldStage"},
-  "components": [
-    { "id": "WorldIntroduction", "path": "sr-asset://components/WorldIntroduction.tsx" },
-    { "id": "CharacterIntroduction", "path": "sr-asset://components/CharacterIntroduction.tsx" },
-    { "id": "OpeningPreview", "path": "sr-asset://components/OpeningPreview.tsx" },
-    { "id": "CGImage", "path": "sr-asset://components/CGImage.tsx" },
-    { "id": "WorldStage", "path": "sr-asset://components/WorldStage.tsx" }
-  ],
+  "ui": {
+    "stage_main": "WorldStage",
+    "components": [
+      { "id": "WorldIntroduction", "path": "sr-asset://components/WorldIntroduction.tsx" },
+      { "id": "CharacterIntroduction", "path": "sr-asset://components/CharacterIntroduction.tsx" },
+      { "id": "OpeningPreview", "path": "sr-asset://components/OpeningPreview.tsx" },
+      { "id": "CGImage", "path": "sr-asset://components/CGImage.tsx" },
+      { "id": "WorldStage", "path": "sr-asset://components/WorldStage.tsx" }
+    ]
+  },
   "presentation": { "type": "component", "component": "WorldIntroduction" },
   "characters": [{
     "id": "traveler", "name": "旅人", "user_selectable": true,
-    "content": "旅人第一次来到雾港。",
+    "prompt": "旅人第一次来到雾港。",
     "presentation": { "type": "component", "component": "CharacterIntroduction" }
   }],
   "openings": [{
@@ -36,22 +38,22 @@
 
 ## 展示规则
 
-- `components` 是共享源码库，组件 ID 唯一；从包根导入 SDK，使用 `./ID` 引入卡内组件，按包限定名称引入公开插件组件。旧 SDK 名称不兼容。
+- `ui.components` 是共享源码库，组件 ID 唯一；从包根导入 SDK，使用 `./ID` 引入卡内组件，按包限定名称引入公开插件组件。旧 SDK 名称不兼容。
 - 世界、角色和开局的 presentation 共用判别结构：`{type:"markdown",text:"..."}` 或 `{type:"component",component:"ID"}`。Markdown 文本非空；组件 ID 必须有效且已登记，介绍组件没有消息匹配参数。presentation 不自动进入模型上下文，也不执行角色正文变量替换。
 - 世界省略 presentation 时显示暂无介绍；角色省略时不展示模型正文 content；开局省略时展示公开 content。开局预览与实际会话正文独立；图片、音频等可在预览源码或 Markdown 中引用。明确配置但加载失败的组件展示错误和重试，不以另一份正文静默替代。
-- V2 将 `content` 中全部精确的 `{{user.name}}` 替换为所选玩家角色名称后保存为普通 assistant 消息；`state` 保持轮次状态整项覆盖语义。开局预览独立于消息渲染。会话内所有消息统一适用 `message_render` 正则与组件替换，不按开场身份分支；Web 会话渲染在独立来源的 frame 内执行。
-- 消息规则的 Markdown/HTML 替换文本分别使用 `{type:"markdown",text:"..."}`、`{type:"html",text:"..."}`；只有消息替换支持 HTML 类型，presentation 不因此扩展。外层 replacement 和舞台 stage_component 保持各自语义。`message_render.rules[].replacement.component` 引用 `components[].id`。`CGImage` 若依赖 `groups`，只作为正则消息组件使用，不自动成为介绍或开局预览。
-- 缺失引用在导入时拒绝，包括 `stage_component`；源码编译/运行错误在具体视图内显示重试，不阻止使用有效的其他入口。
+- V2 将 `content` 中全部精确的 `{{user.name}}` 替换为所选玩家角色名称后保存为普通 assistant 消息；`state` 保持轮次状态整项覆盖语义。开局预览独立于消息渲染。会话内所有消息统一适用 `ui.message_rules` 正则与组件替换，不按开场身份分支；Web 会话渲染在独立来源的 frame 内执行。
+- 消息规则的 Markdown/HTML 替换文本分别使用 `{type:"markdown",text:"..."}`、`{type:"html",text:"..."}`；只有消息替换支持 HTML 类型，presentation 不因此扩展。外层 replacement 和舞台 stage_main 保持各自语义。`ui.message_rules[].replacement.component` 引用 `ui.components[].id`。`CGImage` 若依赖 `groups`，只作为正则消息组件使用，不自动成为介绍或开局预览。
+- 缺失引用在导入时拒绝，包括 `stage_main`；源码编译/运行错误在具体视图内显示重试，不阻止使用有效的其他入口。
 
 开局页默认选中首个可扮演角色，单角色直接展示，多角色可通过菜单切换。角色页签中浏览的头像独立于扮演选择。确认弹窗显示选定的开局和角色。
 
 ## 会话和预览
 
-平台在会话 frame 内常驻输入区，顶栏留在外层。作者控制内容区。世界和插件通过 ui.stage_extensions 声明扩展，平台将 header、sidebar、floating 挂载到舞台，将 story.before、story.after 挂载到官方正文的滚动区，将 composer.button 挂载到输入框上排。世界预览绑定当前世界的 global 读写。默认根和正文的组合参见 [组件边界](../sdk/07-components.md)。
+平台在会话 frame 内常驻输入区，顶栏留在外层。作者控制内容区。世界和插件通过 ui.stage_slots 声明扩展，平台将 header、sidebar、floating 挂载到舞台，将 story.before、story.after 挂载到官方正文的滚动区，将 composer.button 挂载到输入框上排。世界预览绑定当前世界的 global 读写。默认根和正文的组合参见 [组件边界](../sdk/07-components.md)。
 
 ## 存储契约
 
-世界表的 `presentation_json` 列保存世界展示对象或 null，`components` 列保存组件数组，`stage_component` 保存舞台组件 ID，stage_extensions_json 保存有序扩展声明。角色和开局的 presentation 随各自 JSON 数组存储。当前格式严格拒绝旧字段，不转换或双写。卡片导入和 HTTP 详情字段见 [Server HTTP 契约](../runtime/server-http.md)。
+世界表的 `presentation_json` 列保存世界展示对象或 null，`components` 列保存组件数组，`stage_component` 保存舞台组件 ID，stage_extensions_json 保存有序扩展声明。`message_render_json` 保存内部消息配置。HTTP 详情仍使用 `components`、`stageComponent`、`stageExtensions` 和 `messageRender.rules`，导出时统一映射回 `data.ui`。角色和开局的 presentation 随各自 JSON 数组存储。当前格式严格拒绝旧字段，不转换或双写。卡片导入和 HTTP 详情字段见 [Server HTTP 契约](../runtime/server-http.md)。
 
 ## 会话图片与页面隔离
 

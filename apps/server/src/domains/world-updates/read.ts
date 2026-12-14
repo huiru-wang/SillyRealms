@@ -1,3 +1,4 @@
+import { WORLD_CARD_VERSION } from '@sillyrealms/sdk/world-card-version';
 import type { ReleaseIndexSnapshot, World } from '../worlds/index.js';
 import { sourceKey, sourceOf, type WorldUpdatesContext } from './context.js';
 import { parseReleaseIndex } from './protocol.js';
@@ -46,7 +47,7 @@ export async function getWorldVersions(ctx: WorldUpdatesContext, worldId: string
   if (!current || !source || sourceKey(current) !== sourceKey(source)) return result;
   Object.assign(result, checkState(ctx, source, cached.index !== null));
   if (cached.index) {
-    result.versions = cached.index.versions.map(release => ({ ...release, supported: release.spec_version === '0.7' }));
+    result.versions = cached.index.versions.map(release => ({ ...release, supported: release.spec_version === WORLD_CARD_VERSION }));
     result.latestVersion = cached.index.versions[0]?.version ?? null;
     result.lastSuccessAt = cached.snapshot!.mtimeMs;
   }

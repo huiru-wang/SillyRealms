@@ -30,7 +30,7 @@ async function setup() {
     await services.credentials.set(credentialRef,'fixture');
   }
   services.presets.create({...narrativePreset(),id:'story'});
-  services.worlds.create({id:'world',name:'World',specVersion:'0.7',publication:worldPublication(),
+  services.worlds.create({id:'world',name:'World',specVersion:'0.8',publication:worldPublication(),
     characters:[{id:'p',name:'Player',user_selectable:true}],openings:[{id:'start',name:'Start',content:'Opening'}]});
   services.sessions.create({id:'s',worldId:'world',userCharacterId:'p',runtimeConfig:{apiModelConfigId:'default',narrativePresetId:'story'}});
   services.sessions.createOpening('s','opening',{id:'opening-entry',parentId:null,timestamp:1,

@@ -36,7 +36,7 @@ function PreviewPool({world,active,onSaved}:Props) {
   useEffect(()=>()=>{source.dispose();catalog.dispose();},[source,catalog]);
   return <>{retained.map(item=>{
     const visible=item.id===active?.id;
-    return <div key={JSON.stringify([item.id,item.entry])} hidden={!visible} inert={!visible} data-world-preview={item.id}>
+    return <div className="sr-tab-panel" key={JSON.stringify([item.id,item.entry])} hidden={!visible} inert={!visible} data-world-preview={item.id}>
       <Preview world={world} item={item} active={visible} source={source.read} catalog={catalog.read} deployment={deployment}/>
     </div>;
   })}</>;

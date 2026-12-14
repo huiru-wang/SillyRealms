@@ -1,3 +1,4 @@
+import { WORLD_CARD_VERSION } from '@sillyrealms/sdk/world-card-version';
 import type { StageManifest } from '../worlds/stage-world';
 import {api,json} from '../../api.ts';
 import type {Session} from './types.ts';
@@ -16,7 +17,7 @@ export async function readStage(id: string, signal: AbortSignal) {
   const result = await api<{session: Session; world: StageManifest; deployment: RuntimeConfig}>(
     'v1/sessions/' + encodeURIComponent(id) + '/stage', {signal, cache: 'no-store'});
   if (result?.session?.id !== id || !result.session.runtimeConfig || result.world?.id !== result.session.worldId ||
-      result.world?.specVersion!=='0.7' || !result.world.contentKey || !('stageComponent' in result.world) ||
+      result.world?.specVersion!==WORLD_CARD_VERSION || !result.world.contentKey || !('stageComponent' in result.world) ||
       !('stageExtensions' in result.world) || !('messageRender' in result.world) ||
       !result.deployment?.stage?.origin || result.deployment.stage.entryPath!=='/frame.html' || typeof result.deployment.debug!=='boolean') throw Error('INVALID_RESPONSE');
   return result;

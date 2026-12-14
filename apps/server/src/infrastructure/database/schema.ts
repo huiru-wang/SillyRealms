@@ -1,4 +1,3 @@
-import { ADD_PLUGIN_DATA_SQL } from './migrate-v44.js';
 
 export const ENTRIES_SQL = `CREATE TABLE entries (
     id           TEXT PRIMARY KEY NOT NULL,
@@ -99,8 +98,7 @@ CREATE INDEX idx_world_tags_tag ON world_tags(tag_id, world_id);`;
 export const MODEL_PROXY_COLUMN = 'use_proxy INTEGER NOT NULL DEFAULT 0 CHECK(use_proxy IN (0,1))';
 export const PROJECT_PROXY_COLUMN = 'proxy_url TEXT';
 
-// The v44 baseline is also used to verify existing workspaces before upgrading.
-export const SCHEMA_V44 = `
+export const SCHEMA_SQL = `
 CREATE TABLE api_model_configs (
     id             TEXT PRIMARY KEY NOT NULL,
     name           TEXT NOT NULL,
@@ -114,6 +112,7 @@ CREATE TABLE api_model_configs (
 
 CREATE TABLE presets (
     id          TEXT PRIMARY KEY NOT NULL,
+    source      TEXT,
     type        TEXT NOT NULL CHECK(length(trim(type)) > 0),
     name        TEXT NOT NULL CHECK(length(trim(name)) > 0),
     description TEXT,
@@ -176,6 +175,19 @@ CREATE TABLE plugins (
   settings_json TEXT NOT NULL DEFAULT '{}'
     CHECK (json_valid(settings_json) AND json_type(settings_json) = 'object')
 );
-`;
 
-export const SCHEMA_SQL = SCHEMA_V44 + ADD_PLUGIN_DATA_SQL;
+CREATE TABLE plugin_data (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  plugin_id TEXT NOT NULL,
+  scope TEXT NOT NULL CHECK(length(scope) > 0),
+  scope_id TEXT NOT NULL,
+  key TEXT NOT NULL CHECK(length(key) > 0),
+  value_json TEXT NOT NULL CHECK(json_valid(value_json)),
+  sort INTEGER NOT NULL DEFAULT 0,
+  version INTEGER NOT NULL DEFAULT 1 CHECK(version > 0),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX idx_plugin_data_key ON plugin_data(plugin_id, scope, scope_id, key);
+CREATE INDEX idx_plugin_data_list ON plugin_data(plugin_id, scope, scope_id, sort, id);
+`;

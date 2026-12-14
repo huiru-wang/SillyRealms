@@ -8,7 +8,7 @@
 
 Service 公共输入输出采用显式驼峰领域类型，存储行到领域对象的转换位于 Service，存储行及列名留在模块内部。HTTP 使用 V2 管理接口契约；跨模块展示字段由 route 调属主 Service 组合，不放回 Repository JOIN 或相互依赖的 Service 展示逻辑。作者 JSON、状态键及文档协议里的键不做递归改名。
 
-业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=45`。首次启动使用空工作区，旧格式数据库由对应版本的程序打开。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
+业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=46`。首次启动使用空工作区，旧格式数据库由对应版本的程序打开。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
 
 ## 普通 JSON 响应
 
@@ -190,15 +190,15 @@ DELETE `/worlds/:id` 在 `deleteSessions=true` 时一并删除关联会话；省
 
 世界模块内部职责：`parser.ts` 解码 JSON、调用统一校验并转换卡片与领域对象；`validation.ts` 校验卡结构、引用、状态与条件表达式；`assets.ts` 读取组件源码并检查资源引用；`archive.ts` 处理导入文件、ZIP 解压和导出打包；`files.ts` 管理目录、暂存、发布、清理和文件流。条件表达式只做静态验证，不执行。上述实现通过 `service.ts` 对外提供能力，不改变本节 HTTP 和磁盘布局契约。
 
-世界导入采用multipart/form-data，HTTP 层按实际字节限制读取正文流并保留 boundary，不依赖 Node 适配器 Request 对象具有原生 Fetch 内部状态。只接受一个file字段，扩展名为.json或.zip。上传原名只用于判断格式，不保存、不参与导出命名；保留上传原始字节。ZIP根目录为world.json，资源只能位于components/和assets/，允许子目录；验证重复/冲突路径、符号链接、大小、资源引用和世界卡内容。JSON导入不能引用不存在的包内资源。卡使用spec_version和data，不再要求固定spec标识，导出也不生成spec。接受 0.7，且必须有正式 publication；旧格式、旧展示字段、角色content与旧消息替换content均明确拒绝。不会从extensions推断作品身份或发行版本。
+世界导入采用multipart/form-data，HTTP 层按实际字节限制读取正文流并保留 boundary，不依赖 Node 适配器 Request 对象具有原生 Fetch 内部状态。只接受一个file字段，扩展名为.json或.zip。上传原名只用于判断格式，不保存、不参与导出命名；保留上传原始字节。ZIP根目录为world.json，资源只能位于components/和assets/，允许子目录；验证重复/冲突路径、符号链接、大小、资源引用和世界卡内容。JSON导入不能引用不存在的包内资源。卡使用spec_version和data，不再要求固定spec标识，导出也不生成spec。接受 0.8，且必须有正式 publication；旧格式、旧展示字段、角色content与旧消息替换content均明确拒绝。不会从extensions推断作品身份或发行版本。
 
-启动安装内置 ZIP 和手动上传共用世界导入流程。启动时只要清单 ID 或名称匹配便跳过。手动首次导入使用 data.id，选择继续导入时生成独立 UUID，覆盖保留目标 worldId。已有数据库升级到 v32 时保留所有 worldId 和会话，仅迁移旧发行元数据。副本在本机继续跟踪原更新源；导出时若本机 ID 与更新源 ID 不同，则省略该源的 update_url。
+启动安装内置 ZIP 和手动上传共用世界导入流程。启动时只要清单 ID 或名称匹配便跳过。手动首次导入使用 data.id，选择继续导入时生成独立 UUID，覆盖保留目标 worldId。副本在本机继续跟踪原更新源；导出时若本机 ID 与更新源 ID 不同，则省略该源的 update_url。
 
 导入由用例读取应用默认预设引用，调用WorldService暂存、校验、发布文件并写入世界及标签；失败清理本次操作产生的数据和文件。数据库事务不包围异步文件操作；清理失败显式返回WORLD_IMPORT_CLEANUP_FAILED。
 
 当前世界导出从DB读取世界卡与标签，结合package/当前资源重新构建ZIP，忽略原始上传字节与package中旧world.json。文件名为当前world.name.zip，非法文件名字符做安全替换，中文使用标准下载头编码；导出使用no-store。导出产物先完整生成，再打开下载流，完成/取消/HEAD后清理临时文件。
 
-导出按唯一当前0.7格式重新校验世界卡并保留publication，不包含releases.json和内存检查状态。横跨内容替换的导出或组件读取会被判定失效，不交付混合版本。正文、presentation 和语义 description 各自按标准保留；未知或旧字段明确返回 INVALID_WORLD_CARD/422，不静默丢弃。
+导出按唯一当前0.8格式重新校验世界卡并保留publication，不包含releases.json和内存检查状态。横跨内容替换的导出或组件读取会被判定失效，不交付混合版本。正文、presentation 和语义 description 各自按标准保留；未知或旧字段明确返回 INVALID_WORLD_CARD/422，不静默丢弃。
 
 ## 世界版本与覆盖
 
@@ -225,7 +225,7 @@ DELETE `/worlds/:id` 在 `deleteSessions=true` 时一并删除关联会话；省
 }
 ~~~
 
-`WorldReleaseRecord` 沿用公开目录的 version、title、published_at、notes、spec_version、artifact 等 snake_case 字段；列表按数字三段版本降序。supported 只在 spec_version 为 0.7 时为 true；其他格式仍可展示，客户端禁用应用并提示检查 SR 版本。latestVersion 取完整有效目录的最大版本，不受 supported 过滤。
+`WorldReleaseRecord` 沿用公开目录的 version、title、published_at、notes、spec_version、artifact 等 snake_case 字段；列表按数字三段版本降序。supported 只在 spec_version 为 0.8 时为 true；其他格式仍可展示，客户端禁用应用并提示检查 SR 版本。latestVersion 取完整有效目录的最大版本，不受 supported 过滤。
 
 currentVersion 来自当前 publication。lastSuccessAt 来自有效目录文件 mtime，lastAttemptAt 为当前进程最近尝试时间，两者均为 Unix 毫秒；errorCode 只表示本进程最近一次失败。updateStatus 优先表达无源、有效进行中检查、最近失败，再区分有有效目录的 ready 和尚无目录的 not_checked。文件缺失、损坏或作品身份不符时按无可用目录返回，不隐式联网。
 
@@ -478,7 +478,7 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 
 ## 已安装的舞台组件
 
-`GET /api/v1/plugins/stage-components` 返回启用插件的组件源码、来源实例及有序舞台扩展，供会话 Host 编译并装配。官方阅读器随 SDK 分发。
+`GET /api/v1/plugins/stage-components` 返回启用插件的组件源码、来源实例、有序舞台扩展 `extensions` 和消息规则数组 `rules`（含纯规则插件），供会话 Host 编译并装配。官方阅读器随 SDK 分发。
 
 ## 会话上下文激活
 
@@ -495,7 +495,7 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 
 ## 界面主题
 
-`GET /api/v1/themes` 按文件名枚举可写数据目录 `styles/themes/`，返回 `data.items[{file,theme}]`。目录主题的 `file` 为 ID，`theme` 含 `manifest` 对象与 `css` 原文。旧配色 JSON 返回原有结构。无效条目逐个跳过。暗色、亮色随 Web 分发。新工作区的导入目录为空。
+`GET /api/v1/themes` 按文件名枚举可写数据目录 `styles/themes/`，返回 `data.items[{file,theme}]`。目录主题的 `file` 为 ID，`theme` 含 `manifest` 对象与 `css` 原文。旧配色 JSON 返回原有结构。无效条目逐个跳过。暗色、亮色随 Web 分发。服务端按发行清单为工作区一次性导入「奶油狂野像素」主题包及配套阅读样式。同 ID 主题或同名阅读样式发生冲突时保留工作区已有内容。初始化不切换客户端外观，用户删除已初始化的主题或阅读样式后，重启不会恢复。
 
 `POST /api/v1/themes/import` 接收 multipart 字段 `file`，支持单个 ZIP 或旧配色 JSON。ZIP 上限 400 KiB，清单上限 8 KiB，界面 CSS 上限 128 KiB，可选的同目录 `reading.css` 上限 256 KiB。旧 JSON 上限 64 KiB。主题通过界面契约校验后安装到主题目录，配套 CSS 使用独立阅读样式的校验规则，保存为 `styles/markdown/theme-<id>.css`。同名同内容的阅读样式可复用，内容冲突返回 409，导入失败保留原有条目。成功返回 `data.id` 和最新主题列表 `data.items`，包内含阅读样式时同时返回 `data.readingStyle`（id、name、version、source）供客户端立即应用。保留 ID 或重复 ID 返回 409。单包同时声明亮色与暗色或文件无效时返回 400。包结构与示例见[界面主题契约](../design/UI-SPEC.md#主题包)。
 
@@ -503,7 +503,11 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 
 ## 插件管理
 
-`POST /api/v1/plugins/install` 接收 multipart 文件字段 `file`（插件 ZIP）。首次安装和初始化完成后返回 201 和 `data.item`。同 ID 普通插件返回 409 `PLUGIN_OVERWRITE_CONFIRMATION`，其 `data` 包含 `id`、`name`、`currentVersion`、`incomingVersion`、`pending` 和 `token`。只有同 ID 目录而没有安装记录时也返回此确认响应，currentVersion 为 null。管理页提示覆盖旧文件，确认后首次安装成功返回 201。用户确认后，以同一文件和 multipart 文本字段 `confirmation=token` 重传。覆盖成功返回 200 和 `data.item`。文件、安装代次改变或服务重启后须重新确认。发行保留 ID 或安装并发冲突返回 409 `PLUGIN_INSTALL_CONFLICT`。无效包或初始化失败返回 422，待完成安装可显式重试或重新导入。
+`POST /api/v1/plugins/install` 首次只传 multipart 文件 `file`。完整校验后统一返回 409 `PLUGIN_INSTALL_CONFIRMATION`，`data` 含 `id`、`publisher`、`exists`、`currentVersion`、`incomingVersion`、`presets: [{id, exists}]` 和 `token`。无安装记录时 `currentVersion` 为 null，同 ID 目录仍会提示覆盖。此时未发布插件或写入预设。
+
+确认时重传同一文件，另传 `confirmation` 凭据和 `selectedPresetIds` 的 JSON 数组字符串。必须显式提交，`[]` 只安装插件。首次成功返回 201，覆盖成功返回 200，均含 `data.item`。无效选择返回 400，文件、安装记录或预设存在状态变化、服务重启需重新确认。保留 ID 或并发安装冲突返回 409 `PLUGIN_INSTALL_CONFLICT`。无效包或安装失败返回 422。
+
+预设列表和详情中的 `source` 为来源插件完整 ID 或 null。普通预设文件不包含这个字段。勾选的同 ID 预设原位更新，保留创建时间和世界、会话绑定，递增修订号。不会主动切换预设或重写历史消息。
 
 `GET /api/v1/plugins` 列出当前登记的插件。每个成功加载的条目保留默认 name、description，有 locales 声明时同时返回按语言索引的 translations。首次目录读取按需加载并缓存翻译，客户端切换语言时逐字段回退。插件级路径前缀为 `/api/v1/plugins/:publisher/:name`。PATCH /enabled 接受 `{"enabled":true|false}`，POST /retry 显式重试安装未完成或加载失败的已登记插件。GET /setting 读取设置组件源码。见[服务端插件契约](server-plugins.md)。
 

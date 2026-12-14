@@ -8,6 +8,7 @@ import {canShowLiteralPlaceholder,protectedRanges,selectMessageMatches} from './
 import {updateMessageDOM} from './message-dom.js';
 import {ResourceOriginContext,useSRAssetBaseUrl} from './asset-context.js';
 
+const emptyMatches: MessageMatch[] = [];
 function substitute(template:string,match:MessageMatch){
   return template.replace(/\$([$&]|\d{1,2}|<[^>]+>)/g,(whole,token:string)=>{
     if(token==='$')return '$';if(token==='&')return match.match;
@@ -26,13 +27,15 @@ export const MessageContent = React.memo(function MessageContent({message,runId,
   const config=useStoryConfiguration();
   const assetBaseUrl=useSRAssetBaseUrl();
   const origin=useContext(ResourceOriginContext);
-  const [matches,setMatches]=useState<MessageMatch[]>([]),[targets,setTargets]=useState<Element[]>([]),[failed,setFailed]=useState(false),[warning,setWarning]=useState(false);
+  const [result,setResult]=useState<{config:typeof config;matches:MessageMatch[]}>();
+  const matches = result?.config === config ? result.matches : emptyMatches;
+  const [targets,setTargets]=useState<Element[]>([]),[failed,setFailed]=useState(false),[warning,setWarning]=useState(false);
   const ref=useRef<HTMLDivElement>(null),nonce=useRef(Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join(''));
   useEffect(()=>{
     let valid=true;
-    if(!config.rules.length){setMatches([]);setFailed(false);setWarning(false);return;}
+    if(!config.rules.length){setResult(undefined);setFailed(false);setWarning(false);return;}
     const release=config.beginMatch?.();
-    const timer=setTimeout(()=>{void config.match(message.content,message.role).then(result=>{if(valid){setMatches(result.matches);setWarning(result.warning);setFailed(false);}}).catch(()=>{if(valid){setMatches([]);setWarning(false);setFailed(true);}}).finally(release);},60);
+    const timer=setTimeout(()=>{void config.match(message.content,message.role).then(result=>{if(valid){setResult({config,matches:result.matches});setWarning(result.warning);setFailed(false);}}).catch(()=>{if(valid){setResult(undefined);setWarning(false);setFailed(true);}}).finally(release);},60);
     return()=>{valid=false;clearTimeout(timer);release?.();};
   },[message.content,message.role,config]);
   const rendered=useMemo(()=>{

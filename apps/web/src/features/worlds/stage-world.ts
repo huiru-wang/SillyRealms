@@ -1,5 +1,6 @@
 import {defaultStage} from '@sillyrealms/ui-compiler/stage-package';
 import { i18n } from '../../i18n/instance.ts';
+import type { StagePackage } from './stage-package';
 import type { CompiledComponents } from '../../../../../packages/sr-ui-compiler/src/index.js';
 import type { MessageRule } from '../../../../../packages/sr-sdk/src/story-types.js';
 import type { WorldDetail } from './api/worlds.js';
@@ -83,7 +84,7 @@ export async function loadStageRender(
   dependencies: Omit<StageWorldDependencies, 'previous'> & {
     catalogRevision?:number;
     readCatalog?:typeof import('./stage-package').readComponentCatalog;
-    loadPackage?: (signal: AbortSignal) => Promise<CompiledComponents>;
+    loadPackage?: (signal: AbortSignal) => Promise<StagePackage>;
   } = {}
 ) {
   const catalog = await import('./stage-package.ts');
@@ -95,11 +96,12 @@ export async function loadStageRender(
     }),
     rescue || dependencies.loadPackage ? undefined : (dependencies.readCatalog ?? catalog.readComponentCatalog)(signal),
   ]);
-  const plugins = rescue ? undefined : dependencies.loadPackage ? await dependencies.loadPackage(signal) : await catalog.loadStagePackage(signal,work.modules.imports,true,available);
+  const plugins = rescue ? undefined : dependencies.loadPackage ? await dependencies.loadPackage(signal) : await catalog.loadStagePackage(signal,work.modules.imports,true,available,work.rules.length);
   const useDefault = rescue || !work.main;
   const main = useDefault ? defaultStage : work.main!;
   const modules = {
     code:{...work.modules.code,...plugins?.code}, errors:{...work.modules.errors,...plugins?.errors},
+    messageRules:plugins?.messageRules ?? [],
     npmBundle:work.modules.npmBundle, pluginOwners:plugins?.pluginOwners, instances:plugins?.instances,
     extensions:rescue ? [] : [
       ...(work.world.stageExtensions ?? []).map(entry => ({...entry, owner:'world',module:entry.component})),

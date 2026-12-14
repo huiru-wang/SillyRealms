@@ -7,8 +7,9 @@ type Dependencies = {
 };
 
 export function createImportTheme({themes, markdownStyles}: Dependencies) {
-  return async (filename: string, bytes: Uint8Array) => {
+  return async (filename: string, bytes: Uint8Array, expectedId?: string) => {
     const theme = await themes.prepareImport(filename, bytes);
+    if (expectedId !== undefined && theme.id !== expectedId) throw Error('Unexpected initial theme ID: ' + theme.id);
     // A retry can reuse the identical reading file. Only roll back a file this import created.
     const reading = theme.reading === undefined ? undefined
       : markdownStyles.importWithReceipt('theme-' + theme.id + '.css', theme.reading);

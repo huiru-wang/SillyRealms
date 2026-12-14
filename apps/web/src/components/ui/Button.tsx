@@ -8,6 +8,7 @@ type Props=ButtonHTMLAttributes<HTMLButtonElement>&{ref?:Ref<HTMLButtonElement>}
 export function Button({children,icon,variant='secondary',intent='neutral',size='standard',loading=false,disabled,className='',type='button',...rest}:Props){
  return <button {...rest} type={type} disabled={disabled||loading} aria-busy={loading||undefined} className={'sr-button '+className} data-variant={variant} data-intent={intent} data-size={size}>
   {loading?<span className="sr-spinner" aria-hidden="true"/>:icon&&<span className="sr-button-icon" aria-hidden="true">{icon}</span>}<span className="sr-button-label">{children}</span>
+  {variant==='tab'&&<span className="sr-tab-indicator" aria-hidden="true"/>}
  </button>;
 }
 export function IconButton({children,icon,variant='ghost',className='',inset=false,...props}:Omit<Props,'children'>&{'aria-label':string;children?:ReactNode;inset?:boolean}){

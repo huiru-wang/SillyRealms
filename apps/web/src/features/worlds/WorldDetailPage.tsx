@@ -2,6 +2,7 @@ import {themeClass} from '@sillyrealms/sdk/theme-contract';
 import {ErrorNotice} from '../../app/ui';
 import {Loading} from '../../components/ui/Loading';
 import {PageHeader} from '../../components/ui/PageHeader';
+import {useTabIndicator} from '../../components/ui/useTabIndicator';
 import {Select} from '../../components/ui/Select';
 import {Badge} from '../../components/ui/Field';
 import {useTranslation} from 'react-i18next';
@@ -86,7 +87,9 @@ const WorldDetailContent=memo(function WorldDetailContent(props:DetailContentPro
     :section==='characters'&&inspectedCharacter?presentationPreview(inspectedCharacter.presentation,'character:'+inspectedCharacter.id,inspectedCharacter.name)
     :section==='openings'&&opening?presentationPreview(opening.presentation,'opening:'+opening.id,opening.name):null;
   return <div>
-    <SectionContent key={section+worldReleaseIdentity(world)} {...props} roles={roles} character={character} onChoose={setChosen} openingIndex={openingIndex} moveOpening={moveOpening}/>
+    <div className="sr-tab-panel" key={section+worldReleaseIdentity(world)}>
+      <SectionContent {...props} roles={roles} character={character} onChoose={setChosen} openingIndex={openingIndex} moveOpening={moveOpening}/>
+    </div>
     <WorldComponentCache onSaved={props.onSaved} world={world} active={active}/>
   </div>;
 });
@@ -173,6 +176,7 @@ function WorldDetailView({world,onSaved,onSummary}:{world:WorldDetail;onSaved:(w
   const inspectedCharacter=world.characters.find(item=>item.id===inspected)??world.characters[0];
   const [query,setQuery]=useSearchParams();
   const section=sections.find(item=>item===query.get('tab'))??'overview';
+  const tabs=useTabIndicator(section);
   const content=useRef<HTMLElement>(null);
   useLayoutEffect(()=>{content.current?.scrollTo(0,0);},[section]);
   const cover=safeImage(world.cover,assetBaseUrl);
@@ -190,7 +194,7 @@ function WorldDetailView({world,onSaved,onSummary}:{world:WorldDetail;onSaved:(w
      </div>
     </div>
    </div>
-   <nav className={styles.tabs} aria-label={t('worldSections')}>{sections.map(name=><Button variant="tab" key={name} data-world-section={name} aria-current={section===name?'page':undefined}
+   <nav ref={tabs} className={styles.tabs} aria-label={t('worldSections')}>{sections.map(name=><Button variant="tab" key={name} data-world-section={name} aria-current={section===name?'page':undefined}
     onClick={()=>{const next=new URLSearchParams(query);next.set('tab',name);setQuery(next,{replace:true});}}>{t('worlds:tab.'+name)}</Button>)}</nav>
    <article className={styles.content+' '+themeClass('world-content')} data-world-content tabIndex={0} ref={content} aria-label={t('worlds:sectionDetails',{name:t('worlds:tab.'+section)})}>
     <div className={styles.contentInner}><WorldFrameProvider key={worldReleaseIdentity(world)} worldId={world.id}><WorldDetailContent section={section} world={world} onSaved={onSaved} inspectedCharacter={inspectedCharacter} onInspect={setInspected}/></WorldFrameProvider></div>

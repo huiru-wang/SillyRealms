@@ -25,9 +25,9 @@ export function createServices(database: DatabaseSync, dataRoot: string, credent
   const worlds = new WorldService(database, { presets, cache }, dataRoot);
   const sessions = new SessionService(database, { worlds, presets, models, catalog, cache });
   const state = new StateService({ worlds, sessions });
-  const plugins = new PluginService(database, join(dataRoot, 'plugins'), initialData.plugins);
+  const plugins = new PluginService(database, join(dataRoot, 'plugins'), initialData.plugins ?? [], input => presets.parseDocument(input));
   const readPluginMedia = pluginMediaReader(dataRoot);
-  return { registry, catalog, assets: createAssetService(worlds, plugins, readPluginMedia), readPluginMedia, plugins, themes: createThemeFiles(dataRoot, initialData.basicThemeColors), markdownStyles: new MarkdownStyles(dataRoot), initialWorlds: initialData.worlds, cache, credentials, presets, models, settings, worlds, sessions, state };
+  return { registry, catalog, assets: createAssetService(worlds, plugins, readPluginMedia), readPluginMedia, plugins, themes: createThemeFiles(dataRoot, initialData.basicThemeColors), markdownStyles: new MarkdownStyles(dataRoot), initialThemes: initialData.themes ?? [], initialWorlds: initialData.worlds, cache, credentials, presets, models, settings, worlds, sessions, state };
 }
 
 export type Services = ReturnType<typeof createServices>;

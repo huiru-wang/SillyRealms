@@ -8,7 +8,7 @@ import { AppError, ERRORS } from '../../platform/errors.js';
 import type { PluginUsecases } from './operations/index.js';
 import { MAX_PLUGIN_ZIP, type PluginService } from './service.js';
 
-export function createPluginRoutes(plugins: PluginService, usecases: PluginUsecases, access: RequireSessionAccess, catalogChanged?: () => void) {
+export function createPluginRoutes(plugins: PluginService, usecases: PluginUsecases, access: RequireSessionAccess, catalogChanged?: (presetIds?: string[]) => void) {
   const routes = new Hono();
   const path = '/:publisher/:name';
   const toggle = z.object({ enabled: z.boolean() }).strict();
@@ -22,20 +22,28 @@ export function createPluginRoutes(plugins: PluginService, usecases: PluginUseca
     return c.req.header('If-None-Match') === etag ? c.body(null, 304) : success(c, {plugins: packages});
   });
   routes.post('/install', async c => {
-    const form = await readMultipart(c.req.raw, MAX_PLUGIN_ZIP + 8192);
+    const form = await readMultipart(c.req.raw, MAX_PLUGIN_ZIP * 2 + 8192);
     const file = form.get('file');
     if (!file || typeof file === 'string' || form.getAll('file').length !== 1)
       throw new AppError('INVALID_REQUEST', '请选择一个插件 ZIP 文件');
     if (file.size > MAX_PLUGIN_ZIP) throw new AppError('PAYLOAD_TOO_LARGE');
-    const confirmations = form.getAll('confirmation');
-    if (confirmations.length > 1) throw new AppError('INVALID_REQUEST');
-    const confirmation = z.string().regex(/^[0-9a-f]{64}$/).optional().parse(confirmations[0]);
+    const tokens = form.getAll('confirmation');
+    const selections = form.getAll('selectedPresetIds');
+    if (tokens.length > 1 || tokens.length !== selections.length) throw new AppError('INVALID_REQUEST');
+    let confirmation;
+    if (tokens.length) {
+      const token = z.string().regex(/^[0-9a-f]{64}$/).parse(tokens[0]);
+      let selection: unknown;
+      try { selection = JSON.parse(z.string().parse(selections[0])); }
+      catch { throw new AppError('INVALID_REQUEST'); }
+      confirmation = {token, selectedPresetIds: z.array(z.string().min(1)).parse(selection)};
+    }
     const result = await usecases.install(new Uint8Array(await file.arrayBuffer()), confirmation);
     if (result.kind === 'confirmation') {
-      const errorCode = 'PLUGIN_OVERWRITE_CONFIRMATION';
-      return c.json({success:false, errorCode, errorMessage:ERRORS[errorCode].message, data:result.conflict}, 409);
+      const errorCode = 'PLUGIN_INSTALL_CONFIRMATION';
+      return c.json({success:false, errorCode, errorMessage:ERRORS[errorCode].message, data:result.preview}, 409);
     }
-    catalogChanged?.();
+    catalogChanged?.(result.importedPresetIds);
     return success(c, {item:result.item}, result.kind === 'installed' ? 201 : 200);
   });
   routes.post(path + '/retry', async (c) => {

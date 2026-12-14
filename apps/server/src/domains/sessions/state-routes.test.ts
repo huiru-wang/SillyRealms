@@ -37,7 +37,7 @@ beforeEach(() => {
   services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'ref' });
   services.worlds.create({
-    id: 'world', specVersion: '0.7', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
+    id: 'world', specVersion: '0.8', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
     stateDefinition: {  }, state: { day: 1, weather: 'rain' },
   });
   services.sessions.create({ ...sessionInput('one'), state: { coins: 1, reputation: 0 } });
@@ -113,7 +113,7 @@ describe('session HTTP operations', () => {
     it.each([false, true])('pages nonempty worlds with complete ordered children (access adapter: %s)', async restricted => {
       if (!restricted) app = createApp({ events, services, usecases });
       services.worlds.create({
-        id: 'other', name: 'World', specVersion: '0.7', publication: worldPublication(),
+        id: 'other', name: 'World', specVersion: '0.8', publication: worldPublication(),
         characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
         openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
       });
@@ -145,7 +145,7 @@ describe('session HTTP operations', () => {
 
     it('uses only accessible sessions for counts, ordering and pagination', async () => {
       services.worlds.create({
-        id: 'z', name: 'Second', specVersion: '0.7', publication: worldPublication(),
+        id: 'z', name: 'Second', specVersion: '0.8', publication: worldPublication(),
         characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
         openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
       });
@@ -303,7 +303,7 @@ describe('session HTTP operations', () => {
 
   it('filters by worldId and advances a scoped cursor across tied timestamps', async () => {
     services.sessions.delete('one'); services.sessions.delete('blocked');
-    services.worlds.create({ id: 'other', specVersion: '0.7', publication: worldPublication(), name: 'Other', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
+    services.worlds.create({ id: 'other', specVersion: '0.8', publication: worldPublication(), name: 'Other', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
     vi.spyOn(Date, 'now').mockReturnValue(100);
     for (const id of ['a', 'b', 'c']) services.sessions.create(sessionInput(id));
     services.sessions.create({ ...sessionInput('foreign'), worldId: 'other' });

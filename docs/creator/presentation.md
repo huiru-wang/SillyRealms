@@ -11,11 +11,11 @@
 | 世界详情介绍 | `data.presentation` 的组件分支 | 展示作品介绍、包内素材，按需读写 global |
 | 角色介绍 | `characters[].presentation` 的组件分支 | 展示玩家可读的角色资料，按需读写 global |
 | 开局预览 | `openings[].presentation` 的组件分支 | 展示这一开局的气氛和玩法说明，按需读写 global |
-| 正文旁的面板 | `data.ui.stage_extensions` 的 `sidebar` | 使用默认阅读器，在桌面侧栏或窄屏底部面板展示状态和图鉴。可从 `composer.button` 通过同一扩展 ID 开关面板 |
-| 会话舞台 Stage | `data.ui.stage_component` | 读取会话/历史/状态，组合官方正文，自定义交互 |
-| 消息中的局部组件 | `message_render.rules` 匹配文本 | 把标记显示为图片、卡片或行内提示 |
+| 正文旁的面板 | `data.ui.stage_slots` 的 `sidebar` | 使用默认阅读器，在桌面侧栏或窄屏底部面板展示状态和图鉴。可从 `composer.button` 通过同一扩展 ID 开关面板 |
+| 会话舞台 Stage | `data.ui.stage_main` | 读取会话/历史/状态，组合官方正文，自定义交互 |
+| 消息中的局部组件 | `ui.message_rules` 匹配文本 | 把标记显示为图片、卡片或行内提示 |
 
-仅登记到 `components` 不会让组件自动出现；必须有上述挂载引用。详情预览绑定当前世界，可持久化更新 global；会话与轮次操作需要已绑定的会话。
+仅登记到 `data.ui.components` 不会让组件自动出现；必须有上述挂载引用。详情预览绑定当前世界，可持久化更新 global；会话与轮次操作需要已绑定的会话。
 
 世界、角色、开局的 presentation 都支持简单文字和组件两种形式：
 
@@ -27,7 +27,7 @@
 {"presentation": {"type": "component", "component": "InnIntroduction"}}
 ~~~
 
-组件需要先登记在 components；普通文字无需写 React。presentation 不自动进入模型，角色设定写 prompt。角色缺少 presentation 时不展示 prompt；开局缺少 presentation 时预览公开的 content，创建会话仍始终保存 content 作为首条助手消息。配置的组件加载失败时显示错误，不偷偷替换为角色正文。
+组件需要先登记在 data.ui.components；普通文字无需写 React。presentation 不自动进入模型，角色设定写 prompt。角色缺少 presentation 时不展示 prompt；开局缺少 presentation 时预览公开的 content，创建会话仍始终保存 content 作为首条助手消息。配置的组件加载失败时显示错误，不偷偷替换为角色正文。
 
 《教妹妹开车》的[世界封面](../../data/initial/worlds/driving-lesson/components/ReleaseCover.tsx)使用游戏实拍。两个开局复用[俯视图组件](../../data/initial/worlds/driving-lesson/components/OpeningPhoto.tsx)，各自传入场地图片和练习目标。
 
@@ -49,14 +49,16 @@ export default function MyStage() {
 }
 ~~~
 
-官方组件由应用安装，作品只登记自己的组件。这要求已有 message.coins 定义，见[状态教程](state-and-rules.md)。在 `data.components` 数组中添加注册项，并把 `data.ui.stage_component` 指向该 ID：
+官方组件由应用安装，作品只登记自己的组件。这要求已有 message.coins 定义，见[状态教程](state-and-rules.md)。在 `data.ui.components` 数组中添加注册项，并把 `data.ui.stage_main` 指向该 ID：
 
 ~~~json
 {
-  "components": [
-    {"id": "MyStage", "path": "sr-asset://components/MyStage.tsx"}
-  ],
-  "ui": {"stage_component": "MyStage"}
+  "ui": {
+    "components": [
+      {"id": "MyStage", "path": "sr-asset://components/MyStage.tsx"}
+    ],
+    "stage_main": "MyStage"
+  }
 }
 ~~~
 
@@ -88,7 +90,7 @@ export default function Introduction() {
 
 ## 3. 将正文标记变成插图
 
-「雾港来信」的 `HarborScene` 组件识别 `[CG:harbor]` 和 `[CG:lighthouse]`。在 `message_render.rules` 中，规则的 `pattern` 捕获场景键，`replacement.component` 指向已注册组件。
+「雾港来信」的 `HarborScene` 组件识别 `[CG:harbor]` 和 `[CG:lighthouse]`。在 `ui.message_rules` 中，规则的 `pattern` 捕获场景键，`replacement.component` 指向已注册组件。
 
 完整示例已给出可运行规则与组件。你只需核对三件事：
 

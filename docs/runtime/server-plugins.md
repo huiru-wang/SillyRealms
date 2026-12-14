@@ -1,6 +1,6 @@
 # 服务端插件
 
-在插件页选择「导入安装」上传本地 ZIP，包根目录须含 `manifest.json`。宿主校验包和入口，登记插件并将文件发布到工作区 `plugins/<publisher>/<name>/`，完成安装登记后返回。首次导入的普通插件在安装成功后默认启用，设置和舞台组件可按清单加载。用户可以在插件页停用，重启保留已保存的启停状态。同 ID 普通插件再次导入时，管理页展示当前版本与导入版本，由用户取消或确认覆盖。同版替换、升级和降级都需要确认。如果只有同 ID 的旧目录而没有安装记录，管理页会提示覆盖旧文件。取消会保留整个目录；确认后安装新包。初始化或数据库提交失败时保留旧目录。包大小上限 16 MiB，解压总量上限 32 MiB，最多 1024 个条目。
+在插件页选择「导入安装」上传本地 ZIP，包根目录须含 `manifest.json`。宿主先校验清单、入口和全部预设文件。首次导入、同版覆盖、升级和降级都需确认。确认框显示发布者、导入版本和各预设 ID，重复时还显示当前版本。只有同 ID 目录时提示覆盖旧文件。取消时不发布文件，不写入数据库。确认后安装至 `plugins/<publisher>/<name>/`，普通插件首次安装默认启用。包大小上限 16 MiB，解压总量上限 32 MiB，最多 1024 个条目。
 
 覆盖已就绪的插件时沿用原有启停状态。
 
@@ -10,7 +10,29 @@
 
 首次初始化按清单核对包内 ID 和版本，将插件安装到可写工作区的 `plugins/<publisher>/<name>/`。同一插件以完整 ID 为准。已安装同版或更高版本时直接加载工作区副本；若同版只剩数据库记录，可从该版本的 ZIP 恢复目录。初始化包版本更高时，按数字版本段及预发布标识比较后覆盖，构建元数据不参与排序。升级沿用普通插件的启停选择。文件发布和安装记录一同提交，失败时恢复原安装。由发行包安装的官方插件始终启用。
 
-插件包通过清单中的组件和设置入口扩展界面。兼容旧混合包时，宿主仅加载其 UI 入口。只有服务端 main 的包会返回 INVALID_PLUGIN_PACKAGE。
+仅接受 `specVersion: 4`，拒绝旧字段及服务端 `main` 入口。可以只提供预设、消息规则、设置或公开组件。世界卡和插件共用 `components`、`stage_slots`、`message_rules` 三个 UI 数组。`stage_main` 仅供世界卡使用。
+
+## 完整预设与消息规则
+
+```json
+{
+  "id": "acme/reader",
+  "name": "Reader",
+  "version": "1.0.0",
+  "specVersion": 4,
+  "presets": [{"id": "acme.reader.story", "path": "presets/story.json"}],
+  "ui": {
+    "message_rules": [{
+      "id": "notice",
+      "roles": ["assistant"],
+      "pattern": "\\[notice\\]",
+      "replacement": {"type": "markdown", "text": "**提示**"}
+    }]
+  }
+}
+```
+
+`path` 是包内相对路径，指向完整 v6 预设文档。包内 ID 不得重复。导入时每项默认勾选，已存在的 ID 提示覆盖。全不选仍可安装插件和规则。写入按 ID 原位覆盖，重名异 ID 追加数字后缀，`presets.source` 由宿主写入插件 ID。勾选的预设与安装记录同事务提交，失败恢复目录。重启、重试、停用和移除清单项均不会补装或删除预设。[确认接口](server-http.md) · [消息匹配及冲突顺序](../sdk/06-rendering.md)
 
 ## 名称和简介的翻译
 
@@ -32,12 +54,12 @@ Server 登记插件时保留路径。首次读取插件目录时才读取当前�
 
 ## 设置和舞台组件
 
-插件清单使用 `specVersion: 3`。设置页和公开导出独立声明。相同文件可以同时出现在两处，公开 ID 可以与文件名不同。
+插件清单使用 `specVersion: 4`。设置页和公开导出独立声明。相同文件可以同时出现在两处，公开 ID 可以与文件名不同。
 
 | 用途 | 清单声明 |
 | --- | --- |
-| 仅设置 | `"ui":{"setting":"sr-asset://components/Picker.tsx"}` |
-| 仅公开 | `"components":[{"id":"VoicePicker","path":"sr-asset://components/Picker.tsx"}]` |
-| 两者都需要 | 在同一清单中同时使用上述两项 |
+| 仅设置 | `"ui":{"settings":"sr-asset://components/Picker.tsx"}` |
+| 仅公开 | `"ui":{"components":[{"id":"VoicePicker","path":"sr-asset://components/Picker.tsx"}]}` |
+| 两者都需要 | 在同一个 ui 对象中声明 settings 和 components |
 
-设置面板按需读取 `GET /plugins/:publisher/:name/setting` 返回的 `{entry,items}`。世界组件可按 `acme/voice/VoicePicker` 引用已启用插件的公开组件。舞台使用 `ui.stage_extensions` 挂载显式声明的插槽。批量目录 `GET /plugins/stage-components` 返回包实例、源码、公开 ID 和扩展，并支持 ETag 校验。各入口均由宿主按组件身份注入 SDK。设置面板继续通过已绑定的端口接收主题变更。
+设置面板按需读取 `GET /plugins/:publisher/:name/setting` 返回的 `{entry,items}`。世界组件可按 `acme/voice/VoicePicker` 引用已启用插件的公开组件。舞台使用 `ui.stage_slots` 挂载显式声明的插槽。批量目录 `GET /plugins/stage-components` 返回包实例、源码、公开 ID、扩展和消息规则，并支持 ETag 校验。各入口均由宿主按组件身份注入 SDK。设置面板继续通过已绑定的端口接收主题变更。

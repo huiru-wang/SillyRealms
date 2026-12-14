@@ -33,7 +33,11 @@ export default function TurnBody({ run }: { run: Run }) {
 
 ## 消息替换组件
 
-在世界卡的 `data.message_render.rules` 中用 `roles` 选择消息角色，用 `pattern`、`flags` 匹配正文。文本替换使用 `{ type: 'markdown' | 'html', text }`，可在 text 中使用 `$&`、`$1` 或 `$<name>` 引用匹配结果；组件替换使用 `{ type: 'component', component }` 指向已登记的组件 ID。规则仅影响显示。[世界卡规则格式](../reference/world-card.md)
+在世界卡的 `data.ui.message_rules` 或插件的 `ui.message_rules` 中用 `roles` 选择消息角色，用 `pattern`、`flags` 匹配正文。文本替换使用 `{ type: 'markdown' | 'html', text }`，可在 text 中使用 `$&`、`$1` 或 `$<name>` 引用匹配结果；组件替换使用 `{ type: 'component', component }` 指向已登记的组件 ID。规则仅影响显示。[世界卡规则格式](../reference/world-card.md)
+
+每条规则只替换实际命中的原文范围，无 `scope` 字段。世界卡规则按声明顺序优先，随后按插件完整 ID 升序、包内声明顺序追加。总计最多 100 条，超额的插件规则跳过并输出诊断。过滤代码、链接目标等受保护区间后，重叠时保留优先级靠前的匹配，不重叠的部分可同时显示。组件 ID 只在本包内解析。
+
+插件启停或重新导入后，在屏消息按新规则重新匹配，保留原文和输入草稿。流式文本变更后等待 60 ms 再发起匹配，连续变化会重置计时。闭合正则要等结束标记到达才能命中，组件收到的是当前匹配片段。
 
 命中后，`SR.MessageBody` 将以下 `MessageComponentProps` 传给组件。
 

@@ -1,12 +1,12 @@
 import {useTranslation} from 'react-i18next';
-import {useRef,useState} from 'react';
+import {useLayoutEffect,useRef,useState} from 'react';
 import {useNavigate,useSearchParams} from 'react-router-dom';
 import {Info,Upload} from 'lucide-react';
 import {PageHeader} from '../../components/ui/PageHeader';
 import {Button,UploadButton} from '../../components/ui/Button';
 import {useNotify} from '../../components/ui/Notifications';
 import {api,ApiError} from '../../api';
-import {usePagedResource} from '../../data';
+import {usePagedResource,type Page} from '../../data';
 import {useManagement} from '../../app/ManagementData';
 import {ErrorNotice,Loading} from '../../app/ui';
 import type {WorldListItem,WorldDetail} from './api/worlds';
@@ -15,6 +15,46 @@ import {WorldTagBar} from './WorldTagBar';
 import {WorldCard} from './WorldCard';
 import {WorldCleanupNotice} from './WorldActions';
 import styles from './WorldLibraryPage.module.css';
+
+function useWorldGallery(page: Page<WorldListItem> | null) {
+  const gallery = useRef<HTMLDivElement>(null);
+  const [displayed, setDisplayed] = useState<Page<WorldListItem> | null>(null);
+  const positions = useRef(new Map<HTMLElement, {left:number; top:number}>());
+
+  // Keep matching cards mounted across filter requests and measure before the grid reflows.
+  useLayoutEffect(() => {
+    if (!page || !gallery.current) return;
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      for (const card of gallery.current.querySelectorAll<HTMLElement>('.sr-world-card')) {
+        positions.current.set(card, {left:card.offsetLeft, top:card.offsetTop});
+      }
+    }
+    // Commit the pagination button with the cards so removing it cannot clamp scrollTop.
+    setDisplayed(page);
+  }, [page]);
+
+  useLayoutEffect(() => {
+    const previous = positions.current;
+    positions.current = new Map();
+    if (!gallery.current || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const easing = getComputedStyle(gallery.current).getPropertyValue('--ease-standard');
+    let entering = 0;
+    for (const card of gallery.current.querySelectorAll<HTMLElement>('.sr-world-card')) {
+      const before = previous.get(card);
+      if (!before) {
+        card.animate([{opacity:0, translate:'0 8px'}, {opacity:1, translate:'none'}],
+          {duration:190, delay:Math.min(entering++, 4) * 24, easing, fill:'backwards'});
+        continue;
+      }
+      const dx = before.left - card.offsetLeft, dy = before.top - card.offsetTop;
+      if (dx || dy) {
+        card.animate([{translate:dx+'px '+dy+'px'}, {translate:'none'}], {duration:190, easing});
+      }
+    }
+  }, [displayed]);
+  return {gallery, displayed};
+}
+
 // Primary: find/read a world; one primary action: import. Existing surface/text tokens and card spacing.
 export function WorldLibraryPage(){
   const {t} = useTranslation('worlds');
@@ -27,6 +67,8 @@ export function WorldLibraryPage(){
  const params=new URLSearchParams({limit:'24'});
  for(const tag of selected)params.append('tag',tag);
  const list=usePagedResource<WorldListItem>('v1/worlds?'+params,worldsRevision+sessionsRevision);
+ const {gallery,displayed}=useWorldGallery(list.page);
+ const refreshing=list.loading&&!list.page&&!!displayed?.items.length;
  function setFilter(names:string[]){
   const next=new URLSearchParams(query);
   next.delete('tag');
@@ -74,12 +116,15 @@ export function WorldLibraryPage(){
   <div className={styles.body}>
    <WorldTagBar selected={selected} revision={worldsRevision} onTagChanged={changedTag}
      onToggle={name=>setFilter(selected.includes(name)?selected.filter(tag=>tag!==name):[...selected,name])}/>
-   <div className={styles.galleryArea}>
-    {list.loading&&!list.page&&<Loading text={t('loadingWorlds')}/>}
+   <div className={styles.galleryArea} aria-busy={list.loading}>
+    {list.loading&&!list.page&&!refreshing&&<Loading text={t('loadingWorlds')}/>}
     {list.error&&<ErrorNotice message={list.error} onRetry={()=>list.page?void list.more():list.reload()}/>}
-    <div className={styles.gallery}>{list.page?.items.map(world=><WorldCard key={world.id} world={world} onClick={()=>navigate('/worlds/'+encodeURIComponent(world.id)+'?'+new URLSearchParams({library:query.toString()}))}/>)}</div>
+    <div ref={gallery} className={styles.gallery} inert={refreshing}>
+     {(list.page||refreshing)&&displayed?.items.map(world=><WorldCard key={world.id} world={world}
+       onClick={()=>navigate('/worlds/'+encodeURIComponent(world.id)+'?'+new URLSearchParams({library:query.toString()}))}/>)}
+    </div>
     {!list.loading&&!list.error&&list.page?.items.length===0&&<div className={styles.empty}><Info size={20}/><strong>{selected.length?t('noWorldsInThisCategory'):t('noWorldsYet')}</strong>{selected.length>0&&<Button onClick={()=>setFilter([])}>{t('viewAll')}</Button>}</div>}
-    {list.page?.hasMore&&<Button className={styles.loadMore} loading={list.loading} onClick={()=>void list.more()}>{t('loadMore')}</Button>}
+    {list.page&&displayed?.hasMore&&<Button className={styles.loadMore} loading={list.loading} onClick={()=>void list.more()}>{t('loadMore')}</Button>}
    </div>
   </div>
  </section>;

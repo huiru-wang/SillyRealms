@@ -11,8 +11,9 @@ function stringMap(value: unknown) {
   return !!value && typeof value === 'object' && !Array.isArray(value)
     && Object.values(value).every(item => typeof item === 'string');
 }
-function hasModules(modules?: CompiledComponents) {
+function hasModules(modules?: StageRender['modules']) {
   return !!modules && stringMap(modules.code) && stringMap(modules.errors)
+    && (modules.messageRules === undefined || Array.isArray(modules.messageRules))
     && (modules.pluginOwners === undefined || stringMap(modules.pluginOwners));
 }
 function hasWorld(world?: WorldInfo) {

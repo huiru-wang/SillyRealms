@@ -8,7 +8,7 @@ export type PluginItem = {
   official?: boolean;
   enabled: boolean;
   error?: string;
-  ui?: { setting?: string };
+  ui?: { settings?: string };
 };
 
 export function pluginDisplayText(plugin: PluginItem, locale: AppLocale) {

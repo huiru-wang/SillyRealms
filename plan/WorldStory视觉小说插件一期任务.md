@@ -7,12 +7,12 @@
 | 顺序 | 交付 | 验收 |
 | --- | --- | --- |
 | 1 | 冻结首部、五个高频命令、临时人物语法和文本／演出边界，编写完整 v6 VN 预设及对照样本。协议和一条双人示例直接放入 `main` 系统节点。 | 通过预设校验，检查实际送给主叙事模型的 prompt 保有角色资料、玩家身份、世界资料、资源和历史；按下方方法验证格式遵循度再定稿。 |
-| 2 | 扩展插件清单，声明包内叙事预设、消息正则、目标组件与整条消息作用范围。插件域读包，预设域校验完整文档。 | 合法包一次安装成功；未知字段、越界路径、重复键或引用缺失均可定位；旧包正常启用，失败覆盖不破坏原安装。 |
-| 3 | 把插件提供的预设接入世界及会话选择器，复用现有绑定与叙事执行。确定并验证快照来源、并发去重、升级和只读策略。 | 全新工作区安装插件后可直接给世界选 VN；新会话沿用，已有会话可单独切换。重复选择、重启、同版覆盖都不会创建多份相同快照；切换失败保留原绑定。普通世界 ZIP 继续按原契约导出。 |
-| 4 | 接通插件规则目录、组件编译、MessageBody 首部匹配、整条消息传参与热更新。 | 首行到齐时选中组件；首条台词未换行便能显示。首部只匹配一次，后续增量不依赖 60ms 静默；同一消息保持组件身份。普通局部规则、救援、停用和同版替换可验证。 |
+| 2 | 声明 VN 插件的完整预设、稳定预设 ID、覆盖整篇剧本的普通正则和消息组件。 | 通过[插件包校验](插件预设与消息正则导入方案.md)，勾选导入后可选择该预设。 |
+| 3 | 评估协议是否需要独立结束行，比较严格闭合和允许预览的正则。 | 用完整、缺尾、提前停止和额外尾文样例验证显示时机，记录真实模型的漏写率。 |
+| 4 | 将 VN 正则和组件接入舞台。 | 每次命中通过 `match` 获取当前整篇剧本，按[平台方案](插件预设与消息正则导入方案.md)验收保护范围、优先级和热更新。切换预设后旧 VN 消息仍可阅读。 |
 | 5 | 实现插件内共享解析器与 WorldStory 消息组件。解析器接收增量和权威快照，输出有序事件；组件按角色 ID 取头像，渲染四类文字。 | 同一消息可切换多名人物。正常定稿、停止、任意分片、编辑与重连的结果符合下表；文本中出现引号、`>`、`@` 或 Markdown 标点仍按字面展示。用纯事件断言为以后 Galgame 保留相同语义。 |
 | 6 | 在未修改的《小饭馆》默认舞台做真实模型和浏览器验收，同时用普通世界和自绘舞台验证适用边界。 | 从安装、选预设、玩家发送到流式回复完整走通；桌面与窄屏无重复消息、无错误头像，思考面板与轮次操作可用。记录模型、参数、样本数、失败类型与截图。 |
-| 7 | 更新插件、预设、世界绑定和渲染契约文档，交付可安装 ZIP。 | 创作者能从说明得知怎样声明预设、编写 main、发布首部规则和恢复普通会话；示例与真实包一致。 |
+| 7 | 更新插件、预设、世界绑定和渲染契约文档，交付可安装 ZIP。 | 创作者能从说明得知怎样声明预设、编写 main、声明全文正则和恢复普通会话；示例与真实包一致。 |
 
 ## 怎样验证模型是否好遵守
 
@@ -27,7 +27,7 @@
 
 ## 确定性验收样例
 
-- **首部和渲染时机。** 逐字符输入 `V → VN → VN1 → 换行 → @sa → @say 你`。组件在版本行完成时挂载，首个台词字到达就可读。持续以短于 60ms 的间隔输入，断言在流结束前多次更新；`VN10`、`VN2`、正文中间的 `VN1`、普通用户发来的合法剧本均走普通阅读路径。
+- **首部和渲染时机。** 分片输入 `V → VN → VN1 → 换行 → @sa → @say 你`，验证首行完整后正则可覆盖当前正文。在半句处暂停并等待异步匹配，核对预览；持续以短于 60 ms 的间隔输入时记录实际刷新时机，核对结束后最终显示。`VN10`、`VN2`、正文中间的 `VN1` 和用户消息均不应命中。
 - **正文归属。** 旁白 → 李鱼儿动作、说话、内心 → 旁白 → 李鸟儿对白，得到一条消息、两处正确头像。覆盖同名不同 ID、含空格 ID、临时角色、未知 ID、头像缺失与图片加载失败。无有效角色时，绝不能沿用前一人的头像。
 - **分片等价。** 对同一剧本使用整篇、单字符、每个可能的双块切点及重复快照输入；覆盖 CRLF、中文、emoji、无尾换行。正常结束的有序指令和文本应一致；停止时保留半句，不执行半截演出行。
 - **恢复与生命周期。** 检查工具续调产生两条助手消息、重连终稿修订、编辑旧消息、备选回复、重生成、回滚阅读、切换预设、插件停启及救援。断言没有跨消息继承的说话人、重复文本或额外模型请求。
@@ -41,32 +41,12 @@
 
 ```text
 resource/plugins/worldstory-vn/                         新增，开发用插件源包
-  manifest.json                                         预设与消息规则声明
+  manifest.json                                         presets、ui.components、ui.message_rules
   presets/narrative-vn.json                             完整 v6 预设及 main
   components/VnMessage.tsx                              消息视图与世界头像
   components/protocol.js                                两种视图共享的行解析
-packages/sr-plugin-sdk/src/index.ts                      修改，插件清单类型
-apps/server/src/domains/plugins/{package,service,routes}.ts
-                                                        修改，资源校验及模板／规则目录
-apps/server/src/domains/presets/{schema,service,index}.ts
-                                                        修改，预设校验公开契约与来源快照
-apps/server/src/app/{mount,usecases}.ts                  修改，装配模板选用流程
-apps/web/src/features/presets/PresetStore.tsx            修改，模板选项与选用
-apps/web/src/features/worlds/WorldForms.tsx              修改，世界默认预设选择
-apps/web/src/features/sessions/{CreateSessionDialog,SessionConfiguration}.tsx
-                                                        修改，新建及已有会话选择预设
-apps/web/src/features/worlds/{stage-package,stage-world}.ts
-                                                        修改，规则命名空间与组件编译入口
-apps/web/src/stage-host/StageHost.tsx                    修改，传递目录变化
-apps/web/src/frame/{StageRoot.tsx,frame-contract.ts}      修改，加载及热换消息组件
-packages/sr-sdk/src/{story-types.ts,message-content.tsx} 修改，局部／整条规则与流式状态
-packages/sr-sdk/src/stage/world-story.tsx                修改，传递消息身份和结算状态
-apps/server/src/domains/{plugins/discovery,presets/service}.test.ts
-                                                        修改，包与来源快照回归
-apps/web/tests/{stage-package,stage-world}.test.mjs      修改，目录与规则装配回归
 apps/web/tests/worldstory-vn.test.mjs                    新增，协议和流式体验回归
-docs/{runtime/server-plugins,sdk/06-rendering,creator/presets-and-models}.md
-                                                        修改，作者与宿主契约
+docs/creator/presets-and-models.md                       修改，VN 预设的作者示例
 ```
 
-二期增加全屏播放器及宿主入口时，沿用 `protocol.js`。一期在任务 3 核实预设主键、查询、编辑保护和并发语义后，才能决定存储是否需要新字段；如需迁移，先补充数据设计与恢复步骤再实施。全屏全平台适配及可移植世界卡预设引用另行定范围。
+平台文件树、数据库迁移与宿主接口由[统一 UI Schema 实施清单](插件预设与消息正则导入任务.md)维护。二期全屏播放器沿用 `protocol.js` 与本清单的上一页验收。

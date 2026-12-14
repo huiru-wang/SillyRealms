@@ -1,4 +1,4 @@
-# SR 0.7 的 world.json 字段
+# SR 0.8 的 world.json 字段
 
 | 字段（除 spec_version 外均在 data） | 作者怎样使用 |
 |---|---|
@@ -10,8 +10,8 @@
 | lorebook.entries | id、title、prompt、enabled、load。load 支持 always、on_mention、on_demand（load.description）、never、keywords、keyword_logic、exclude_keywords 与排序；匹配当前和上一 Run 内的全部公开对白，保留大小写。不同激活时机须核对。角色和世界书 prompt 支持 EJS，可读取 user 与三域状态；不支持 load.when。 |
 | state | global 跨该世界的会话共享，session 属于单局，run 随轮次继承。每个根写 id、type、value、description，可附 rules，number 根可限 min/max。rules 是更新提示。标准预设主要展示 run；session/global 的模型可见性须经材料或预设显式读取。 |
 | resources | 有序的 type 分组与 items；每项有全卡唯一 id、asset 和 prompt。内置 sprite、background、music、sound；自定义组需说明用途。 |
-| components、ui | 登记模块 ID 与 TSX 路径；介绍、消息规则等通过 ID 挂载。ui.stage_component 可替换默认阅读舞台，ui.stage_extensions 支持 header、story.before、story.after、sidebar、floating、composer.button 六个位置。 |
-| message_render.rules | 按 roles、pattern、flags 匹配正文，replacement 可为 Markdown、HTML 文本或组件。消息组件接收 match、groups、namedGroups、message、runId；groups[0] 是第一个捕获组。规则改变显示，送模过滤是另一项能力。 |
+| ui.components、ui.stage_main、ui.stage_slots | 登记模块 ID 与 TSX 路径；介绍、消息规则等通过 ID 挂载。ui.stage_main 可替换默认阅读舞台，ui.stage_slots 支持 header、story.before、story.after、sidebar、floating、composer.button 六个位置。 |
+| ui.message_rules | 按 roles、pattern、flags 匹配正文，replacement 可为 Markdown、HTML 文本或组件。消息组件接收 match、groups、namedGroups、message、runId；groups[0] 是第一个捕获组。规则改变显示，送模过滤是另一项能力。 |
 | extensions | 保存作者扩展元数据；使用平台约定的键才会触发对应平台行为。 |
 
 世界书与角色共用资料 ID 命名空间。以稳定 ID 连接开局、角色、状态和组件，数组顺序用于原顺序有意义的位置。会话创建时读取开局与身份，叙事准备时按预设加载模型材料，渲染时组件才取得绑定的 SDK 对象。

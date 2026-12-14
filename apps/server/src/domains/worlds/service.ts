@@ -1,3 +1,4 @@
+import { WORLD_CARD_VERSION } from '@sillyrealms/sdk/world-card-version';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
@@ -78,7 +79,7 @@ function normalizeContent(input: WorldContent): WorldContent {
     content[field] = field === 'defaultPresetId' ? nonblank(value, field) : value;
   }
   content.publication = validateWorldPublication(content.publication);
-  if (content.specVersion !== '0.7') throw new AppError('INVALID_WORLD_CARD', 'Unsupported world card format');
+  if (content.specVersion !== WORLD_CARD_VERSION) throw new AppError('INVALID_WORLD_CARD', 'Unsupported world card format');
   if (content.extensions !== null) validateWorldExtensions(content.extensions);
   return content;
 }

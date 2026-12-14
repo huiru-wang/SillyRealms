@@ -17,6 +17,7 @@ const manifestSchema = z.object({
   defaultPresetId: id,
   plugins: z.array(pluginEntry).optional(),
   interfaceThemes: z.array(id).optional(),
+  themes: z.array(z.object({ id, file: filename.endsWith('.zip') }).strict()).optional(),
   presets: z.array(z.object({ id, file: filename.endsWith('.json') }).strict()).min(1),
   worlds: z.array(z.object({ id, name: z.string().trim().min(1).optional(), file: filename.endsWith('.zip') }).strict()),
 }).strict();
@@ -28,6 +29,7 @@ export type InitialData = {
   defaultPresetId: string;
   basicThemeColors?: BasicColors;
   plugins?: InitialPlugin[];
+  themes?: (Entry & { readBytes: () => Promise<Uint8Array> })[];
   presets: (Entry & { document: unknown })[];
   worlds: InitialWorld[];
 };
@@ -77,6 +79,9 @@ export function loadInitialData(root = bundledRoot): InitialData {
     }
     return {
       basicThemeColors,
+      themes: loadEntries('themes', manifest.themes ?? [], entry => ({
+        ...entry, readBytes: async () => readFile(checkedFile(join(root, 'themes'), entry.file)),
+      })),
       plugins: loadEntries('plugins', manifest.plugins ?? [], entry => ({
         ...entry, readBytes: async () => readFile(checkedFile(join(root, 'plugins'), entry.file)),
       })),

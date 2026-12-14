@@ -21,9 +21,9 @@ test('a stage plugin initializes in the inn, emits attributed events and survive
   registry.setProvider(modelApi.provider);
   const id='test/stage-panel';
   const distribution = {...loadInitialData(), plugins: [{id, official:false, version:'1.0.0', file:'panel.zip', readBytes:() => zipPluginFiles({
-    'manifest.json':JSON.stringify({id, version:'1.0.0', specVersion:3, name:'Panel',
-      components:[{id:'Panel',path:'sr-asset://components/Panel.tsx'}],
-      ui:{stage_extensions:[{id:'panel',component:'Panel',slot:'story.after'}]}}),
+    'manifest.json':JSON.stringify({id, version:'1.0.0', specVersion:4, name:'Panel',
+      ui:{components:[{id:'Panel',path:'sr-asset://components/Panel.tsx'}],
+      stage_slots:[{id:'panel',component:'Panel',slot:'story.after'}]}}),
     'components/Panel.tsx':'export default function Panel(){return null}',
   })}]};
   function boot() {
@@ -42,7 +42,7 @@ test('a stage plugin initializes in the inn, emits attributed events and survive
     assert.equal(plugin.manifest.version,'1.0.0');
     assert.equal(plugin.enabled,true);
     assert.equal(plugin.official,false);
-    assert.deepEqual(plugin.manifest.ui?.stage_extensions,[{id:'panel',component:'Panel',slot:'story.after'}]);
+    assert.deepEqual(plugin.manifest.ui?.stage_slots,[{id:'panel',component:'Panel',slot:'story.after'}]);
     const model=modelApi.getModel();
     const credentialRef=services.credentials.referenceFor('faux');
     services.models.create({id:'faux',name:'test',modelId:model.id,providerId:model.provider,credentialRef});

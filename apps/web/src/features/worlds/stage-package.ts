@@ -1,13 +1,15 @@
+import type { MessageRule } from '../../../../../packages/sr-sdk/src/story-types.js';
 import type { StageExtension, MountedExtension } from '@sillyrealms/sdk/stage-ui';
 import type { CompiledComponents, ComponentSource } from '@sillyrealms/ui-compiler';
 import {api} from '../../api.ts';
 import {isStageImport} from '@sillyrealms/ui-compiler/stage-package';
 
-type Package = {packageId:string;instance:string;exports:string[];items:ComponentSource[];extensions:StageExtension[]};
+export type StagePackage = CompiledComponents & {messageRules?: MessageRule[]};
+type Package = {rules: MessageRule[]; packageId:string;instance:string;exports:string[];items:ComponentSource[];extensions:StageExtension[]};
 export async function readComponentCatalog(signal?:AbortSignal) {
   const response = await api<{plugins:Package[]}>('v1/plugins/stage-components',{signal});
   if (!Array.isArray(response?.plugins) || response.plugins.some(p=>typeof p?.instance!=='string' || !p.instance || typeof p.packageId!=='string' ||
-    ![p.exports,p.items,p.extensions].every(Array.isArray) || p.exports.some(id=>typeof id!=='string'))) throw Error('INVALID_RESPONSE');
+    ![p.exports,p.items,p.extensions,p.rules].every(Array.isArray) || p.exports.some(id=>typeof id!=='string'))) throw Error('INVALID_RESPONSE');
   return response.plugins;
 }
 
@@ -25,16 +27,33 @@ async function compile(pkg:Package,entry:string) {
   return result;
 }
 
-export async function loadStagePackage(signal?:AbortSignal, roots:readonly string[]=[], slots=true, catalog?:Package[]):Promise<CompiledComponents> {
+export async function loadStagePackage(signal?:AbortSignal, roots:readonly string[]=[], slots=true, catalog?:Package[], worldRuleCount=0):Promise<StagePackage> {
   const plugins = catalog ?? await readComponentCatalog(signal);
   const packages = new Map(plugins.map(pkg=>[pkg.packageId,pkg]));
   const pluginOwners:Record<string,string> = {};
   const extensions:MountedExtension[] = [];
   const instances:Record<string,string> = {};
-  const library:CompiledComponents = {code:{},errors:{},pluginOwners,extensions,instances};
+  const messageRules: MessageRule[] = [];
+  const library:StagePackage = {code:{},errors:{},pluginOwners,extensions,instances,messageRules};
   const graph=new Map<string,string[]>();
   const needed = new Set(roots);
-  if (slots) for (const pkg of [...plugins].sort((a,b)=>a.packageId.localeCompare(b.packageId))) {
+  if (slots) for (const pkg of [...plugins].sort((a,b)=>a.packageId < b.packageId ? -1 : a.packageId > b.packageId ? 1 : 0)) {
+    // Rule-only packages must also participate in catalog invalidation.
+    if (pkg.rules.length) instances[pkg.packageId] = pkg.instance;
+    for (const rule of pkg.rules) {
+      if (worldRuleCount + messageRules.length >= 100) {
+        console.warn('stage.messageRules.limit', pkg.packageId, rule.id);
+        break;
+      }
+      const id = JSON.stringify([pkg.packageId, rule.id]);
+      if (rule.replacement.type === 'component') {
+        const component = pkg.packageId + '/' + rule.replacement.component;
+        needed.add(component);
+        messageRules.push({...rule, id, replacement: {type: 'component', component}});
+      } else {
+        messageRules.push({...rule, id});
+      }
+    }
     for (const item of pkg.extensions) {
       const module = pkg.packageId+'/'+item.component;
       needed.add(module);
