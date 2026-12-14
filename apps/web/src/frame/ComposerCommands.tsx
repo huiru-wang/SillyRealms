@@ -12,7 +12,9 @@ export function isCommandDraft(text:string) { return text.startsWith('/') && !te
 
 function parseCommand(text:string, entries:RegisteredCommand[], locale:string, savedArgs:string) {
   if (!isCommandDraft(text)) return {matches:[],query:'',args:'',editingArgs:false};
-  const input = text.slice(0,text.length - savedArgs.length);
+  const head = text.slice(0,text.length - savedArgs.length);
+  // Separate a slash-leading argument from the command without turning it into an escaped // draft.
+  const input = savedArgs.startsWith('/') && head.endsWith(' ') ? head.slice(0,-1) : head;
   let length = 0;
   let matches:RegisteredCommand[] = [];
   for (const entry of entries) {
@@ -96,6 +98,19 @@ export function useComposerCommands(directory:CommandDirectory | undefined, runt
   function choose(entry:RegisteredCommand) {
     if (editor.current) chooseCommand(editor.current,entry,parsed.args);
   }
+  function openPicker() {
+    const view = editor.current;
+    if (!view) return;
+    const args = selected ? draft.slice(prefix.length) : isCommandDraft(draft) ? parsed.args : draft;
+    const marker = args.startsWith('/') ? '/ ' : '/';
+    const to = view.state.doc.length - args.replace(/\r\n?/g,'\n').length;
+    view.dispatch({changes:{from:0,to,insert:marker},selection:{anchor:1},userEvent:'input'});
+    setSaved({revision:runtime.draftRevision,args});
+    setHighlight(undefined);
+    setBrowse(true);
+    dismiss(undefined);
+    view.focus();
+  }
   function edit(text:string,entry:RegisteredCommand|null) {
     // A slash inserted before existing prose opens the picker with that prose as its argument.
     const args = !selected && text === '/' + draft ? draft : savedArgs;
@@ -157,7 +172,7 @@ export function useComposerCommands(directory:CommandDirectory | undefined, runt
   const chip = selected ? {id:chipId,style:chipStyle(selected.definition.color),
     title:commandText(selected.definition.title,locale)+(!commands.has(selected) ? ' · '+t('sessions:commandUnavailable') : '')} : null;
   const target = selected ?? (parsed.matches.length === 1 ? parsed.matches[0] : undefined);
-  return {selected,chip,list,running:!!target?.active,startCommand,keyDown,edit,
+  return {selected,chip,list,open,openPicker,running:!!target?.active,startCommand,keyDown,edit,
     placeholder:selected ? commandText(selected.definition.placeholder ?? selected.definition.usage,locale) : undefined,
     aria:{role:'combobox','aria-autocomplete':'list','aria-expanded':String(open),
       ...(selected ? {'aria-describedby':chipId} : {}),...(open ? {'aria-controls':menuId} : {}),

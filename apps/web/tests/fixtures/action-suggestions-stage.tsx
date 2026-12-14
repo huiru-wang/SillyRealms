@@ -56,6 +56,18 @@ async function test() {
   const enable=async(on:boolean)=>act(async()=>stage.receive({type:'plugins',modules:on?PLUGIN:empty,
     componentScopes:on?{'sillyrealms/action-suggestions/ActionSuggestions':'component-token'}:{}}));
   const check=(ok:unknown,msg:string)=>{if(!ok)throw Error(msg+' '+JSON.stringify(notices));};
+  const badge=()=>document.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!;
+  await click(badge());
+  check(value()==='/' && badge().getAttribute('aria-controls')===document.querySelector('[role=listbox]')?.id && view().hasFocus,'command shortcut');
+  await key('Escape');await click(badge());
+  check(value()==='/' && document.querySelector('[role=listbox]'),'reopen after Escape');
+  await input('正文\n第二行');await click(badge());await pick();
+  check(chip() && value()==='正文\n第二行','shortcut preserves multiline draft');
+  await click(badge());await pick();
+  check(chip() && value()==='正文\n第二行','switch bound command');
+  select(0);await key('Backspace');await input('//原样发送');await click(badge());await pick();
+  check(chip() && value()==='//原样发送','preserve escaped slash argument');
+  select(0);await key('Backspace');await input('');
   await input('/');check(document.querySelectorAll('[role=option]').length===1,'world command only');
   await pick();check(chip()?.parentElement?.dataset.hint==='旧命令提示','legacy usage');
   await key('Backspace');await input('/notes $&');await submit();

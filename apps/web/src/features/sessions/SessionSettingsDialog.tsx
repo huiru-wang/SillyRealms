@@ -2,13 +2,12 @@ import {Modal} from '../../components/ui/Modal';
 import {useTranslation} from 'react-i18next';
 import {i18n} from '../../i18n/instance.ts';
 import {Button} from '../../components/ui/Button';
-import {Input,Textarea} from '../../components/ui/Field';
+import {Input} from '../../components/ui/Field';
 import {SelectField} from '../../components/ui/SelectField';
 import {Range} from '../../components/ui/Range';
 
 type Option={id:string;name:string;modelId?:string};
 type Props={
-  goal:string;onGoalChange:(value:string)=>void;
   title:string;preset:string;
   presets:Option[];
   fontSize:number;saving:boolean;disabled:boolean;canSave:boolean;
@@ -29,7 +28,6 @@ export function SessionSettingsDialog(props:Props){
       <fieldset className="host-settings-fields">
         <legend>{i18n.t("sessions:groupNarrative")}</legend>
         <SelectField label={i18n.t("sessions:narrativePreset")} value={props.preset} onChange={event=>props.onPresetChange(event.target.value)} disabled={props.disabled}><option value="">{i18n.t("sessions:selectPreset")}</option>{props.presets.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}</SelectField>
-        <label>{i18n.t("sessions:assistGoal")}<Textarea value={props.goal} maxLength={2000} disabled={props.disabled} onChange={event=>props.onGoalChange(event.target.value)}/></label>
       </fieldset>
       <fieldset className="host-settings-fields">
         <legend>{i18n.t("sessions:groupReading")}</legend>

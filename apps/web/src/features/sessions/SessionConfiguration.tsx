@@ -16,7 +16,6 @@ export function SessionConfiguration(props:Props){
   useTranslation();
   const {session}=props,{refreshSessions}=useManagement(),presets=usePresetStore();
   const config=session.runtimeConfig;
-  const [goal,setGoal]=useState(config.replyAssistGoal);
   const [title,setTitle]=useState(session.title??''),[preset,setPreset]=useState(config.narrativePresetId);
   const [font,setFont]=useState(config.fontSize),[saving,setSaving]=useState(false);
   const pending=useRef(false);
@@ -24,7 +23,6 @@ export function SessionConfiguration(props:Props){
     if(pending.current)return;
     const patch:SessionPatch={};
     const changes:Partial<Session['runtimeConfig']>={};
-    if(goal!==config.replyAssistGoal)changes.replyAssistGoal=goal;
     if((title.trim()||null)!==session.title)patch.title=title.trim()||null;
     if(preset!==config.narrativePresetId)changes.narrativePresetId=preset;
     if(font!==config.fontSize)changes.fontSize=font;
@@ -43,7 +41,7 @@ export function SessionConfiguration(props:Props){
   return <>
     {presets.error&&<ErrorNotice message={presets.error}/>}
 
-    <SessionSettingsDialog goal={goal} onGoalChange={setGoal} title={title} preset={preset} presets={presetOptions}
+    <SessionSettingsDialog title={title} preset={preset} presets={presetOptions}
     fontSize={font} saving={saving} disabled={saving||props.disabled} canSave={!saving&&!props.disabled&&!!preset}
     onTitleChange={setTitle} onPresetChange={setPreset}
     onFontSizeChange={setFont}

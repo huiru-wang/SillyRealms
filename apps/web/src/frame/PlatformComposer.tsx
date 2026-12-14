@@ -232,6 +232,14 @@ export function PlatformComposer({ runtime: r, channel, buttons, commands }: { r
               }}>
               {toggleIcon}
             </button>
+            <button type="button" className={styles.commandBadge} aria-haspopup="listbox" aria-expanded={slash.open}
+              aria-controls={slash.aria['aria-controls']} aria-label={t('sessions:commands')} title={t('sessions:commands')}
+              onClick={() => { cancelVoice(); slash.openPicker(); }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                <rect x="3.5" y="4.5" width="17" height="15" rx="3"/>
+                <path d="m14 8-4 8" strokeLinecap="round"/>
+              </svg>
+            </button>
             <span ref={modelAnchor} className={styles.modelAnchor} aria-hidden="true"/>
             <span ref={mic} className={styles.voiceAnchor} aria-hidden="true"/>
             {draft.length > 100000 && <ErrorNotification message="sessions:messageTooLong"/>}
