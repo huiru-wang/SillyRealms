@@ -15,6 +15,7 @@
     "./state-reference": "./src/state-reference.ts",
     "./state-validation": "./src/state-validation.ts",
     "./world-document": "./src/world-document/WorldDocumentRenderer.tsx",
+    "./theme-contract": "./src/theme-contract.ts",
     "./theme-directory": "./src/theme-directory.ts",
     "./theme-style": "./src/theme-style.ts",
     "./theme-palette": "./src/theme-palette.ts",

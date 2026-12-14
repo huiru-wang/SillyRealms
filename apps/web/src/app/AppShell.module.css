@@ -27,7 +27,7 @@
 .sessionRow time{flex:none;margin-inline:var(--space-1) var(--control-padding);white-space:nowrap;font-size:var(--font-11);font-weight:400;font-variant-numeric:tabular-nums;color:var(--text-muted)}
 .sessionRow>button{position:relative;--button-hover:transparent}
 .sessionRow:where(:focus-within,:has(>button[aria-expanded=true])){background:var(--surface-hover)}
-.sessionRow:has(>[aria-current=page]){background:var(--selection-bg)}
+.sessionRow:where([data-active=true]){background:var(--selection-bg)}
 @media(hover:hover) and (pointer:fine){
  .sessionRow:where(:hover){background:var(--surface-hover)}
  .sessionRow:not(:hover):not(:focus-within):not(:has(>button[aria-expanded=true]))>button{opacity:0;pointer-events:none}

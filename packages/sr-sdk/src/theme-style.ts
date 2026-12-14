@@ -1,58 +1,33 @@
 import {parse, type ChildNode} from 'postcss';
 import {COLOR_TOKENS, color, type ColorToken, type ThemeMode} from '@sillyrealms/sdk/theme-palette';
 
+import {
+  themeTargets, themeContexts, themeRadii, radiusValue,
+  themeState, visualProps, type ThemeTarget,
+} from '@sillyrealms/sdk/theme-contract';
+
 export const MAX_THEME_CSS = 128 * 1024;
 export const MAX_THEME_MANIFEST = 8192;
 export const MAX_THEME_ZIP = 400 * 1024;
-const components = new Set(
-  'button icon-button row-button workspace-item input textarea field field-caption field-description select-trigger select-panel select-option switch switch-track switch-thumb range panel badge flyout menu menu-item dialog dialog-header dialog-footer dialog-backdrop toast spinner page-header page-title page-description composer composer-editor composer-placeholder world-card session-row'
-    .split(' ')
-    .map((name) => '.sr-' + name)
-);
-const contexts = new Set([
-  '[data-model-list]',
-  '[data-preset-list]',
-  '[data-plugin-list]',
-  '[data-world-content]',
-  '[data-session-detail]',
-  '.settings-page',
-  '.sr-preset-actions',
-  '.sr-world-actions',
-  '.sr-node-actions',
-  '.sr-session-actions',
-]);
-const radii = new Set([
-  '--radius-control',
-  '--radius-item',
-  '--radius-panel',
-  '--radius-overlay',
-  '--radius-md',
-  '--radius-sm',
-  '--radius-xs',
-  '--radius-card',
-]);
-const length = /^(?:0|(?:\d|[12]\d|3[0-2])px)$/;
-const visualProps =
-  /^(?:color|background-color|accent-color|border(?:-(?:top|bottom|left|right|inline-start|inline-end|color|width|style|radius))?|box-shadow|font-family|font-weight|letter-spacing|transform)$/;
 const tokenValue = /^(?:[\w#. ,%()-]+)$/;
-const state =
-  /^(?::(?:hover|active|enabled|disabled|focus-visible|read-only|checked)|\[(?:data-variant|data-intent|data-size|data-action|data-status|data-active|data-error|aria-expanded|aria-pressed|aria-checked|aria-current|aria-invalid|aria-selected|aria-disabled|aria-busy)="[a-z-]+"\])/;
-function validSelector(input: string) {
+function selectorSurface(input: string) {
   const parts = input.split(/\s+/);
-  if (parts.length > 1 && contexts.has(parts[0]!)) parts.shift();
-  if (parts.length !== 1) return false;
+  const parent = parts.length > 1 && themeContexts.has(parts[0]!) ? parts.shift() : undefined;
+  if (parts.length !== 1) return;
   let rest = parts[0]!;
   const head = /^\.[a-z-]+/.exec(rest)?.[0];
-  if (!head || !components.has(head)) return false;
+  if (!head?.startsWith('.sr-')) return;
+  const name = head.slice(4);
+  if (!Object.hasOwn(themeTargets, name)) return;
   rest = rest.slice(head.length);
   const context = /^\.[a-z-]+/.exec(rest)?.[0];
-  if (context && contexts.has(context)) rest = rest.slice(context.length);
+  if (context && themeContexts.has(context)) rest = rest.slice(context.length);
   while (rest) {
-    const part = state.exec(rest);
-    if (!part) return false;
+    const part = themeState.exec(rest);
+    if (!part) return;
     rest = rest.slice(part[0].length);
   }
-  return true;
+  return parent && themeContexts.get(parent) === 'host' ? 'host' : themeTargets[name as ThemeTarget];
 }
 
 function visualValue(prop: string, value: string) {
@@ -97,7 +72,8 @@ export function parseThemeStyle(source: unknown, isolated = false, expectedMode?
       }
       const target = prefix ? selector.slice(prefix[0].length).trim() : selector;
       const global = target === 'body' || target === ':root' || target === '';
-      if (!global && !validSelector(target)) invalid(node, '未知组件选择器 ' + target);
+      const surface = global ? undefined : selectorSurface(target);
+      if (!global && !surface) invalid(node, '未知组件选择器 ' + target);
       const declarations: string[] = [];
       for (const decl of node.nodes) {
         if (decl.type === 'comment') continue;
@@ -107,18 +83,19 @@ export function parseThemeStyle(source: unknown, isolated = false, expectedMode?
           if (!color(value)) invalid(decl, '无效的颜色 ' + prop);
           colors[prop.slice(2) as ColorToken] = value;
         } else {
-          if (global ? !(radii.has(prop) && length.test(value)) : !visualValue(prop, value))
+          if (global ? !(themeRadii.has(prop) && radiusValue.test(value)) : !visualValue(prop, value))
             invalid(decl, '不支持的属性或值 ' + prop);
           declarations.push(prop + ':' + value);
         }
       }
       if (declarations.length) {
-        const scope =
-          ':where(.frame-composer, .frame-composer *, [data-sr-theme-surface], [data-sr-theme-surface] *)';
+        const scope = surface === 'composer' ? ':where([data-sr-composer-surface] *)'
+          : ':where(.frame-composer, .frame-composer *, [data-sr-theme-surface], [data-sr-theme-surface] *)';
         const subject = global ? 'body' : target + (isolated ? scope : '');
         const block = '{' + declarations.join(';') + '}';
         ruleBytes += (global ? 4 : target.length) + block.length + 1;
         if (ruleBytes > MAX_THEME_CSS) invalid(node, '展开后的主题规则过大');
+        if (isolated && surface === 'host') continue;
         rules.push(subject + block);
       }
     }

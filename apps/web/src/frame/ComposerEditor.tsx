@@ -1,3 +1,4 @@
+import {themeClass} from '@sillyrealms/sdk/theme-contract';
 import {useLayoutEffect, useRef, type RefObject} from 'react';
 import {Annotation, Compartment, EditorSelection, EditorState, StateEffect, StateField, Transaction} from '@codemirror/state';
 import {Decoration, EditorView, WidgetType, drawSelection, keymap, placeholder} from '@codemirror/view';
@@ -35,11 +36,18 @@ export function chooseCommand(view:EditorView, entry:RegisteredCommand, args:str
 }
 
 type Chip = {id:string; title:string; style?:{backgroundColor:string; color:string}};
+function hintNode(text: string) {
+  const node = document.createElement('span');
+  node.className = themeClass('composer-placeholder');
+  node.textContent = text;
+  return node;
+}
+
 class CommandWidget extends WidgetType {
   constructor(readonly chip:Chip, readonly hint:string) { super(); }
   eq(other:CommandWidget) {
     return other.chip.title===this.chip.title && other.chip.id===this.chip.id &&
-      other.chip.style?.backgroundColor===this.chip.style?.backgroundColor && other.hint===this.hint;
+      other.chip.style?.backgroundColor===this.chip.style?.backgroundColor && other.chip.style?.color===this.chip.style?.color && other.hint===this.hint;
   }
   toDOM() {
     const wrapper=document.createElement('span');
@@ -50,7 +58,12 @@ class CommandWidget extends WidgetType {
     span.textContent = this.chip.title;
     if (this.chip.style) Object.assign(span.style,this.chip.style);
     wrapper.append(span);
-    if (this.hint) wrapper.dataset.hint=this.hint;
+    if (this.hint) {
+      const hint = hintNode(this.hint);
+      hint.classList.add(styles.commandHint!);
+      hint.setAttribute('aria-hidden','true');
+      wrapper.append(hint);
+    }
     return wrapper;
   }
 }
@@ -70,7 +83,8 @@ function appearance({chip,hint,attributes}:Props) {
     const widget = new CommandWidget(chip,state.doc.length===end ? hint : '');
     return Decoration.set(Decoration.replace({widget}).range(0,end));
   });
-  return [marks,EditorView.contentAttributes.of(attributes),placeholder(chip ? '' : hint)];
+  return [marks,EditorView.contentAttributes.of({...attributes,'aria-placeholder':hint}),
+    placeholder(!chip && hint ? () => hintNode(hint) : '')];
 }
 
 // CM positions count a line break as one unit; preserve untouched CRLFs in SDK drafts.
@@ -164,5 +178,5 @@ export function ComposerEditor(props:Props) {
   },[props.text,props.selected,editor,generation]);
   const visualKey=JSON.stringify([props.chip,props.hint,props.attributes]);
   useLayoutEffect(()=>{editor.current!.dispatch({effects:config.reconfigure(appearance(latest.current))});},[config,editor,visualKey,generation]);
-  return <div hidden={props.hidden} className={styles.commandEditor+' sr-composer-editor'} ref={host}/>;
+  return <div hidden={props.hidden} className={styles.commandEditor+' '+themeClass('composer-editor')} ref={host}/>;
 }

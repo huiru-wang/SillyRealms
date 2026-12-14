@@ -69,7 +69,7 @@ async function test() {
   check(chip() && value()==='//原样发送','preserve escaped slash argument');
   select(0);await key('Backspace');await input('');
   await input('/');check(document.querySelectorAll('[role=option]').length===1,'world command only');
-  await pick();check(chip()?.parentElement?.dataset.hint==='旧命令提示','legacy usage');
+  await pick();check(chip()?.parentElement?.querySelector('.sr-composer-placeholder')?.textContent==='旧命令提示','legacy usage');
   await key('Backspace');await input('/notes $&');await submit();
   check(value()==='笔记 $&'&&!calls.length&&!sends.length,'local command writes draft');
   await input('文本中间 /notes');check(!document.querySelector('[role=listbox]'),'mid-text slash');
@@ -77,7 +77,7 @@ async function test() {
   await input('/行动建议');await enable(true);
   check(document.querySelector('[role=option]')?.textContent?.includes('根据当前剧情生成可选行动'),'command description');
   await pick();await act(async()=>applyLocale('en'));
-  check(chip()?.textContent==='Action suggestions'&&chip()?.parentElement?.dataset.hint==='Optional instructions','localized chip');
+  check(chip()?.textContent==='Action suggestions'&&chip()?.parentElement?.querySelector('.sr-composer-placeholder')?.textContent==='Optional instructions','localized chip');
   const original='保留参数\n\n第二段';
   await input(original);select(1);await key('Backspace');check(value()===original.slice(1)&&chip(),'delete argument text');
   await input(original);select(0,2);await key('Backspace');check(value()===original.slice(2)&&chip(),'delete selected text');

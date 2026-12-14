@@ -232,7 +232,8 @@ ZIP 中的 `manifest.json` 与 `theme.css` 必填，可选的 `reading.css` 提�
 | 页面标题与说明 | `.sr-page-header`、`.sr-page-title`、`.sr-page-description` |
 | 表单与选择 | `.sr-field`、`.sr-field-caption`、`.sr-field-description`、`.sr-input`、`.sr-textarea`、`.sr-select-trigger`、`.sr-select-panel`、`.sr-select-option`、`.sr-switch`、`.sr-switch-track`、`.sr-switch-thumb`、`.sr-range` |
 | 面板、弹窗、菜单与通知 | `.sr-panel`、`.sr-badge`、`.sr-flyout`、`.sr-menu`、`.sr-menu-item`、`.sr-dialog`、`.sr-dialog-header`、`.sr-dialog-footer`、`.sr-dialog-backdrop`、`.sr-toast` |
-| 会话 → 输入区 | `.sr-composer`、`.sr-composer-editor`、`.sr-composer-editor::placeholder` |
+| 会话 → 输入区 | `.sr-composer`、`.sr-composer-editor`、`.sr-composer-placeholder`、`.sr-composer-button` |
+| 会话侧栏 | `.sr-session-row`，当前行带有 `[data-active="true"]` |
 
 普通选择器设置组件的共用外观；父级上下文限定生效位置。世界详情内容区、会话详情和设置页分别提供 `[data-world-content]`、`[data-session-detail]` 和 `.settings-page`。操作菜单通过菜单自身的 `.sr-preset-actions`、`.sr-world-actions`、`.sr-node-actions`、`.sr-session-actions` 区分来源，即使挂载到弹层容器也可区分。
 

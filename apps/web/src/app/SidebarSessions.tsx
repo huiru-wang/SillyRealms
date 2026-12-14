@@ -1,7 +1,8 @@
+import {themeClass} from '@sillyrealms/sdk/theme-contract';
 import {formatDate} from '../i18n/format';
 import {ErrorNotice} from './ui';
 import {useState} from 'react';
-import {NavLink} from 'react-router-dom';
+import {NavLink, useMatch} from 'react-router-dom';
 import {useTranslation} from 'react-i18next';
 import {ChevronDown,ChevronRight,Folder,FolderOpen,MessageCircleMore,Pencil,Trash2} from 'lucide-react';
 import {usePagedResourceByKey} from '../data';
@@ -37,6 +38,7 @@ export function SidebarSessions() {
     });
   }
 
+  const currentId = useMatch('/sessions/:sessionId')?.params.sessionId;
   const today = new Date().toDateString();
   return <section className={styles.tree} aria-label={t('sessions')} aria-busy={groups.loading}>
     <h2><MessageCircleMore size={17} aria-hidden="true"/>{t('sessions')}</h2>
@@ -62,7 +64,7 @@ export function SidebarSessions() {
             const updated = new Date(session.updatedAt);
             const stamp = formatDate(updated, updated.toDateString()===today
               ? {hour:'2-digit',minute:'2-digit',hour12:false} : {month:'numeric',day:'numeric'});
-            return <div key={session.id} className={styles.sessionRow}>
+            return <div key={session.id} className={styles.sessionRow+' '+themeClass('session-row')} data-active={currentId === session.id}>
               <NavLink to={'/sessions/' + encodeURIComponent(session.id)} title={title} aria-label={title}><span>{title}</span></NavLink>
               <Menu context="session" label={t('sessions:moreSessionActions', {name: title})} items={[
                 {label: t('sessions:rename'), icon: <Pencil size={15}/>, onSelect: () => setAction({kind: 'rename', session})},

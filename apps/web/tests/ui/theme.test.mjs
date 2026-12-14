@@ -197,3 +197,13 @@ test('a package has one fixed appearance even when it only defines global rules'
    '.theme-dark { --radius-item: 0 } .theme-light .sr-button { color: #fff }',
  ])assert.throws(()=>readThemeDirectory({manifest,css}),/每个主题只允许一种外观/);
 });
+
+test('the author selector table matches the SDK and its CSS examples are accepted', async () => {
+ const {themeTargets,themeClass} = await import('@sillyrealms/sdk/theme-contract');
+ const {parseThemeStyle} = await import('@sillyrealms/sdk/theme-style');
+ const docs = readFileSync(new URL('../../../../docs/design/UI-SPEC.md',import.meta.url),'utf8');
+ const table = docs.split('| 位置 | 公开组件选择器 |')[1].split('\n\n')[0];
+ const documented = Array.from(table.matchAll(/`\.(sr-[a-z-]+)`/g), match => match[1]).sort();
+ assert.deepEqual(documented,Object.keys(themeTargets).map(themeClass).sort());
+ for (const [,css] of docs.matchAll(/```css\n([\s\S]*?)```/g)) parseThemeStyle(css);
+});

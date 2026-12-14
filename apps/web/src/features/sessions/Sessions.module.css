@@ -123,9 +123,9 @@
 @media(hover:hover){.voiceTrigger:not(:disabled):hover{color:var(--text);background:var(--surface-hover)}}
 
 .composer{position:relative}
-.commandEditor{grid-column:1/-1;grid-row:1;min-width:0;--editor-height:184px;--editor-font:15px}
+.commandEditor{color:var(--text);grid-column:1/-1;grid-row:1;min-width:0;--editor-height:184px;--editor-font:15px}
 @media(max-width:760px){.commandEditor{--editor-height:168px;--editor-font:16px}}
-.commandEditor :global(.cm-editor){color:var(--text);font:inherit;font-size:var(--editor-font)}
+.commandEditor :global(.cm-editor){color:inherit;font:inherit;font-size:var(--editor-font)}
 .commandEditor :global(.cm-editor.cm-focused){outline:none}
 .commandEditor :global(.cm-scroller){font:inherit;line-height:24px;max-height:min(var(--editor-height),var(--composer-editor-room,184px),max(44px,calc((var(--session-viewport-height,100dvh) - var(--session-toolbar-height,0px)) * .34)));overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .commandEditor :global(.cm-content){min-height:var(--control-height);padding:6px 12px;caret-color:var(--text)}
@@ -134,7 +134,7 @@
 .commandEditor :global(.cm-placeholder){color:var(--text-muted)}
 .commandToken{display:inline-block;position:relative;vertical-align:top;max-width:calc(100% - 2em);padding-inline-end:4px}
 .commandChip{display:block;overflow:hidden;text-overflow:ellipsis;line-height:24px;background:var(--surface-raised);border-radius:99px;padding:0 8px;color:var(--text);font:inherit;white-space:nowrap}
-.commandToken[data-hint]::after{content:attr(data-hint);position:absolute;inset-block-start:0;inset-inline-start:100%;color:var(--text-muted);font:inherit;pointer-events:none;white-space:nowrap}
+.commandHint{position:absolute;inset-block-start:0;inset-inline-start:100%;color:var(--text-muted);font:inherit;pointer-events:none;white-space:nowrap}
 .commandMenu{position:absolute;z-index:5;bottom:calc(100% + 5px);inset-inline:0;max-height:min(320px,40dvh,var(--command-room,320px));overflow:auto;overscroll-behavior:contain;padding:6px;background:var(--surface-raised);color:var(--text);border:1px solid var(--stroke);border-radius:12px;box-shadow:0 4px 14px var(--shadow-color);pointer-events:auto}
 .commandMenu strong,.commandMenu>span{display:block;padding:5px 9px;color:var(--text-muted);font-size:12px}
 .commandMenu button{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 8px;width:100%;min-height:36px;padding:7px 10px;border:0;border-radius:8px;text-align:start;font:inherit;font-size:14px;line-height:22px;color:inherit;background:transparent;cursor:pointer}

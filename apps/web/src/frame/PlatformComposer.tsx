@@ -1,3 +1,4 @@
+import {themeClass} from '@sillyrealms/sdk/theme-contract';
 import { ErrorNotification, ErrorReporterContext } from '../../../../packages/sr-sdk/src/error-notification';
 import { ArrowRight, Square } from 'lucide-react';
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -199,13 +200,13 @@ export function PlatformComposer({ runtime: r, channel, buttons, commands }: { r
     </svg>
   );
   return (
-    <div ref={overlay} className="frame-composer" data-collapsed={!expanded || undefined}>
+    <div ref={overlay} className="frame-composer" data-sr-composer-surface data-collapsed={!expanded || undefined}>
       {expanded && commandMode && r.active && <button type="button" disabled={slash.running} className={styles.executeCommand} onClick={()=>submit(draft)}>
         {t('sessions:executeCommand')}
       </button>}
       {voice && <ComposerVoiceMeter started={voice} amplitude={level} hint={voiceHint}/>}
       {expanded && !!buttons?.length && <div className={styles.composerButtons}>{buttons}</div>}
-      <div className={expanded ? styles.composer+' sr-composer' : undefined}>
+      <div className={expanded ? styles.composer+' '+themeClass('composer') : undefined}>
         <ComposerEditor hidden={!expanded} editor={editor} text={draft} generation={r.draftGeneration} selected={slash.selected}
               chip={slash.chip} hint={slash.placeholder || t('sessions:replyPlaceholder')}
               attributes={{...slash.aria,'aria-label':t('sessions:enterMessage'),'aria-multiline':'true'}}
