@@ -22,5 +22,11 @@
     "neutral-gray",
     "warm-white"
   ],
-  "plugins": []
+  "plugins": [
+    {
+      "id": "sillyrealms/action-suggestions",
+      "file": "action-suggestions-1.3.0.zip",
+      "version": "1.3.0"
+    }
+  ]
 }
