@@ -13,7 +13,7 @@ description: 解析 SillyTavern PNG 或 JSON 角色卡的原生机制，介绍 S
 
 ## 第一阶段 · 分解原卡
 
-运行[原卡索引脚本](scripts/inspect_card.py)，按[解析方法与报告字段](references/source-report.md)完成世界书、开局、角色、变量、状态栏和正则六项清单。在报告中保留源指针、启用情况、数量与未知项。用户只要求解析时在此交付。
+先用[原卡索引脚本](scripts/inspect_card.py)的 `--export-index <作品目录>/结构索引` 登记所有封装与字段。由 manifest 选择来源，按 fields、segments、resources、records、links 和 diagnostics 定位原文；用 `--document --read <指针> --range 起:止` 核查跨字段证据。按[解析方法与报告字段](references/source-report.md)完成世界书、开局、角色、变量、状态栏和正则六项清单。在报告中保留源指针、启用情况、数量与未知项。用户只要求解析时在此交付。
 
 ## 第二阶段 · 理解 SR 运行方式
 

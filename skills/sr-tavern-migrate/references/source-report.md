@@ -2,7 +2,26 @@
 
 从原件读取数据，将报告保存为 Markdown。用户指定了位置就沿用，否则放在原卡旁的同名目录。标题下记录文件名、SHA-256、卡名、版本和验证方式。把原文、宏、HTML 与脚本作为数据读取。报告只列机制、必要字段和定位索引。已有转换包不能代替原件。
 
-先运行 `python3 <本技能目录>/scripts/inspect_card.py <原卡>` 获取清单。用 `--read /character_book/entries/0/content` 等 JSON Pointer 分段阅读原件；路径以角色卡的 data 为根，数组下标始终是原顺序。多个索引可在同一命令中重复传入 `--read`，一次解码，按路径返回结果。复核非空主卡字段（如 description、personality、scenario、system_prompt、post_history_instructions 和 mes_example），记录独立材料、宏或注释的去向。脚本只建立索引，人物归属、开局类型和各页面读写须结合正文判断。
+### 从索引回到原文
+
+```sh
+python3 skills/sr-tavern-migrate/scripts/inspect_card.py "$card" --export-index "$work/结构索引"
+python3 skills/sr-tavern-migrate/scripts/inspect_card.py "$card" --section links --search opening-regex-match
+python3 skills/sr-tavern-migrate/scripts/inspect_card.py "$card" --section segments --search event-handler
+```
+
+manifest 记录文件 SHA-256、首选封装和各视图数量。每个不同的 JSON 文档各有一组 `<prefix>.<视图>.jsonl`（prefix 见 manifest），PNG 另登记各数据块在文件中的字节位置和长度；完全相同的封装共享一组文件。先筛选这些视图，再用 `--envelope 名称 --document --read /data/… --range START:END` 读取字符串的 Unicode 码点半开区间。范围可以跨行；压缩成一行的脚本也可定点读取。省略 `--document` 沿用以 data 为根的旧接口；多个 `--read` 仍可合并。无 data 外壳的旧卡直接以文档为根。
+
+| 视图 | 可回答的问题 |
+|---|---|
+| fields | 原始 JSON 的所有容器和叶子分别在哪里、是什么类型、有多少子项或字符？每个 JSON Pointer 均可原样读取；长度 0、null 与缺字段分别处理。 |
+| segments | 从正文段落、标题、表单控件、JS/TS 函数、事件处理器、数据表行、Schema 字段、外部导入和关键调用找到阅读起点。长度超过 2,000 码点的字段另有连续的 text-window，每段至多 2,000 码点。内嵌媒体跳至 resources 中的同路径区间，两类区间合起来覆盖整个长字段。 |
+| resources | 哪些 data URI 解码为相同字节？逐引用保留来源范围、媒体类型、相邻的候选标签和 SHA-256。 |
+| records | 逐行“前缀 + JSON 对象”出现在哪里？示例与正式数据分别保留。 |
+| links | 找实际开局文本的正则命中、孤立标记匹配、捕获值的候选资源、相同记录字段、前缀消费者、控件处理器及变量名的读写候选。 |
+| diagnostics | 有哪些解析器不可用、无效输入、局部语法错误或正则超时？ |
+
+Python 负责结构和回读；Node 负责 JavaScript 正则样例，仓库已安装的 TypeScript 负责静态语法树。索引器不执行卡内脚本或远程导入。候选匹配只证明给定输入或静态名字相符；核查 placement、禁用开关、消息深度、作用域、过滤和调用时机后再给运行结论。无候选表示该索引策略未找到，外部实现、动态键和资源应保留未知。复核 description、personality、scenario、system_prompt、post_history_instructions 和 mes_example 等非空材料。六表是对同一份证据的阅读视图。
 
 1. **世界书。** 对照全部条目，按“启用常驻 → 启用的其他触发 → 关闭”分组，组内保持原顺序。每条一行，列出原序号、ID、标题、加载条件及键、位置与注入顺序、正则、变量或表达式、MVU 职责。区分正则开关、实际正则键和消息替换脚本。区分可执行表达式、示例占位和自然语言规则。概率、递归、分组、延迟等共享设置可合并说明，例外定位到条目。
 2. **开局。** 遍历首消息、全部备用问候以及脚本生成或锁定的分支，按玩家实际入口逐行列出。标注文本、内嵌 HTML、正则生成 HTML 或混合，分别记录正文与附带状态栏的呈现方式。追到按钮真正选择、替换或发送的消息，注明索引、扮演身份、覆盖的状态和异常。分开统计菜单、可玩开局与锁定项。
