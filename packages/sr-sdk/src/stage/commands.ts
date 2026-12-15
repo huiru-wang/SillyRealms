@@ -1,10 +1,10 @@
 import {useContext, useLayoutEffect, useRef} from 'react';
 import {ErrorReporterContext} from '../error-notification';
 import type {AppLocale} from '../locale';
-import type {createCapabilities} from './capabilities';
+import type {SRCapabilities} from './capabilities';
 
 export type CommandText = string | {default: string; translations?: Partial<Record<AppLocale,string>>};
-export type CommandCall = {rawArgs: string; signal: AbortSignal; capabilities: ReturnType<typeof createCapabilities>};
+export type CommandCall = {rawArgs: string; signal: AbortSignal; capabilities: SRCapabilities};
 export type SessionCommand = {
   id: string; title: CommandText; description?: CommandText; placeholder?: CommandText; color?: string;
   /** @deprecated Use placeholder for the command argument hint. */

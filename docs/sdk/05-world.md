@@ -64,3 +64,5 @@ export default function Portrait() {
 下一章：[06 文档、正文与消息组件](06-rendering.md)
 
 TTS 返回的 `result.audio` 可直接传给 `useSRAssetUrl()`。默认相对目录是 `generated/<invocationId>/`，文件名按实际格式为 `1.mp3` 或 `1.wav`。指定 directory 会替换 generated。世界素材随世界导出，插件媒体保存在所属插件的运行时目录。
+
+生图返回的 `result.images` 每项都能传给 `useSRAssetUrl` 或下一次生成的 `references[].assetPath`。世界路径形如 `sr-asset://assets/generated/<invocationId>/1.png`，插件路径形如 `sr-asset://plugins/acme/reader/generated/<invocationId>/1.png`。参考图可以使用当前世界简写或带属主的完整平台路径；新文件归发起调用的组件所有。世界包导出包含世界图片。[图像生成参数](02-session.md#会话组件生图)

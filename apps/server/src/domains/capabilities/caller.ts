@@ -9,7 +9,9 @@ export const stageBindings = [
 ] as const;
 export const stageBinding = z.discriminatedUnion('kind', stageBindings);
 
-export function resolveStageCaller(binding: z.infer<typeof stageBinding>, worldId: string,
+export type StageBinding = z.infer<typeof stageBinding>;
+
+export function resolveStageCaller(binding: StageBinding, worldId: string,
   plugins: Pick<PluginService,'requireStagePlugin'>) {
   if (binding.kind === 'world') {
     if (binding.worldId !== worldId) throw new AppError('INVALID_REQUEST');

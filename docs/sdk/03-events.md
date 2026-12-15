@@ -41,3 +41,7 @@ subscribe<K extends string>(
 ## 语音合成事件
 
 用现有的 session.events.subscribe 订阅完整名称，如 `sillyrealms/tts.tts.completed` 或 `world.tts.completed`。事件均带 sessionId、ownerKind、ownerId、componentId、invocationId、seq 和毫秒时间戳 timestamp。阶段为 created、persisted（assets 含一个路径）、completed（result.audio）、stopped（reason、code）。准入失败只由调用的 Promise 报错。SSE 掉线后仍可从独立的生成请求取得结果；订阅端无法按执行 ID 回放历史。[HTTP 和事件示例](../runtime/server-events.md)
+
+## 图片生成事件
+
+用 session.events.subscribe 订阅完整名称，例如 `world.image.completed` 或 `acme/reader.image.stopped`。StageEvent 按阶段收窄类型，persisted 的 data.assets 和 completed 的 data.result.images 指向同一批文件。并发调用用 invocationId 关联。订阅中断时，发起生成的组件仍可从自己的 Promise 取得路径。[阶段与载荷](../runtime/server-events.md#image)

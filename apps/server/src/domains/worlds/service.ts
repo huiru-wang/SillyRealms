@@ -7,7 +7,7 @@ import type { RuntimeCache, WorldUpdatePermit } from '../../infrastructure/cache
 import { AppError } from '../../platform/errors.js';
 import type { PresetReader } from '../presets/index.js';
 import { assertWorldId, exportFilename, WORLD_JSON_LIMIT, WORLD_ZIP_LIMIT, WorldFileStore, type OriginalFormat, type PackageFile, type ImportFileStage, type WorldDownload, type WorldOriginal, type WorldPaths, type ReleaseIndexSnapshot } from './files.js';
-import type { AssetBody } from '../../platform/asset-file-write.js';
+import type { AssetPayload } from '../../platform/asset-file-write.js';
 import { cardToWorld, worldToCard } from './parser.js';
 import { openingSchema, validateCharacters, validateWorldExtensions, validateWorldStateDefinition, validateWorldPublication } from './validation.js';
 import { readComponents } from './assets.js';
@@ -419,7 +419,7 @@ export class WorldService {
     };
   }
 
-  async writeAsset(worldId: string, path: string, body: AssetBody, signal?: AbortSignal, check?: () => void) {
+  async writeAsset(worldId: string, path: string, body: AssetPayload, signal?: AbortSignal, check?: () => void) {
     const world = this.captureRead(worldId);
     const guard = () => {
       check?.();

@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/stage/index.tsx",
+    "./image-contract": "./src/image-contract.ts",
     "./tts-contract": "./src/tts-contract.ts",
     "./agent-contract": "./src/agent-contract.ts",
     "./stage-ui": "./src/stage-ui.ts",

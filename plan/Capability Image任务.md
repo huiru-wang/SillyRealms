@@ -1,6 +1,6 @@
 # Capability Image 实施任务
 
-**状态：以下六项均待实施。** 基线 `eae74c3` 已提供服务端内部的 `modelOps.prepare('image', ...)` 和 `modelOps.generateImages(...)`。本清单交付组件 SDK、宿主桥接、HTTP 用例、会话事件和整批资源发布。接口签名、限额及两张 Mermaid 图见[技术方案](Capability%20Image方案.md)。
+**状态：六项已实施。** 组件 SDK、宿主桥接、HTTP 用例、会话事件和整批资源发布已接通，服务端复用基线 `eae74c3` 已提供的 `modelOps.prepare('image', ...)` 和 `modelOps.generateImages(...)`。接口签名、限额、执行时序图和流程图见[技术方案](Capability%20Image方案.md)。
 
 | 顺序 | 任务 | 依赖 |
 | --- | --- | --- |
@@ -10,6 +10,12 @@
 | 4 | 接通舞台调用与取消 | 任务 1，可与服务端工作并行 |
 | 5 | 联调 HTTP、SSE 与提交点 | 任务 2～4 |
 | 6 | 验收作者工作流并更新运行文档 | 任务 5 |
+
+### 验证记录
+
+- 服务端使用临时数据库、文件目录和模拟模型验证世界与插件生图、参考图复用、限额、事件顺序、取消、超时及重启读取。世界 UI 编辑、手动覆盖和在线更新均覆盖了组件 ID 复用时的旧调用。文件测试注入写入和清理故障，区分整目录发布前后的结果。[能力集成测试](../apps/server/src/domains/capabilities/image.test.ts) · [文件发布测试](../apps/server/src/platform/asset-file-write.test.ts)
+- 浏览器通过真实组件 Hook 和命令回调调用模拟宿主服务，验证并发结果与消息的关联、图片展示、参考图复用及卸载取消。桥接测试还覆盖超时、会话与组件绑定检查。[舞台测试](../apps/web/tests/stage-host.test.mjs) · [作者组件样例](../apps/web/tests/fixtures/image-reader.tsx)
+- 仓库回归 `pnpm test`、静态检查 `pnpm typecheck` 与 `pnpm lint`、Web 生产构建 `pnpm build` 均通过。供应商交互使用模拟响应，真实型号和计费链路未联调。
 
 ### 1. 定义组件与 HTTP 契约
 

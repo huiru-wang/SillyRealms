@@ -288,3 +288,42 @@ test('the TTS bridge allows the synthesis deadline and cancels pending calls whe
   bridge.disconnect();
   await assert.rejects(other,/disconnected/);
 });
+
+test('images use their own deadline and allow a slow call to complete',async t => {
+  const {StageBridge} = await import('../src/stage-frame-protocol.ts');
+  t.mock.timers.enable({apis:['setTimeout']});
+  const sent = [];
+  const bridge = new StageBridge();
+  bridge.connect({postMessage:value=>sent.push(value),close(){}});
+  const pending = bridge.command('capabilities.generateImages',{});
+  t.mock.timers.tick(119_999);
+  assert.equal(sent.length,1);
+  bridge.receive({type:'response',id:sent[0].id,data:{images:['asset']}});
+  assert.deepEqual(await pending,{images:['asset']});
+  const other=bridge.command('capabilities.generateImages',{timeoutMs:180_000});
+  t.mock.timers.tick(209_999);
+  assert.equal(sent.length,2);
+  t.mock.timers.tick(1);
+  await assert.rejects(other,/REQUEST_TIMEOUT/);
+  assert.equal(sent.at(-1).type,'cancel');
+});
+
+test('world and plugin components generate images, display and reuse a result and cancel on unmount', {skip: !chrome}, async () => {
+  await runBrowserFixture(fileURLToPath(new URL('./fixtures/image-reader.tsx',import.meta.url)), {loader:{'.wasm':'file'}});
+});
+
+test('images require a bound session and reject component-supplied ownership',async () => {
+  const {createCapabilities}=await import('../../../packages/sr-sdk/src/stage/capabilities.ts');
+  const {ComponentScopes}=await import('../src/stage-host/component-scopes.ts');
+  const scopes=new ComponentScopes('w',signal);
+  const tokens=scopes.bind({code:{Card:'component'},errors:{}});
+  const input={modelConfigId:'m',prompt:'draw'};
+  const req=()=>assert.fail('rejected image request reached HTTP');
+  for(const [session,scope,reason] of [[null,tokens.Card,/SESSION_UNAVAILABLE/],['s',undefined,/API_NOT_ALLOWED/]]){
+    const host=sessionOperations(session,'w',req,scopes);
+    const caps=createCapabilities((method,data)=>host.dispatch(method,data,signal),scope);
+    await assert.rejects(caps.generateImages(input),reason);
+  }
+  const host=sessionOperations('s','w',req,scopes);
+  await assert.rejects(host.dispatch('capabilities.generateImages',{scope:tokens.Card,request:{...input,owner:'other'}},signal),/INVALID_REQUEST/);
+});

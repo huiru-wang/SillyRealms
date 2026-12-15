@@ -13,14 +13,16 @@ type Dependencies = {
   worlds: Pick<WorldService, 'exists' | 'importCandidates' | 'listUsingDefaultPreset' | 'updateManagement' | 'require'>;
   sessions: Pick<SessionService, 'listUsingPreset' | 'update'>;
   initializeThemes?: () => Promise<void>;
+  cleanAssetBatches?: () => Promise<void>;
   initializePlugins?: () => Promise<void>;
   initialWorlds: readonly InitialWorld[];
   installWorld: ReturnType<typeof createInstallInitialWorld>;
   transaction: TransactionRunner;
 };
 
-export function createInitialize({ presets, settings, worlds, sessions, initializePlugins, initializeThemes, initialWorlds, installWorld, transaction }: Dependencies) {
+export function createInitialize({ presets, settings, worlds, sessions, cleanAssetBatches, initializePlugins, initializeThemes, initialWorlds, installWorld, transaction }: Dependencies) {
   return async () => {
+    await cleanAssetBatches?.();
     await initializePlugins?.();
     await initializeThemes?.();
     const defaults = transaction(() => {

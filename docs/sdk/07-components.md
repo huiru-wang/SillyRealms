@@ -81,3 +81,34 @@ useSRCommand({
 输入框在命令通过校验并进入运行态时清空本次草稿。无法识别、已禁用或正在执行的命令会保留输入。命令随后完成或失败时，输入框保留用户新输入的内容。普通消息在服务端受理后清空本次草稿。
 
 execute 接收 rawArgs、signal 和 capabilities。rawArgs 去掉命令头和一个空白分隔符，保留剩余原文；没有参数时为空串。本地回调在当前 frame 执行，来自同一组件的重复激活不能同时执行同一命令。插件卸载、替换或会话关闭时会自动中止本次执行；组件自己的异步操作应响应 signal。窗口中的其他命令、正常草稿编辑和已受理的正式 Run 各自有独立的生命周期。
+
+### 按参考图生成插图
+
+下例用于已绑定会话的世界或插件组件。第一次点击生成新图，再次点击把当前图片作为原图。modelConfigId 应选择同时支持两种任务的配置。
+
+```tsx
+import React, {useState} from 'react';
+import {useSRAssetUrl, useSRCapabilities} from '@sillyrealms/sdk';
+
+export default function Illustration({modelConfigId}: {modelConfigId: string}) {
+  const capabilities = useSRCapabilities();
+  const [path, setPath] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const src = useSRAssetUrl(path);
+  async function draw() {
+    try {
+      setError('');
+      const {result} = await capabilities.generateImages({
+        modelConfigId, prompt: '雨后的港口，傍晚的光线',
+        references: path ? [{role: 'source', assetPath: path}] : [],
+      });
+      setPath(result.images[0]);
+    } catch (cause) { setError(String(cause)); }
+  }
+  return <section>
+    <button onClick={draw}>{path ? '以这张图再生成' : '生成插图'}</button>
+    {src && <img src={src} alt="雨后的港口"/>}
+    {error && <p role="alert">{error}</p>}
+  </section>;
+}
+```

@@ -11,6 +11,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { DEFAULT_LOCALE, isAppLocale, type AppLocale } from '../locale';
 import type { ReadStatus, SessionView, Target, Value, WorldView } from '../stage-contract.ts';
+import type { SRCapabilities } from './capabilities';
 import type { SessionRuntime } from './runtime.ts';
 
 export const RuntimeContext = createContext<SessionRuntime | null>(null);
@@ -41,8 +42,8 @@ export function useSRSession(): SessionView {
     [r, runtimeConfig, status, latestRunId]
   );
 }
-export const CapabilitiesContext = createContext<ReturnType<typeof import('./capabilities').createCapabilities> | null>(null);
-export function useSRCapabilities() {
+export const CapabilitiesContext = createContext<SRCapabilities | null>(null);
+export function useSRCapabilities(): SRCapabilities {
   const capabilities = useContext(CapabilitiesContext);
   if (!capabilities) throw Error('CAPABILITIES_UNAVAILABLE');
   return capabilities;

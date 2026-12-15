@@ -118,14 +118,16 @@ export function sessionOperations(
         case 'runs.get':
           fields(data, ['runId']);
           return request(runs + '/' + encodeURIComponent(id(data.runId)), { signal });
-        case 'capabilities.tts': {
+        case 'capabilities.tts':
+        case 'capabilities.generateImages': {
+          const image = method === 'capabilities.generateImages';
           fields(data,['request','scope','timeoutMs']);
           const input = object(data.request);
-          fields(input,['modelConfigId','text','directory','voiceId','textFormat','options','providerOptions']);
+          fields(input,image ? ['modelConfigId','prompt','references','directory','options','providerOptions'] : ['modelConfigId','text','directory','voiceId','textFormat','options','providerOptions']);
           if (!scopes) throw Error('API_NOT_ALLOWED');
           const {binding,signal:lifetime} = scopes.resolve(data.scope);
           if (binding.kind === 'plugin' && !binding.instance) throw Error('API_NOT_ALLOWED');
-          return request('v1/capabilities/tts',{
+          return request(image ? 'v1/capabilities/image' : 'v1/capabilities/tts',{
             method:'POST', body:encodeBody({...input,sessionId,binding,timeoutMs:data.timeoutMs},true),
             signal:AbortSignal.any([signal,lifetime]),
           });

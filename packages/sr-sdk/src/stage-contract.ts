@@ -1,3 +1,4 @@
+import type {ImageEventData, ImageStages} from './image-contract.ts';
 import type {TtsEventData,TtsStages} from './tts-contract.ts';
 import type { AgentEventData, AgentStages, AgentThinkingLevel } from './agent-contract.ts';
 
@@ -169,6 +170,8 @@ export type SessionEventData = {
 };
 export type StageEvent<K extends string = keyof SessionEventData> = K extends keyof SessionEventData
   ? { event: K; data: SessionEventData[K] }
+  : K extends `${string}.image.${infer Phase extends keyof ImageStages}`
+    ? {event:K; data:ImageEventData<Phase>}
   : K extends `${string}.tts.${infer Phase extends keyof TtsStages}`
     ? {event:K; data:TtsEventData<Phase>}
   : K extends `${string}.run.${infer Phase extends keyof AgentStages}`

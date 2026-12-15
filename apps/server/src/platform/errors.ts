@@ -66,6 +66,7 @@ export const ERRORS = {
   PRESET_TYPE_MISMATCH: { message: '预设类型不匹配', status: 400 },
   RUN_ALREADY_ACTIVE: { message: '该会话已有正在执行的生成', status: 409 },
   RUN_NOT_FOUND: { message: '该会话的运行不存在或已经结束', status: 404 },
+  IMAGE_TIMEOUT: { message: '图像生成超时', status: 504 },
   TTS_TIMEOUT: { message: '语音合成超时', status: 504 },
   AGENT_TIMEOUT: { message: '能力调用超时', status: 504 },
   RUN_STOPPED: { message: '生成已停止', status: 409 },

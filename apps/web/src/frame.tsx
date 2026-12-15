@@ -34,7 +34,7 @@ offerFramePort(host, location.hash.slice(1), channel => {
   const locale = new FrameLocale(applyLocale);
   const command: Command = <T,>(method: string, data: object, signal?: AbortSignal) => {
     const result = bridge.command<T>(method, data, signal);
-    return method === 'capabilities.runAgent' || method === 'capabilities.tts' || method === 'assets.write' ? result : startup.track(result);
+    return method === 'capabilities.runAgent' || method === 'capabilities.tts' || method === 'capabilities.generateImages' || method === 'assets.write' ? result : startup.track(result);
   };
   const capabilities = createCapabilities(command);
   const fail = (reason: unknown) => channel.postMessage({type:'root-error', error:reason instanceof Error ? reason.message : String(reason)});

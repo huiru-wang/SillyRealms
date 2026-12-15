@@ -1,7 +1,14 @@
+import {imageDefaultTimeoutMs, imageMaxTimeoutMs} from '@sillyrealms/sdk/image-contract';
 import {ttsDefaultTimeoutMs,ttsMaxTimeoutMs} from '@sillyrealms/sdk/tts-contract';
 import {agentDefaultTimeoutMs, agentMaxTimeoutMs} from '@sillyrealms/sdk/agent-contract';
 import { isAppLocale, type AppLocale } from '@sillyrealms/sdk/locale';
 import type { Command } from '../../../packages/sr-sdk/src/stage-contract.js';
+
+const capabilityDeadlines = new Map<string, [number, number]>([
+  ['capabilities.runAgent', [agentDefaultTimeoutMs, agentMaxTimeoutMs]],
+  ['capabilities.tts', [ttsDefaultTimeoutMs, ttsMaxTimeoutMs]],
+  ['capabilities.generateImages', [imageDefaultTimeoutMs, imageMaxTimeoutMs]],
+]);
 
 type Port = Pick<MessagePort, 'postMessage' | 'close'>;
 type Pending = { resolve(value: unknown): void; reject(error: Error): void; cleanup(): void };
@@ -40,11 +47,10 @@ export class StageBridge {
       };
       const abort = () => cancel(new DOMException('Aborted', 'AbortError'));
       let deadline = this.timeout;
-      if (method === 'capabilities.runAgent' || method === 'capabilities.tts') {
-        const speech = method === 'capabilities.tts';
-        const ms = 'timeoutMs' in input && typeof input.timeoutMs === 'number' ? input.timeoutMs : (speech ? ttsDefaultTimeoutMs : agentDefaultTimeoutMs);
-        // Leave the Server time to deliver its terminal error over HTTP.
-        deadline += Math.min(speech ? ttsMaxTimeoutMs : agentMaxTimeoutMs, Math.max(0,ms));
+      const limits = capabilityDeadlines.get(method);
+      if (limits) {
+        const ms = 'timeoutMs' in input && typeof input.timeoutMs === 'number' ? input.timeoutMs : limits[0];
+        deadline += Math.min(limits[1], Math.max(0, ms));
       }
       const timer = setTimeout(() => cancel(Error('REQUEST_TIMEOUT')), deadline);
       const cleanup = () => {

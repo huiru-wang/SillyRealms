@@ -51,7 +51,7 @@ export function mountRoutes(
     services.models, services.credentials, usecases.modelConfigs, usecases.testModel, shutdownSignal, services.catalog, usecases.modelOps.describe,
   ));
   app.route('/api/v1/providers', createProviderRoutes({ listProviders: usecases.listProviders }));
-  app.route('/api/v1/capabilities', createCapabilityRoutes(usecases.runAgent, usecases.tts, access, shutdownSignal));
+  app.route('/api/v1/capabilities', createCapabilityRoutes(usecases.runAgent, usecases.tts, usecases.image, access, shutdownSignal));
   app.route('/api/v1/sessions', createNarrativeRoutes(usecases.narrative, access, shutdownSignal));
   app.route('/api/v1/sessions', createSessionDetailRoutes(createSessionDetailQuery(services, deploymentFor), access));
   app.route('/api/v1/themes', createThemeRoutes(services.themes, usecases.importTheme));

@@ -1,10 +1,10 @@
 # Capability Image · 会话组件生图
 
-**状态：待实施。** 按世界卡 UI 与更新流程重构后的 `eae74c3` 复评。服务端已经能按指定模型配置生成图片字节。会话舞台上的世界组件和插件组件仍缺少公开的生图接口。本方案新增从组件发起请求、整批发布到展示图片的链路。实施顺序见[任务清单](Capability%20Image任务.md)。
+**状态：已实施。** 世界组件和插件组件均可通过 `createCapabilities()` 返回的统一接口 `SRCapabilities.generateImages` 发起生图。服务端复用已有模型调用，按发起组件的归属整批发布图片。实现与验证记录见[任务清单](Capability%20Image任务.md)，组件调用示例见[组件 SDK 文档](../docs/sdk/07-components.md)。
 
-## 已有能力与拟新增接口
+## 复评基线与本次交付
 
-| 层次 | 当前代码 | 本期目标 |
+| 层次 | 重构后的基线 `eae74c3` | 本次交付 |
 | --- | --- | --- |
 | 服务端模型域 | `modelOps.prepare('image', ...)` 固定型号、凭据、代理，读取参考图并校验型号参数。`modelOps.generateImages(prepared, signal)` 经 Pi 返回有序的图片字节、MIME 和可选文本 | 复用这两个内部方法。供应商适配与媒体内容校验继续由模型域负责。[模型实现](../apps/server/src/domains/models/operations/media.ts) |
 | 会话组件 SDK | `models.list({task})` 已能筛选生图模型。生成调用目前有 `runAgent` 和 `tts`，参数发现仅支持 TTS | 新增 `useSRCapabilities().generateImages(input, controls?)` 和对应的输入、结果、事件类型。[舞台 SDK](../packages/sr-sdk/src/stage/capabilities.ts) |
@@ -13,7 +13,7 @@
 
 ## 重构后的接入位置
 
-- **能力对象。** 现有 `createCapabilities` 同时构造 `runAgent`、`tts` 和 `models`。frame、组件加载器和命令绑定都使用这个工厂，当前 Context 和 CommandCall 通过 `ReturnType` 推断能力类型。拟在工厂所在模块显式导出统一的 `SRCapabilities` interface，工厂返回值、`useSRCapabilities()` 和 `CommandCall.capabilities` 共用此契约。所有后续舞台模型能力也在这里声明并由这个工厂实现。图像的输入、结果、事件和限额放入 image-contract。[工厂](../packages/sr-sdk/src/stage/capabilities.ts) · [Context](../packages/sr-sdk/src/stage/context.tsx) · [命令回调](../packages/sr-sdk/src/stage/commands.ts) · [加载器](../apps/web/src/frame/component-loader.ts)
+- **能力对象。** `createCapabilities` 实现统一的 `SRCapabilities` interface，包含 `runAgent`、`tts`、`generateImages` 和 `models`。frame、组件加载器和命令绑定共用这个工厂，`useSRCapabilities()` 与 `CommandCall.capabilities` 共用同一契约。后续舞台模型能力也在这里声明并由工厂实现。图像的输入、结果、事件和限额定义在 image-contract。[工厂](../packages/sr-sdk/src/stage/capabilities.ts) · [Context](../packages/sr-sdk/src/stage/context.tsx) · [命令回调](../packages/sr-sdk/src/stage/commands.ts) · [加载器](../apps/web/src/frame/component-loader.ts)
 - **世界组件绑定。** 世界 UI 已统一存入 `ui_json`。舞台投影提供 `ui` 与 `contentKey`；Web 从 `ui.stage_main`、`ui.stage_slots`、`ui.message_rules` 收集入口并编译，再由宿主按实际加载的模块分配 scope。Image 沿用这条绑定路径。世界预览和插件设置页可查模型目录，生图要求有效会话与组件绑定。[舞台投影](../apps/server/src/domains/worlds/projection.ts) · [舞台加载](../apps/web/src/features/worlds/stage-world.ts) · [scope 绑定](../apps/web/src/stage-host/component-scopes.ts)
 - **世界写入保护。** 手动覆盖与在线更新现在共用 worlds 域的 `replaceWorld`。UI 编辑和整包替换都会更新 contentKey。生成用例在受理前用 `captureAssetOwner` 捕获快照和 contentKey，在世界写保护内、最终 rename 前再次检查。由 worlds 对外提供批量写入，capabilities 只调用资源服务。这样，即使更新后复用了同一组件 ID，更新前已受理的调用也无法把文件写进新版世界。[世界服务](../apps/server/src/domains/worlds/service.ts) · [共享替换用例](../apps/server/src/domains/worlds/operations/replace-world.ts) · [世界文件写入](../apps/server/src/domains/worlds/files.ts)
 

@@ -1,7 +1,7 @@
 import { parseAssetPath, validatePackagePath } from '@sillyrealms/sdk/assets';
 import type { WorldService } from '../../domains/worlds/index.js';
 import type { PluginService } from '../../domains/plugins/index.js';
-import type { AssetBody } from '../../platform/asset-file-write.js';
+import { cleanAbandonedAssetBatches, type AssetBatch, type AssetPayload, type AssetBody } from '../../platform/asset-file-write.js';
 import type { pluginMediaReader } from '../../domains/plugins/index.js';
 import { mediaType } from '../../platform/media-type.js';
 import { AppError } from '../../platform/errors.js';
@@ -9,8 +9,8 @@ import { AppError } from '../../platform/errors.js';
 type AssetOwner = { kind: 'world' | 'plugin'; id: string };
 
 export function createAssetService(worlds: Pick<WorldService, 'writeAsset' | 'openPackageFile'>, plugins: Pick<PluginService, 'writeMedia'>,
-  readPlugin: ReturnType<typeof pluginMediaReader>) {
-  async function publish(owner: AssetOwner, relativePath: string, body: AssetBody, signal?: AbortSignal, check?: () => void) {
+  readPlugin: ReturnType<typeof pluginMediaReader>, dataRoot: string) {
+  async function publish(owner: AssetOwner, relativePath: string, body: AssetPayload, signal?: AbortSignal, check?: () => void) {
     const world = owner.kind === 'world';
     const path = world ? 'assets/' + relativePath : relativePath;
     const qualified = (world ? 'worlds/' : 'plugins/') + owner.id + '/' + path;
@@ -36,6 +36,11 @@ export function createAssetService(worlds: Pick<WorldService, 'writeAsset' | 'op
   }
   return {
     publish,
+    cleanAbandonedBatches: () => cleanAbandonedAssetBatches(dataRoot),
+    async writeBatch(owner: AssetOwner, directory: string, files: AssetBatch['files'], signal: AbortSignal, check: () => void) {
+      const {assetPath} = await publish(owner, directory, {files}, signal, check);
+      return files.map(file => assetPath + '/' + file.name);
+    },
     async openReference(assetPath: string, worldId: string, signal: AbortSignal) {
       let target;
       try {

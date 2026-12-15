@@ -1,4 +1,4 @@
-import { publishAsset, stageAsset, type AssetBody } from '../../platform/asset-file-write.js';
+import { publishAsset, stageAsset, type AssetPayload } from '../../platform/asset-file-write.js';
 import { constants } from 'node:fs';
 import { lstat, open, realpath } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -40,7 +40,7 @@ export function pluginMediaReader(dataRoot: string) {
   };
 }
 
-export function writePluginMedia(dataRoot: string, id: string, path: string, body: AssetBody,
+export function writePluginMedia(dataRoot: string, id: string, path: string, body: AssetPayload,
   guard: () => void, signal?: AbortSignal) {
   pluginId.parse(id);
   const parts = ['plugin-data', ...id.split('/'), 'media', ...validatePackagePath(path).split('/')];

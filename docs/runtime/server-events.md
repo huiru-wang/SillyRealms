@@ -154,3 +154,16 @@ data: {"sessionId":"s1","invocationId":"7815d75a-7993-4ffa-b7fd-c7792998156a","c
 event: world.tts.completed
 data: {"sessionId":"s","ownerKind":"world","ownerId":"harbor","componentId":"Reader","invocationId":"53e25b47-e49f-45a6-b820-4a0d75fdd33a","seq":3,"timestamp":1797163200000,"result":{"audio":"sr-asset://assets/generated/53e25b47-e49f-45a6-b820-4a0d75fdd33a/1.wav"}}
 ~~~
+
+## Image
+
+世界事件使用 `world.image.<phase>`，插件事件使用 `<packageId>.image.<phase>`。每次调用以 invocationId 区分，公共字段为 sessionId、ownerKind、ownerId、componentId、invocationId、seq 和 timestamp。seq 从 1 起递增。
+
+| 阶段 | 含义与新增字段 |
+| --- | --- |
+| created | 准入和模型准备已通过，即将请求供应商。 |
+| persisted | 整批文件已发布，assets 为完整、有序的资源路径数组。 |
+| completed | result 与成功 HTTP 信封的 data.result 一致。 |
+| stopped | 已受理的调用在提交前终止。code 为标准错误码，reason 区分 cancelled、timeout、server_shutdown、provider_error、invalid_output、binding_invalid、storage_error 和 internal_error。 |
+
+成功顺序为 created → persisted → completed，失败顺序为 created → stopped。准入错误由 HTTP 直接返回。SSE 掉线时生成请求仍可独立完成，重连只接收后续事件。

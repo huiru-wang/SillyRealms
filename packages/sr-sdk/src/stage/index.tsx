@@ -1,3 +1,5 @@
+export type {ImageOptions, ImageInput, ImageControls, ImageResult, ImageStages, ImageEventData, ImageStopReason} from '../image-contract.js';
+export type {SRCapabilities} from './capabilities.js';
 export type {TtsInput,TtsControls,TtsResult,TtsDescription,TtsEventData,TtsStages} from '../tts-contract.js';
 export { useSRAssets, type AssetWriter } from './asset-write.js';
 export { useSRAssetUrl } from '../asset-context.js';

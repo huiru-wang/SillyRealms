@@ -6,7 +6,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { PluginRepository } from './repository.js';
 import { existsSync } from 'node:fs';
-import type { AssetBody } from '../../platform/asset-file-write.js';
+import type { AssetPayload } from '../../platform/asset-file-write.js';
 import { writePluginMedia } from './media-files.js';
 import { dirname, join } from 'node:path';
 import { resourceError, type InitialPlugin } from '../../infrastructure/initial-data/catalog.js';
@@ -198,7 +198,7 @@ export class PluginService {
     if (!p) throw new AppError('NOT_FOUND');
     return p;
   }
-  writeMedia(id: string, path: string, body: AssetBody, signal?: AbortSignal, check?: () => void) {
+  writeMedia(id: string, path: string, body: AssetPayload, signal?: AbortSignal, check?: () => void) {
     const plugin = this.requirePlugin(id);
     const instance = plugin.instance;
     return writePluginMedia(dirname(this.workspaceRoot), id, path, body, () => {

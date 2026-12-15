@@ -163,3 +163,17 @@ await data.delete({...address, ifMatch: {id: saved.id, version: saved.version}})
 `PluginDataRow` 返回 id、scope、scopeId、key、value、sort、version、createdAt、updatedAt。id 为精确的十进制字符串，时间为 Unix 毫秒。get 对缺失键返回 null，保存 JSON null 的记录仍返回一行。无条件 set 原子新增或覆盖，保留已有 ID、创建时间和省略的 sort，version 从 1 开始随成功保存递增。sort 可以是有符号安全整数。set 和 delete 可指定已读行的 `{id,version}` 作为 ifMatch；过期或已删除的记录返回冲突。无条件删除缺失键也会成功。
 
 list 在指定分组内按 sort、id 升序返回，默认 50 条，最多 100 条。后续页原样传回 nextCursor，末页为 null。修改排序可能改变实时分页结果。设置页可在停用时使用；舞台沿用当前会话和插件实例的准入。删除 Run、会话或世界后，插件仍持有自己的记录。
+
+## 会话组件生图
+
+组件从 `useSRCapabilities()` 获取 `SRCapabilities`，命令回调从 `call.capabilities` 获取同一接口。调用 `generateImages(input, {signal, timeoutMs}?)` 返回本次生成的 Promise。选配置时，纯文本使用 `models.list({task:'text-to-image'})`，带参考图使用 `image-text-to-image`。生成需要有效的会话舞台绑定。
+
+| 字段 | 约定 |
+| --- | --- |
+| modelConfigId | 所选工作区模型连接的 ID。 |
+| prompt、references | 提示词或有序参考图至少提供一项。每张图片传 `{role,assetPath}`，role 为 source、reference 或 mask。部分型号要求非空提示词。 |
+| options | 可选 size（width、height）、aspectRatio、count、seed、negativePrompt、outputMimeType。具体格式、范围与组合由型号校验。 |
+| providerOptions | 型号专属的 JSON 参数，例如 NovelAI 的 strength。 |
+| directory | 调用方属主下的相对目录，默认 generated。 |
+
+返回值含 invocationId、所用 model 和 result。result.images 至少有一项，result.text 为模型附带的可选文本。组件卸载、命令取消或会话结束会中止对应请求。历史消息应在点击时取得原 runId，插件可在成功取得结果后用 `useSRPlugin().data.set({scope:'illustration',scopeId:sessionId,key:runId,value:result.images})` 保存路径，重新挂载时按相同地址读取。[限额与提交规则](../runtime/server-http.md#会话组件生图) · [组件示例](07-components.md#按参考图生成插图)

@@ -542,3 +542,11 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 | delete | scope、scopeId、key，可选 ifMatch | `{}` |
 
 行字段、分页和条件写语义见[组件 SDK](../sdk/02-session.md#插件私有数据)。非法参数返回 400，未知插件或不可访问的会话返回 404，舞台实例失效或条件写冲突返回 409。版本不匹配的错误码为 `PLUGIN_DATA_CONFLICT`。
+
+## 会话组件生图
+
+`POST /api/v1/capabilities/image` 接收 JSON。宿主注入 sessionId 和组件 binding，组件提供 modelConfigId、prompt、references、options、providerOptions 和相对 directory，可用 timeoutMs 设置期限。prompt 与 references 至少一项有效。服务端校验会话访问、组件归属、目标路径和限额，模型域再校验型号参数与参考图。输入被拒绝时不会触发供应商调用。[作者参数](../sdk/02-session.md#会话组件生图)
+
+默认期限 120 秒，最长 180 秒，超时返回 504 IMAGE_TIMEOUT。提示词最多 8,000 个 Unicode 码点，参考图和输出各最多 4 张，单张最多 10 MiB，输入、输出各最多 32 MiB。支持 PNG、JPEG 和 WebP。单次调用在同卷私有目录写完全部图片，在世界或插件属主保护范围内重验绑定后整目录发布。目标冲突、世界替换、插件实例失效或提交前中断时，目标中不会出现部分结果。提交后的暂存清理异常会记入服务日志。
+
+HTTP 200 的 data 为 `{invocationId,model:{modelConfigId,providerId,modelId},result:{images:string[],text?:string}}`。images 是按模型输出顺序排列的资源路径。每个 POST 独立执行；提交后丢失 HTTP 回执时，文件仍可通过已知路径读取。再次 POST 会发起新的生成。

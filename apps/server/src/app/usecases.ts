@@ -2,7 +2,7 @@ import type { TransactionRunner } from '../infrastructure/database/transaction.j
 import type { Services } from './services.js';
 import type { EventHub } from '../infrastructure/events/event-hub.js';
 import { createAgent as createPiAgent } from '../module/agent/index.js';
-import { createRunAgent, createTts, subscribeRunStateUpdates } from '../domains/capabilities/index.js';
+import { createRunAgent, createImage, createTts, subscribeRunStateUpdates } from '../domains/capabilities/index.js';
 import { createNarrative } from '../domains/narrative/index.js';
 import { createContextService } from '../domains/context/index.js';
 import { AppError } from '../platform/errors.js';
@@ -46,14 +46,14 @@ export function createUsecases({ services, transaction, events }: {
   const importTheme = createImportTheme(services);
   const modelOps = createModelOps(services.models, registry, modelConfigs, fetch, readProxyUrl);
   return {
-    modelConfigs, modelOps, tts:createTts({...services, modelOps, events}),
+    modelConfigs, modelOps, image:createImage({...services, modelOps, events}), tts:createTts({...services, modelOps, events}),
     worldUpdates, context, createAgent, runAgent, stopRunStateUpdates,
     narrative: createNarrative({ context, createAgent, sessions, presets, cache: services.cache, events }),
     createSession: createSessionUsecase({ worlds, sessions, settings, models: services.models, state: services.state, transaction, events }),
     testModel: createTestModel({ ...services, catalog, registry, readProxyUrl }),
     listProviders: () => catalog.listProviders(),
     initialize: createInitialize({
-      presets, settings, worlds, sessions, initializePlugins: () => services.plugins.initialize(),
+      presets, settings, worlds, sessions, cleanAssetBatches: services.assets.cleanAbandonedBatches, initializePlugins: () => services.plugins.initialize(),
       initializeThemes: async () => {
         for (const {id, file, readBytes} of services.initialThemes) {
           await services.themes.initializePackage(id, async () => importTheme(file, await readBytes(), id));

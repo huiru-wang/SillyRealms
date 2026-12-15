@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm, writeFile, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
-import { publishAsset, stageAsset, type AssetBody } from '../../platform/asset-file-write.js';
+import { publishAsset, stageAsset, type AssetPayload } from '../../platform/asset-file-write.js';
 import { downloadFile, type FileDownload } from '../../platform/file-body.js';
 import { validatePackagePath } from '@sillyrealms/sdk/assets';
 import { AppError } from '../../platform/errors.js';
@@ -497,7 +497,7 @@ export class WorldFileStore {
     }
   }
 
-  async writeAsset(worldId: string, path: string, body: AssetBody, signal: AbortSignal | undefined, guard: () => void) {
+  async writeAsset(worldId: string, path: string, body: AssetPayload, signal: AbortSignal | undefined, guard: () => void) {
     const parts = validatePackagePath(path, 'assets').split('/');
     if (parts[1]!.toLowerCase() === 'sr-stage-npm.cjs') throw new AppError('INVALID_WORLD_PACKAGE_PATH');
     return stageAsset(this.dataRoot, body, signal, file => withWorldWrite(this.paths(worldId).root, async () => {
