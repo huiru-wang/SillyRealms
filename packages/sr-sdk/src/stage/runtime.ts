@@ -105,6 +105,7 @@ export class SessionRuntime {
         (!run || run.id !== page.activeRunId || !['running', 'stopping'].includes(run.status))
       )
         throw Error('RUN_ID_MISMATCH');
+      if (page.activeRunId || this.latestRunId !== (run?.id ?? null)) this.prediction = null;
       this.latestRunId = run?.id ?? null;
       this.active = page.activeRunId ? { runId: run.id } : null;
       this.status = this.active ? 'generating' : 'idle';
@@ -169,14 +170,13 @@ export class SessionRuntime {
   }
   send = (text: string) => this.submit('session.send', { text });
   edit = (text: string) => {
-    this.prediction = null;
     this.draft = text;
     this.draftRevision++;
     this.changed();
   };
   offerComposerPrediction = (text: string): (() => void) => {
     const value = typeof text === 'string' ? text.trim() : '';
-    if (this.closed || !this.connected || this.status !== 'idle' || this.draft ||
+    if (this.closed || !this.connected || this.status !== 'idle' ||
         !value || value.length > 100000 || value.startsWith('/') || /[\r\n\u2028\u2029]/u.test(value))
       return () => {};
     const offer = { text: value };

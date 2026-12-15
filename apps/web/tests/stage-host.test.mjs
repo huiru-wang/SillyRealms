@@ -74,7 +74,7 @@ test('latest Run follows calibration, consecutive runs across reconnects', async
   assert.deepEqual(snapshots.at(-1), ['idle', 'latest']);
   runtime.close();
 });
-test('composer predictions are ephemeral, scoped to their offer and never replace a draft',async()=>{
+test('composer predictions survive edits within a turn and never replace a draft',async()=>{
   const runtime=new SessionRuntime(async()=>page);
   runtime.connection(true);
   await new Promise(setImmediate);
@@ -89,17 +89,22 @@ test('composer predictions are ephemeral, scoped to their offer and never replac
   assert.equal(runtime.draftRevision,0);
   current();
   assert.equal(runtime.prediction,null);
-  runtime.offerComposerPrediction('one');
+  const first=runtime.offerComposerPrediction('one');
   await runtime.setDraft('mine');
+  assert.equal(runtime.prediction.text,'one');
   runtime.offerComposerPrediction('two');
-  assert.equal(runtime.prediction,null);
+  first();
+  assert.equal(runtime.prediction.text,'two');
   assert.equal(runtime.draft,'mine');
   runtime.edit('');
-  runtime.offerComposerPrediction('three');
+  assert.equal(runtime.prediction.text,'two');
   runtime.accept({event:'run.created',data:{runId:'r'}});
   runtime.offerComposerPrediction('busy');
   assert.equal(runtime.prediction,null);
   runtime.accept({event:'run.completed',data:{runId:'r'}});
+  runtime.offerComposerPrediction('three');
+  await runtime.calibrate();
+  assert.equal(runtime.prediction,null,'calibration moved to a different turn');
   runtime.offerComposerPrediction('four');
   runtime.connection(false);
   assert.equal(runtime.prediction,null);

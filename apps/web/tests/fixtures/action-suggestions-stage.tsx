@@ -1,4 +1,5 @@
 import {pluginDataBridge} from './plugin-data-bridge';
+import '../../src/styles/tokens.css';
 import {EditorView} from '@codemirror/view';
 import {undo,redo} from '@codemirror/commands';
 import React,{act} from 'react';
@@ -168,6 +169,9 @@ async function test() {
   check(calls.length===count+1 && calls.at(-1).request.context.kind==='session' &&
     calls.at(-1).request.context.input.includes('first person') && !calls.at(-1).trace,'one component call per completion');
   check(hint()===answer && !value() && editor().getAttribute('aria-placeholder')===answer,'only a placeholder');
+  const hintOpacity=getComputedStyle(editor().querySelector('.cm-placeholder')!).opacity;
+  check(hintOpacity===getComputedStyle(document.documentElement).getPropertyValue('--composer-placeholder-opacity').trim() &&
+    getComputedStyle(editor()).opacity==='1','only the placeholder is muted');
   await key(' ',{isComposing:true});await key(' ',{ctrlKey:true});await key(' ',{shiftKey:true});
   const spaceInput=()=>editor().dispatchEvent(new InputEvent('beforeinput',{inputType:'insertText',data:' ',bubbles:true,cancelable:true}));
   await act(async()=>{check(spaceInput(),'modified space leaves native insertion alone');});
@@ -175,16 +179,29 @@ async function test() {
   await key(' ');
   check(value()===answer && view().state.selection.main.head===answer.length && sends.length===1,'accept into draft without sending');
   await act(async()=>{undo(view());});
-  check(!value() && hint()===normal,'undo accepted draft without restoring suggestion');
+  check(!value() && hint()===answer,'undo restores the same prediction');
+  await act(async()=>{redo(view());});
+  check(value()===answer && !hint(),'redo fills the draft and hides the prediction');
+  await input('');
+  check(hint()===answer,'clearing an accepted draft restores the prediction');
+  await input('手动输入');
+  check(!hint() && value()==='手动输入','typing hides the prediction');
+  await input('');
+  check(hint()===answer,'clearing typed text restores the prediction');
+  await key(' ');
+  check(value()===answer && calls.length===count+1 && sends.length===1,'accept again without another model call or send');
+  await input('');
   await settings(true,'Only one move');
   await complete('turn',2);
   check(calls.length===count+2 && calls.at(-1).request.context.input==='Only one move' && hint()===answer,'same run regenerated, new prompt');
   await act(async()=>{check(!spaceInput(),'soft space consumed');});
   check(value()===answer,'soft keyboard space');
   await input('my draft');
+  answer='我看看柜台上的账本。';
   await complete('occupied');await key(' ');
-  check(calls.length===count+3 && value()==='my draft','never overwrite existing text');
+  check(calls.length===count+3 && value()==='my draft' && !hint(),'never overwrite existing text');
   await input('');
+  check(hint()===answer && calls.length===count+3,'reveal the latest prediction received behind an existing draft');
   answer='one\ntwo';await complete('bad');
   check(hint()===normal,'reject multiple lines');
   answer='我打开信封。';

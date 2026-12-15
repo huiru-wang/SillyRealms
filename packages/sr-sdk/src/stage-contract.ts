@@ -122,7 +122,7 @@ export type SessionView = {
   readonly latestRunId: string | null;
   send(text: string): Promise<Accepted>;
   setDraft(text: string): Promise<SetDraftResult>;
-  /** Offer a temporary placeholder. The returned function withdraws only this offer. */
+  /** Offer a prediction for this turn. It reappears on an empty draft until withdrawn or replaced. */
   offerComposerPrediction(text: string): () => void;
   readonly runs: {
     query(params?: RunQuery, options?: ReadOptions): Promise<RunPage>;

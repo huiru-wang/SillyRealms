@@ -22,6 +22,7 @@
  --page-title-size:24px;--page-title-line:32px;
  --control-height:36px;--control-compact-height:32px;--control-prominent-height:44px;
  --control-padding:12px;--control-gap:8px;--control-font:14px;--input-font:14px;--touch-target:32px;
+ --composer-placeholder-opacity:0.87;
  --radius-control:var(--radius-sm);--radius-item:var(--radius-md);--radius-panel:var(--radius-card);--radius-overlay:16px;--radius-composer:16px;
  --shadow-control:0 1px 3px var(--shadow-color);--shadow-popover:0 1px 3px var(--shadow-color),0 8px 24px var(--shadow-color);--shadow-dialog:0 2px 6px var(--shadow-color),0 20px 48px var(--shadow-color);
  --drop-shadow:var(--shadow-popover);--glass-shadow:0 1px 3px var(--shadow-color),0 4px 12px -2px var(--shadow-color);
@@ -37,6 +38,9 @@
  --input-font:16px;--panel-padding:12px;--overlay-padding:12px}
 }
 
+@media (prefers-contrast:more), (forced-colors:active){
+ :root{--composer-placeholder-opacity:1}
+}
 :root{color-scheme:dark}
 [data-theme="light"]{color-scheme:light}
 [data-theme="dark"]{color-scheme:dark;--shadow-control:none}

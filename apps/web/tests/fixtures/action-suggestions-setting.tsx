@@ -1,4 +1,5 @@
 import {pluginDataBridge} from './plugin-data-bridge';
+import '../../src/styles/tokens.css';
 import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {EditorView} from '@codemirror/view';
@@ -71,11 +72,27 @@ async function test() {
   const prediction=async()=>(await command('plugin.data.get',{token:componentScopes.Setting,input:{...ADDRESS,key:'composerPredictions'}})).item?.value;
   await click('[aria-controls="prediction-settings"]');
   check(document.getElementById('manual-settings')!.hidden && button(toggle).getAttribute('aria-checked')==='false','separate mode, off by default');
+  for(const [locale,title,enable,keyName,accept] of [
+    ['zh-CN','输入预测','开启输入预测','空格键','接收建议'],
+    ['ja','入力予測','入力予測を有効にする','スペースキー','候補を使う'],
+    ['en','Composer Predictions','Enable Composer Predictions','Space','Accept suggestion'],
+  ] as const) {
+    await act(async()=>applyLocale(locale));
+    check(button('[aria-controls="prediction-settings"]').textContent===title &&
+      document.querySelector('#prediction-settings h2')?.textContent===title &&
+      button(toggle).getAttribute('aria-label')===enable &&
+      document.getElementById('prediction-how')?.textContent?.includes(keyName) &&
+      button('.prediction-example button').textContent===accept,'localized prediction controls and Space instructions '+locale);
+  }
   const demo=document.querySelector<HTMLTextAreaElement>('#prediction-sample')!;
+  check(getComputedStyle(demo,'::placeholder').opacity===getComputedStyle(document.documentElement)
+    .getPropertyValue('--composer-placeholder-opacity').trim() && getComputedStyle(demo).opacity==='1','demo uses composer placeholder opacity only');
   await act(async()=>{demo.focus();demo.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}));});
   check(demo.value===demo.placeholder && !await prediction(),'local demo accepts space without saving');
   await click('.prediction-example button');
-  check(!demo.value,'reset prediction demo');
+  check(!demo.value && demo.matches(':placeholder-shown'),'reset restores the same visible prediction');
+  await click('.prediction-example button');
+  check(demo.value===demo.placeholder && !await prediction(),'accept the same demo again without saving');
   const template=document.querySelector<HTMLTextAreaElement>('#prediction-template')!;
   check(template.value.includes('<%- user.name %>') && template.value.includes('first person'),'prediction default');
   await act(async()=>{

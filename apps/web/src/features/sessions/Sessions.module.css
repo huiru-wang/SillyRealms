@@ -121,10 +121,10 @@
 .commandEditor :global(.cm-content){min-height:var(--control-height);padding:6px 12px;caret-color:var(--text)}
 .commandEditor :global(.cm-line){padding:0}
 .commandEditor :global(.cm-cursor){border-left-color:var(--text)}
-.commandEditor :global(.cm-placeholder){color:var(--text-muted)}
+.commandEditor :global(.cm-placeholder),.commandHint{color:var(--text-muted);opacity:var(--composer-placeholder-opacity)}
 .commandToken{display:inline-block;position:relative;vertical-align:top;max-width:calc(100% - 2em);padding-inline-end:4px}
 .commandChip{display:block;overflow:hidden;text-overflow:ellipsis;line-height:24px;background:var(--command-brand-bg,var(--surface-raised));border-radius:var(--radius-full);padding:0 8px;color:var(--command-brand-fg,var(--text));font:inherit;white-space:nowrap}
-.commandHint{position:absolute;inset-block-start:0;inset-inline-start:100%;color:var(--text-muted);font:inherit;pointer-events:none;white-space:nowrap}
+.commandHint{position:absolute;inset-block-start:0;inset-inline-start:100%;font:inherit;pointer-events:none;white-space:nowrap}
 .commandMenu{position:absolute;z-index:5;bottom:calc(100% + 5px);inset-inline:0;max-height:min(320px,40dvh,var(--command-room,320px));overflow:auto;overscroll-behavior:contain;padding:6px;background:var(--surface-raised);color:var(--text);border:1px solid var(--stroke);border-radius:12px;box-shadow:0 4px 14px var(--shadow-color);pointer-events:auto}
 .commandMenu strong,.commandMenu>span{display:block;padding:5px 9px;color:var(--text-muted);font-size:12px}
 :where(.commandMenu) button{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 8px;width:100%;min-height:36px;padding:7px 10px;border:0;border-radius:8px;text-align:start;font:inherit;font-size:14px;line-height:22px;color:inherit;background:transparent;cursor:pointer}

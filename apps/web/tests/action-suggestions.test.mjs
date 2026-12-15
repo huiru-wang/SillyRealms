@@ -31,7 +31,7 @@ test('released action suggestions keep manual prompts and composer predictions i
     }
     const run = (name, define, size) => runBrowserFixture(fileURLToPath(new URL('./fixtures/action-suggestions-'+name+'.tsx',import.meta.url)),{
       nodePaths:[fileURLToPath(new URL('../node_modules',import.meta.url))],
-      loader:{'.css':'text','.module.css':'local-css'},define:{'import.meta.env':'{}',...define},
+      loader:{'.css':'css','.module.css':'local-css'},define:{'import.meta.env':'{}',...define},
     },size,{serveFixture:host.serveFixture});
     await run('setting',{SETTING:JSON.stringify(await compile(plugins.setting(id),'')),ADDRESS:JSON.stringify(address)},'375,760');
     assert.deepEqual(host.db.prepare('SELECT plugin_id,scope,scope_id,key,value_json FROM plugin_data').all().map(row=>({...row})),
