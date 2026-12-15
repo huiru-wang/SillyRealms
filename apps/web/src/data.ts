@@ -21,7 +21,7 @@ function mergeItems<T>(previous:T[], next:T[], keyOf:(item:T)=>string) {
   return [...new Map([...previous,...next].map(item=>[keyOf(item),item])).values()];
 }
 
-export function useResource<T>(path:string|null, revision=0) {
+export function useResource<T>(path:string|null, revision=0, load:(path:string, options:RequestInit)=>Promise<T> = api) {
   useTranslation();
   const [value,setValue]=useState<T|null>(null),[error,setError]=useState<unknown>(null),[loading,setLoading]=useState(!!path);
   const [attempt,setAttempt]=useState(0),[loadedPath,setLoadedPath]=useState(path);
@@ -29,11 +29,11 @@ export function useResource<T>(path:string|null, revision=0) {
   useEffect(()=>{
     const abort=new AbortController();controller.current=abort;
     setLoadedPath(path);setValue(null);setError('');setLoading(!!path);
-    if(path)void api<T>(path,{signal:abort.signal}).then(result=>{if(!abort.signal.aborted)setValue(result);})
+    if(path)void load(path,{signal:abort.signal}).then(result=>{if(!abort.signal.aborted)setValue(result);})
       .catch(reason=>{if(!abort.signal.aborted)setError(reason);})
       .finally(()=>{if(!abort.signal.aborted)setLoading(false);});
     return()=>abort.abort();
-  },[path,revision,attempt]);
+  },[path,revision,attempt,load]);
   const reload=useCallback(()=>setAttempt(n=>n+1),[]);
   const replace=useCallback((result:T)=>{controller.current?.abort();setValue(result);setError('');setLoading(false);},[]);
   return {value:loadedPath===path?value:null,error:loadedPath===path?errorMessage(error,'errors:loadFailed'):'',loading:loadedPath!==path||loading,reload,replace};

@@ -53,7 +53,11 @@
 
 ## 存储契约
 
-世界表的 `presentation_json` 列保存世界展示对象或 null，`components` 列保存组件数组，`stage_component` 保存舞台组件 ID，stage_extensions_json 保存有序扩展声明。`message_render_json` 保存内部消息配置。HTTP 详情仍使用 `components`、`stageComponent`、`stageExtensions` 和 `messageRender.rules`，导出时统一映射回 `data.ui`。角色和开局的 presentation 随各自 JSON 数组存储。当前格式严格拒绝旧字段，不转换或双写。卡片导入和 HTTP 详情字段见 [Server HTTP 契约](../runtime/server-http.md)。
+世界卡 0.8 的 `data.ui` 经过校验后作为完整对象保存到 `worlds.ui_json`，领域模型、详情和舞台投影均使用 `ui`。省略声明时存 SQL NULL，导出时省略该字段。明确的空对象、空数组和成员顺序在往返中保持不变。覆盖安装按整包替换，省略声明会清除旧 UI。完整读取拒绝损坏或不符合协议的声明。列表、原件和独立素材读取不依赖 UI 解码。
+
+世界展示单独存放在 `presentation_json`，角色和开局的展示随各自数组保存。三类展示中的组件引用均须在 `ui.components` 中登记。预览根据展示选择入口，会话根据主舞台、插槽和消息替换选择入口。同一组件只需编译一次，但每个插槽仍按声明顺序挂载。没有会话组件入口时无需请求世界源码，纯文本规则仍生效。
+
+新建、覆盖和内部 UI 定义更新成功后刷新 `contentKey`，同版本重装也会使渲染缓存失效。管理修改和状态写入不刷新内容标识。组件源码、编译结果、插件实例和默认舞台均不写入作者声明。接口见 [Server HTTP 契约](../runtime/server-http.md)。
 
 ## 会话图片与页面隔离
 

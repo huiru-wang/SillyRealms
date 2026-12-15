@@ -1,4 +1,4 @@
-import { AppError } from '../../platform/errors.js';
+import { AppError } from '../../../platform/errors.js';
 import { assertActive, sameSource, sourceKey, sourceOf, track, type WorldUpdatesContext } from './context.js';
 import { getWorldVersions, readIndex } from './read.js';
 import { parseReleaseIndex } from './protocol.js';

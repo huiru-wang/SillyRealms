@@ -86,6 +86,7 @@ describe('import world use case', () => {
       { name: 'assets/cover.png', data: 'image' },
     ]);
     const world = await importWorld({ format: 'zip', bytes });
+    expect(world.ui).toStrictEqual(card.data.ui);
     expect(world.presentation).toEqual({ type: 'component', component: 'intro' });
     expect(await services.worlds.readOriginal(world.id)).toEqual({ format: 'zip', bytes });
     expect(await readFile((await services.worlds.resolvePackageFile(world.id, 'assets/cover.png')).path, 'utf8')).toBe('image');

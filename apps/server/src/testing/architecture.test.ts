@@ -39,7 +39,7 @@ describe('Server architecture boundaries', () => {
 
   it('requires explicit public entries for all consumers including external tests', async () => {
     for (const file of [flow, 'domains/narrative/execute.test.ts']) {
-      for (const [domain, reason] of [['context', 'contextEntry'], ['world-updates', 'worldUpdatesEntry'], ['sessions', 'module']]) {
+      for (const [domain, reason] of [['context', 'contextEntry'], ['worlds', 'module'], ['sessions', 'module']]) {
         for (const statement of [
           `import { fn } from '../${domain}/internal.js';`, `export type { T } from '../${domain}/types.js';`,
           `const target = import('../${domain}/internal.js');`, `type T = import('../${domain}/internal.js').T;`,
@@ -48,6 +48,12 @@ describe('Server architecture boundaries', () => {
         expect(await boundaryMessages(file, `import type { T } from '../${domain}/index.js';`)).toEqual([]);
       }
     }
+    for (const file of [flow, 'domains/narrative/execute.test.ts']) {
+      for (const path of ['index', 'types', 'apply']) {
+        expect(await boundaryMessages(file, `import type { T } from '../worlds/updates/${path}.js';`)).toContain('worldUpdatesEntry');
+      }
+    }
+    expect(await boundaryMessages('domains/worlds/service.ts', "import { fn } from './updates/check.js';")).toContain('reverse');
     expect(await boundaryMessages('domains/context/prepare.test.ts', "import { projectHistory } from './stages/history/index.js';")).toEqual([]);
   });
 

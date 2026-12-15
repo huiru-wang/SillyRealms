@@ -5,10 +5,8 @@ import { copyFile, lstat, mkdir, open, readFile, rename, rm, stat } from 'node:f
 import { basename, dirname, join, resolve } from 'node:path';
 import {
   inspectWorldSource, prepareWorldSourcePackage, type WorldPublication,
-} from '../apps/server/src/domains/worlds/index.js';
-import {
   releaseIndexLimits, validateReleaseIndex, type WorldReleaseRecord, type WorldVersionIndex,
-} from '../apps/server/src/domains/world-updates/index.js';
+} from '../apps/server/src/domains/worlds/index.js';
 import {
   assertOutsidePackage, buildWorldNpm, checkWorldComponents, resolvedOutputPath, WorldCardToolError as ToolError,
 } from './world-card-checks.mjs';

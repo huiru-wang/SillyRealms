@@ -12,3 +12,5 @@ export type PackageUI = {
   stage_slots?: StageExtension[];
   message_rules?: MessageRule[];
 };
+
+export type WorldUI = PackageUI & { stage_main?: string };

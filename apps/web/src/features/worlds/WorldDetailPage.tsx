@@ -1,3 +1,4 @@
+import {requestWorldDetail} from './api/worlds';
 import {themeClass} from '@sillyrealms/sdk/theme-contract';
 import {ErrorNotice} from '../../app/ui';
 import {Loading} from '../../components/ui/Loading';
@@ -18,7 +19,6 @@ import {useSRAssetBaseUrl} from '../../../../../packages/sr-sdk/src/asset-contex
 import {WorldAssetsProvider} from '../../world-assets';
 import {Modal} from '../../components/ui/Modal';
 import type {Character,WorldDetail,WorldVersionsView} from './api/worlds';
-import {api} from '../../api';
 import {WorldPublication} from './WorldPublication';
 import {worldReleaseIdentity} from './versions';
 import {safeImage} from './resources';
@@ -141,7 +141,7 @@ export function WorldDetailPage(){
   const {t} = useTranslation('worlds');
   const {worldId}=useParams();
   const [query]=useSearchParams();
-  const resource=useResource<{item:WorldDetail}>(worldId?'v1/worlds/'+encodeURIComponent(worldId):null);
+  const resource=useResource<{item:WorldDetail}>(worldId?'v1/worlds/'+encodeURIComponent(worldId):null,0,requestWorldDetail);
   const {refreshWorlds}=useManagement();
   const world=resource.value?.item;
   const currentWorld=useRef(world);currentWorld.current=world;
@@ -155,7 +155,7 @@ export function WorldDetailPage(){
     if(view.currentVersion!==current.currentVersion){
       // Another client may have installed a release since this detail was opened.
       const controller=new AbortController();summaryRead.current=controller;
-      void api<{item:WorldDetail}>('v1/worlds/'+encodeURIComponent(current.id),{signal:controller.signal}).then(({item})=>{
+      void requestWorldDetail('v1/worlds/'+encodeURIComponent(current.id),{signal:controller.signal}).then(({item})=>{
         if(!controller.signal.aborted&&currentWorld.current?.id===item.id)saved(item);
       }).catch(()=>{/* Revision CAS protects an installation until the detail can be read again. */});
       refreshWorlds();return;

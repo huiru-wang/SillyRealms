@@ -28,19 +28,12 @@ export function cardToWorld(card: WorldCard): CreateWorld & { id: string } {
     characters: data.characters as JsonValue[], openings: data.openings as JsonValue[],
     resources: data.resources ?? null,
     lorebook: (data.lorebook as JsonValue) ?? null, stateDefinition: (data.state as JsonValue) ?? null,
-    messageRender: data.ui?.message_rules ? { rules: data.ui.message_rules } : null, components: data.ui?.components ?? null,
-    stageExtensions: data.ui?.stage_slots ?? null, stageComponent: data.ui?.stage_main ?? null, extensions: (data.extensions as JsonValue) ?? null,
+    ui: data.ui ?? null, extensions: (data.extensions as JsonValue) ?? null,
     tags: data.tags ?? [], state: initialCardState(card, 'global'),
   };
 }
 
 export function worldToCard(world: WorldContent & { id: string; tags: readonly string[] }): WorldCard {
-  const ui = {
-    ...(world.components && { components: world.components }),
-    ...(world.stageComponent && { stage_main: world.stageComponent }),
-    ...(world.stageExtensions && { stage_slots: world.stageExtensions }),
-    ...(world.messageRender && { message_rules: (world.messageRender as JsonObject).rules }),
-  };
   return parseCard({
     spec_version: world.specVersion,
     data: {
@@ -51,7 +44,7 @@ export function worldToCard(world: WorldContent & { id: string; tags: readonly s
       ...(world.resources != null ? { resources: world.resources } : {}),
       ...(world.lorebook !== null ? { lorebook: world.lorebook } : {}),
       ...(world.stateDefinition !== null ? { state: world.stateDefinition } : {}),
-      ...(Object.keys(ui).length ? { ui } : {}),
+      ...(world.ui !== null ? { ui: world.ui } : {}),
       ...(world.extensions !== null ? { extensions: world.extensions } : {}),
     },
   });

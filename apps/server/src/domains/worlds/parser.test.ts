@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 import { cardToWorld, parseCard, parseCardBytes, worldToCard } from './parser.js';
 import { worldCardFixture } from '../../testing/world-archive.js';
 
@@ -166,7 +166,7 @@ describe('world card protocol', () => {
     const capsule = {id:'dice',slot:'composer.button',component:'Book'};
     const card = read([entry, capsule]);
     const world = cardToWorld(card);
-    expect(world.stageExtensions).toEqual([entry, capsule]);
+    expect(world.ui?.stage_slots).toEqual([entry, capsule]);
     expect(worldToCard({ ...world, tags: world.tags ?? [] } as Parameters<typeof worldToCard>[0])).toEqual(card);
     expect(() => read([{id:'dice',slot:'composer.button',label:'掷骰'}])).toThrow();
     expect(()=>read([{...entry,component:'Missing'}])).toThrow('stage_slots[0].component');
@@ -317,4 +317,19 @@ describe('world content and presentation contract', () => {
     };
     expect(() => parseCard({ ...raw, data })).toThrow('Component not found');
   });
+});
+
+it('keeps the SDK and strict world schema aligned, including optional declaration keys', () => {
+  type UI = import('@sillyrealms/sdk/stage-ui').WorldUI;
+  type CardUI = NonNullable<ReturnType<typeof parseCard>['data']['ui']>;
+  expectTypeOf<CardUI>().toEqualTypeOf<{ [K in keyof UI]: UI[K] }>();
+  const raw = worldCardFixture();
+  for (const ui of [null, [], {stage_main:null}, {components:null}, {message_rules:{rules:[]}},
+    {components:[{id:'Intro',component:'inline'}]}, {stage_component:'Main'}, {stage_slots:[],settings:'settings.tsx'}]) {
+    expect(() => parseCard({...raw,data:{...raw.data,ui}})).toThrow('$.data.ui');
+  }
+  expect(() => parseCard({...raw,ui:{}})).toThrow('INVALID_WORLD_CARD');
+  for (const key of ['components','message_render','stage_component','stage_extensions','stageComponent','stageExtensions','messageRender']) {
+    expect(() => parseCard({...raw,data:{...raw.data,ui:{},[key]:[]}})).toThrow('INVALID_WORLD_CARD');
+  }
 });

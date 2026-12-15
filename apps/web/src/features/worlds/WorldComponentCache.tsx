@@ -1,4 +1,5 @@
-import {api,ApiError} from '../../api';
+import {requestWorldDetail} from './api/worlds';
+import {ApiError} from '../../api';
 import {useWorldFrame} from './WorldDocument';
 import {worldInfo} from './stage-world';
 import {useCallback,useEffect,useState} from 'react';
@@ -25,7 +26,7 @@ function PreviewPool({world,active,onSaved}:Props) {
     try { return await readWorldSources(world,signal); }
     catch(error) {
       if(error instanceof ApiError && ['WORLD_CONTENT_CHANGED','WORLD_REVISION_CONFLICT'].includes(error.errorCode)) {
-        const {item}=await api<{item:WorldDetail}>('v1/worlds/'+encodeURIComponent(world.id),{signal});
+        const {item}=await requestWorldDetail('v1/worlds/'+encodeURIComponent(world.id),{signal});
         if (!signal.aborted && item.contentKey!==world.contentKey) onSaved(item);
       }
       throw error;

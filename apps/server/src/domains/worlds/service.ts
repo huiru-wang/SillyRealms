@@ -51,7 +51,7 @@ export { inspectWorldSource, prepareWorldSourcePackage } from './authoring.js';
 export type { WorldSourceInspection, PreparedWorldSourcePackage } from './authoring.js';
 
 type WorldDependencies = { presets: PresetReader; cache: RuntimeCache };
-const nullableTextFields = ['cover', 'stageComponent', 'defaultPresetId'] as const;
+const nullableTextFields = ['cover', 'defaultPresetId'] as const;
 
 function nonblank(value: unknown, field: string): string {
   if (typeof value !== 'string' || !value.trim()) throw new AppError('INVALID_WORLD_FIELD', field);
@@ -96,9 +96,7 @@ function initialContent(input: CreateWorld): WorldContent {
     resources: input.resources ?? null,
     lorebook: input.lorebook ?? null,
     stateDefinition: input.stateDefinition ?? null,
-    messageRender: input.messageRender ?? null,
-    components: input.components ?? null,
-    stageExtensions: input.stageExtensions ?? null, stageComponent: input.stageComponent ?? null,
+    ui: input.ui ?? null,
     extensions: input.extensions ?? null,
     defaultPresetId: input.defaultPresetId ?? null,
   };
@@ -120,8 +118,7 @@ function toWorld(row: WorldRow): World {
     id: row.id, revision: row.revision, coverMosaicEnabled: coverMosaicEnabled(row.extensions_json), specVersion: row.spec_version, publication: row.publication_json, name: row.name, presentation: row.presentation_json, cover: row.cover,
     resources: row.resources_json,
     characters: row.characters_json, openings: row.openings_json, lorebook: row.lorebook_json,
-    stateDefinition: row.state_definition_json, messageRender: row.message_render_json,
-    components: row.components, stageExtensions: row.stage_extensions_json, stageComponent: row.stage_component, extensions: row.extensions_json,
+    stateDefinition: row.state_definition_json, ui: row.ui_json, extensions: row.extensions_json,
     defaultPresetId: row.default_preset_id,
     state: row.state, tags: row.tags, createdAt: row.created_at, updatedAt: row.updated_at,
   };
@@ -132,8 +129,7 @@ function toContentRow(content: WorldContent): WorldContentRow {
     spec_version: content.specVersion, publication_json: content.publication, name: content.name, presentation_json: content.presentation, cover: content.cover,
     resources_json: content.resources,
     characters_json: content.characters, openings_json: content.openings, lorebook_json: content.lorebook,
-    state_definition_json: content.stateDefinition, message_render_json: content.messageRender,
-    components: content.components, stage_extensions_json: content.stageExtensions ?? null, stage_component: content.stageComponent, extensions_json: content.extensions,
+    state_definition_json: content.stateDefinition, ui_json: content.ui, extensions_json: content.extensions,
     default_preset_id: content.defaultPresetId,
   };
 }
@@ -262,7 +258,7 @@ export class WorldService {
   async getComponents(id: string) {
     const readEpoch = this.#dependencies.cache.captureWorldRead(id);
     const world = { ...this.require(id), readEpoch };
-    const result = await readComponents(world.components ?? [], path => this.#files.resolvePackageFile(id, path))
+    const result = await readComponents(world.ui?.components ?? [], path => this.#files.resolvePackageFile(id, path))
       .catch(error => this.failRead(world, error));
     this.assertRead(world);
     return result;
@@ -276,10 +272,13 @@ export class WorldService {
     const content = normalizeContent(initialContent(input));
     const tags = tagsFrom(input.tags === undefined ? [] : input.tags);
     const { data } = worldToCard({ ...content, id, tags });
+    content.ui = data.ui ?? null;
     content.characters = data.characters;
     content.resources = data.resources ?? null;
     this.checkReferences(content);
-    return toWorld(this.#repository.create(id, toContentRow(content), tags, input.state === undefined ? {} : input.state, content.publication.update_url && sourceId !== id ? sourceId : undefined));
+    const created = toWorld(this.#repository.create(id, toContentRow(content), tags, input.state === undefined ? {} : input.state, content.publication.update_url && sourceId !== id ? sourceId : undefined));
+    this.#installedContentKeys.set(id, randomUUID());
+    return created;
   }
 
   update(id: string, patch: WorldPatch): World | null {
@@ -296,9 +295,13 @@ export class WorldService {
     if (patch.stateDefinition != null) validateWorldStateDefinition(patch.stateDefinition);
     if (patch.characters !== undefined) next.characters = validateCharacters(patch.characters);
     const tags = patch.tags === undefined ? undefined : tagsFrom(patch.tags);
-    next.resources = worldToCard({ ...next, id, tags: tags ?? current.tags }).data.resources ?? null;
+    const { data } = worldToCard({ ...next, id, tags: tags ?? current.tags });
+    next.ui = data.ui ?? null;
+    next.resources = data.resources ?? null;
     this.checkReferences(next);
-    return toWorld(this.#repository.update(id, toContentRow(next), tags));
+    const updated = toWorld(this.#repository.update(id, toContentRow(next), tags));
+    if (patch.ui !== undefined) this.#installedContentKeys.set(id, randomUUID());
+    return updated;
   }
 
   listTags(): WorldTag[] {
@@ -477,7 +480,7 @@ export class WorldService {
     const files = this.importFiles(stage);
     if (files.published) throw new AppError('INVALID_REQUEST', '替换必须使用独立暂存包');
     const incoming = normalizeContent(initialContent(stage.content));
-    worldToCard({ ...incoming, id: stage.content.id, tags: stage.content.tags ?? [] });
+    incoming.ui = worldToCard({ ...incoming, id: stage.content.id, tags: stage.content.tags ?? [] }).data.ui ?? null;
     const changesSource = options.manualMatch !== undefined && stage.content.id !== options.sourceId;
     const current = (snapshot: ReleaseIndexSnapshot | null): World => {
       this.#dependencies.cache.assertWorldWrite(stage.id, options.permit);

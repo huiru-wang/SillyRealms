@@ -100,6 +100,7 @@ test('packs current presentation fields, character content and display replaceme
     openings: [{ ...f.card.data.openings[0],
       presentation: { type: 'markdown', text: '一个适合初次探索的起点。' } }],
     ui: {components: [{ id: 'CharacterIntro', path: 'sr-asset://components/CharacterIntro.tsx' }],
+    stage_main: 'CharacterIntro', stage_slots: [{id:'host',slot:'header',component:'CharacterIntro'}],
     message_rules: [{ id: 'inn', roles: ['assistant'], pattern: '旅店',
       replacement: { type: 'markdown', text: '![旅店](sr-asset://assets/inn.svg)' } }] },
   } };

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { compareReleaseVersion, isReleaseVersion } from '@sillyrealms/sdk/release-version';
-import { AppError } from '../../platform/errors.js';
+import { AppError } from '../../../platform/errors.js';
 import type { WorldReleaseRecord, WorldVersionIndex } from './types.js';
 
 export const releaseIndexLimits = Object.freeze({ bytes: 2 * 1024 * 1024, versions: 1000 });

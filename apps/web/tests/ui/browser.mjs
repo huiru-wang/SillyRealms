@@ -130,7 +130,21 @@ try{
     await shot('opening-'+width);await click('初始状态');await until('!!document.querySelector("[role=dialog]")');await click('关闭弹窗');
     await until('!document.querySelector("[role=dialog]")');await click('创建会话');await until('!!document.querySelector("[role=dialog]")');
     await click('关闭弹窗');await until('!document.querySelector("[role=dialog]")');
-    await click('世界配置');await until('document.querySelectorAll("[data-world-content] [role=combobox]").length>=2');
+    await click('世界配置');
+    await until('!!document.querySelector("[data-world-section=configuration][aria-current=page]")');
+    const controls=await evaluate(`(()=>{
+      const panel=document.querySelector('[data-world-content]');
+      const presets=panel.querySelectorAll('[role=combobox]');
+      const mosaic=panel.querySelector('#world-cover-mosaic[role=switch]');
+      return {
+        preset:presets.length===1 && presets[0].getClientRects().length>0 && presets[0].getAttribute('aria-label'),
+        mosaic:mosaic?.getClientRects().length>0 && !mosaic.disabled && mosaic.getAttribute('aria-label'),
+        checked:mosaic?.getAttribute('aria-checked')
+      };
+    })()`);
+    assert(controls.preset==='叙事预设','Expected one visible narrative preset selector');
+    assert(controls.mosaic==='封面马赛克' && controls.checked===String(world.coverMosaicEnabled),'Incorrect cover mosaic switch');
+    await checkSelectField('[data-world-content] [role=combobox]');
    }
    await shot(kind+'-'+width);
   }
@@ -179,7 +193,7 @@ try{
   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
   await until('document.activeElement.matches("[data-sidebar-toggle]")');
   await call('Emulation.setTouchEmulationEnabled',{enabled:true});
-  for(const label of ['上下文激活','用量']){
+  for(const label of ['上下文激活条目','用量']){
    const button=`[...document.querySelectorAll('.host-usage-toggle')].find(b=>b.textContent.trim()===${JSON.stringify(label)})`;
    for(const expanded of [true,false]){
     const point=await evaluate(`(()=>{const r=${button}.querySelector('svg').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);

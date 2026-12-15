@@ -12,7 +12,7 @@ import type { CompiledComponents } from '@sillyrealms/ui-compiler';
 export type ResolvedComponents={contentKey:string;items:ComponentSource[];errors:Record<string,string>};
 
 export async function readWorldSources(world:Pick<WorldDetail,'id'|'contentKey'>,signal?:AbortSignal) {
-  const resolved=await api<ResolvedComponents>('v1/worlds/'+encodeURIComponent(world.id)+'/components',{signal});
+  const resolved=await api<ResolvedComponents>('v1/worlds/'+encodeURIComponent(world.id)+'/ui/component-sources',{signal});
   signal?.throwIfAborted();
   if(!resolved||!Array.isArray(resolved.items)||!resolved.errors||typeof resolved.errors!=='object'||
      resolved.items.some(item=>!item||typeof item.id!=='string'||typeof item.component!=='string')||
@@ -27,7 +27,7 @@ const compileWorld=createPreviewCompiler(async(sources,entries)=>
 
 type ComponentRequest =
   | {kind:'setting';owner:string;entry:string;items:ComponentSource[]}
-  | {kind:'preview'|'stage';world:Pick<WorldDetail,'id'|'components'|'contentKey'>;entries:string[];
+  | {kind:'preview'|'stage';world:Pick<WorldDetail,'id'|'ui'|'contentKey'>;entries:string[];
      source?:ResolvedComponents;readCatalog?:()=>ReturnType<typeof readComponentCatalog>};
 
 export async function loadComponents(request:ComponentRequest,signal?:AbortSignal):Promise<CompiledComponents> {
@@ -47,7 +47,7 @@ export async function loadComponents(request:ComponentRequest,signal?:AbortSigna
   const sources=[...resolved.items,...Object.keys(resolved.errors).filter(id=>!ids.has(id)).map(id=>({id,component:''}))];
   const compiled=await compileWorld(world.id,sources,request.entries);
   signal?.throwIfAborted();
-  const definitions=new Map((world.components??[]).map(item=>[item.id,item]));
+  const definitions=new Map((world.ui?.components??[]).map(item=>[item.id,item]));
   const errors:Record<string,string>=Object.create(null);
   for(const [id,reason] of Object.entries(compiled.errors)){
     const path=definitions.get(id)?.path;

@@ -1,3 +1,4 @@
+import {requestWorldDetail} from './api/worlds';
 import {useTranslation} from 'react-i18next';
 import {useLayoutEffect,useRef,useState} from 'react';
 import {useNavigate,useSearchParams} from 'react-router-dom';
@@ -5,11 +6,11 @@ import {Info,Upload} from 'lucide-react';
 import {PageHeader} from '../../components/ui/PageHeader';
 import {Button,UploadButton} from '../../components/ui/Button';
 import {useNotify} from '../../components/ui/Notifications';
-import {api,ApiError} from '../../api';
+import {ApiError} from '../../api';
 import {usePagedResource,type Page} from '../../data';
 import {useManagement} from '../../app/ManagementData';
 import {ErrorNotice,Loading} from '../../app/ui';
-import type {WorldListItem,WorldDetail} from './api/worlds';
+import type {WorldListItem} from './api/worlds';
 import {WorldImportDialog,isImportConflict,type ImportConflict,type ImportChoice} from './WorldImportDialog';
 import {WorldTagBar} from './WorldTagBar';
 import {WorldCard} from './WorldCard';
@@ -91,7 +92,7 @@ export function WorldLibraryPage(){
     const body=new FormData();
     body.set('file',file);
     if(choice)for(const [key,value] of Object.entries(choice))body.set(key,value);
-    const {item}=await api<{item:WorldDetail}>('v1/worlds/import',{method:'POST',body});
+    const {item}=await requestWorldDetail('v1/worlds/import',{method:'POST',body});
     setConfirmation(undefined);refreshWorlds();navigate('/worlds/'+encodeURIComponent(item.id));
   }
   catch(reason){

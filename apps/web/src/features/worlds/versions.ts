@@ -1,6 +1,7 @@
 import {compareReleaseVersion} from '@sillyrealms/sdk/release-version';
 import {api,ApiError,json} from '../../api.ts';
 import type {HttpRequest} from '../../transport/http.ts';
+import {requestWorldDetail} from './api/worlds.ts';
 import type {WorldDetail,WorldVersionsView,WorldVersionSummary,WorldVersionApplication} from './api/worlds.ts';
 
 export function releaseDirection(current:string,target:string):'upgrade'|'downgrade'|'current'|null {
@@ -75,9 +76,9 @@ export function createWorldVersionsController(worldId:string,options:Options){
     const controller=new AbortController();requests.add(controller);
     update({applying:input.version,error:null});
     try{
-      const {item}=await request<{item:WorldDetail}>(base+'/apply-version',{
+      const {item}=await requestWorldDetail(base+'/apply-version',{
         method:'POST',body:json(input),signal:controller.signal,
-      });
+      },request);
       if(disposed||controller.signal.aborted)return false;
       if(item?.id!==worldId)throw new ApiError('INVALID_RESPONSE','Invalid updated world');
       if(state.view)update({view:{...state.view,currentVersion:item.currentVersion,latestVersion:item.latestVersion,updateStatus:item.updateStatus}});

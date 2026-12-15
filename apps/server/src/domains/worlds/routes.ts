@@ -13,7 +13,7 @@ import { WorldImportConfirmation, type ManualWorldImport } from './operations/ma
 import { z } from 'zod';
 import type { ExportWorld } from './operations/export-world.js';
 import type { RuntimeCache } from '../../infrastructure/cache/index.js';
-import type { ApplyWorldVersionInput, WorldUpdates } from '../world-updates/index.js';
+import type { ApplyWorldVersionInput, WorldUpdates } from './updates/index.js';
 
 const token = z.string().regex(/^[a-f0-9]{64}$/);
 const importDecision = z.union([
@@ -26,7 +26,7 @@ function worldDetail(world: World) {
     id: world.id, revision: world.revision, specVersion: world.specVersion, publication: world.publication, name: world.name,
     presentation: world.presentation, cover: world.cover, coverMosaicEnabled: world.coverMosaicEnabled, tags: world.tags, characters: world.characters,
     openings: world.openings, resources: world.resources, lorebook: world.lorebook, stateDefinition: world.stateDefinition,
-    messageRender: world.messageRender, components: world.components, stageComponent: world.stageComponent, stageExtensions:world.stageExtensions,
+    ui: world.ui,
     extensions: world.extensions, defaultPresetId: world.defaultPresetId,
     createdAt: world.createdAt, updatedAt: world.updatedAt,
   };
@@ -123,11 +123,11 @@ export function createWorldRoutes({ worlds, sessions, importWorld, exportWorld, 
     return cachedFileResponse(file, () => worlds.downloadIdentity(id, 'original', file),
       c.req.method === 'HEAD', c.req.header('if-none-match'), true);
   });
-  routes.get('/:id/components', async c => {
-    const id = c.req.param('id'), epoch = cache.captureWorldRead(id), revision = worlds.require(id).revision;
+  routes.get('/:id/ui/component-sources', async c => {
+    const id = c.req.param('id'), epoch = cache.captureWorldRead(id), revision = worlds.requireFileIdentity(id).revision;
     const components = await worlds.getComponents(id);
     cache.assertWorldRead(id, epoch);
-    if (worlds.require(id).revision !== revision) throw new AppError('WORLD_REVISION_CONFLICT');
+    if (worlds.requireFileIdentity(id).revision !== revision) throw new AppError('WORLD_REVISION_CONFLICT');
     c.header('Cache-Control', 'no-cache');
     return success(c, { ...components, contentKey: worlds.contentKey(id) });
   });

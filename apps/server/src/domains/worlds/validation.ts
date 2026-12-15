@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { WorldUI } from '@sillyrealms/sdk/stage-ui';
 import { WORLD_CARD_VERSION } from '@sillyrealms/sdk/world-card-version';
 import {componentEntries, worldUI} from '../../shared/stage-ui.js';
 import { builtinResourceMedia } from '@sillyrealms/sdk/world-resources';
@@ -195,17 +197,7 @@ export function validateCard(raw: unknown): WorldCard {
   card.data.lorebook?.entries.forEach((entry, i) => {
     if (characterIds.has(entry.id)) throw new CardError('$.data.lorebook.entries[' + i + '].id', 'Duplicate material ID: ' + entry.id);
   });
-  const components = new Set(card.data.ui?.components?.map(component => component.id));
-  const reference = (id: string | undefined, path: string) => {
-    if (id !== undefined && !components.has(id)) throw new CardError(path, 'Component not found');
-  };
-  const presentationReference = (value: z.infer<typeof presentationSchema> | undefined, path: string) => {
-    if (value?.type === 'component') reference(value.component, path + '.component');
-  };
-  presentationReference(card.data.presentation, '$.data.presentation');
-  card.data.characters.forEach((character, index) => {
-    presentationReference(character.presentation, '$.data.characters[' + index + '].presentation');
-  });
+  validatePresentationReferences(card.data);
   const selectableIds = new Set(card.data.characters.filter(character => character.user_selectable).map(character => character.id));
   card.data.openings.forEach((opening, index) => {
     const path = '$.data.openings[' + index + ']';
@@ -216,7 +208,6 @@ export function validateCard(raw: unknown): WorldCard {
       if (seen.has(id)) throw new CardError(field, 'Duplicate character ID');
       seen.add(id);
     });
-    presentationReference(opening.presentation, path + '.presentation');
     if (!opening.state?.length) return;
     try { openingStateOverrides(card.data.state?.run ?? [], opening.state); }
     catch (error) { throw new CardError(path + '.state', error instanceof Error ? error.message : 'Invalid opening state'); }
@@ -258,4 +249,44 @@ export function validateWorldPublication(value: unknown): WorldPublication {
     throw new CardError(location(['data', 'publication', ...issue.path]), issue.message);
   }
   return result.data;
+}
+
+/** SQL NULL alone means absent. Stored declarations must already be canonical. */
+export function parseStoredUI(json: unknown): WorldUI | null {
+  if (json === null) return null;
+  let value: unknown;
+  try { value = JSON.parse(String(json)); }
+  catch { throw new CardError('$.data.ui', 'Invalid stored UI JSON'); }
+  const parsed = worldUI.safeParse(value);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]!;
+    throw new CardError(location(['data', 'ui', ...issue.path]), issue.message);
+  }
+  if (!isDeepStrictEqual(value, parsed.data)) throw new CardError('$.data.ui', 'Non-canonical stored UI');
+  return parsed.data;
+}
+
+/** Check references without compiling author templates when reading installed worlds. */
+export function validatePresentationReferences(data: {
+  ui?: WorldUI | null;
+  presentation?: unknown;
+  characters: readonly unknown[];
+  openings: readonly unknown[];
+}) {
+  const ids = new Set(data.ui?.components?.map(entry => entry.id));
+  function check(value: unknown, path: string) {
+    if (value && typeof value === 'object' && 'type' in value && value.type === 'component' &&
+        (!('component' in value) || typeof value.component !== 'string' || !ids.has(value.component))) {
+      throw new CardError(path + '.component', 'Component not found');
+    }
+  }
+  check(data.presentation, '$.data.presentation');
+  for (const group of ['characters', 'openings'] as const) {
+    data[group].forEach((item, index) => {
+      if (!item || typeof item !== 'object') return;
+      const path = '$.data.' + group + '[' + index + ']';
+      if (group === 'characters' && Object.hasOwn(item, 'order')) throw new CardError(path + '.order', 'Unexpected character field');
+      if ('presentation' in item) check(item.presentation, path + '.presentation');
+    });
+  }
 }

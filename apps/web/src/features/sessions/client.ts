@@ -1,4 +1,5 @@
 import { WORLD_CARD_VERSION } from '@sillyrealms/sdk/world-card-version';
+import {hasWorldUI} from '../worlds/api/worlds.ts';
 import type { StageManifest } from '../worlds/stage-world';
 import {api,json} from '../../api.ts';
 import type {StageSessionConfig} from '@sillyrealms/sdk';
@@ -25,7 +26,7 @@ export async function readSession(id: string, signal?: AbortSignal, include?: 's
   if (include === 'stage') {
     const {world, deployment} = result.stage ?? {};
     if (!world || world.id !== result.item.worldId || world.specVersion !== WORLD_CARD_VERSION ||
-        !world.contentKey || !('stageComponent' in world) || !('stageExtensions' in world) || !('messageRender' in world) ||
+        !world.contentKey || !hasWorldUI(world) ||
         !deployment?.stage?.origin || deployment.stage.entryPath !== '/frame.html' || typeof deployment.debug !== 'boolean') {
       throw Error('INVALID_RESPONSE');
     }

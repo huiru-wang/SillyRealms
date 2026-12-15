@@ -8,7 +8,7 @@
 
 Service 公共输入输出采用显式驼峰领域类型，存储行到领域对象的转换位于 Service，存储行及列名留在模块内部。HTTP 使用 V2 管理接口契约；跨模块展示字段由 route 调属主 Service 组合，不放回 Repository JOIN 或相互依赖的 Service 展示逻辑。作者 JSON、状态键及文档协议里的键不做递归改名。
 
-业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=46`。首次启动使用空工作区，旧格式数据库由对应版本的程序打开。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
+业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=47`。首次启动使用空工作区，旧格式数据库由对应版本的程序打开。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
 
 ## 普通 JSON 响应
 
@@ -151,7 +151,7 @@ promptCache 是 SDK 提供的最佳估计保留时长，缺失表示未提供，
 | POST | /worlds/tags/move | `{name,target,after}` 将标签移到目标标签之前或之后，返回当前标签列表 |
 | POST | /worlds/tags/rename | `{name,newName}` 在事务内修改标签名称，保留位置及世界绑定，递增受影响世界的 revision，返回标签列表。空名称返回 400，已使用的名称返回 409 |
 | POST | /worlds/tags/delete | `{name}` 在同一事务中从所有世界移除该标签，递增受影响世界的 revision，返回当前标签列表 |
-| GET | /worlds/:id/components | 已解析组件源码及按组件 ID 返回的错误 |
+| GET | /worlds/:id/ui/component-sources | 已解析组件源码及按组件 ID 返回的错误 |
 | GET / HEAD | /worlds/:id/original | 下载或检查已保存原件 |
 | GET / HEAD | /assets/worlds/:id/* | 读取或检查包内组件、素材等资源 |
 | GET / HEAD | /assets/plugins/:publisher/:name/* | 按相对路径读取插件运行时媒体目录 |
@@ -162,9 +162,9 @@ promptCache 是 SDK 提供的最佳估计保留时长，缺失表示未提供，
 
 世界列表支持 q（名称包含匹配，最多 200 字符）、tag（可重复，精确匹配全部所选标签）、limit（1–200，默认 24）、cursor；不接受 offset/tagId。按 createdAt/id 倒序进行 keyset 分页，编辑内容或状态不改变顺序。游标绑定名称及标签筛选，不能挪到其他查询。Repository 读取摘要、正式发行信息并批量读取本页标签，不逐世界读取作者正文；sessionCount 由 route 调 SessionService 批量组合，版本摘要由同一 worldUpdates.getSummaries 读取本地目录后批量聚合，不跨模块 JOIN，也不访问远端。
 
-列表及详情的 contentKey 用于使同版本覆盖后的渲染缓存失效。列表项为 `{id,contentKey,name,cover,coverMosaicEnabled,tags:string[],sessionCount,createdAt,updatedAt,currentVersion,latestVersion,updateStatus}`。详情为 `data.item`，顶层字段包括 id、revision、specVersion、name、presentation、cover、coverMosaicEnabled、tags、characters、resources、openings、lorebook、stateDefinition、messageRender、components、stageComponent、extensions、publication、currentVersion、latestVersion、updateStatus、defaultPresetId、createdAt、updatedAt。不再包装 item.data 或返回空 warnings；stateDefinition 是作者声明，详情不包含运行 state。presentation 为 null 或 `{type:"markdown",text:string}` / `{type:"component",component:string}`；不接受字符串简写。角色和开局的 presentation 使用相同结构，角色正文为 prompt；作者对象内部协议键不递归转换。publication 为严格 WorldPublication 对象，内部沿用 creator_notes、release.published_at、update_url 等作者协议键；不是任意 metadata 字典。
+列表及详情的 contentKey 用于使同版本覆盖后的渲染缓存失效。列表项为 `{id,contentKey,name,cover,coverMosaicEnabled,tags:string[],sessionCount,createdAt,updatedAt,currentVersion,latestVersion,updateStatus}`。详情为 `data.item`，顶层字段包括 id、contentKey、revision、specVersion、name、presentation、cover、coverMosaicEnabled、tags、characters、resources、openings、lorebook、stateDefinition、ui、extensions、publication、currentVersion、latestVersion、updateStatus、defaultPresetId、createdAt、updatedAt。不再包装 item.data 或返回空 warnings；stateDefinition 是作者声明，详情不包含运行 state。presentation 为 null 或 `{type:"markdown",text:string}` / `{type:"component",component:string}`；不接受字符串简写。角色和开局的 presentation 使用相同结构，角色正文为 prompt；作者对象内部协议键不递归转换。publication 为严格 WorldPublication 对象，内部沿用 creator_notes、release.published_at、update_url 等作者协议键；不是任意 metadata 字典。
 
-会话舞台通过 `GET /api/v1/sessions/:id?include=stage` 获得 `{item, stage: {world, deployment}}`。`module/session-detail` 在会话鉴权后读取会话，检查关联世界可读，再取该世界及内容标识。两个投影复用同一份世界数据，部署配置按请求来源解析。响应设置 `Cache-Control: no-store`。世界投影含发行版本、内容标识、舞台入口和扩展、消息渲染规则、组件标识和路径，以及 SDK 使用的世界名称、角色和资源引用。组件源码单独从 `/components` 加载。
+会话舞台通过 `GET /api/v1/sessions/:id?include=stage` 获得 `{item, stage: {world, deployment}}`。`module/session-detail` 在会话鉴权后读取会话，检查关联世界可读，再取该世界及内容标识。两个投影复用同一份世界数据，部署配置按请求来源解析。响应设置 `Cache-Control: no-store`。世界投影含发行版本、内容标识、舞台入口和扩展、消息渲染规则、组件标识和路径，以及 SDK 使用的世界名称、角色和资源引用。`data.stage.world` 只包含 `id, contentKey, version, specVersion, ui, info`。普通会话响应不附带舞台，两个投影都不包含组件源码。
 
 标签定义按类型和名称唯一。世界库标签栏使用世界类型标签的工作区排序，只显示有关联的标签。首次导入和导入副本按卡内名称复用或创建标签，关联表保存卡内顺序。覆盖及版本更新保留本地关联。导出时按卡内顺序写回名称数组，标签 ID 仅在本地数据库中使用。
 
@@ -172,7 +172,9 @@ PATCH 仅接受 name、tags、coverMosaicEnabled、defaultPresetId 的非空子�
 
 `coverMosaicEnabled` 是 `extensions.cover_mosaic_enabled` 的布尔投影，缺省 false。管理写入只合并这一键到 `worlds.extensions_json`，保留其他扩展项，并复用 expectedRevision 的原子更新；不接受任意 extensions 覆盖。列表摘要仅投影该键，不逐世界读取完整内容。正式卡协议为 `data.extensions.cover_mosaic_enabled`，只接受布尔值，普通导出和再次导入保留 true/false；下载原件返回当前安装版保存的原始字节，管理修改不改写原件；OTA 成功后原件为选定发行文件。
 
-`/components` 返回 `data:{items:[{id,component}],errors:Record<string,string>}`。path 声明优先于 inline，文件读取失败不回退；路径、编码和大小检查由 worlds 内部复用，单个组件错误不阻塞其他组件读取，错误不暴露绝对磁盘路径。前端按需编译，接口不执行作者代码。
+世界详情、成功导入、管理保存和应用版本都返回 `data.item.ui`，会话舞台使用 `data.stage.world.ui`。两者都是必有的可空字段，非空时遵循[世界卡声明](../reference/world-card.md)，保留 `components`、`stage_main`、`stage_slots` 和 `message_rules` 的原始层级及声明顺序。无 UI 的卡返回 `ui: null`，显式空对象保留为 `{}`。列表不带 UI。旧字段和混合响应不受支持，Server、Web 主站和隔离舞台应成套更新。
+
+`GET /worlds/:id/ui/component-sources` 返回 `data: {contentKey, items: [{id, component}], errors: Record<string,string>}`。只读取 `ui.components` 声明的文件，`component` 是 TSX 源码。没有声明时返回空数组和空错误表。文件读取失败按组件 ID 报错，不暴露磁盘绝对路径。服务端校验声明、路径、编码和大小，不执行作者代码。客户端按需编译，源码和当前声明的 `contentKey` 必须一致。旧源码路径已移除，无别名。
 
 宿主写入资源时发送 `Content-Type: application/octet-stream` 和原始文件字节。URL 各路径段分别编码。新建返回 201，覆盖返回 200，响应中的 `data` 为资源路径字符串，例如 `sr-asset://assets/portraits/keeper.png` 或 `sr-asset://plugins/acme/reader/voices/intro.wav`。上限为 100,000,000 字节，超限返回 413。目录冲突返回 409，正文类型错误返回 415。世界素材根保留的舞台依赖文件 `sr-stage-npm.cjs` 只通过世界包安装。
 
@@ -251,7 +253,7 @@ SHA-256 示例需替换为所选目录记录真实值。服务端校验当前目
 
 无更新源、目录缺失/非法、目标不存在、不支持格式、同版哈希冲突、下载或校验失败、世界忙、revision 冲突、玩家角色或状态不兼容均返回标准错误；不得以旧结果伪装本次成功。本地路径和原始网络凭据不作为公共错误内容返回。成功提交后才向关联会话发布[world.updated](server-events.md#世界内容更新)。
 
-应用能力集中在 `domains/world-updates/`，通过唯一 index.ts 公开入口装配；世界模块仍负责正式内容、文件串行和替换补偿。check/get/apply 与删除撤销共用同一实例，shutdown 取消网络并等待所有检查、应用和补偿收尾后才关闭数据库。
+在线检查、版本目录协议和下载归 `domains/worlds/updates/`，跨域由 `domains/worlds/index.ts` 公开。手动覆盖和在线应用通过 `operations/replace-world.ts` 共用更新锁、会话角色检查、暂存清理及提交后的 `world.updated` 通知。WorldService 负责内容、文件切换和失败补偿。启动、版本查询、应用、删除撤销和关闭共用一个更新实例。关闭时取消网络任务并等待补偿完成后再关闭数据库。
 
 ## 会话、消息与线性历史
 

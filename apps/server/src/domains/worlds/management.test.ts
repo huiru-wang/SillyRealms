@@ -18,19 +18,19 @@ describe('world management functions',()=>{
   services.worlds.create({...content(),id:'c',name:'港 100%',tags:['港','夜'],extensions:{cover_mosaic_enabled:true,author:{notes:'keep'}}});
   services.worlds.create({...content(),id:'b',name:'港 100%',tags:['港']});
   services.worlds.create({...content(),id:'a',name:'山',tags:['山']});
-  db.exec("PRAGMA ignore_check_constraints=ON; UPDATE worlds SET components='unreadable' WHERE id='c'");
+  db.exec("PRAGMA ignore_check_constraints=ON; UPDATE worlds SET ui_json='unreadable' WHERE id='c'");
   const first=services.worlds.listPage({q:'100%',tag:'港',limit:1});
   expect(first.items[0]).toMatchObject({id:'c',tags:['港','夜'],createdAt:100,coverMosaicEnabled:true});
-  expect(first.items[0]).not.toHaveProperty('components');expect(first.items[0]).not.toHaveProperty('extensions');expect(first.hasMore).toBe(true);
+  expect(first.items[0]).not.toHaveProperty('ui');expect(first.items[0]).not.toHaveProperty('components');expect(first.items[0]).not.toHaveProperty('extensions');expect(first.hasMore).toBe(true);
   const next=services.worlds.listPage({q:'100%',tag:'港',limit:1,before:{createdAt:100,id:'c'}});
   expect(next.items.map(item=>item.id)).toEqual(['b']);expect(next.items[0]?.coverMosaicEnabled).toBe(false);expect(next.hasMore).toBe(false);
  });
  it('updates only management fields with revision protection and keeps author JSON/state intact',()=>{
   const world=services.worlds.create({...content(),id:'world'});
-  const before=db.prepare('SELECT characters_json,openings_json,state FROM worlds WHERE id=?').get(world.id);
+  const before=db.prepare('SELECT characters_json,openings_json,ui_json,state FROM worlds WHERE id=?').get(world.id);
   const updated=services.worlds.updateManagement(world.id,{name:'Renamed',tags:[' 夜 ','夜'],expectedRevision:world.revision});
   expect(updated).toMatchObject({name:'Renamed',tags:['夜'],revision:2});
-  expect(db.prepare('SELECT characters_json,openings_json,state FROM worlds WHERE id=?').get(world.id)).toEqual(before);
+  expect(db.prepare('SELECT characters_json,openings_json,ui_json,state FROM worlds WHERE id=?').get(world.id)).toEqual(before);
   expect(()=>services.worlds.updateManagement(world.id,{name:'Lost',expectedRevision:1})).toThrow('WORLD_REVISION_CONFLICT');
   expect(services.worlds.require(world.id).name).toBe('Renamed');
   services.worlds.setState(world.id,{coins:99});expect(services.worlds.require(world.id).revision).toBe(2);
@@ -40,7 +40,7 @@ describe('world management functions',()=>{
   const extensions={author:{version:'1.0',notes:['keep',false]},custom_key:7};
   const world=services.worlds.create({...content(),extensions});
   expect(world.coverMosaicEnabled).toBe(false);
-  const before=db.prepare('SELECT cover,characters_json,openings_json,state FROM worlds WHERE id=?').get(world.id);
+  const before=db.prepare('SELECT cover,characters_json,openings_json,ui_json,state FROM worlds WHERE id=?').get(world.id);
   const enabled=services.worlds.updateManagement(world.id,{coverMosaicEnabled:true,expectedRevision:1});
   expect(enabled).toMatchObject({coverMosaicEnabled:true,revision:2,extensions:{...extensions,cover_mosaic_enabled:true}});
   expect(JSON.parse(String(db.prepare('SELECT extensions_json FROM worlds WHERE id=?').get(world.id)?.extensions_json)))
@@ -51,7 +51,7 @@ describe('world management functions',()=>{
   expect(disabled).toMatchObject({coverMosaicEnabled:false,revision:3,extensions:{...extensions,cover_mosaic_enabled:false}});
   const renamed=services.worlds.updateManagement(world.id,{name:'Renamed',expectedRevision:3});
   expect(renamed.extensions).toEqual(disabled.extensions);
-  expect(db.prepare('SELECT cover,characters_json,openings_json,state FROM worlds WHERE id=?').get(world.id)).toEqual(before);
+  expect(db.prepare('SELECT cover,characters_json,openings_json,ui_json,state FROM worlds WHERE id=?').get(world.id)).toEqual(before);
  });
  it('keeps absent extensions absent until an explicit cover choice is saved',()=>{
   const world=services.worlds.create(content());
@@ -80,7 +80,7 @@ describe('world management functions',()=>{
   expect(services.worlds.listPage().items).toEqual([]);
  });
  it('returns component-specific file errors without an inline fallback or absolute paths',async()=>{
-  const world=services.worlds.create({...content(),components:[{id:'file',path:'sr-asset://components/file.tsx'},{id:'missing',path:'sr-asset://components/missing.tsx'}]});
+  const world=services.worlds.create({...content(),ui: { components:[{id:'file',path:'sr-asset://components/file.tsx'},{id:'missing',path:'sr-asset://components/missing.tsx'}] }});
   const directory=join(services.worlds.paths(world.id).package,'components');await mkdir(directory,{recursive:true});
   await writeFile(join(directory,'file.tsx'),'export default ()=>"file"');
   const result=await services.worlds.getComponents(world.id);

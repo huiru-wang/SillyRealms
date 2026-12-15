@@ -9,8 +9,8 @@ export function presentationPreview(presentation:Presentation|null|undefined,id:
 export type PreviewModules=import('@sillyrealms/ui-compiler').CompiledComponents;
 export const PREVIEW_LIMIT=10;
 
-export function previewContentIdentity(world:Pick<WorldDetail,'id'|'components'|'publication'|'contentKey'>):string {
-  return JSON.stringify([world.id,world.contentKey,world.publication.release.version,world.components??[]]);
+export function previewContentIdentity(world:Pick<WorldDetail,'id'|'ui'|'publication'|'contentKey'>):string {
+  return JSON.stringify([world.id,world.contentKey,world.publication.release.version,world.ui?.components??[]]);
 }
 
 /** First opened, first evicted. Revisiting or retrying never promotes an entry. */

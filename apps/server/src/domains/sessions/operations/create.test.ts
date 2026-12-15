@@ -107,7 +107,7 @@ describe('create a ready session', () => {
       : { type: 'component' as const, component: 'PreviewOnly' };
     services.worlds.update('world', {
       openings: [{ id: opening.id, name: opening.name, content: opening.content, presentation }],
-      components: [{ id: 'PreviewOnly', path: 'sr-asset://components/PreviewOnly.tsx' }],
+      ui: { components: [{ id: 'PreviewOnly', path: 'sr-asset://components/PreviewOnly.tsx' }] },
     });
     const components = vi.spyOn(services.worlds, 'getComponents');
     const result = usecases.createSession(input);

@@ -1,10 +1,11 @@
-import { AppError } from '../../platform/errors.js';
-import type { RuntimeCache } from '../../infrastructure/cache/index.js';
-import type { EventHub } from '../../infrastructure/events/event-hub.js';
-import type { SessionService } from '../sessions/index.js';
-import type { World, WorldService } from '../worlds/index.js';
+import type { WorldUpdateSource } from '../types.js';
+import { AppError } from '../../../platform/errors.js';
+import type { RuntimeCache } from '../../../infrastructure/cache/index.js';
+import type { EventHub } from '../../../infrastructure/events/event-hub.js';
+import type { SessionService } from '../../sessions/index.js';
+import type { World, WorldService } from '../service.js';
 import type { WorldUpdateDownloads } from './downloads.js';
-import type { CheckRecord, CheckTask, WorldUpdateSource } from './types.js';
+import type { CheckRecord, CheckTask } from './types.js';
 
 export type WorldUpdatesDependencies = {
   worlds: Pick<WorldService, 'get' | 'require' | 'readReleaseIndex' | 'saveReleaseIndex' | 'listUpdateSources' | 'prepareImport' | 'discardImport' | 'applyPreparedReplacement'>;

@@ -230,7 +230,7 @@ describe('session HTTP operations', () => {
         narrativePresetId:'preset', apiModelConfigId:'model', thinkingLevel:null, fontSize:16,
         narrativePreset:{id, source, type, name, description, revision},
       });
-      expect(await data(scoped)).toEqual({item:detail.item, stage:{world:expect.objectContaining({id:'world'}),deployment}});
+      expect(await data(scoped)).toEqual({item:detail.item, stage:{world:expect.objectContaining({id:'world',ui:services.worlds.require('world').ui}),deployment}});
     };
     await check();
     services.worlds.update('world', { characters: [

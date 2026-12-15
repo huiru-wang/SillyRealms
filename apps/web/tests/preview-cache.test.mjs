@@ -33,13 +33,13 @@ test('different openings using the same module keep separate instances; title ch
 });
 
 test('management saves preserve preview identity; world or author source changes invalidate it',()=>{
-  const world={id:'one',publication:{release:{version:'1.0.0'}},components:[{id:'entry',component:'source'}],name:'Name',revision:1};
+  const world={id:'one',publication:{release:{version:'1.0.0'}},ui:{components:[{id:'entry',path:'sr-asset://components/Entry.tsx'}]},name:'Name',revision:1};
   const identity=previewContentIdentity(world);
   assert.notEqual(previewContentIdentity({...world,contentKey:"new-install"}),identity);
   assert.equal(previewContentIdentity({...structuredClone(world),name:'Renamed',revision:2,tags:['new']}),identity);
   assert.notEqual(previewContentIdentity({...world,id:'two'}),identity);
-  assert.notEqual(previewContentIdentity({...world,components:[{id:'entry',component:'edited'}]}),identity);
-  const published={...world,components:[{id:'entry',path:'components/Main.tsx'}],publication:{release:{version:'1.2.0'}}};
+  assert.notEqual(previewContentIdentity({...world,ui:{components:[{id:'entry',path:'sr-asset://components/Edited.tsx'}]}}),identity);
+  const published={...world,ui:{components:[{id:'entry',path:'sr-asset://components/Main.tsx'}]},publication:{release:{version:'1.2.0'}}};
   assert.notEqual(previewContentIdentity({...published,publication:{release:{version:'1.3.0'}}}),previewContentIdentity(published));
   assert.equal(previewContentIdentity({...published,revision:9,latestVersion:'1.3.0'}),previewContentIdentity(published));
 });

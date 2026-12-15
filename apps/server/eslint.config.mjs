@@ -16,8 +16,8 @@ const tables = {
 const businessTables = new Set(Object.values(tables).flat());
 const sourcePath = file => relative(sourceRoot, file).split(sep).join('/');
 const domainOwner = path => /^domains\/([^/]+)(?:\/|$)/.exec(path)?.[1] ?? null;
-const flowDomains = new Set(['narrative', 'context', 'capabilities', 'initialize', 'world-updates']);
-const isOperation = path => flowDomains.has(domainOwner(path)) || /^domains\/[^/]+\/operations\//.test(path);
+const flowDomains = new Set(['narrative', 'context', 'capabilities', 'initialize']);
+const isOperation = path => flowDomains.has(domainOwner(path)) || path.startsWith('domains/worlds/updates/') || /^domains\/[^/]+\/operations\//.test(path);
 const isRoutes = path => /^(?:domains|module)\/[^/]+\/routes\.ts$/.test(path);
 const isHttp = path => path.startsWith('platform/http/') || isRoutes(path) || path === 'domains/sessions/run-query.ts';
 // Named public contracts that a service may consume without acquiring a writer.
@@ -54,7 +54,7 @@ const boundaries = {
       infrastructure: 'Infrastructure cannot depend on business modules, usecases, HTTP or composition.',
       sdk: 'Import Pi SDKs at their model, agent or composition boundary.',
       module: 'Cross-domain imports must use the explicit domain index.ts.',
-      worldUpdatesEntry: 'World update consumers must import only domains/world-updates/index.ts, including public types.',
+      worldUpdatesEntry: 'World update consumers must import only domains/worlds/index.ts, including public types.',
       contextEntry: 'Context consumers must import only domains/context/index.ts, including public types.',
       contextDependency: 'Context preparation cannot depend on other usecases or event transport infrastructure.',
       readonly: 'Cross-module module dependencies must be named type-only domain types or explicit Readers, never a full Service.',
@@ -152,7 +152,7 @@ const boundaries = {
         return;
       }
       if (targetOwner && targetOwner !== owner && !targetIndex && !isRoutes(target)) {
-        const messageId = targetOwner === 'context' ? 'contextEntry' : targetOwner === 'world-updates' ? 'worldUpdatesEntry' : 'module';
+        const messageId = targetOwner === 'context' ? 'contextEntry' : target.startsWith('domains/worlds/updates/') ? 'worldUpdatesEntry' : 'module';
         context.report({ node, messageId });
         return;
       }

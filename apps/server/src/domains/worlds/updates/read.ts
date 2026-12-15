@@ -1,8 +1,9 @@
+import type { WorldUpdateSource } from '../types.js';
 import { WORLD_CARD_VERSION } from '@sillyrealms/sdk/world-card-version';
-import type { ReleaseIndexSnapshot, World } from '../worlds/index.js';
+import type { ReleaseIndexSnapshot, World } from '../service.js';
 import { sourceKey, sourceOf, type WorldUpdatesContext } from './context.js';
 import { parseReleaseIndex } from './protocol.js';
-import type { WorldUpdateSource, WorldVersionIndex, WorldVersionSummary, WorldVersions } from './types.js';
+import type { WorldVersionIndex, WorldVersionSummary, WorldVersions } from './types.js';
 
 export async function readIndex(ctx: WorldUpdatesContext, source: WorldUpdateSource): Promise<{
   snapshot: ReleaseIndexSnapshot | null; index: WorldVersionIndex | null;

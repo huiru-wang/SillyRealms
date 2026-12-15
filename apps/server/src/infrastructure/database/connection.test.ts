@@ -41,6 +41,24 @@ describe('V2 database lifecycle and constraints', () => {
     expect(db.prepare('PRAGMA foreign_key_list(plugin_data)').all()).toEqual([]);
   });
 
+  it('stores one nullable UI object, rejecting invalid JSON and non-objects', () => {
+    const columns = db.prepare('PRAGMA table_xinfo(worlds)').all();
+    expect(columns.map(column => column.name)).toEqual([
+      'id', 'spec_version', 'publication_json', 'revision', 'name', 'presentation_json', 'cover',
+      'characters_json', 'openings_json', 'lorebook_json', 'state_definition_json', 'ui_json',
+      'resources_json', 'update_source_id', 'extensions_json', 'default_preset_id', 'state', 'created_at', 'updated_at',
+    ]);
+    expect(columns.find(col => col.name === 'ui_json')).toMatchObject({type:'TEXT', notnull:0});
+    const insert = db.prepare(`INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at,ui_json)
+      VALUES(?, '0.8', '{}', 'Example', '[]', '[]', '{}', 1, 1, ?)`);
+    insert.run('absent', null);
+    insert.run('empty', '{}');
+    insert.run('object', '{"components":[]}');
+    for (const value of ['x', 'null', '[]', '1', 'true', '"text"']) expect(() => insert.run(value, value)).toThrow();
+    expect(db.prepare('PRAGMA integrity_check').get()?.integrity_check).toBe('ok');
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
   it('stores the world format as text without a database version allowlist', () => {
     db.prepare('INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
       .run('sample', 'future-format', '{}', 'Sample', '[]', '[]', '{}', 1, 1);

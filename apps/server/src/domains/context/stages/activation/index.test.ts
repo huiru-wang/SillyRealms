@@ -19,13 +19,13 @@ function sources(): MaterialSources {
     world: {
       id: 'world', revision: 1, specVersion: '0.8', publication: worldPublication(), name: 'World', presentation: null, cover: null,
       characters: [{ id: 'traveler', name: 'Robin', user_selectable: true, prompt: 'You are {{user.name}}.' }],
-      openings: [], resources: null, lorebook: null, messageRender: null, components: null,
+      openings: [], resources: null, lorebook: null, ui: null,
       stateDefinition: {
         global: [{ id: 'day', type: 'number', value: 1, description: 'Day' }],
         session: [{ id: 'unlocked', type: 'boolean', value: false, description: 'Flag' }],
         run: [{ id: 'coins', type: 'number', value: 0, description: 'Coins' }],
       },
-      stageComponent: null, extensions: null, coverMosaicEnabled: false, defaultPresetId: null,
+      extensions: null, coverMosaicEnabled: false, defaultPresetId: null,
       state: {}, tags: [], createdAt: 0, updatedAt: 0,
     },
     userCharacterId: 'traveler', inputText: 'Enter the harbor',

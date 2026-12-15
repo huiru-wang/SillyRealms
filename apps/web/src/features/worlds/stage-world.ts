@@ -3,10 +3,10 @@ import { i18n } from '../../i18n/instance.ts';
 import type { StagePackage } from './stage-package';
 import type { CompiledComponents } from '../../../../../packages/sr-ui-compiler/src/index.js';
 import type { MessageRule } from '../../../../../packages/sr-sdk/src/story-types.js';
-import type { WorldDetail } from './api/worlds.js';
+import { hasWorldUI, type WorldDetail } from './api/worlds.ts';
 import { worldAssetBaseUrl } from './resources.ts';
 import type { WorldInfo } from '../../../../../packages/sr-sdk/src/stage/context';
-export type StageManifest = Pick<WorldDetail, 'id' | 'contentKey' | 'specVersion' | 'components' | 'stageComponent' | 'stageExtensions' | 'messageRender'> & {
+export type StageManifest = Pick<WorldDetail, 'id' | 'contentKey' | 'specVersion' | 'ui'> & {
   version: string;
   info: WorldInfo;
 };
@@ -24,11 +24,16 @@ export type StageWorldDependencies = {
   loadComponents?: (world: StageManifest, signal?: AbortSignal) => Promise<CompiledComponents>;
 };
 async function loadComponents(world: StageManifest, signal?: AbortSignal) {
+  const ui = world.ui;
+  const entries = new Set<string>();
+  if (ui?.stage_main) entries.add(ui.stage_main);
+  for (const slot of ui?.stage_slots ?? []) entries.add(slot.component);
+  for (const {replacement} of ui?.message_rules ?? []) {
+    if (replacement.type === 'component') entries.add(replacement.component);
+  }
+  if (!entries.size) return {code:{},errors:{}};
   const {loadComponents:load} = await import('./compile-world-components');
-  const rules=(world.messageRender as {rules?:MessageRule[]}|null)?.rules ?? [];
-  const entries = [...(world.stageComponent?[world.stageComponent]:[]),...(world.stageExtensions??[]).map(e=>e.component),
-    ...rules.flatMap(rule=>rule.replacement.type==='component'?[rule.replacement.component]:[])];
-  return load({kind:'stage',world,entries},signal);
+  return load({kind:'stage',world,entries:[...entries]},signal);
 }
 
 /** Fetch the stage manifest and keep each component's compilation failure local. */
@@ -43,7 +48,7 @@ export async function loadStageWorld(
     !world.id || !world.contentKey ||
     typeof world.version !== 'string' || world.info?.id !== world.id ||
     !Array.isArray(world.info.characters) || !Array.isArray(world.info.resources) ||
-    (world.components !== null && !Array.isArray(world.components))
+    !hasWorldUI(world)
   )
     throw Error(i18n.t('worlds:invalidWorldResponse'));
   const previous = dependencies.previous;
@@ -53,15 +58,11 @@ export async function loadStageWorld(
   const modules = await (dependencies.loadComponents ?? loadComponents)(world, signal);
   signal?.throwIfAborted();
   const assetBaseUrl = worldAssetBaseUrl(dependencies.origin ?? globalThis.location?.origin, world.id);
-  const rendering =
-    world.messageRender && typeof world.messageRender === 'object'
-      ? (world.messageRender as { rules?: unknown })
-      : null;
-  const rules = Array.isArray(rendering?.rules) ? (structuredClone(rendering.rules) as MessageRule[]) : [];
+  const rules = structuredClone(world.ui?.message_rules ?? []);
   return {
     world,
     modules,
-    main: world.stageComponent ?? null,
+    main: world.ui?.stage_main ?? null,
     rules,
     assetBaseUrl,
   };
@@ -104,7 +105,7 @@ export async function loadStageRender(
     messageRules:plugins?.messageRules ?? [],
     npmBundle:work.modules.npmBundle, pluginOwners:plugins?.pluginOwners, instances:plugins?.instances,
     extensions:rescue ? [] : [
-      ...(work.world.stageExtensions ?? []).map(entry => ({...entry, owner:'world',module:entry.component})),
+      ...(work.world.ui?.stage_slots ?? []).map(entry => ({...entry, owner:'world',module:entry.component})),
       ...(plugins?.extensions ?? [])
     ]
   };

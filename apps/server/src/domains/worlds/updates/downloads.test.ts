@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { PassThrough, Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { worldImportLimits } from '../worlds/index.js';
+import { worldImportLimits } from '../index.js';
 import { isPublicAddress, worldUpdateDownloads } from './downloads.js';
 import { releaseIndexLimits } from './protocol.js';
 import type { WorldReleaseRecord } from './types.js';

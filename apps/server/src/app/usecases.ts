@@ -8,12 +8,11 @@ import { createContextService } from '../domains/context/index.js';
 import { AppError } from '../platform/errors.js';
 import { createModelConfigUsecases, createModelOps, createTestModel, resolveModelProxy } from '../domains/models/index.js';
 import { createDeletePreset } from '../domains/presets/index.js';
-import { createDeleteWorld, createExportWorld, createInstallInitialWorld, createManualWorldImport } from '../domains/worlds/index.js';
+import { createWorldUpdates, createDeleteWorld, createExportWorld, createInstallInitialWorld, createManualWorldImport } from '../domains/worlds/index.js';
 import { createPluginUsecases } from '../domains/plugins/index.js';
 import { createImportTheme } from '../domains/themes/index.js';
 import { createInitialize } from '../domains/initialize/index.js';
 import { createStateUsecase } from '../domains/state/index.js';
-import { createWorldUpdates } from '../domains/world-updates/index.js';
 import { createSessionUsecase } from '../domains/sessions/index.js';
 
 /** Application flows are composed here; no usecase opens or retains a database connection. */

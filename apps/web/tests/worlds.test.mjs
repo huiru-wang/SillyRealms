@@ -151,3 +151,17 @@ test('world tags preview a drag slot and persist only the final order', {
   const entry = fileURLToPath(new URL('./fixtures/world-tag-bar.tsx', import.meta.url));
   for (const size of ['1280,800','375,700']) await runBrowserFixture(entry, {}, size);
 });
+
+test('world detail and stage require a single explicit UI object or null',async()=>{
+  const {requestWorldDetail} = await import('../src/features/worlds/api/worlds.ts');
+  const read = fields => requestWorldDetail('unused',{},async()=>({item:{id:'w',contentKey:'key',specVersion:'0.8',...fields}}));
+  for (const ui of [null,{}, {components:[],stage_slots:[],message_rules:[]}]) {
+    assert.deepEqual((await read({ui})).item.ui,ui);
+  }
+  const invalid = [[],{stage_main:null},{settings:'settings.tsx'},{components:[{id:'x',component:'inline'}]},
+    {message_rules:{rules:[]}},{stage_slots:[{id:'x',component:'A',slot:'wrong'}]},
+    {message_rules:[{id:'x',roles:['assistant'],pattern:'x',replacement:{type:'html',content:'legacy'}}]}];
+  for (const fields of [{},...invalid.map(ui=>({ui})),...['components','stageComponent','stageExtensions','messageRender'].map(key=>({ui:null,[key]:null}))]) {
+    await assert.rejects(read(fields),{errorCode:'INVALID_RESPONSE'});
+  }
+});

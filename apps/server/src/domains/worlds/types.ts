@@ -1,3 +1,4 @@
+import type { WorldUI } from '@sillyrealms/sdk/stage-ui';
 import type { ResourceGroup } from '@sillyrealms/sdk/world-resources';
 import type { Presentation } from '@sillyrealms/sdk/presentation';
 import type { JsonObject, JsonValue } from '../../infrastructure/database/connection.js';
@@ -25,10 +26,7 @@ export type WorldContent = {
   resources: ResourceGroup[] | null;
   lorebook: JsonValue | null;
   stateDefinition: JsonValue | null;
-  messageRender: JsonValue | null;
-  components: JsonValue[] | null;
-  stageExtensions?: import('@sillyrealms/sdk/stage-ui').StageExtension[] | null;
-  stageComponent: string | null;
+  ui: WorldUI | null;
   extensions: JsonValue | null;
   defaultPresetId: string | null;
 };
@@ -56,6 +54,5 @@ export type WorldPage = { items: WorldSummary[]; hasMore: boolean };
 
 export const worldContentFields = [
   'specVersion', 'publication', 'name', 'presentation', 'cover', 'characters', 'openings',
-  'lorebook', 'resources', 'stateDefinition', 'messageRender', 'components',
-  'stageComponent', 'stageExtensions', 'extensions', 'defaultPresetId',
+  'lorebook', 'resources', 'stateDefinition', 'ui', 'extensions', 'defaultPresetId',
 ] as const;

@@ -1,3 +1,5 @@
+import type { WorldUpdateSource } from '../types.js';
+
 export type WorldReleaseRecord = {
   version: string;
   title?: string;
@@ -39,6 +41,5 @@ export type ApplyWorldVersionInput = {
   expectedSha256: string;
   expectedRevision: number;
 };
-export type WorldUpdateSource = { worldId: string; sourceId: string; updateUrl: string };
 export type CheckRecord = { lastAttemptAt: number; errorCode: string | null };
 export type CheckTask = { source: WorldUpdateSource; controller: AbortController; promise: Promise<WorldVersions> };

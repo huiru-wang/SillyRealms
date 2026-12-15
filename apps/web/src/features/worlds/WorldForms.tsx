@@ -1,3 +1,4 @@
+import {requestWorldDetail} from './api/worlds';
 import {useNotify} from '../../components/ui/Notifications';
 import {useTranslation} from 'react-i18next';
 import {useEffect,useRef,useState} from 'react';
@@ -6,7 +7,7 @@ import {Input,Textarea} from '../../components/ui/Field';
 import {SelectField} from '../../components/ui/SelectField';
 import {Switch} from '../../components/ui/Switch';
 import {Modal} from '../../components/ui/Modal';
-import {api,ApiError,json} from '../../api';
+import {ApiError,json} from '../../api';
 import {ErrorNotice} from '../../app/ui';
 import {usePresetStore} from '../presets/PresetStore';
 import type {WorldDetail,WorldPatch} from './api/worlds';
@@ -39,13 +40,13 @@ function WorldForm({world,onSaved,kind}:Props&{kind:'metadata'|'defaults'}){
   }
   if(!Object.keys(patch).length){setDraft(draftOf(baseline));return;}
   pending.current=true;setBusy(true);
-  try{const {item}=await api<{item:WorldDetail}>('v1/worlds/'+encodeURIComponent(world.id),{method:'PATCH',body:json({...patch,expectedRevision:baseline.revision})});setBaseline(item);setDraft(draftOf(item));setConflict(false);onSaved(item);notify({key:'worlds:saved'});}
+  try{const {item}=await requestWorldDetail('v1/worlds/'+encodeURIComponent(world.id),{method:'PATCH',body:json({...patch,expectedRevision:baseline.revision})});setBaseline(item);setDraft(draftOf(item));setConflict(false);onSaved(item);notify({key:'worlds:saved'});}
   catch(reason){notify({error:reason instanceof Error?reason:t('couldNotSave')});if(reason instanceof ApiError&&reason.errorCode==='WORLD_REVISION_CONFLICT')setConflict(true);}
   finally{pending.current=false;setBusy(false);}
  }
  async function reload(){
   if(pending.current)return;pending.current=true;setBusy(true);
-  try{const {item}=await api<{item:WorldDetail}>('v1/worlds/'+encodeURIComponent(world.id));setBaseline(item);setDraft(draftOf(item));onSaved(item);setConflict(false);setReloadConfirm(false);}
+  try{const {item}=await requestWorldDetail('v1/worlds/'+encodeURIComponent(world.id));setBaseline(item);setDraft(draftOf(item));onSaved(item);setConflict(false);setReloadConfirm(false);}
   catch(reason){notify({error:reason instanceof Error?reason:t('couldNotLoad')});}
   finally{pending.current=false;setBusy(false);}
  }

@@ -1,5 +1,5 @@
 import { AppError } from '../../platform/errors.js';
-import { parseStoredResources } from './validation.js';
+import { parseStoredResources, parseStoredUI, validatePresentationReferences } from './validation.js';
 import { transaction } from '../../infrastructure/database/transaction.js';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { encodeJson, type JsonObject, type JsonValue } from '../../infrastructure/database/connection.js';
@@ -17,10 +17,7 @@ export type WorldContentRow = {
   resources_json: WorldContent['resources'];
   lorebook_json: JsonValue | null;
   state_definition_json: JsonValue | null;
-  message_render_json: JsonValue | null;
-  components: JsonValue[] | null;
-  stage_extensions_json: import('@sillyrealms/sdk/stage-ui').StageExtension[] | null;
-  stage_component: string | null;
+  ui_json: WorldContent['ui'];
   extensions_json: JsonValue | null;
   default_preset_id: string | null;
 };
@@ -29,29 +26,18 @@ export type WorldRow = WorldContentRow & {
 };
 const contentColumns = [
   'spec_version', 'publication_json', 'name', 'presentation_json', 'cover', 'characters_json', 'openings_json', 'resources_json',
-  'lorebook_json', 'state_definition_json', 'message_render_json', 'components',
-  'stage_component', 'stage_extensions_json', 'extensions_json', 'default_preset_id',
+  'lorebook_json', 'state_definition_json', 'ui_json', 'extensions_json', 'default_preset_id',
 ] as const;
-const nullableJsonFields = new Set(['publication_json', 'presentation_json', 'lorebook_json', 'state_definition_json', 'message_render_json', 'extensions_json']);
+const nullableJsonFields = new Set(['publication_json', 'presentation_json', 'lorebook_json', 'state_definition_json', 'extensions_json']);
 
 function contentValues(input: WorldContentRow): SQLInputValue[] {
   return contentColumns.map(field => {
     const value = input[field];
     if (field === 'characters_json' || field === 'openings_json') return encodeJson(value, 'array');
-    if (field === 'components' || field === 'resources_json' || field === 'stage_extensions_json') return value === null ? null : encodeJson(value, 'array');
+    if (field === 'ui_json') return value === null ? null : encodeJson(value, 'object');
+    if (field === 'resources_json') return value === null ? null : encodeJson(value, 'array');
     if (nullableJsonFields.has(field)) return value === null ? null : encodeJson(value);
     return value as SQLInputValue;
-  });
-}
-
-/** Normalize previously installed world definitions on read. Imports use the strict author schema. */
-function storedCharacters(json: string): JsonValue[] {
-  const characters: JsonValue[] = JSON.parse(json);
-  return characters.map(character => {
-    if (!character || typeof character !== 'object' || Array.isArray(character) || !Object.hasOwn(character, 'order')) return character;
-    const { order, load, ...fields } = character;
-    if (typeof order !== 'number' || (load != null && (typeof load !== 'object' || Array.isArray(load)))) return character;
-    return { ...fields, load: { order, ...load } };
   });
 }
 
@@ -94,7 +80,7 @@ export class WorldRepository {
     if (!row) return null;
     const nullableJson = (key: string): JsonValue | null =>
       row[key] === null ? null : JSON.parse(String(row[key])) as JsonValue;
-    return {
+    const result: WorldRow = {
       ...(row.update_source_id ? {updateSourceId: String(row.update_source_id)} : {}),
       id: String(row.id), revision: Number(row.revision),
       spec_version: String(row.spec_version),
@@ -102,15 +88,12 @@ export class WorldRepository {
       name: String(row.name),
       presentation_json: nullableJson('presentation_json') as WorldPresentation | null,
       cover: row.cover === null ? null : String(row.cover),
-      characters_json: storedCharacters(String(row.characters_json)),
+      characters_json: JSON.parse(String(row.characters_json)) as JsonValue[],
       openings_json: JSON.parse(String(row.openings_json)) as JsonValue[],
       resources_json: parseStoredResources(nullableJson('resources_json')),
       lorebook_json: nullableJson('lorebook_json'),
       state_definition_json: nullableJson('state_definition_json'),
-      message_render_json: nullableJson('message_render_json'),
-      components: nullableJson('components') as JsonValue[] | null,
-      stage_extensions_json: nullableJson('stage_extensions_json') as WorldContentRow['stage_extensions_json'],
-      stage_component: row.stage_component === null ? null : String(row.stage_component),
+      ui_json: parseStoredUI(row.ui_json),
       extensions_json: nullableJson('extensions_json'),
       default_preset_id: row.default_preset_id === null ? null : String(row.default_preset_id),
       state: JSON.parse(String(row.state)) as JsonObject,
@@ -120,6 +103,11 @@ export class WorldRepository {
       created_at: Number(row.created_at),
       updated_at: Number(row.updated_at),
     };
+    validatePresentationReferences({
+      ui: result.ui_json, presentation: result.presentation_json,
+      characters: result.characters_json, openings: result.openings_json,
+    });
+    return result;
   }
 
   listUpdateSources(): WorldUpdateSource[] {

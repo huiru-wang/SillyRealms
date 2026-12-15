@@ -92,7 +92,7 @@ test('successful empty lists remove withdrawn versions and application carries o
   const controller=createWorldVersionsController('world/one',{
     request:async(path,init)=>{
       requests.push({path,init});
-      if(path.endsWith('/apply-version'))return {item:{id:'world/one',revision:8,currentVersion:'1.10.0',latestVersion:'1.10.0',updateStatus:'ready'}};
+      if(path.endsWith('/apply-version'))return {item:{id:'world/one',revision:8,specVersion:'0.8',contentKey:'new',ui:null,currentVersion:'1.10.0',latestVersion:'1.10.0',updateStatus:'ready'}};
       return {item:versions(path.endsWith('/refresh')?{versions:[],latestVersion:null,lastSuccessAt:20}:{})};
     },
     onSummary:()=>{},onApplied:item=>applied.push(item),

@@ -11,7 +11,7 @@ import { openDatabase } from '../../infrastructure/database/connection.js';
 import { bindTransaction } from '../../infrastructure/database/transaction.js';
 import { bindSessionAccess, type SessionAccessCheck } from '../../app/session-access.js';
 import { EventHub } from '../../infrastructure/events/event-hub.js';
-import { createWorldUpdates } from '../world-updates/index.js';
+import { createWorldUpdates } from './updates/index.js';
 import { createDeleteWorld } from './operations/delete-world.js';
 import type { Page } from '../../platform/http/pagination.js';
 import { errorHandler, type SuccessResponse } from '../../platform/http/response.js';
@@ -47,7 +47,7 @@ const content = () => ({ id: 'world-one', name: '雾港', specVersion: '0.8', pu
 
 it('projects the world view and rendering settings without transmitting the author card', async () => {
   const world = services.worlds.create({...content(), characters:[{id:'traveler',name:'Traveler',user_selectable:true,prompt:'private'}],
-    stateDefinition:{run:[{id:'weather',type:'string',description:'private state',value:'sunny'}]}, components:[{id:'Stage',path:'sr-asset://components/Stage.tsx'}],
+    stateDefinition:{run:[{id:'weather',type:'string',description:'private state',value:'sunny'}]}, ui: { components:[{id:'Stage',path:'sr-asset://components/Stage.tsx'}] },
     resources:[{type:'sprite',items:[{id:'traveler:default',asset:'sr-asset://assets/default.png',prompt:'private'}]}],
   });
   const response = await app.request(base + '/' + world.id + '/stage');
@@ -55,7 +55,8 @@ it('projects the world view and rendering settings without transmitting the auth
   const item = projectStage(world,services.worlds.contentKey(world.id));
   expect(item.info).toEqual({id:world.id,name:world.name,characters:[{id:'traveler',name:'Traveler'}],
     resources:[{type:'sprite',items:[{id:'traveler:default',asset:'sr-asset://assets/default.png'}]}]});
-  expect(item.components).toEqual(world.components);
+  expect(item.ui).toEqual(world.ui);
+  expect(Object.keys(item).sort()).toEqual(['contentKey','id','info','specVersion','ui','version']);
   for (const field of ['openings','lorebook','publication','stateDefinition','presentation']) expect(item).not.toHaveProperty(field);
 });
 
@@ -264,13 +265,13 @@ describe('world routes', () => {
       openings: [{ ...content().openings[0], presentation }],
       stateDefinition: definition, state: { coins: 7 },
       defaultPresetId: presetId,
-      components: [{ id: 'intro', path: 'sr-asset://components/intro.tsx' }], stageComponent: 'intro',
+      ui: { components: [{ id: 'intro', path: 'sr-asset://components/intro.tsx' }], stage_main: 'intro' },
       extensions: { custom_key: 1 },
     });
     const response = await data<{ item: WorldDetail }>(await app.request(base + '/' + world.id));
     expect(response).toMatchObject({ item: {
       id: world.id, specVersion: '0.8', publication: worldPublication(), revision: 1, defaultPresetId: presetId,
-      presentation, stateDefinition: definition, stageComponent: 'intro',
+      presentation, stateDefinition: definition, ui: world.ui,
       characters: [{ ...content().characters[0], prompt: 'Only model facts', presentation: { type: 'markdown', text: 'Public role introduction' } }],
       openings: [{ ...content().openings[0], presentation }], extensions: { custom_key: 1 },
     } });
@@ -476,7 +477,7 @@ describe('world routes', () => {
     const {item}=await data<{item:WorldDetail}>(response,201);
     expect(item).not.toHaveProperty('requiredPlugins');
     expect(item).not.toHaveProperty('missingPlugins');
-    expect(item.components).toEqual(components);
+    expect(item.ui).toEqual({ components, stage_main: 'MyStage' });
     const {presetId, apiModelConfigId} = configuration();
     const create = createSessionUsecase({...services, transaction:bindTransaction(db), events:new EventHub()});
     expect(create({worldId:item.id, openingId:'start', userCharacterId:'traveler',
@@ -501,6 +502,30 @@ describe('world routes', () => {
     expect(body.errorCode).toBe('WORLD_IMPORT_CONFIRMATION');
     return body.data;
   }
+
+  it('fully replaces or clears UI on same-version manual installs, including a new copy', async () => {
+    const card = worldCardFixture();
+    const first = await data<{item:WorldDetail & {contentKey:string}}>(await upload(card),201);
+    let key = first.item.contentKey;
+    const rules = [{id:'one',roles:['assistant'],pattern:'one',replacement:{type:'markdown',text:'one'}}];
+    for (const ui of [{message_rules:rules},{message_rules:[]},undefined,{}]) {
+      const source = {...card,data:{...card.data,ui}};
+      const {token} = await confirmation(await upload(source));
+      const {item} = await data<{item:WorldDetail & {contentKey:string}}>(await upload(source,{action:'replace',targetId:first.item.id,token}));
+      expect(item.ui).toStrictEqual(ui ?? null);
+      expect(item.contentKey).not.toBe(key);
+      key = item.contentKey;
+      const files = await unzipBytes(new Uint8Array(await (await app.request(base+'/'+item.id+'/export')).arrayBuffer()));
+      const exported = JSON.parse(files['world.json']!.toString()).data;
+      expect(Object.hasOwn(exported,'ui')).toBe(ui !== undefined);
+      expect(exported.ui).toStrictEqual(ui);
+    }
+    const source = {...card,data:{...card.data,ui:{message_rules:rules}}};
+    const {token} = await confirmation(await upload(source));
+    const copy = await data<{item:WorldDetail}>(await upload(source,{action:'copy',token}),201);
+    expect(copy.item.ui).toStrictEqual(source.data.ui);
+    expect(services.worlds.require(first.item.id).ui).toEqual({});
+  });
 
   it('serializes duplicate decisions at commit and binds copy and overwrite to the presented file and candidates', async () => {
     const card = worldCardFixture();
@@ -736,4 +761,73 @@ describe('world routes', () => {
     for (const method of ['GET', 'HEAD'])
       expect((await app.request(base + '/' + world.id + '/resources/assets/generated/' + name, {method})).status).toBe(404);
   });
+});
+
+it('round-trips the complete UI via import, detail, management, stage, source reads and export', async () => {
+  const card = worldCardFixture();
+  const presentation = {type:'component',component:'Main'};
+  const ui = {
+    components:[{id:'Main',path:'sr-asset://components/Main.tsx'}],stage_main:'Main',
+    stage_slots:['header','sidebar'].map(slot=>({id:slot,slot,component:'Main'})),
+    message_rules:[presentation,{type:'markdown',text:'hello'},{type:'html',text:'<b>hello</b>'}]
+      .map((replacement,index)=>({id:String(index),roles:['assistant'],pattern:'hello',replacement})),
+  };
+  const manifest = {...card,data:{...card.data,ui,presentation,
+    characters:card.data.characters.map(c=>({...c,presentation})),openings:card.data.openings.map(o=>({...o,presentation}))}};
+  const component = 'export default function Main(){return null}';
+  const bytes = await zipBytes([{name:'world.json',data:JSON.stringify(manifest)},{name:'components/Main.tsx',data:component}]);
+  const form = new FormData();
+  form.set('file', new File([new Uint8Array(bytes)],'world.zip'));
+  const {item} = await data<{item:WorldDetail & {contentKey:string}}>(await app.request(base+'/import',{method:'POST',body:form}),201);
+  const path = base+'/'+item.id;
+  const detail = await data<{item:WorldDetail}>(await app.request(path));
+  const edited = await data<{item:WorldDetail}>(await jsonRequest('/'+item.id,'PATCH',{expectedRevision:item.revision,name:'Local'}));
+  const stage = projectStage(services.worlds.require(item.id),item.contentKey);
+  for (const view of [item,detail.item,edited.item,stage]) {
+    expect(view.ui).toStrictEqual(ui);
+    for (const key of ['components','stageComponent','stageExtensions','messageRender']) expect(view).not.toHaveProperty(key);
+  }
+  expect(JSON.parse(String(db.prepare('SELECT ui_json FROM worlds WHERE id=?').get(item.id)?.ui_json))).toStrictEqual(ui);
+  await failure(await jsonRequest('/'+item.id,'PATCH',{expectedRevision:edited.item.revision,ui:null}),'INVALID_REQUEST',400);
+  expect((await app.request(path+'/components')).status).toBe(404);
+  const sources = await data(await app.request(path+'/ui/component-sources'));
+  expect(sources).toEqual({contentKey:item.contentKey,items:[{id:'Main',component}],errors:{}});
+  expect(Buffer.from(await (await app.request(path+'/original')).arrayBuffer())).toEqual(bytes);
+  const exported = new Uint8Array(await (await app.request(path+'/export')).arrayBuffer());
+  const entries = await unzipBytes(exported);
+  expect(JSON.parse(entries['world.json']!.toString()).data).toEqual({...manifest.data,name:'Local'});
+  const copy = await createImportWorld(services)({format:'zip',bytes:exported},'ui-copy');
+  expect(copy.ui).toStrictEqual(ui);
+
+  const snapshot = join(root, 'database.sqlite');
+  db.prepare('VACUUM INTO ?').run(snapshot);
+  const reopened = openDatabase(snapshot, root);
+  try {
+    const { worlds } = createServices(reopened, root);
+    for (const id of [item.id, copy.id]) expect(worlds.require(id).ui).toStrictEqual(ui);
+    expect(reopened.prepare('PRAGMA integrity_check').get()?.integrity_check).toBe('ok');
+    expect(reopened.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  } finally { reopened.close(); }
+});
+
+it('does not mask corrupted stored UI or couple asset, original and list reads to it', async () => {
+  const card = worldCardFixture();
+  const bytes = await zipBytes([{name:'world.json',data:JSON.stringify(card)},{name:'assets/file.txt',data:'ok'}]);
+  const world = await createImportWorld(services)({format:'zip',bytes});
+  const path = base+'/'+world.id;
+  db.exec('PRAGMA ignore_check_constraints=ON');
+  for (const json of ['broken','null','[]','{"settings":"x"}','{"stage_main":"Missing"}','{"message_rules":{"rules":[]}}']) {
+    db.prepare('UPDATE worlds SET ui_json=? WHERE id=?').run(json,world.id);
+    for (const suffix of ['', '/export', '/ui/component-sources']) {
+      await failure(await app.request(path+suffix),'INVALID_WORLD_CARD',422);
+    }
+    expect(() => services.worlds.require(world.id)).toThrow('$.data.ui');
+    const {items} = await data<{items:WorldListItem[]}>(await app.request(base));
+    expect(items[0]).not.toHaveProperty('ui');
+    expect(Buffer.from(await (await app.request(path+'/original')).arrayBuffer())).toEqual(bytes);
+    expect(await (await app.request('/api/v1/assets/worlds/'+world.id+'/assets/file.txt')).text()).toBe('ok');
+  }
+  db.prepare('UPDATE worlds SET ui_json=NULL,presentation_json=? WHERE id=?')
+    .run(JSON.stringify({type:'component',component:'Missing'}),world.id);
+  expect(() => services.worlds.require(world.id)).toThrow('$.data.presentation.component');
 });

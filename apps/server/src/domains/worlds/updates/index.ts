@@ -1,5 +1,5 @@
-import { AppError } from '../../platform/errors.js';
-import type { World } from '../worlds/index.js';
+import { AppError } from '../../../platform/errors.js';
+import type { World } from '../service.js';
 import { applyWorldVersion } from './apply.js';
 import { refreshWorldVersions } from './check.js';
 import { sourceKey, type WorldUpdatesContext, type WorldUpdatesDependencies } from './context.js';

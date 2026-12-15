@@ -61,7 +61,7 @@ test('one session detail reader handles late responses, preset revisions, failur
     narrativePreset:{id,source:'test/reader',type:'narrative',name:'Story',description:null,revision},
   });
   const stage={
-    world:{id:'w',specVersion:'0.8',contentKey:'k',stageComponent:null,stageExtensions:null,messageRender:null},
+    world:{id:'w',specVersion:'0.8',contentKey:'k',ui:null},
     deployment:{stage:{origin:'https://stage.example',entryPath:'/frame.html'},debug:false}
   };
   const reply=(request,runtimeConfig,extra={})=>request.resolve(Response.json({

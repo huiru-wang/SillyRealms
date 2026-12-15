@@ -177,9 +177,9 @@ describe('export world use case', () => {
       presentation,
       characters: [{ ...source.data.characters[0]!, prompt: 'Model facts {{user.name}}', presentation }],
       openings: [{ ...source.data.openings[0]!, presentation }],
-      components: [{ id: 'Intro', path: 'sr-asset://components/Intro.tsx' }],
-      messageRender: { rules: [{ id: 'render', roles: ['assistant'], pattern: 'START',
-        replacement: { type: 'html', text: '<p>Start</p>' } }] },
+      ui: { components: [{ id: 'Intro', path: 'sr-asset://components/Intro.tsx' }],
+        message_rules: [{ id: 'render', roles: ['assistant'], pattern: 'START',
+        replacement: { type: 'html', text: '<p>Start</p>' } }] } satisfies import('@sillyrealms/sdk/stage-ui').WorldUI,
     };
     const folder=join(services.worlds.paths(world.id).package,'components');
     await mkdir(folder,{recursive:true});
@@ -190,7 +190,7 @@ describe('export world use case', () => {
     const next = await unzipBytes(bytes);
     const card = JSON.parse(next['world.json']!.toString());
     expect(card.data).toMatchObject({
-      presentation, characters: fields.characters, openings: fields.openings, ui: {message_rules: fields.messageRender.rules},
+      presentation, characters: fields.characters, openings: fields.openings, ui: fields.ui,
     });
     expect(card.data).not.toHaveProperty('description');
     expect(card.data.characters[0]).not.toHaveProperty('content');

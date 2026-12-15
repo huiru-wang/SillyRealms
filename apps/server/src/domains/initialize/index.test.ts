@@ -261,6 +261,8 @@ describe('application initialization', () => {
     expect(original?.format).toBe('zip');
     expect(Buffer.from(original!.bytes).equals(await read.mock.results[0]!.value)).toBe(true);
     const components = await services.worlds.getComponents(world.id);
+    expect(world.ui?.stage_slots?.map(slot => slot.slot)).toEqual(['header','sidebar']);
+    expect(world.ui?.components?.map(entry => entry.id)).toEqual(components.items.map(entry => entry.id));
     expect(components.errors).toEqual({});
     expect(components.items.map(item => item.id)).toEqual(['InnHeader', 'InnIntroduction', 'InnLedger']);
     const cover = (await services.worlds.resolvePackageFile(world.id, 'assets/cover.png')).path;

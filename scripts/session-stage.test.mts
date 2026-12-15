@@ -39,8 +39,8 @@ test(
       services.worlds.update(worldId, { lorebook: { entries: [
         ...entries, { id:'tower', title:'账本', load:{mode:'on_demand',description:'需要核账时读取'}, prompt:'月末核账。' },
       ] } });
-      assert.equal(services.worlds.require(worldId).stageComponent, null);
-      assert.deepEqual(services.worlds.require(worldId).stageExtensions?.map(item=>item.slot), ['header','sidebar']);
+      assert.equal(services.worlds.require(worldId).ui?.stage_main, undefined);
+      assert.deepEqual(services.worlds.require(worldId).ui?.stage_slots?.map(item=>item.slot), ['header','sidebar']);
       services.presets.create({ ...narrativePreset(), id: 'test-preset' });
       const ref = services.credentials.referenceFor('test-model');
       await services.credentials.set(ref, 'test-only');
@@ -73,7 +73,13 @@ test(
         }),
       });
       const detail = await request('v1/sessions/'+item.id+'?include=stage');
-      assert.deepEqual(detail.stage.world.stageExtensions.map(entry=>[entry.slot,entry.component]),
+      const {item: worldDetail} = await request('v1/worlds/'+worldId);
+      assert.deepEqual(detail.stage.world.ui, installed.ui);
+      assert.deepEqual(worldDetail.ui, installed.ui);
+      const sources = await request('v1/worlds/'+worldId+'/ui/component-sources');
+      assert.equal(sources.contentKey,detail.stage.world.contentKey);
+      assert.deepEqual(sources.items.map(entry=>entry.id), installed.ui?.components?.map(entry=>entry.id));
+      assert.deepEqual(detail.stage.world.ui.stage_slots.map(entry=>[entry.slot,entry.component]),
         [['header','InnHeader'],['sidebar','InnLedger']]);
       const { item: configured } = await request('v1/sessions/' + item.id, {
         method: 'PATCH',

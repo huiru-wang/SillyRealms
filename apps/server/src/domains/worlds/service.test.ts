@@ -40,13 +40,13 @@ function model() {
 }
 
 describe('world definitions and tags', () => {
-  it('reads sorting from older installed characters while rejecting the old field on writes', () => {
+  it('rejects obsolete character order on both reads and writes', () => {
     const world = worlds.create(content());
     db.prepare("UPDATE worlds SET characters_json=json_set(characters_json,'$[0].order',11) WHERE id=?").run(world.id);
-    const character = worlds.require(world.id).characters[0];
-    expect(character).toMatchObject({load:{order:11}});
-    expect(character).not.toHaveProperty('order');
-    expect(() => worlds.update(world.id, {characters:[{...content().characters[0]!, order:5}]})).toThrow('order');
+    expect(() => worlds.require(world.id)).toThrow('characters[0].order');
+    const current = worlds.create({ ...content(), characters: [{...content().characters[0]!, load:{order:11}}] });
+    expect(worlds.require(current.id).characters[0]).toMatchObject({load:{order:11}});
+    expect(() => worlds.update(current.id, {characters:[{...content().characters[0]!, order:5}]})).toThrow('order');
   });
   it('rejects sprite declarations nested under a character', () => {
     const sprites = [
@@ -102,7 +102,7 @@ describe('world definitions and tags', () => {
       ...content(), id: 'presentation', presentation: component,
       characters: [{ id: 'traveler', name: '旅人', user_selectable: true, prompt: 'Model-only character facts',
         presentation: { type: 'markdown', text: 'Public character introduction' } }],
-      components: [{ id: 'WorldIntroduction', path: 'sr-asset://components/WorldIntroduction.tsx' }],
+      ui: { components: [{ id: 'WorldIntroduction', path: 'sr-asset://components/WorldIntroduction.tsx' }] },
       openings: [{ id: 'start', name: '抵达', content: 'Begin', presentation: component }],
     });
     expect(world.presentation).toEqual(component);
@@ -124,14 +124,15 @@ describe('world definitions and tags', () => {
   });
 
   it('validates every presentation reference and changed opening before committing a world patch', () => {
-    const world = worlds.create({ ...content(), components: [{ id: 'intro', path: 'sr-asset://components/intro.tsx' }],
+    const world = worlds.create({ ...content(), ui: { components: [{ id: 'intro', path: 'sr-asset://components/intro.tsx' }] },
       presentation: { type: 'component', component: 'intro' } });
     for (const patch of [
       { presentation: { type: 'component', component: 'missing' } },
       { characters: [{ id: 'traveler', name: '旅人', user_selectable: true, presentation: { type: 'component', component: 'missing' } }] },
       { openings: [{ id: 'start', name: 'Start', content: 'Begin', presentation: { type: 'component', component: 'missing' } }] },
       { openings: [{ id: 'start', name: 'Start', content: 'Begin', type: 'component', component: 'intro' }] },
-      { components: [] },
+      { ui: { components: [] } },
+      { ui: null },
     ] as WorldPatch[]) {
       expect(() => worlds.update(world.id, patch)).toThrow('INVALID_WORLD_CARD');
       expect(worlds.require(world.id)).toEqual(world);
@@ -216,4 +217,41 @@ describe('world definitions and tags', () => {
     expect(() => worlds.create({ ...content(), tags: [''] })).toThrow('INVALID_WORLD_FIELD: tags');
     expect(worlds.list()).toEqual([]);
   });
+});
+
+it('writes canonical UI, preserves omitted patches and rotates the content key after committed changes', () => {
+  const world = worlds.create({...content(), ui:{}});
+  const key = () => worlds.contentKey(world.id);
+  const initial = key();
+  const stored = () => db.prepare('SELECT ui_json FROM worlds WHERE id=?').get(world.id)?.ui_json;
+  expect(stored()).toBe('{}');
+  worlds.updateManagement(world.id, {expectedRevision:1,name:'local'});
+  expect(worlds.update(world.id,{ui:undefined,tags:['a']})?.ui).toEqual({});
+  expect(key()).toBe(initial);
+  const rule = {id:'  greeting  ',roles:['assistant'],pattern:'Hi',replacement:{type:'html',text:'hi'}} satisfies NonNullable<import('@sillyrealms/sdk/stage-ui').WorldUI['message_rules']>[number];
+  const updated = worlds.update(world.id,{ui:{message_rules:[rule]}})!;
+  expect(updated.ui).toEqual({message_rules:[{...rule,id:'greeting'}]});
+  expect(JSON.parse(String(stored()))).toEqual(updated.ui);
+  expect(key()).not.toBe(initial);
+  const installed = key();
+  expect(() => worlds.update(world.id, {ui:{stage_main:'Missing'}})).toThrow('stage_main');
+  expect(key()).toBe(installed);
+  expect(worlds.require(world.id)).toEqual(updated);
+  expect(worlds.update(world.id,{ui:null})?.ui).toBeNull();
+  expect(stored()).toBeNull();
+  expect(key()).not.toBe(installed);
+  const last = key();
+  worlds.deleteRecord(world.id);
+  worlds.create({...content(),id:world.id});
+  expect(key()).not.toBe(last);
+});
+
+it('rejects removed content fields even alongside a valid UI', () => {
+  const world = worlds.create(content());
+  for (const key of ['components','stageComponent','stageExtensions','messageRender']) {
+    const mixed = {ui:{},[key]:null};
+    expect(() => worlds.create({...content(),...mixed})).toThrow('INVALID_WORLD_FIELD');
+    expect(() => worlds.update(world.id,mixed)).toThrow('INVALID_WORLD_FIELD');
+  }
+  expect(worlds.require(world.id)).toEqual(world);
 });

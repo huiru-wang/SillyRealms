@@ -20,7 +20,7 @@ import { createManualWorldImport } from './operations/manual-world-import.js';
 import { createImportWorld } from './operations/import-world.js';
 import {
   createWorldUpdates, type WorldUpdates, type WorldReleaseRecord, type WorldVersions,
-} from '../world-updates/index.js';
+} from './updates/index.js';
 import { createWorldRoutes } from './routes.js';
 
 const base = '/api/v1/worlds';
@@ -35,6 +35,7 @@ const publication = (version: string) => ({
 function card(version: string) {
   const value = worldCardFixture();
   return { ...value, spec_version: '0.8', data: { ...value.data, id: sourceId, publication: publication(version),
+    ui: {message_rules:[{id:'version',roles:['assistant'],pattern:'release',replacement:{type:'markdown',text:version}}]},
     cover: 'sr-asset://assets/scene.txt',
     characters: value.data.characters.map(character => ({ ...character, prompt: 'Prompt ' + version })),
   } };
@@ -135,7 +136,7 @@ describe('world update HTTP projection', () => {
     await data(await post('/versions/refresh'));
     const result = await data<{ item: Record<string, unknown> }>(await post('/apply-version', applyBody()));
     expect(result.item).toMatchObject({ id: world.id, revision: world.revision + 1, specVersion: '0.8',
-      publication: publication('2.0.0'), currentVersion: '2.0.0', latestVersion: '2.0.0', updateStatus: 'ready',
+      ui: card('2.0.0').data.ui, publication: publication('2.0.0'), currentVersion: '2.0.0', latestVersion: '2.0.0', updateStatus: 'ready',
       characters: [{ id: 'traveler', prompt: 'Prompt 2.0.0' }], openings: card('2.0.0').data.openings });
     expect(result.item).not.toHaveProperty('state');
     expect(result.item).not.toHaveProperty('versions');

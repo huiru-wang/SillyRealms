@@ -3,8 +3,8 @@ import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
 import { BlockList, isIP } from 'node:net';
 import type { LookupAddress } from 'node:dns';
-import { AppError } from '../../platform/errors.js';
-import { worldImportLimits, type WorldImportInput } from '../worlds/index.js';
+import { AppError } from '../../../platform/errors.js';
+import { worldImportLimits, type WorldImportInput } from '../service.js';
 import { releaseIndexLimits } from './protocol.js';
 import type { WorldReleaseRecord } from './types.js';
 
