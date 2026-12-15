@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readdirSync, readFileSync} from 'node:fs';
-import {resolveTheme,applyTheme,applyAppearance,readAppearance,COLOR_TOKENS,STORY_COLOR_MAP} from '../../src/styles/theme-colors.ts';
+import {contrast,resolveTheme,applyTheme,applyAppearance,readAppearance,COLOR_TOKENS,STORY_COLOR_MAP} from '../../src/styles/theme-colors.ts';
 import {readThemeDirectory} from '@sillyrealms/sdk/theme-directory';
 import {createThemeCatalog} from '../../src/styles/theme-catalog.ts';
 
@@ -20,6 +20,46 @@ const schemes = catalog.getThemeOptions().map(option=>option.definition);
 test('both built-in palettes resolve complete contrast-checked contracts',()=>{
  for(const mode of ['light','dark']){const theme=resolveTheme(builtinTheme(mode));assert.equal(theme.mode,mode);assert.equal(Object.keys(theme.colors).length,COLOR_TOKENS.length);}
  assert.equal(STORY_COLOR_MAP.line,'reading-border');
+});
+test('default themes keep secondary text, control edges and focus legible across states',()=>{
+ for(const mode of ['dark','light']){
+  const {colors}=resolveTheme(builtinTheme(mode));
+  const check=(foreground,background,minimum)=>{
+   const ratio=contrast(colors[foreground],colors[background]);
+   assert.ok(ratio>=minimum,mode+' '+foreground+' / '+background+': '+ratio.toFixed(2)+' < '+minimum);
+  };
+  check('text-muted','surface-hover',5.5);
+  for(const state of ['surface-active','selection-bg'])check('text-muted',state,4.75);
+  for(const surface of ['surface','canvas']){
+   check('control-border',surface,3);
+   check('focus',surface,3);
+  }
+  check('selection-border','selection-bg',3);
+  assert.notEqual(colors.focus,colors.accent);
+  assert.notEqual(colors['selection-bg'],colors['surface-active']);
+ }
+});
+test('directory themes inherit their own mode and explicit overrides win without changing legacy files',()=>{
+ const local=createThemeCatalog(basic);
+ const modes=['dark','light'];
+ const items=modes.map(mode=>{
+  const file='partial-'+mode;
+  const manifest={...basic[builtinTheme(mode).id].manifest,id:file};
+  const css='.theme-'+mode+' {--accent:'+(mode==='dark'?'#C4BCF7':'#514086')+'}';
+  return {file,theme:{manifest,css}};
+ });
+ local.loadThemeFiles([...items,{file:'legacy.json',theme:legacy}]);
+ const [dark,light,old]=local.getThemeOptions().slice(2);
+ for(const {definition} of [dark,light]){
+  const base=builtinTheme(definition.baseMode);
+  const {colors}=resolveTheme(definition);
+  assert.equal(colors['control-border'],base.colors['control-border']);
+  assert.equal(colors['shadow-color'],resolveTheme(base).colors['shadow-color']);
+  assert.equal(colors['action-primary-bg'],definition.baseMode==='dark'?'#C4BCF7':'#514086');
+  assert.equal(colors['selection-bg'],base.colors['selection-bg']);
+ }
+ assert.equal(old.definition.colors.canvas,legacy.colors.canvas);
+ assert.equal(old.definition.colors['control-border'],undefined);
 });
 test('base color changes derive actions, selections and reading surfaces',()=>{
  const original=resolveTheme(builtinTheme('light'));

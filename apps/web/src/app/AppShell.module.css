@@ -9,8 +9,8 @@
 .sidebar nav a,.settings{display:grid;grid-template-columns:17px minmax(0,1fr);align-items:center;column-gap:10px;min-height:var(--control-height);padding:0 10px;font-size:var(--font-16)}
 .sidebar nav a,.settings,.sessions a{border-radius:var(--radius-control);color:var(--text-secondary)}
 .sidebar a[aria-current=page]{color:var(--text);font-weight:600}
-.sidebar :is(nav a,.settings)[aria-current=page]{background:var(--selection-bg)}
 .sidebar :is(nav a,.settings):hover{background:var(--surface-hover)}
+.sidebar :is(nav a,.settings)[aria-current=page]{background:var(--selection-bg)}
 .tree{flex:1;min-height:0;overflow:auto;padding:var(--space-1) 10px 12px}
 .tree h2{display:flex;align-items:center;gap:var(--space-2);margin:var(--space-4) var(--space-2) var(--space-3);font-size:var(--font-12);font-weight:var(--weight-regular);color:var(--text-muted)}
 .tree h2::before,.tree h2::after{content:"";flex:1;border-top:1px solid var(--stroke)}
@@ -40,11 +40,11 @@
 .sessionRow time{flex:none;margin-inline:var(--space-1) var(--control-padding);white-space:nowrap;font-size:var(--font-11);font-weight:400;font-variant-numeric:tabular-nums;color:var(--text-muted)}
 .sessionRow>button{position:relative;--button-hover:transparent}
 .sessionRow:where(:focus-within,:has(>button[aria-expanded=true])){background:var(--surface-hover)}
-.sessionRow:where([data-active=true]){background:var(--selection-bg)}
 @media(hover:hover) and (pointer:fine){
  .sessionRow:where(:hover){background:var(--surface-hover)}
  .sessionRow:not(:hover):not(:focus-within):not(:has(>button[aria-expanded=true]))>button{opacity:0;pointer-events:none}
 }
+.sessionRow:where([data-active=true]){background:var(--selection-bg)}
 .settings{margin:8px 10px 12px;width:calc(var(--sidebar-width) - 20px)}
 .handle{position:absolute;right:0;inset-block:0;width:6px;cursor:col-resize;touch-action:none}
 .handle:hover,.handle:focus-visible{background:var(--stroke-strong)}

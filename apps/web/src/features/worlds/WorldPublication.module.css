@@ -1,7 +1,6 @@
 .summary{display:flex;align-items:center;gap:var(--control-gap);min-width:0;max-width:100%;color:var(--text-muted);font-size:var(--font-12)}
 .authors{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
-.authors a{color:var(--text-secondary);text-decoration:none}
-.authors a:hover{text-decoration:underline}
+.authors a{color:var(--accent);text-decoration:underline}
 .summary>button{flex:none}
 .updateDot{display:inline-block;width:7px;height:7px;flex:none;margin-inline-start:var(--space-2);vertical-align:middle;border-radius:50%;background:var(--danger)}
 .dialog{display:flex;flex-direction:column;gap:var(--space-3);min-width:0;font-size:var(--font-14)}

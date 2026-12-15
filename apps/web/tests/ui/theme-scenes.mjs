@@ -21,6 +21,29 @@ export async function checkThemeScenes({origin,world,preset,session,call,evaluat
   async function expectStyle(selector,prop,value) {
     await until(node(selector)+' && getComputedStyle('+node(selector)+')['+JSON.stringify(prop)+']==='+JSON.stringify(value));
   }
+  async function token(name) {
+    return evaluate(`(() => {
+      const style=document.createElement('span').style;
+      style.color=getComputedStyle(document.documentElement).getPropertyValue('--${name}');
+      return style.color;
+    })()`);
+  }
+  async function hoverCurrent(selector) {
+    const point=await evaluate(`(() => {
+      const el=${node(selector)};
+      el.scrollIntoView({block:'nearest'});
+      const rect=el.getBoundingClientRect();
+      return {x:rect.left+12,y:rect.top+rect.height/2};
+    })()`);
+    await call('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+    await until(node(selector)+'.matches(":hover")');
+    await expectStyle(selector,'backgroundColor',await token('selection-bg'));
+  }
+  async function tab(back=false) {
+    const event={key:'Tab',code:'Tab',windowsVirtualKeyCode:9,modifiers:back?8:0};
+    await call('Input.dispatchKeyEvent',{type:'rawKeyDown',...event});
+    await call('Input.dispatchKeyEvent',{type:'keyUp',...event});
+  }
   for (const width of [375,1280]) {
     await call('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:width===375});
     await go('/worlds','.sr-world-card');
@@ -47,6 +70,25 @@ export async function checkThemeScenes({origin,world,preset,session,call,evaluat
     await shot('theme-preset-'+width);
     await write(original);
     await theme('');
+    for (const mode of ['light','dark']) {
+      await evaluate(`import('/src/styles/theme.ts').then(m=>m.applyTheme(m.builtinTheme('${mode}')))`);
+      if (width===1280) {
+        await hoverCurrent('aside nav a[aria-current=page]');
+        const current='[data-preset-list] .sr-workspace-item[aria-current=page]';
+        await hoverCurrent(current);
+        await until('getComputedStyle('+node(current)+').boxShadow.includes("inset")');
+      }
+      const field='.sr-preset-section input.sr-input';
+      await evaluate(node(field)+'.focus()');
+      await tab();
+      await until('document.activeElement!=='+node(field));
+      await tab(true);
+      await until(node(field)+'.matches(":focus-visible")');
+      await expectStyle(field,'outlineWidth','2px');
+      await expectStyle(field,'outlineStyle','solid');
+      await expectStyle(field,'outlineColor',await token('focus'));
+      await shot('theme-focus-'+mode+'-'+width);
+    }
   }
   if (!session) return;
   await go('/sessions/'+encodeURIComponent(session.id),'.sr-session-toolbar');
@@ -57,6 +99,13 @@ export async function checkThemeScenes({origin,world,preset,session,call,evaluat
   await evaluate('[...document.querySelectorAll("aside section button'+folder+'")].find(b=>b.textContent.startsWith('+JSON.stringify(session.worldName)+')).click()');
   await expectStyle('.sr-session-row[data-active=true]','backgroundColor','rgb(35, 86, 137)');
   await until('!!'+node('.sr-session-row[data-active=true] a[aria-current=page]'));
+  for (const mode of ['light','dark']) {
+    await evaluate(`import('/src/styles/theme.ts').then(m=>m.applyTheme(m.builtinTheme('${mode}')))`);
+    await hoverCurrent('.sr-session-row[data-active=true]');
+    await expectStyle('.sr-session-row[data-active=true] > button','opacity','1');
+  }
+  await theme(css);
+  await expectStyle('.sr-session-row[data-active=true]','backgroundColor','rgb(35, 86, 137)');
   await shot('theme-session');
   await until('!!'+node('iframe[src*="frame.html"]'));
   const tree = await call('Page.getFrameTree');

@@ -3,6 +3,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {expect, it, vi} from 'vitest';
 import {linkSync} from 'node:fs';
+import {readThemeDirectory} from '@sillyrealms/sdk/theme-directory';
+import {resolveTheme} from '@sillyrealms/sdk/theme-palette';
 import {readThemeZip} from './archive.js';
 
 vi.mock(import('node:fs'), async original => {
@@ -16,6 +18,38 @@ import {createThemeRoutes} from './routes.js';
 import {MarkdownStyles} from '../markdown-styles/index.js';
 import {createImportTheme} from './operations/import.js';
 import {zipBytes} from '../../testing/world-archive.js';
+
+it('reopens partial theme packages with the same mode defaults and author overrides', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'sr-theme-defaults-'));
+  const defaults = loadInitialData().basicThemeColors;
+  if (!defaults?.dark || !defaults.light) throw Error('Missing built-in theme colors');
+  const themes = createThemeFiles(root, defaults);
+  const app = createThemeRoutes(themes, createImportTheme({themes, markdownStyles: new MarkdownStyles(root)})).onError(errorHandler);
+  try {
+    for (const mode of ['dark', 'light'] as const) {
+      const id = 'partial-' + mode;
+      const manifest = {id, name: {'zh-CN': '示例', en: 'Example', ja: '例'}, author: 'SR', version: '1.0.0'};
+      const css = '.theme-' + mode + ' {--selection-border:#987654}';
+      const zip = await zipBytes([
+        {name: 'manifest.json', data: JSON.stringify(manifest)},
+        {name: 'theme.css', data: css},
+      ]);
+      const body = new FormData();
+      body.set('file', new Blob([new Uint8Array(zip).buffer]), id + '.zip');
+      expect((await app.request('/import', {method: 'POST', body})).status).toBe(200);
+      const reloaded = loadInitialData().basicThemeColors;
+      const entry = createThemeFiles(root, reloaded).list().items.find(item => item.file === id);
+      expect(entry?.theme).toEqual({manifest, css});
+      const {definition} = readThemeDirectory(entry?.theme, reloaded);
+      expect(definition.colors).toEqual({...defaults[mode], 'selection-border': '#987654'});
+      const {colors} = resolveTheme(definition);
+      expect(colors['control-border']).toBe(mode === 'dark' ? '#748094' : '#858073');
+      if (mode === 'light') expect(colors['shadow-color']).toBe('rgba(53,45,37,.16)');
+    }
+  } finally {
+    rmSync(root, {recursive: true, force: true});
+  }
+});
 
 it('imports the distributed ZIP, retains both source files across restarts and protects existing IDs', async () => {
   const root = mkdtempSync(join(tmpdir(), 'sr-theme-import-'));
