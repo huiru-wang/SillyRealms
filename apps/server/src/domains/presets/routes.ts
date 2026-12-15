@@ -5,7 +5,7 @@ import { offsetPage, readOffsetPagination } from '../../platform/http/pagination
 import { readJson, success } from '../../platform/http/response.js';
 import type { CreatePresetInput, PresetListOptions, PresetService, UpdatePresetInput } from './service.js';
 
-export function createPresetRoutes(presets: PresetService, deletePreset: (id: string) => void, onNarrativeConfigSaved: (id: string) => void) {
+export function createPresetRoutes(presets: PresetService, deletePreset: (id: string) => void, onPresetSaved: (id: string) => void) {
   const routes = new Hono();
 
   routes.get('/default', c => {
@@ -49,7 +49,7 @@ export function createPresetRoutes(presets: PresetService, deletePreset: (id: st
     Reflect.deleteProperty(patch, 'expectedRevision');
     const item = presets.update(id, patch, expectedRevision);
     if (!item) throw new AppError('PRESET_NOT_FOUND');
-    if (item.type === 'narrative' && patch.config !== undefined) onNarrativeConfigSaved(id);
+    onPresetSaved(id);
     return success(c, { item });
   });
   routes.delete('/:id', c => {

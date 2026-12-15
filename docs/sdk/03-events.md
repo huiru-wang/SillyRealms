@@ -18,7 +18,7 @@ subscribe<K extends string>(
 | event | data | 何时消费 |
 | --- | --- | --- |
 | `session.created` | sessionId、tipEntryId、timestamp、opening（runId、message） | 开局已保存。首次进入可直接查询开场轮 |
-| `session.configuration.updated` | sessionId | 会话标题、叙事预设或模型选择更新，或关联叙事预设配置已保存，平台重新读取会话详情 |
+| `session.configuration.updated` | sessionId | 会话或关联预设更新成功时通知，含重复提交和插件覆盖。宿主重新读取详情，组件通过 [runtimeConfig](02-session.md#读取会话配置) 获取最新快照 |
 | `world.updated` | sessionId、worldId、version、revision、timestamp | 该世界的新版内容已应用 |
 | `run.created` | 执行字段、messages（一个玩家消息）、tipEntryId | 本次执行已受理，开始新的流式视图 |
 | `run.summarizing` | 执行字段 | 开始 Pi 摘要，可能发生在工具续调之前 |

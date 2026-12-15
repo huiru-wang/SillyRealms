@@ -32,7 +32,7 @@ export type EntryRow = {
 function encodeConfig(config: SessionRuntimeConfig) {
   return encodeJson({
     narrative_preset_id: config.narrativePresetId, api_model_config_id: config.apiModelConfigId,
-    thinking_level: config.thinkingLevel, reply_assist_goal: config.replyAssistGoal,
+    thinking_level: config.thinkingLevel,
     font_size: config.fontSize,
   }, 'object');
 }
@@ -43,7 +43,7 @@ function decodeSession(row: Record<string, unknown>): SessionRow {
     id: String(row.id), world_id: String(row.world_id), user_character_id: String(row.user_character_id),
     runtime_config: runtimeConfigSchema.parse({
       narrativePresetId: config.narrative_preset_id, apiModelConfigId: config.api_model_config_id,
-      thinkingLevel: config.thinking_level ?? null, replyAssistGoal: config.reply_assist_goal,
+      thinkingLevel: config.thinking_level ?? null,
       fontSize: config.font_size,
     }),
     tip_entry_id: row.tip_entry_id === null ? null : String(row.tip_entry_id),

@@ -88,9 +88,21 @@ describe('session HTTP operations', () => {
     expect(await data(await patch(fill))).toEqual(first);
     const manual = await data<{item:SessionView}>(await patch({runtimeConfig:{apiModelConfigId:'manual'}}));
     expect(await data(await patch(fill))).toEqual(manual);
-    expect(notified.mock.calls).toEqual(Array(2).fill([{event:'session.configuration.updated',data:{sessionId:'one'}}]));
     await failure(await patch({...fill,title:'ignored'}),'INVALID_REQUEST',400);
     await failure(await patch({onlyIfModelUnset:true,runtimeConfig:{apiModelConfigId:null}}),'INVALID_REQUEST',400);
+    expect(notified.mock.calls).toEqual(Array(4).fill([{event:'session.configuration.updated',data:{sessionId:'one'}}]));
+  });
+
+  it('notifies once for each successful font or bound preset metadata update, including repeated values', async () => {
+    const notified = vi.fn();
+    events.subscribe('one', notified);
+    for (let i = 0; i < 2; i++) {
+      await data(await request('PATCH', '/sessions/one', {runtimeConfig: {fontSize: 18}}));
+      expect(notified).toHaveBeenCalledTimes(i + 1);
+    }
+    const {revision} = services.presets.require('preset');
+    await data(await request('PATCH', '/presets/preset', {name: 'Renamed preset', expectedRevision: revision}));
+    expect(notified.mock.calls).toEqual(Array(3).fill([{event:'session.configuration.updated',data:{sessionId:'one'}}]));
   });
 
   describe('world session groups', () => {
@@ -201,15 +213,24 @@ describe('session HTTP operations', () => {
 
   it('resolves the default stage independently of sprites for an authorized session', async () => {
     app = createApp({ events, services, usecases, canAccessSession: id => id === 'one' });
-    const path = '/runtime/config';
+    const path = '/deployment';
     const response = await request('GET', path);
     expect(response.headers.get('cache-control')).toBe('no-store');
     const deployment = await data<object>(response);
     expect(Object.keys(deployment).sort()).toEqual(['debug', 'stage']);
     const check = async () => {
-      const scoped = await request('GET','/sessions/one/stage');
+      const scoped = await request('GET','/sessions/one?include=stage');
       expect(scoped.headers.get('cache-control')).toBe('no-store');
-      expect(await data(scoped)).toMatchObject({session:{id:'one',worldId:'world'},world:{id:'world'},deployment});
+      const plain = await request('GET', '/sessions/one');
+      expect(plain.headers.get('cache-control')).toBe('no-store');
+      const detail = await data<{item:SessionView}>(plain);
+      expect(Object.keys(detail)).toEqual(['item']);
+      const {id, source, type, name, description, revision} = services.presets.require('preset');
+      expect(detail.item.runtimeConfig).toEqual({
+        narrativePresetId:'preset', apiModelConfigId:'model', thinkingLevel:null, fontSize:16,
+        narrativePreset:{id, source, type, name, description, revision},
+      });
+      expect(await data(scoped)).toEqual({item:detail.item, stage:{world:expect.objectContaining({id:'world'}),deployment}});
     };
     await check();
     services.worlds.update('world', { characters: [
@@ -217,9 +238,16 @@ describe('session HTTP operations', () => {
       { id: 'keeper', name: 'Keeper' },
     ], resources: [{ type: 'sprite', items: [{ id: 'default', prompt: 'At rest', asset: 'https://example.test/keeper.png' }] }] });
     await check();
+    services.presets.importFromPlugin('preset', 'test/plugin', {...narrativePreset('Changed'), description:null});
+    await check();
     expect((await request('GET',path+'?sessionId=one')).status).toBe(400);
+    for (const query of ['include=no','include=stage&include=stage','presetId=other']) {
+      await failure(await request('GET','/sessions/one?'+query), 'INVALID_REQUEST', 400);
+    }
+    expect((await request('GET', '/sessions/one/stage')).status).toBe(404);
+    expect((await request('GET', '/runtime/config')).status).toBe(404);
     for (const id of ['blocked', 'missing']) {
-      await failure(await request('GET','/sessions/'+id+'/stage'), 'SESSION_NOT_FOUND', 404);
+      await failure(await request('GET','/sessions/'+id+'?include=stage'), 'SESSION_NOT_FOUND', 404);
     }
   });
 
@@ -272,29 +300,31 @@ describe('session HTTP operations', () => {
     await failure(await request('GET', '/sessions/new'), 'SESSION_NOT_FOUND', 404);
   });
 
-  it('creates with a reply preset and merges later configuration edits without losing other fields', async () => {
+  it('persists only supported runtime settings and preserves them across partial edits', async () => {
     const input = sessionInput('configured');
-    const runtimeConfig = { ...input.runtimeConfig, replyAssistGoal: 'Explore' };
+    const { runtimeConfig } = input;
     const { item } = await data<{ item: SessionView }>(await request('POST', '/sessions', {
-      ...input, openingId: 'start', runtimeConfig,
+      ...input, openingId: 'start',
     }), 201);
     await failure(await request('PATCH', '/sessions/configured', { runtimeConfig: { characterSprites: false } }), 'INVALID_REQUEST', 400);
     expect(item.runtimeConfig).toEqual({ ...runtimeConfig, thinkingLevel: null, fontSize: 16 });
-    await failure(await request('PATCH', '/sessions/configured', { runtimeConfig: { fontSize: 22, replyAssistGoal: 'invalid' } }), 'INVALID_REQUEST', 400);
+    await failure(await request('PATCH', '/sessions/configured', { runtimeConfig: { fontSize: 22 } }), 'INVALID_REQUEST', 400);
     await failure(await request('PATCH', '/sessions/configured', { presetId: 'preset' }), 'INVALID_REQUEST', 400);
     await failure(await request('PATCH', '/sessions/configured', { runtimeConfig: { replyAssist: false } }), 'INVALID_REQUEST', 400);
     db.prepare("UPDATE sessions SET runtime_config=json_set(runtime_config,'$.reply_assist',json('false')) WHERE id=?").run(item.id);
     const existing = await data<{ item: SessionView }>(await request('GET', '/sessions/configured'));
     expect(existing.item).not.toHaveProperty('capabilities');
-    expect(existing.item.runtimeConfig).not.toHaveProperty('replyAssist');
+    const {id, source, type, name, description, revision} = services.presets.require('preset');
+    const narrativePreset = {id, source, type, name, description, revision};
+    expect(existing.item.runtimeConfig).toEqual({...item.runtimeConfig, narrativePreset});
     const changed = await data<{ item: SessionView }>(await request('PATCH', '/sessions/configured', { runtimeConfig: { fontSize: 19 } }));
     expect(changed.item.runtimeConfig).toEqual({ ...runtimeConfig, thinkingLevel: null, fontSize: 19 });
     const saved = await data<{ item: SessionView }>(await request('GET', '/sessions/configured'));
-    expect(saved.item.runtimeConfig).toEqual(changed.item.runtimeConfig);
+    expect(saved.item.runtimeConfig).toEqual({...changed.item.runtimeConfig, narrativePreset});
     const row = db.prepare('SELECT runtime_config FROM sessions WHERE id=?').get(item.id);
     expect(JSON.parse(String(row?.runtime_config))).toEqual({
       narrative_preset_id: 'preset', api_model_config_id: 'model',
-      reply_assist_goal: 'Explore', font_size: 19, thinking_level: null,
+      font_size: 19, thinking_level: null,
     });
     await failure(await request('POST', '/sessions', { ...input, id: 'bad-config', openingId: 'start',
       runtimeConfig: { ...runtimeConfig, replyAssistPresetId: 'preset' } }), 'INVALID_REQUEST', 400);

@@ -152,7 +152,7 @@ describe('V2 database lifecycle and constraints', () => {
     db.prepare("INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at) VALUES('w','0.8','{}','World','[]','[]','{}',1,1)").run();
     db.exec("INSERT INTO tags(id,type,name) VALUES(1,'world','adventure'); INSERT INTO world_tags VALUES('w',1,0)");
     db.prepare("INSERT INTO sessions(id,world_id,runtime_config,user_character_id,state,created_at,updated_at) VALUES('s','w',?,'traveler','{}',1,1)").run(
-      JSON.stringify({ narrative_preset_id: 'p', api_model_config_id: 'm', reply_assist_goal: '', font_size: 16 }));
+      JSON.stringify({ narrative_preset_id: 'p', api_model_config_id: 'm', thinking_level: null, font_size: 16 }));
     expect(() => db.prepare("DELETE FROM worlds WHERE id='w'").run()).toThrow();
     expect(() => db.prepare("DELETE FROM presets WHERE id='p'").run()).toThrow();
     db.exec("INSERT INTO runs(id,session_id,status,created_at,finished_at) VALUES('run','s','completed',1,1)");

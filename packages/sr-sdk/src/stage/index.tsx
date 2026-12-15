@@ -30,6 +30,8 @@ export type {
   SessionEventData,
   SessionStatus,
   SessionView,
+  StageSessionConfig,
+  NarrativePresetInfo,
   SetDraftResult,
   StageEvent,
   StopReason,

@@ -4,6 +4,7 @@
 
 | 成员 | 返回 | 用途 |
 | --- | --- | --- |
+| `runtimeConfig` | `StageSessionConfig \| null` | 当前会话最近确认的只读配置，含预设元数据 |
 | `status` | `'unknown' \| 'idle' \| 'generating'` | 当前叙事会话的只读状态 |
 | `latestRunId` | `string \| null` | 当前会话最新逻辑轮次的 ID，随 SDK 确认的轮次变化更新 |
 | `runs.query(params?, options?)` | `Promise<RunPage>` | 以轮为单位向前分页 |
@@ -15,6 +16,33 @@
 连接建立和重连时由 SDK 查询最近一轮校准状态，连接断开或等待校准时为 `unknown`。受理执行后为 `generating`，匹配的终态结算后回到 `idle`。作者只需读取 `status`。
 
 `latestRunId` 与 `status` 都是响应式字段。连接失效时 SDK 将 ID 清为 `null`；校准后取服务端按 `runs.seq` 排序的最新一轮，有开场轮也计入，没有轮次时仍为 `null`。运行期间由发送受理响应或 `run.created` 更新，完成或停止后仍可用该 ID 读取结果。读取历史页不会改变它。需要在同一轮重生成完成时刷新内容的组件应同时观察 `status` 和 `latestRunId`。
+
+## 读取会话配置
+
+会话舞台中的世界组件、插槽和消息组件可直接读取 `useSRSession().runtimeConfig`。宿主统一刷新，组件随快照更新而重新渲染。初始化尚未校准、断线、已知绑定切换但详情尚未返回或刷新失败时，值为 `null`。插件设置和世界详情预览没有会话上下文。
+
+```tsx
+import { useSRSession } from '@sillyrealms/sdk'
+
+export default function ReaderEntry() {
+  const { runtimeConfig } = useSRSession()
+  const preset = runtimeConfig?.narrativePreset
+  if (preset?.id !== 'acme.vn.narrative' || preset.source !== 'acme/vn') return null
+  return <span>{preset.name} · r{preset.revision}</span>
+}
+```
+
+| StageSessionConfig 字段 | 内容 |
+| --- | --- |
+| `narrativePresetId` | 当前绑定的叙事预设 ID |
+| `narrativePreset` | `NarrativePresetInfo`，包含 `id`、`source`、`type`、`name`、`description` 和 `revision` |
+| `apiModelConfigId` | 已选模型连接 ID，未选择时为 null |
+| `thinkingLevel` | 当前思考档位，沿用默认时为 null |
+| `fontSize` | 已保存的阅读字号，13–21 |
+
+预设的 `id` 与 `narrativePresetId` 相等。`source` 为来源插件完整 ID 或 null，`type` 为 `narrative`，`description` 可为 null。修改或覆盖同 ID 预设都会递增本地 `revision`。来源不保证提示词未经编辑。快照及其预设对象均为只读，不提供预设模板、模型凭据或按 ID 查询其他预设的能力。
+
+此配置代表当前选择。历史消息应按实际正文解析，不能据此认定生成某条消息时的预设。配置事件表示宿主需要刷新，事件回调运行时新快照可能尚未到达。
 
 ## 读取轮次
 

@@ -47,3 +47,63 @@ test('host and a late frame share calibration until a new Run event',async t=>{
     assert.equal(reads,2);
   } finally { channel.close();stream?.close();await closed; }
 });
+
+test('one session detail reader handles late responses, preset revisions, failures and reconnects', async t => {
+  const {SessionDetails} = await import('../src/features/sessions/session-details.ts');
+  const pending=[];
+  t.mock.method(globalThis,'fetch',async (path,init)=>{
+    const response=Promise.withResolvers();
+    pending.push({path,signal:init.signal,resolve:response.resolve});
+    return response.promise;
+  });
+  const snapshot=(id,revision=1)=>({
+    narrativePresetId:id,apiModelConfigId:'model',thinkingLevel:null,fontSize:16,
+    narrativePreset:{id,source:'test/reader',type:'narrative',name:'Story',description:null,revision},
+  });
+  const stage={
+    world:{id:'w',specVersion:'0.8',contentKey:'k',stageComponent:null,stageExtensions:null,messageRender:null},
+    deployment:{stage:{origin:'https://stage.example',entryPath:'/frame.html'},debug:false}
+  };
+  const reply=(request,runtimeConfig,extra={})=>request.resolve(Response.json({
+    success:true,errorCode:null,errorMessage:'',data:{item:{id:'s',worldId:'w',updatedAt:1,runtimeConfig},...extra}
+  }));
+  const seen=[],errors=[];
+  const details=new SessionDetails('s',item=>seen.push(item),error=>errors.push(error));
+  const initial=details.loadStage(new AbortController().signal);
+  assert.ok(pending[0].path.endsWith('/sessions/s?include=stage'));
+  details.connection(true);
+  assert.ok(pending[1].path.endsWith('/sessions/s'));
+  const latest=details.refresh();
+  assert.ok(pending[1].signal.aborted);
+  reply(pending[2],snapshot('b',2));
+  await latest;
+  reply(pending[0],snapshot('a'),{stage});
+  reply(pending[1],snapshot('a'));
+  assert.deepEqual(await initial,stage);
+  assert.deepEqual(details.current,snapshot('b',2));
+  assert.equal(seen.length,1);
+  const read=async config=>{
+    const task=details.refresh();
+    reply(pending.at(-1),config);
+    await task;
+  };
+  const previous=details.current;
+  await read(snapshot('b',2));
+  assert.equal(details.current,previous);
+  await read(snapshot('b',3));
+  assert.equal(details.current.narrativePreset.revision,3);
+  await read({...snapshot('b',4),narrativePresetId:'wrong'});
+  assert.equal(details.current,null);
+  assert.match(errors.at(-1),/INVALID_RESPONSE/);
+  await read(snapshot('c'));
+  assert.equal(details.current.narrativePresetId,'c');
+  details.connection(false);
+  assert.equal(details.current,null);
+  details.connection(true);
+  const reload=details.loadStage(new AbortController().signal);
+  reply(pending.at(-1),snapshot('c',2),{stage});
+  await reload;
+  assert.deepEqual(details.current,snapshot('c',2));
+  details.close();
+  assert.equal(details.current,null);
+});

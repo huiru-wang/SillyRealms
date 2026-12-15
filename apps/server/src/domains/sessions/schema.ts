@@ -83,13 +83,11 @@ export const runtimeConfigSchema = z.object({
   narrativePresetId: identifier,
   apiModelConfigId: identifier.nullable(),
   thinkingLevel: z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).nullable(),
-  replyAssistGoal: z.string().max(2000),
   fontSize: z.number().int().min(13).max(21),
 }).strict();
 const initialRuntimeConfig = runtimeConfigSchema.extend({
   apiModelConfigId: runtimeConfigSchema.shape.apiModelConfigId.default(null),
   thinkingLevel: runtimeConfigSchema.shape.thinkingLevel.default(null),
-  replyAssistGoal: runtimeConfigSchema.shape.replyAssistGoal.default(''),
   fontSize: runtimeConfigSchema.shape.fontSize.default(16),
 });
 export const createSessionSchema = z.object({

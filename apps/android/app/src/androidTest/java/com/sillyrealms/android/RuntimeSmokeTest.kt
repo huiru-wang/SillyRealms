@@ -46,8 +46,8 @@ class RuntimeSmokeTest {
                     return conn.responseCode to (if (conn.responseCode == 200) conn.inputStream.bufferedReader().use { it.readText() } else "")
                 } finally { conn.disconnect() }
             }
-            assertEquals(403, get("$WEB/api/v1/runtime/config").first)
-            assertEquals(404, get("$STAGE/api/v1/runtime/config").first)
+            assertEquals(403, get("$WEB/api/v1/deployment").first)
+            assertEquals(404, get("$STAGE/api/v1/deployment").first)
             assertEquals(200, get("$STAGE/frame.html").first)
             assertEquals(404, get("$STAGE/world-component.html").first)
             for (path in listOf("worlds", "providers/models")) {

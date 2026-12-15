@@ -1,5 +1,5 @@
 import type {TtsEventData,TtsStages} from './tts-contract.ts';
-import type { AgentEventData, AgentStages } from './agent-contract.ts';
+import type { AgentEventData, AgentStages, AgentThinkingLevel } from './agent-contract.ts';
 
 export type Value = null | boolean | number | string | Value[] | { [k: string]: Value };
 export type Scope = 'global' | 'session' | 'run';
@@ -97,7 +97,26 @@ export type SessionStatus = 'unknown' | 'idle' | 'generating';
 export type SetDraftResult =
   | { ok: true }
   | { ok: false; reason: 'draft_too_long' | 'session_closed' };
+export type NarrativePresetInfo = {
+  readonly id: string;
+  readonly source: string | null;
+  readonly type: 'narrative';
+  readonly name: string;
+  readonly description: string | null;
+  readonly revision: number;
+};
+
+export type StageSessionConfig = {
+  readonly narrativePresetId: string;
+  readonly narrativePreset: NarrativePresetInfo;
+  readonly apiModelConfigId: string | null;
+  readonly thinkingLevel: AgentThinkingLevel | null;
+  readonly fontSize: number;
+};
+
 export type SessionView = {
+  /** Latest saved selection for this session. Unavailable while disconnected or awaiting a fresh read. */
+  readonly runtimeConfig: StageSessionConfig | null;
   readonly status: SessionStatus;
   readonly latestRunId: string | null;
   send(text: string): Promise<Accepted>;

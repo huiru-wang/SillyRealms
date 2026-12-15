@@ -43,12 +43,12 @@ test('business API requires the desktop secret, stage has no API; public assets 
     await surface('.', isolated ? undefined : api)({ url: path, method, headers: { host, ...headers } }, res);
     return res.status;
   }
-  assert.equal(await send('/api/v1/runtime/config'), 403);
-  assert.equal(await send('/api/v1/runtime/config', 'GET', { [authHeader]: api.secret }), 200);
+  assert.equal(await send('/api/v1/deployment'), 403);
+  assert.equal(await send('/api/v1/deployment', 'GET', { [authHeader]: api.secret }), 200);
   assert.equal(await send('/api/v1/assets/worlds/w/assets/a.png'), 200);
   assert.equal(await send('/api/v1/assets/worlds/w/assets/a.png', 'POST'), 403);
-  assert.equal(await send('/api/v1/runtime/config', 'GET', { [authHeader]: api.secret }, true), 404);
-  assert.equal(await send('/api/v1/runtime/config', 'GET', { host: 'example.org', [authHeader]: api.secret }), 400);
+  assert.equal(await send('/api/v1/deployment', 'GET', { [authHeader]: api.secret }, true), 404);
+  assert.equal(await send('/api/v1/deployment', 'GET', { host: 'example.org', [authHeader]: api.secret }), 400);
   assert.equal(await send('/api/v1/assets/plugins/acme/reader/voices/a.wav', 'HEAD'), 200);
   assert.equal(await send('/api/v1/worlds/w/resources/assets/a.png'), 403);
   assert.equal(calls, 3);

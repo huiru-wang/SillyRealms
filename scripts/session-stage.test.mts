@@ -72,8 +72,8 @@ test(
           runtimeConfig: { narrativePresetId: 'test-preset', apiModelConfigId: 'test-model' },
         }),
       });
-      const detail = await request('v1/sessions/'+item.id+'/stage');
-      assert.deepEqual(detail.world.stageExtensions.map(entry=>[entry.slot,entry.component]),
+      const detail = await request('v1/sessions/'+item.id+'?include=stage');
+      assert.deepEqual(detail.stage.world.stageExtensions.map(entry=>[entry.slot,entry.component]),
         [['header','InnHeader'],['sidebar','InnLedger']]);
       const { item: configured } = await request('v1/sessions/' + item.id, {
         method: 'PATCH',
@@ -83,7 +83,8 @@ test(
       });
       assert.ok(!Object.hasOwn(configured, "capabilities"));
       const stored = await request('v1/sessions/' + item.id);
-      assert.deepEqual(stored.item.runtimeConfig, configured.runtimeConfig);
+      assert.equal(stored.item.runtimeConfig.narrativePreset.id, 'test-preset');
+      assert.deepEqual(stored.item.runtimeConfig, {...configured.runtimeConfig, narrativePreset: detail.item.runtimeConfig.narrativePreset});
       const ops = sessionOperations(item.id, worldId, request);
       const runtime = new SessionRuntime(
         (method, data, signal) => ops.dispatch(method, data, signal ?? stream.signal),

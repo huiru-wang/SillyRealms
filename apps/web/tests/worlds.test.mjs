@@ -69,7 +69,7 @@ test('opening state previews preserve complete defaults and reject undeclared ov
 
 test('world detail keeps the selected playable role and explicit empty defaults',async()=>{
  const {initialSessionSelection}=await import('../src/features/sessions/creation.ts');
- const world={openings:[{id:'start'}],characters:[{id:'first',user_selectable:true},{id:'chosen',user_selectable:true},{id:'npc'}],defaultPresetId:null,defaultReplyAssistPresetId:null};
+ const world={openings:[{id:'start'}],characters:[{id:'first',user_selectable:true},{id:'chosen',user_selectable:true},{id:'npc'}],defaultPresetId:null};
  assert.deepEqual(initialSessionSelection(world,'chosen'),{opening:'start',character:'chosen',preset:''});
  assert.equal(initialSessionSelection(world).character,'first');
  assert.equal(initialSessionSelection(world,'npc').character,'');
@@ -121,7 +121,7 @@ test('isolated build includes a single renderer document while management builds
 
 test('creation requires an explicit choice for multiple openings and never substitutes a missing selection',async()=>{
  const {initialSessionSelection}=await import('../src/features/sessions/creation.ts');
- const world={openings:[{id:'one'},{id:'two'}],characters:[{id:'traveler',user_selectable:true}],defaultPresetId:'preset',defaultReplyAssistPresetId:'reply'};
+ const world={openings:[{id:'one'},{id:'two'}],characters:[{id:'traveler',user_selectable:true}],defaultPresetId:'preset'};
  assert.equal(initialSessionSelection(world).opening,'');
  assert.deepEqual(initialSessionSelection(world,'traveler','two'),{opening:'two',character:'traveler',preset:'preset'});
  assert.equal(initialSessionSelection(world,'traveler','missing').opening,'');

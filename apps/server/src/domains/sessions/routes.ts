@@ -136,26 +136,14 @@ export function createSessionRoutes({ events, sessions, worlds, createSession, a
     return success(c, { item: projectSession(result.item, worlds.require(result.item.worldId)), opening: result.opening }, 201);
   });
 
-  routes.get('/:id', async c => {
-    const id = c.req.param('id');
-    await access(id, c.req.raw);
-    const item = sessions.require(id);
-    return success(c, { item: projectSession(item, worlds.require(item.worldId)) });
-  });
-
   routes.patch('/:id', async c => {
     const id = c.req.param('id');
     await access(id, c.req.raw);
     const patch = await readJson<UpdateSessionInput>(c);
     assertAccepting(shutdownSignal);
-    const previousModel = patch?.runtimeConfig?.apiModelConfigId !== undefined
-      ? sessions.require(id).runtimeConfig.apiModelConfigId : undefined;
     const updated = sessions.update(id, patch);
     const item = projectSession(updated, worlds.require(updated.worldId));
-    if (patch.runtimeConfig?.thinkingLevel !== undefined || patch.title !== undefined || patch.runtimeConfig?.narrativePresetId !== undefined ||
-        (previousModel !== undefined && previousModel !== updated.runtimeConfig.apiModelConfigId)) {
-      events.publish(id, { event: 'session.configuration.updated', data: { sessionId: id } });
-    }
+    events.publish(id, { event: 'session.configuration.updated', data: { sessionId: id } });
     return success(c, { item });
   });
 

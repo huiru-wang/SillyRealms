@@ -2,7 +2,7 @@
 
 ## 调用边界
 
-领域路由位于 `apps/server/src/domains/<name>/routes.ts`，跨域舞台查询的路由位于 `apps/server/src/module/stage/routes.ts`。两者由 `app/mount.ts` 挂载。其他域通过 `index.ts` 使用公开业务接口。Service 跨域读取依赖 Reader，Repository 仅由本域 Service 使用。单域 CRUD 可从路由调用 Service。跨域写入由属主域的 operations 或独立流程编排，通过注入的同步 TransactionRunner、写许可和属主 Service 完成。
+领域路由位于 `apps/server/src/domains/<name>/routes.ts`，跨域会话详情查询的路由位于 `apps/server/src/module/session-detail/routes.ts`。两者由 `app/mount.ts` 挂载。其他域通过 `index.ts` 使用公开业务接口。Service 跨域读取依赖 Reader，Repository 仅由本域 Service 使用。单域 CRUD 可从路由调用 Service。跨域写入由属主域的 operations 或独立流程编排，通过注入的同步 TransactionRunner、写许可和属主 Service 完成。
 
 数据库和 EventHub/SSE 分别位于 `src/infrastructure/database/` 和 `src/infrastructure/events/`。`src/domains/models/` 负责 Pi 模型目录查询、连接配置和连通性检测。`src/domains/narrative/` 提供进程内的单轮叙事调用和叙事工具。
 
@@ -92,7 +92,7 @@ Service 公共输入输出采用显式驼峰领域类型，存储行到领域对
 
 预设列表支持 type、limit、cursor；模型配置列表支持 limit、cursor，也保留显式 offset 分页。cursor 与 offset 不能同时使用；游标绑定对应资源及筛选条件，不能挪到其他查询。Service 只接收类型化分页参数，HTTP 负责游标编码。
 
-预设详情返回 `{id,revision,type,name,description,config,createdAt,updatedAt}`。列表返回省略 config 的摘要。类型为 narrative，config 包含 schemaVersion、nodes、contextStrategy。模型选择由会话保存。
+预设详情返回 `{id,source,revision,type,name,description,config,createdAt,updatedAt}`。列表返回省略 config 的摘要。类型为 narrative，config 包含 schemaVersion、nodes、contextStrategy。模型选择由会话保存。
 
 旧版 v6 便携文件导入时丢弃 modelParameters。创建和更新预设使用严格校验，提交模型绑定或参数会返回校验错误。
 
@@ -164,7 +164,7 @@ promptCache 是 SDK 提供的最佳估计保留时长，缺失表示未提供，
 
 列表及详情的 contentKey 用于使同版本覆盖后的渲染缓存失效。列表项为 `{id,contentKey,name,cover,coverMosaicEnabled,tags:string[],sessionCount,createdAt,updatedAt,currentVersion,latestVersion,updateStatus}`。详情为 `data.item`，顶层字段包括 id、revision、specVersion、name、presentation、cover、coverMosaicEnabled、tags、characters、resources、openings、lorebook、stateDefinition、messageRender、components、stageComponent、extensions、publication、currentVersion、latestVersion、updateStatus、defaultPresetId、createdAt、updatedAt。不再包装 item.data 或返回空 warnings；stateDefinition 是作者声明，详情不包含运行 state。presentation 为 null 或 `{type:"markdown",text:string}` / `{type:"component",component:string}`；不接受字符串简写。角色和开局的 presentation 使用相同结构，角色正文为 prompt；作者对象内部协议键不递归转换。publication 为严格 WorldPublication 对象，内部沿用 creator_notes、release.published_at、update_url 等作者协议键；不是任意 metadata 字典。
 
-会话舞台通过 `GET /api/v1/sessions/:id/stage` 获取会话配置、部署信息和世界投影。`module/stage` 在会话鉴权后读取会话，检查关联世界可读，再取该世界及内容标识。两个投影复用同一份世界数据，部署配置按请求来源解析。响应设置 `Cache-Control: no-store`。世界投影含发行版本、内容标识、舞台入口和扩展、消息渲染规则、组件标识和路径，以及 SDK 使用的世界名称、角色和资源引用。组件源码单独从 `/components` 加载。
+会话舞台通过 `GET /api/v1/sessions/:id?include=stage` 获得 `{item, stage: {world, deployment}}`。`module/session-detail` 在会话鉴权后读取会话，检查关联世界可读，再取该世界及内容标识。两个投影复用同一份世界数据，部署配置按请求来源解析。响应设置 `Cache-Control: no-store`。世界投影含发行版本、内容标识、舞台入口和扩展、消息渲染规则、组件标识和路径，以及 SDK 使用的世界名称、角色和资源引用。组件源码单独从 `/components` 加载。
 
 标签定义按类型和名称唯一。世界库标签栏使用世界类型标签的工作区排序，只显示有关联的标签。首次导入和导入副本按卡内名称复用或创建标签，关联表保存卡内顺序。覆盖及版本更新保留本地关联。导出时按卡内顺序写回名称数组，标签 ID 仅在本地数据库中使用。
 
@@ -260,7 +260,7 @@ SHA-256 示例需替换为所选目录记录真实值。服务端校验当前目
 | GET | /sessions/groups/worlds | 按世界分页，含组内全部可见会话的基础信息 |
 | GET / POST | /sessions | 会话列表 / 创建 |
 | GET / PATCH / DELETE | /sessions/:id | 会话读取 / 修改 / 删除 |
-| GET | /sessions/:id/stage | {session, world, deployment}，按当前会话授权读取 |
+| GET | /sessions/:id?include=stage | {item, stage: {world, deployment}}，沿用会话详情授权 |
 | GET | /sessions/:id/runs | 按游标读取 1–5 轮及已保存消息 |
 | GET | /sessions/:id/runs/:runId | 单轮详情 |
 | GET | /sessions/:id/usage | 已记录的模型用量汇总 |
@@ -272,6 +272,10 @@ Run 列表、详情和已记录用量直接由 `domains/sessions` 提供。列�
 
 侧栏读取 `GET /sessions/groups/worlds`。它只接受各出现一次的可选参数 `limit`（默认 50，范围 1–200）和 `cursor`，返回标准分页包络并设置 `Cache-Control: no-store`。每项包含 `{worldId,worldName,sessionCount,lastSessionUpdatedAt,sessions:[{id,title,updatedAt}]}`。标题允许 null，时间为 Unix 毫秒。先按当前请求的会话访问范围筛选，再按世界 ID 分组。仅返回非空组；计数等于完整 sessions 数组长度，最新时间等于其首项 updatedAt。组内按 updatedAt/id 倒序，组间按 lastSessionUpdatedAt/worldId 倒序。游标仅用于此分组查询，以末项位置续页，即使该世界已删除仍可使用。各页反映读取时的数据，刷新从首页开始；空页与末页返回 hasMore:false、nextCursor:null。未知、重复、越界参数或无效游标返回 400 INVALID_REQUEST。
 
+`GET /sessions/:id` 返回 `{item}`，指定 `?include=stage` 时额外返回 `stage`，两种查询的 `item` 相同，均按会话鉴权并使用 `Cache-Control: no-store`。只支持省略查询参数或传一次 `include=stage`，其他值、未知参数和重复参数返回 400。插件设置和独立预览通过 `GET /deployment` 读取部署信息。
+
+这两种详情查询中的 `item.runtimeConfig` 额外含只读的 `narrativePreset: {id, source, type, name, description, revision}`。服务端只查询当前绑定预设的元数据，`id` 等于 `narrativePresetId`。`source` 是来源插件完整 ID 或 null。详情不含提示词、模型连接详情或凭据。该对象不能作为创建或修改的输入。
+
 会话列表、创建、详情与更新响应均返回会话的 `runtimeConfig`。配置存储在 `sessions.runtime_config`，两个引用由 SQLite 虚拟生成列维护外键约束。
 
 | API 字段 | JSON 存储键 | 含义 |
@@ -279,16 +283,17 @@ Run 列表、详情和已记录用量直接由 `domains/sessions` 提供。列�
 | narrativePresetId | narrative_preset_id | 必填，叙事预设 |
 | apiModelConfigId | api_model_config_id | 可空。创建时省略或传 null，由服务端选定初始模型 |
 | thinkingLevel | thinking_level | 当前会话的主叙事思考档位。null 沿用 Pi Agent 默认，旧 JSON 缺键时读作 null |
-| replyAssistGoal | reply_assist_goal | 帮答目标，最多 2000 字符，默认空字符串 |
 | fontSize | font_size | 故事正文字号，13–21 的整数，默认 16 |
 
-PATCH /sessions/:id 接受 title 和部分 runtimeConfig，例如 {"runtimeConfig":{"fontSize":18,"replyAssistGoal":"找到客人"}}。其他字段在同一事务内保留。
+PATCH /sessions/:id 接受 title 和部分 runtimeConfig，例如 {"runtimeConfig":{"fontSize":18}}。其他字段在同一事务内保留。
 
 创建会话时，显式指定模型 ID 则校验并保存该模型。自动选择时优先使用支持文本生成的应用默认配置，其次选择最新创建的文本模型配置，同一创建时间按 ID 倒序。没有候选时保存 null，仍可进入开场。
 
 旧会话可用 `{"onlyIfModelUnset":true,"runtimeConfig":{"apiModelConfigId":"模型配置 ID"}}` 补选。此请求只接受一个非空模型 ID。事务中若已存在选择，直接返回当前会话。手动切换使用普通 PATCH，绑定改变时在同一事务中清空思考档位。重选相同连接保留档位。
 
-单独调整档位使用 `{"expectedModelConfigId":"当前连接 ID","runtimeConfig":{"thinkingLevel":"high"}}`，恢复默认时传 null。服务端按绑定检查当前型号的有效档位。其他客户端已切换绑定时返回 409，型号不支持指定档位时返回 422。更新成功后，模型切换和思考档位写入都会发布 `session.configuration.updated`。
+单独调整档位使用 `{"expectedModelConfigId":"当前连接 ID","runtimeConfig":{"thinkingLevel":"high"}}`，恢复默认时传 null。服务端按绑定检查当前型号的有效档位。其他客户端已切换绑定时返回 409，型号不支持指定档位时返回 422。
+
+每次 `PATCH /sessions/:id` 成功后向当前会话发布一次 `session.configuration.updated`，包括重复提交相同值和条件补选未改变模型的情况。每次 `PATCH /presets/:id` 成功后向引用该预设的每个会话各发布一次。失败请求不发布。
 
 开场、用户和助手消息经轮次查询读取。摘要 entry 在服务内部维护覆盖边界与原文指纹。savedMessageIds 只列普通消息，tipEntryId 可以指向摘要。
 
@@ -396,7 +401,7 @@ Run 列表和详情可带 `budgetFailure: { kind, estimatedInput, inputLimit, fi
 
 ## 舞台部署配置
 
-`GET /runtime/config` 返回 `data:{stage:{origin,entryPath:"/frame.html"},debug}`，Cache-Control 为 no-store。origin 是含端口的完整公开 HTTP(S) 来源。本地默认从启动时枚举的回环及网卡 IPv4 主站来源中精确匹配请求来源，为匹配的主站返回同一主机的 5177 端口；未知来源使用固定默认值。显式配置部署来源时使用固定配置。来源不能与 Web 同源；HTTPS Web 不允许 HTTP 舞台。debug 是前端调试开关，不返回内部环境变量或凭据。
+`GET /deployment` 返回 `data:{stage:{origin,entryPath:"/frame.html"},debug}`，Cache-Control 为 no-store。origin 是含端口的完整公开 HTTP(S) 来源。本地默认从启动时枚举的回环及网卡 IPv4 主站来源中精确匹配请求来源，为匹配的主站返回同一主机的 5177 端口；未知来源使用固定默认值。显式配置部署来源时使用固定配置。来源不能与 Web 同源；HTTPS Web 不允许 HTTP 舞台。debug 是前端调试开关，不返回内部环境变量或凭据。
 
 传入 `?sessionId=:id` 后校验会话访问权限并返回同一部署配置。不存在或无权访问的会话返回 404 SESSION_NOT_FOUND。
 

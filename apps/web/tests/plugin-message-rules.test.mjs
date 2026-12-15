@@ -25,7 +25,11 @@ test('streaming rules match open and closed messages separately',()=>{
 test('stage resolves overlapping rules by source, hot swaps rule-only packages and keeps drafts',{skip:!chrome},async()=>{
   const worker=await build({entryPoints:[file('../src/message-matcher.worker.ts')],bundle:true,write:false});
   // Chrome's virtual clock outruns background threads. Route the real worker through microtasks.
-  const sources=['first','second','reloaded'].map(label=>'export default function Mark({match}){return <b>'+label+'-{match}</b>}');
+  const sources=['first','second','reloaded'].map(label=>`import {useSRSession} from '@sillyrealms/sdk';
+    export default function Mark({match}){
+      const {runtimeConfig}=useSRSession();
+      return <b data-revision={runtimeConfig?.narrativePreset.revision}>`+label+`-{match}</b>
+    }`);
   const code={};
   for(const source of sources) code[source]=(await transform(source,{loader:'tsx',format:'cjs'})).code;
   await runBrowserFixture(file('./fixtures/plugin-message-rules.tsx'),{

@@ -1,6 +1,10 @@
 # Web 会话运行
 
-会话页持有一个 SessionChannel、平台顶栏和当前会话配置。创建弹窗复用世界详情已加载的角色和开局。进入、重连及重新加载舞台时读取 `GET /api/v1/sessions/:id/stage` 返回的会话、世界投影和部署配置，按需加载组件源码和资源文件。卡内根按本地组件 ID 解析，缺省根直接渲染 SDK 的 SR.WorldStory。组件包使用独立命名空间，正文和立绘素材取自当前游玩世界。发行变化会重建舞台；设置和外观变化沿当前端口下发。管理页面和世界详情预览池各自拥有生命周期。
+会话页持有一个 SessionChannel、平台顶栏和当前会话配置。创建弹窗复用世界详情已加载的角色和开局。进入、重连及重新加载舞台时读取 `GET /api/v1/sessions/:id?include=stage` 返回的会话、世界投影和部署配置，按需加载组件源码和资源文件。卡内根按本地组件 ID 解析，缺省根直接渲染 SDK 的 SR.WorldStory。组件包使用独立命名空间，正文和立绘素材取自当前游玩世界。发行变化会重建舞台；设置和外观变化沿当前端口下发。管理页面和世界详情预览池各自拥有生命周期。
+
+每个会话页的 `SessionDetails` 管理详情读取。首次会话查询早于 SSE 建连时，连接就绪后补读一次 `GET /api/v1/sessions/:id`。收到 `session.configuration.updated` 时也用这条普通查询刷新，旧请求不能覆盖新结果。Run 校准、流式正文和输入框草稿不触发配置查询。配置单独刷新失败时可独立重试，舞台保留在屏。
+
+`StageHost` 只把 `item.runtimeConfig` 的公开视图放进 stage 初始化消息。连接握手期间和之后的变化由 `session-config` 消息同步，复用当前 MessagePort。断线时配置置空，重连重新读取舞台。配置不参与世界组件编译和 iframe 的 key，预设同 ID 覆盖按修订号更新。[SDK 公开字段](../sdk/02-session.md#读取会话配置)
 
 StageFrame 将世界和已启用插件的 `composer.button` 组件按扩展顺序交给平台 Composer。按钮行计入输入区实测高度，折叠后释放空间。同来源组件可通过 `useSRUIState` 共享按钮回调更新的业务状态。
 

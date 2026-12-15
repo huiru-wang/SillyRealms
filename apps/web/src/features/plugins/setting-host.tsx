@@ -6,7 +6,7 @@ import {loadComponents} from '../worlds/compile-world-components';
 import type {ComponentSource} from '@sillyrealms/ui-compiler';
 import type {PluginItem} from './catalog';
 
-const deployment = (signal: AbortSignal) => api('v1/runtime/config',{signal});
+const deployment = (signal: AbortSignal) => api('v1/deployment',{signal});
 
 export function PluginSetting({plugin}: {plugin: PluginItem}) {
   const {t} = useTranslation();

@@ -92,7 +92,7 @@ describe('application initialization', () => {
       openings:[{id:'start',name:'Start',content:'Hello'}]});
     const run = createUsecases({services,events:new EventHub(),transaction:bindTransaction(database)}).createSession({
       worldId:world.id, userCharacterId:'player', openingId:'start',
-      runtimeConfig:{narrativePresetId:custom.id,apiModelConfigId:model.id,replyAssistGoal:'keep'},
+      runtimeConfig:{narrativePresetId:custom.id,apiModelConfigId:model.id,fontSize:19},
     });
     const legacy = services.presets.require(custom.id).config;
     database.prepare('UPDATE presets SET config_json=?').run(JSON.stringify({...legacy,schemaVersion:5,nodes:[
@@ -110,7 +110,7 @@ describe('application initialization', () => {
     expect(services.presets.list()).toHaveLength(1);
     expect(stored).toMatchObject({...services.presets.getDefault(),id:standard});
     expect(services.sessions.require(run.item.id)).toMatchObject({tipEntryId:run.opening.message.id,
-      runtimeConfig:{narrativePresetId:standard,apiModelConfigId:model.id,replyAssistGoal:'keep'}});
+      runtimeConfig:{narrativePresetId:standard,apiModelConfigId:model.id,fontSize:19}});
     expect(services.worlds.require(world.id).defaultPresetId).toBe(standard);
     expect(services.settings.get().defaultPresetId).toBe(standard);
     expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);

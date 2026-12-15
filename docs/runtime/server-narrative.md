@@ -12,7 +12,7 @@
 | `narrative.run(sessionId, input, options)` | 进程内的一次性执行，接受可选 signal 和原生事件回调，返回本次最后一条助手消息。调用方持有结果 |
 | `createAgent(registry, model, getApiKey)` | 创建最小原生 Agent。组合根解析 provider 和 modelId，凭据回调在发请求时按 credentialRef 读取密钥 |
 
-`routes.ts` 处理 HTTP，`runs.ts` 管理受理和生命周期，`execute-run.ts` 配置本轮 Agent。`messages.ts` 构建模型回放序列，`record-run.ts` 消费真实生成事件，`compaction.ts` 选择历史边界并提交检查点，`summarize.ts` 发起独立的 Pi 摘要请求，`usage.ts` 记录单次请求。叙事执行在场景入口注入 `tools/read-materials.ts`。Run 与消息查询归 sessions，舞台首屏聚合归 module/stage。
+`routes.ts` 处理 HTTP，`runs.ts` 管理受理和生命周期，`execute-run.ts` 配置本轮 Agent。`messages.ts` 构建模型回放序列，`record-run.ts` 消费真实生成事件，`compaction.ts` 选择历史边界并提交检查点，`summarize.ts` 发起独立的 Pi 摘要请求，`usage.ts` 记录单次请求。叙事执行在场景入口注入 `tools/read-materials.ts`。Run 与消息查询归 sessions，会话详情和舞台首屏聚合归 module/session-detail。
 
 主叙事使用本轮会话快照中的模型连接和 `runtimeConfig.thinkingLevel`。值为 null 时沿用 Pi Agent 默认；显式档位经当前模型能力复核后应用于本轮 Agent，包括工具返回后的续调。已保存档位失效时，本轮按能力错误结算。自动摘要和插件创建的独立 Agent 使用各自的请求设置。
 

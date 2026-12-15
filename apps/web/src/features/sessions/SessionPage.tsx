@@ -10,7 +10,8 @@ import { useParams } from 'react-router-dom';
 import {ApiError} from '../../api';
 import { Settings2 } from 'lucide-react';
 import { SidebarToggle } from '../../components/ui/SidebarToggle';
-import { readSession, readStage, type RuntimeConfig } from './client';
+import type {Deployment} from './client';
+import {SessionDetails} from './session-details';
 import { contextActivationEvent, SessionChannel } from '../../transport/session-events';
 import { StageHost } from '../../stage-host/StageHost';
 import { loadStageRender } from '../worlds/stage-world';
@@ -39,9 +40,11 @@ function SessionScreen({ id }: { id: string }) {
     viewport.addEventListener('resize', resize);
     return () => viewport.removeEventListener('resize', resize);
   }, []);
-  const [channel, setChannel] = useState<SessionChannel | null>(null);
+  const [connection, setConnection] = useState<{channel:SessionChannel; details:SessionDetails}>();
+  const {channel, details} = connection ?? {};
+  const [configError, setConfigError] = useState('');
   const [session, setSession] = useState<Session>(),
-    [config, setConfig] = useState<RuntimeConfig>();
+    [deployment, setDeployment] = useState<Deployment>();
   const sources = useRef<Awaited<ReturnType<typeof loadStageRender>>['sources']>(undefined);
   const [content, setContent] = useState<Awaited<ReturnType<typeof loadStageRender>>>();
   const [stageReady, setStageReady] = useState(false);
@@ -78,8 +81,9 @@ function SessionScreen({ id }: { id: string }) {
         .catch(() => {});
     }
     let connectedBefore = false;
-    let sessionRead: AbortController | undefined;
+    const sessionDetails = new SessionDetails(id, setSession, setConfigError);
     stream.watch(() => {
+      sessionDetails.connection(stream.connected);
       setLabel(stream.connected ? 'connected' : 'connecting');
       alignToolbar();
       if (stream.connected) {
@@ -92,14 +96,7 @@ function SessionScreen({ id }: { id: string }) {
     stream.subscribe((e) => {
       if (e.event === contextActivationEvent || e.event === 'world.updated') refreshActivation(n => n + 1);
       if (e.event === 'world.updated') refresh(n => n + 1);
-      if (e.event === 'session.configuration.updated') {
-        sessionRead?.abort();
-        const read = new AbortController();
-        sessionRead = read;
-        void readSession(id, read.signal).then(item => {
-          if (!read.signal.aborted) setSession(current => current && current.updatedAt > item.updatedAt ? current : item);
-        }).catch(error => { if (!read.signal.aborted) notify({error}); });
-      }
+      if (e.event === 'session.configuration.updated') void sessionDetails.refresh();
       if (['run.created', 'run.completed', 'run.stopped', 'run.summarizing', 'run.summarized'].includes(e.event))
         calibration?.abort();
       if (e.event === 'run.created') {
@@ -118,23 +115,22 @@ function SessionScreen({ id }: { id: string }) {
         refreshSessions();
       }
     });
-    setChannel(stream);
+    setConnection({channel:stream, details:sessionDetails});
     void stream.open();
     return () => {
       calibration?.abort();
-      sessionRead?.abort();
+      sessionDetails.close();
       stream.close();
     };
   }, [id, refreshSessions, notify]);
   useEffect(() => {
     const ac = new AbortController();
-    if (!channel) return;
+    if (!channel || !details) return;
     let retryContent = true;
-    const fetchStage = () => readStage(id, ac.signal)
-      .then(async ({session: s, world, deployment: c}) => {
+    const fetchStage = () => details.loadStage(ac.signal)
+      .then(async ({world, deployment: c}) => {
         if (ac.signal.aborted) return;
-        setSession(current => current && current.updatedAt > s.updatedAt ? current : s);
-        setConfig((old) => (old && JSON.stringify(old) === JSON.stringify(c) ? old : c));
+        setDeployment((old) => (old && JSON.stringify(old) === JSON.stringify(c) ? old : c));
         const catalogRevision=channel.catalogRevision;
         const next = await loadStageRender(
           world,
@@ -158,7 +154,7 @@ function SessionScreen({ id }: { id: string }) {
       });
     void fetchStage();
     return () => ac.abort();
-  }, [id, rescue, attempt, revision,channel]);
+  }, [id, rescue, attempt, revision, channel, details]);
   function reload(useDefault: boolean) {
     setError('');
     setRootError('');
@@ -198,19 +194,24 @@ function SessionScreen({ id }: { id: string }) {
           <Button onClick={() => reload(true)}>使用默认舞台</Button>
         </div>
       )}
+      {configError && details && !error && !rootError && <div>
+        <ErrorNotice message={configError}/>
+        <Button onClick={() => void details.refresh()}>{t('common:retry')}</Button>
+      </div>}
       <div className={styles.stageSlot}>
         {!error && !rootError && !stageReady && <Loading fill text={t('preparingStage')} />}
-        {!error && !rootError && channel && config && content && session && (
+        {!error && !rootError && channel && details && deployment && content && session && (
           <StageHost
             key={content.key + ':' + attempt}
             session={session}
             modelDisabled={label !== 'connected'}
             onSessionSaved={item => {
-              setSession(current => current && current.updatedAt > item.updatedAt ? current : item);
+              details.saved(item);
               countUsage(n => n+1);
             }}
             channel={channel}
-            config={config}
+            details={details}
+            deployment={deployment}
             render={content.render}
             fontSize={(settingsSession ?? session).runtimeConfig.fontSize}
             ready={stageReady}
@@ -225,7 +226,7 @@ function SessionScreen({ id }: { id: string }) {
           disabled={label === 'generating' || label === 'summarizing'}
           onClose={() => setSettingsSession(null)}
           onSaved={(s) => {
-            setSession(s);
+            details?.saved(s);
             countUsage((n) => n + 1);
           }}
         />

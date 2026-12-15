@@ -1,3 +1,4 @@
+import {isStageSessionConfig} from '../features/sessions/runtime-config';
 import {CommandDirectory} from '../../../../packages/sr-sdk/src/stage/commands';
 import { StageFrame } from './StageFrame';
 import {componentLoader} from './component-loader';
@@ -26,7 +27,7 @@ import '../../../../packages/sr-sdk/src/message-body.css';
 import { ErrorNotification } from '../../../../packages/sr-sdk/src/error-notification';
 import type {Command} from '../../../../packages/sr-sdk/src/stage-contract';
 
-export function stageRoot(payload: StageRender, connected: boolean, initial: FrameStartup, channel: MessagePort, command: Command) {
+export function stageRoot(payload: StageRender, connected: boolean, initial: FrameStartup, channel: MessagePort, command: Command, runtimeConfig: SDK.StageSessionConfig | null) {
   const r = new SessionRuntime(command, signal => command('session.calibrate', {}, signal));
   const matcher = new MessageMatcher();
   const calibrated = initial.hold();
@@ -34,6 +35,7 @@ export function stageRoot(payload: StageRender, connected: boolean, initial: Fra
     if (r.status !== 'unknown') { unwatch(); calibrated(); }
   });
   r.connection(connected);
+  r.updateConfig(runtimeConfig);
   const report = (type: string, error: string, component: string) => channel.postMessage({type,error,component});
   const stores = new Map<string, UIState>();
   function store(owner:string) {
@@ -166,6 +168,13 @@ export function stageRoot(payload: StageRender, connected: boolean, initial: Fra
     element,
     receive(data: MessageEvent['data']) {
       if (data.type === 'plugins') updatePlugins(data.modules,data.componentScopes);
+      else if (data.type === 'session-config') {
+        if (data.value === null || isStageSessionConfig(data.value)) r.updateConfig(data.value);
+        else {
+          r.updateConfig(null);
+          report('message-error', 'INVALID_SESSION_CONFIG', 'stage');
+        }
+      }
       else if (data.type === 'event') r.accept(data.event);
       else if (data.type === 'connection' && r.connected !== data.connected) r.connection(data.connected === true);
     },

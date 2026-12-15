@@ -23,7 +23,7 @@ type Props = {
   deployment: (signal: AbortSignal) => Promise<unknown>;
   prepare: (signal: AbortSignal, refresh: boolean) => Promise<FrameRoot>;
   calibrate?: () => Promise<unknown>;
-  onConnect?: (port: MessagePort, signal: AbortSignal, scopes: ComponentScopes) => void;
+  onConnect?: (port: MessagePort, signal: AbortSignal, scopes: ComponentScopes, initial: FrameRoot) => void;
   onCommandError?: (method: unknown, code: string) => void;
   onReadyChange?: (ready: boolean) => void;
   onFailure?: (error: string) => void;
@@ -88,7 +88,7 @@ export function ComponentFrame(props: Props) {
       if (root.kind === 'stage') root = {...root, render:{...root.render, componentScopes:scopes.bind(root.render.modules)}};
       if (root.kind === 'component') root = {...root, componentScopes:scopes.bind(root.modules)};
       port.postMessage({type:'init',root});
-      latest.current.onConnect?.(port,signal,scopes);
+      latest.current.onConnect?.(port,signal,scopes,root);
     };
     function connect(channel: MessagePort) {
       port = channel;

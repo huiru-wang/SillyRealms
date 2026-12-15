@@ -80,7 +80,7 @@ export function ComposerModelSelect({port, ready, session, onSaved, disabled}: {
       if(!controller.signal.aborted){
         notify({error});
         if(error instanceof ApiError && error.status===409){
-          try {const item=await readSession(session.id,controller.signal);if(!controller.signal.aborted)onSaved(item);}
+          try {const {item}=await readSession(session.id,controller.signal);if(!controller.signal.aborted)onSaved(item);}
           catch(reason){if(!controller.signal.aborted)notify({error:reason});}
         }
       }

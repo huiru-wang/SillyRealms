@@ -1,3 +1,4 @@
+import {readSession} from './client';
 import {useNotify} from '../../components/ui/Notifications';
 import {errorKey} from '../../i18n/errors.ts';
 import {useTranslation} from 'react-i18next';
@@ -42,7 +43,7 @@ export function CreateSessionDialog({onClose,world,worldContext}:{onClose:()=>vo
    try{result=await api<{item:Session}>('v1/sessions',{method:'POST',body:json(body)});}
    catch(reason){
     if(!(reason instanceof ApiError)||!['SERVER_UNAVAILABLE','INVALID_RESPONSE','RESOURCE_CONFLICT'].includes(reason.errorCode))throw reason;
-    const recovered=await api<{item:Session}>('v1/sessions/'+encodeURIComponent(body.id)).catch(()=>null);
+    const recovered=await readSession(body.id).catch(()=>null);
     if(!recovered||recovered.item.worldId!==body.worldId||recovered.item.userCharacterId!==body.userCharacterId||recovered.item.runtimeConfig.narrativePresetId!==preset||!recovered.item.tipEntryId)throw reason;
     result=recovered;
    }

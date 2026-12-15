@@ -25,6 +25,7 @@ export class SessionRuntime {
   active: { runId: string } | null = null;
   status: SessionView['status'] = 'unknown';
   latestRunId: string | null = null;
+  runtimeConfig: SessionView['runtimeConfig'] = null;
   draft = '';
   draftRevision = 0;
   draftGeneration = 0;
@@ -70,7 +71,14 @@ export class SessionRuntime {
       };
     },
   };
+  updateConfig(value: SessionView['runtimeConfig']) {
+    if (this.closed || !this.connected || this.runtimeConfig === value) return;
+    if (value) Object.freeze(value.narrativePreset);
+    this.runtimeConfig = value && Object.freeze(value);
+    this.changed();
+  }
   connection(connected: boolean) {
+    this.runtimeConfig = null;
     this.connected = connected;
     this.status = 'unknown';
     this.latestRunId = null;
@@ -171,6 +179,7 @@ export class SessionRuntime {
   };
   close() {
     this.closed = true;
+    this.runtimeConfig = null;
     this.controller?.abort();
     clearTimeout(this.retry);
     this.listeners.clear();

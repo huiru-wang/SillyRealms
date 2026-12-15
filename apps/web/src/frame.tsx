@@ -59,7 +59,7 @@ offerFramePort(host, location.hash.slice(1), channel => {
     if (spec.kind === 'stage') {
       const {stageRoot} = await import('./frame/StageRoot');
       if (lifetime.signal.aborted) return;
-      stage = stageRoot(spec.render, spec.connected, startup, channel, command);
+      stage = stageRoot(spec.render, spec.connected, startup, channel, command, spec.runtimeConfig);
       child = stage.element;
       queued.splice(0).forEach(message => stage?.receive(message));
       stageLoading = false;
@@ -106,7 +106,7 @@ offerFramePort(host, location.hash.slice(1), channel => {
       activity?.setActive(visible);
       if (visible) requestAnimationFrame(() => reportHeight(true));
     } else if (stage) stage.receive(data);
-    else if (stageLoading && ['event','connection','plugins'].includes(data.type)) queued.push(data);
+    else if (stageLoading && ['event','connection','plugins','session-config'].includes(data.type)) queued.push(data);
   };
   const stopErrors = listenForWindowErrors(event => fail(event.message));
   window.addEventListener('unhandledrejection', event => fail(event.reason), {signal:lifetime.signal});

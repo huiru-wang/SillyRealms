@@ -8,7 +8,7 @@ type Binding = {worldId: string; deployment: () => Promise<unknown>};
 const Context = createContext<Binding|null>(null);
 
 export function WorldFrameProvider({worldId, children}: {worldId:string; children:ReactNode}) {
-  const cache = useMemo(() => createPreviewSourceCache(signal => api('v1/runtime/config',{signal})),[worldId]);
+  const cache = useMemo(() => createPreviewSourceCache(signal => api('v1/deployment',{signal})),[worldId]);
   useEffect(() => () => cache.dispose(),[cache]);
   const value = useMemo(() => ({worldId,deployment:() => cache.read()}),[worldId,cache]);
   return <Context.Provider value={value}>{children}</Context.Provider>;

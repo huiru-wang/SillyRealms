@@ -97,8 +97,8 @@ Web 通过 HTTP 和 SSE 对接 Server。管理与会话功能如下：
 |---|---|
 | VITE_WEB_ORIGIN | 固定预览信任的宿主来源。本地默认使用舞台所在主机的 5176 端口 |
 | VITE_WORLD_PREVIEW_ORIGIN | 固定管理页加载预览的来源。本地默认使用主站所在主机的 5177 端口 |
-| SERVER_STAGE_ORIGIN | runtime/config 对外返回的舞台 origin，外部部署时与隔离部署地址一致 |
-| SERVER_DEBUG | true 时 runtime/config 返回 debug:true，默认 false |
+| SERVER_STAGE_ORIGIN | deployment 对外返回的舞台 origin，外部部署时与隔离部署地址一致 |
+| SERVER_DEBUG | true 时 deployment 返回 debug:true，默认 false |
 | SERVER_WEB_ORIGIN | API 接受的 Web 来源，应与 VITE_WEB_ORIGIN 一致 |
 | SR_WEB_SERVER_URL | 管理页 /api 反向代理地址，预览不配置 API 代理 |
 
@@ -112,7 +112,7 @@ Web 通过 HTTP 和 SSE 对接 Server。管理与会话功能如下：
 
 只执行函数级测试、TypeScript 类型检查和服务端架构 lint。不启动开发服务、不访问真实凭据、不执行 HTTP、浏览器或模型调用链路测试。前端函数测试覆盖预设转换、世界资源地址、预览来源/权限、状态投影、下载与编译缓存；服务端函数测试覆盖世界摘要/版本/组件读取、导入导出与文件清理、会话身份、状态、数据库结构和旧库拒绝。预览配置只做函数加载检查；未执行真实浏览器隔离、视觉或媒体播放验收。
 
-Server 的 `/api/v1/runtime/config` 使用 `{stage:{origin,entryPath},debug}`，不再传单独 port。Web stageURL 按完整 origin 构造 frame.html，校验隔离与 HTTPS，并保留 hostOrigin/nonce。Vite 的 world-preview 模式将唯一的 frame.html 打入 dist-preview，禁止 API 代理；管理模式拒绝隔离入口。会话页现已通过独立 features 与受限桥接入叙事、state 和查询契约；源码/函数验证不替代真实模型与浏览器验收。
+Server 的 `/api/v1/deployment` 使用 `{stage:{origin,entryPath},debug}`，不再传单独 port。Web stageURL 按完整 origin 构造 frame.html，校验隔离与 HTTPS，并保留 hostOrigin/nonce。Vite 的 world-preview 模式将唯一的 frame.html 打入 dist-preview，禁止 API 代理；管理模式拒绝隔离入口。会话页现已通过独立 features 与受限桥接入叙事、state 和查询契约；源码/函数验证不替代真实模型与浏览器验收。
 
 
 设置 → 外观可从默认和已导入的 Markdown 阅读样式中选择，或直接导入 CSS。当前数据根的样式目录在 Web、桌面与 Android 上均为 `styles/markdown/`。同一工作区共享文件，选择按客户端的本机外观偏好保存，并同步同源标签页。文件失效回退到默认；重新进入设置可查看无效文件的原因。

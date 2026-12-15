@@ -17,14 +17,19 @@ export type StoredPreset = {
 
 export type StoredPresetSummary = Omit<StoredPreset, 'config_json'>;
 
-function decode(row: Record<string, unknown>): StoredPreset {
+function decodeSummary(row: Record<string, unknown>): StoredPresetSummary {
   return {
     id: String(row.id), source: row.source === null ? null : String(row.source), revision: Number(row.revision), type: String(row.type), name: String(row.name),
     description: row.description === null ? null : String(row.description),
-    config_json: JSON.parse(String(row.config_json)),
     created_at: Number(row.created_at), updated_at: Number(row.updated_at),
   };
 }
+
+function decode(row: Record<string, unknown>): StoredPreset {
+  return { ...decodeSummary(row), config_json: JSON.parse(String(row.config_json)) };
+}
+
+const summaryColumns = 'id,source,type,name,description,revision,created_at,updated_at';
 
 /** Module-private persistence; database names and stored config stay inside this module. */
 export class PresetRepository {
@@ -54,13 +59,14 @@ export class PresetRepository {
       .all(type, limit, offset).map(decode);
   }
 
+  getSummary(id: string): StoredPresetSummary | null {
+    const row = this.db.prepare('SELECT ' + summaryColumns + ' FROM presets WHERE id=?').get(id);
+    return row ? decodeSummary(row) : null;
+  }
+
   listSummaries({ type, limit, offset }: { type: string; limit: number; offset: number }): StoredPresetSummary[] {
-    return this.db.prepare(`SELECT id,source,type,name,description,revision,created_at,updated_at
-      FROM presets WHERE type=? ORDER BY created_at DESC,id LIMIT ? OFFSET ?`)
-      .all(type, limit, offset).map(row => ({
-        id: String(row.id), source: row.source === null ? null : String(row.source), type: String(row.type), name: String(row.name), description: row.description === null ? null : String(row.description),
-        revision: Number(row.revision), created_at: Number(row.created_at), updated_at: Number(row.updated_at),
-      }));
+    return this.db.prepare('SELECT ' + summaryColumns + ' FROM presets WHERE type=? ORDER BY created_at DESC,id LIMIT ? OFFSET ?')
+      .all(type, limit, offset).map(decodeSummary);
   }
 
   existingIds(ids: string[]): Set<string> {

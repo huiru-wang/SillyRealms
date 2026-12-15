@@ -1,3 +1,5 @@
+import type {StageSessionConfig} from '@sillyrealms/sdk';
+import {isStageSessionConfig} from '../features/sessions/runtime-config.ts';
 import type {CompiledComponents} from '@sillyrealms/ui-compiler';
 import type {WorldInfo} from '../../../../packages/sr-sdk/src/stage/context';
 import type {StageRender} from '../stage-host/StageHost';
@@ -5,7 +7,7 @@ import type {StageRender} from '../stage-host/StageHost';
 export type FrameRoot =
   | {kind: 'component'; componentScopes?: Record<string,string>; modules: CompiledComponents; entry: string; world?: WorldInfo; assetBaseUrl?: string | null}
   | {kind: 'document'; content: string; assetBaseUrl: string | null; showStyleWarning: boolean}
-  | {kind: 'stage'; render: StageRender; connected: boolean};
+  | {kind: 'stage'; render: StageRender; connected: boolean; runtimeConfig: StageSessionConfig | null};
 
 function stringMap(value: unknown) {
   return !!value && typeof value === 'object' && !Array.isArray(value)
@@ -28,6 +30,7 @@ export function isFrameRoot(input: unknown): input is FrameRoot {
   switch (root.kind) {
     case 'stage':
       return typeof root.connected === 'boolean' && typeof root.render?.main === 'string'
+        && (root.runtimeConfig === null || (root.connected && isStageSessionConfig(root.runtimeConfig)))
         && hasWorld(root.render.world) && hasModules(root.render.modules) && Array.isArray(root.render.rules)
         && Array.isArray(root.render.imports) && root.render.imports.every(id => typeof id === 'string')
         && Number.isSafeInteger(root.render.catalogRevision) && typeof root.render.debug === 'boolean'

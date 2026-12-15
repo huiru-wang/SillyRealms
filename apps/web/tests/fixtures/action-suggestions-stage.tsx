@@ -37,7 +37,7 @@ async function test() {
     };`;
   const {port1,port2}=new MessageChannel();
   const stage=stageRoot({main:'World',world:INN,modules:{...empty,code:{World:world}},imports:[],
-    rules:[],assetBaseUrl:null,debug:false},true,new FrameStartup(),port1,command);
+    rules:[],assetBaseUrl:null,debug:false},true,new FrameStartup(),port1,command,null);
   const root=createRoot(document.querySelector('#root')!);
   await act(async()=>root.render(<ErrorReporterContext.Provider value={s=>notices.push(s)}>{stage.element}</ErrorReporterContext.Provider>));
   const editor=()=>document.querySelector<HTMLElement>('[role=combobox]')!;

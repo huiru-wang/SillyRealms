@@ -2,8 +2,8 @@ import { createAssetRoutes } from '../module/assets/routes.js';
 import { createCapabilityRoutes } from '../domains/capabilities/routes.js';
 import { createNarrativeRoutes } from '../domains/narrative/routes.js';
 import { AppError } from '../platform/errors.js';
-import { createStageQuery } from '../module/stage/index.js';
-import { createStageRoutes } from '../module/stage/routes.js';
+import { createSessionDetailQuery } from '../module/session-detail/index.js';
+import { createSessionDetailRoutes } from '../module/session-detail/routes.js';
 import type { Hono } from 'hono';
 import type { RuntimeConfig } from '../platform/http/runtime-config.js';
 import { success } from '../platform/http/response.js';
@@ -32,7 +32,7 @@ export function mountRoutes(
 ) {
   const access = bindSessionAccess(services.sessions, canAccessSession, shutdownSignal);
   app.get('/health', c => success(c, { ok: true }));
-  app.get('/api/v1/runtime/config', async c => {
+  app.get('/api/v1/deployment', async c => {
     c.header('Cache-Control', 'no-store');
     if (new URL(c.req.url).search) throw new AppError('INVALID_REQUEST');
     return success(c, deploymentFor(new URL(c.req.url).origin));
@@ -53,7 +53,7 @@ export function mountRoutes(
   app.route('/api/v1/providers', createProviderRoutes({ listProviders: usecases.listProviders }));
   app.route('/api/v1/capabilities', createCapabilityRoutes(usecases.runAgent, usecases.tts, access, shutdownSignal));
   app.route('/api/v1/sessions', createNarrativeRoutes(usecases.narrative, access, shutdownSignal));
-  app.route('/api/v1/sessions', createStageRoutes(createStageQuery(services, deploymentFor), access));
+  app.route('/api/v1/sessions', createSessionDetailRoutes(createSessionDetailQuery(services, deploymentFor), access));
   app.route('/api/v1/themes', createThemeRoutes(services.themes, usecases.importTheme));
   app.route('/api/v1/markdown-styles', createMarkdownStyleRoutes(services.markdownStyles));
   app.route('/api/v1/app-settings', createSettingsRoutes(services.settings));

@@ -12,7 +12,7 @@ import '../../src/styles/components.css';
 function session(model: string | null, thinkingLevel: Session['runtimeConfig']['thinkingLevel']=null): Session {
   return {id:'s', worldId:'w', worldName:'World', cover:null, title:null, updatedAt:0,
     userCharacterId:'user', tipEntryId:null,
-    runtimeConfig:{thinkingLevel,apiModelConfigId:model, narrativePresetId:'preset', replyAssistGoal:'', fontSize:16}};
+    runtimeConfig:{thinkingLevel,apiModelConfigId:model, narrativePresetId:'preset', fontSize:16}};
 }
 
 function Picker({initial, port}:{initial:string|null; port:MessagePort}) {
@@ -63,7 +63,10 @@ async function run() {
       const id=url.pathname.split('/').at(-1);
       data={item:{id,name:id==='saved'?savedName:id,thinkingLevels:id==='saved'?['off','medium','high']:['off']}};
     } else if(url.pathname.endsWith('/sessions/s')){
-      data={item:session(binding)};
+      const item = session(binding);
+      data={item:{...item,runtimeConfig:{...item.runtimeConfig,narrativePreset:{
+        id:'preset',source:null,type:'narrative',name:'Preset',description:null,revision:1,
+      }}}};
     } else {
       throw Error('Unexpected URL '+url.pathname);
     }

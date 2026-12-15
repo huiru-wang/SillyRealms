@@ -33,11 +33,12 @@ function useRuntime() {
 }
 export function useSRSession(): SessionView {
   const r = useRuntime();
+  const runtimeConfig = useSyncExternalStore(r.watch, () => r.runtimeConfig);
   const status = useSyncExternalStore(r.watch, () => r.status);
   const latestRunId = useSyncExternalStore(r.watch, () => r.latestRunId);
   return useMemo(
-    () => ({ status, latestRunId, runs: r.runs, events: r.events, send: r.send, setDraft: r.setDraft }),
-    [r, status, latestRunId]
+    () => ({ runtimeConfig, status, latestRunId, runs: r.runs, events: r.events, send: r.send, setDraft: r.setDraft }),
+    [r, runtimeConfig, status, latestRunId]
   );
 }
 export const CapabilitiesContext = createContext<ReturnType<typeof import('./capabilities').createCapabilities> | null>(null);

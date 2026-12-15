@@ -93,7 +93,7 @@ deploy() (
   node deploy/static.mjs "$STATIC_ROOT" "$SERVER_DATA_ROOT" "$CONFIG_DIR" "$NGINX_DIR"
   systemctl reload-or-restart nginx.service
   for attempt in {1..10}; do
-    if probe "$WEB_ORIGIN" /api/v1/runtime/config --fail | node -e '
+    if probe "$WEB_ORIGIN" /api/v1/deployment --fail | node -e '
       const config = JSON.parse(require("fs").readFileSync(0));
       if (config.data?.stage?.origin !== process.argv[1]) process.exit(1);' "$STAGE_ORIGIN" &&
       probe "$WEB_ORIGIN" / --fail > /dev/null && probe "$STAGE_ORIGIN" /frame.html --fail > /dev/null &&
@@ -104,7 +104,7 @@ deploy() (
   for path in /frame.html /world-component.html; do
     [[ $(probe "$WEB_ORIGIN" "$path" -o /dev/null -w '%{http_code}') == 404 ]] || die "主站暴露了舞台页面 $path"
   done
-  for path in /api /api/v1/runtime/config; do
+  for path in /api /api/v1/deployment; do
     [[ $(probe "$STAGE_ORIGIN" "$path" -o /dev/null -w '%{http_code}') == 404 ]] || die "舞台暴露了 API $path"
   done
   systemctl enable sillyrealms.service nginx.service

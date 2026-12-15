@@ -4,14 +4,14 @@ import { z } from 'zod';
 import { AppError } from '../../platform/errors.js';
 import { builtinPresets } from './default.js';
 import { loadInitialData, resourceError } from '../../infrastructure/initial-data/catalog.js';
-import { PresetRepository, type StoredPreset } from './repository.js';
+import { PresetRepository, type StoredPreset, type StoredPresetSummary } from './repository.js';
 import { presetDocumentSchema, type PresetDocument, presetValueSchema } from './schema.js';
 import type { CreatePresetInput, Preset, PresetListOptions, PresetPage, PresetSummary, PresetValue, UpdatePresetInput } from './types.js';
 
 export type { CreatePresetInput, Preset, PresetListOptions, PresetPage, PresetSummary, UpdatePresetInput } from './types.js';
 export type { NarrativePresetConfig, PresetNode } from './schema.js';
 export type { PresetDocument } from './schema.js';
-export type PresetReader = Pick<PresetService, 'get' | 'require' | 'list' | 'listPage' | 'getDefault' | 'parseDocument'>;
+export type PresetReader = Pick<PresetService, 'get' | 'require' | 'requireSummary' | 'list' | 'listPage' | 'getDefault' | 'parseDocument'>;
 
 const presetType = z.literal('narrative');
 const patchSchema = z.object({
@@ -23,6 +23,13 @@ const listSchema = z.object({
   limit: z.number().int().min(1).max(1000).default(100),
   offset: z.number().int().min(0).default(0),
 }).strict();
+
+function toSummary(record: StoredPresetSummary): PresetSummary {
+  return {
+    id: record.id, source: record.source, type: presetType.parse(record.type), name: record.name, description: record.description,
+    revision: record.revision, createdAt: record.created_at, updatedAt: record.updated_at,
+  };
+}
 
 function toPreset(record: StoredPreset): Preset {
   return {
@@ -154,6 +161,13 @@ export class PresetService {
     return value;
   }
 
+  requireSummary(id: string): PresetSummary {
+    const record = this.#repository.getSummary(id);
+    if (!record) throw new AppError('PRESET_NOT_FOUND');
+    if (record.type !== 'narrative') throw new AppError('PRESET_TYPE_MISMATCH');
+    return toSummary(record);
+  }
+
   list(options: PresetListOptions = {}): Preset[] {
     return this.#repository.list(listSchema.parse(options)).map(toPreset);
   }
@@ -162,10 +176,7 @@ export class PresetService {
     const page = listSchema.parse(options);
     const records = this.#repository.listSummaries({ ...page, limit: page.limit + 1 });
     const visible = records.slice(0, page.limit);
-    const items: PresetSummary[] = visible.map(record => ({
-      id: record.id, source: record.source, type: presetType.parse(record.type), name: record.name, description: record.description,
-      revision: record.revision, createdAt: record.created_at, updatedAt: record.updated_at,
-    }));
+    const items = visible.map(toSummary);
     return { items, hasMore: records.length > page.limit };
   }
 
