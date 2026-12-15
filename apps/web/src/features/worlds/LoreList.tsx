@@ -18,7 +18,10 @@ export function LoreList({entries}:{entries:LoreEntry[]}){
   return <section key={entry.id} className={styles.loreItem} data-lore-entry={entry.id}>
    <RowButton id={panelId+'-toggle'} className={styles.loreToggle} aria-expanded={open} aria-controls={panelId} onClick={()=>setExpanded(open?null:entry.id)}>
     <span className={styles.loreTitle}>{entry.title||t('untitledEntry')}</span>
-    <span className={styles.loreMetadata}><span title={mode==='on_demand'?entry.load?.description:entry.load?.keywords?.join('、')} aria-label={t('worlds:triggerMode',{mode:trigger})}><ModeIcon size={14} aria-hidden="true"/>{trigger}</span><span data-enabled={enabled}>{enabled?t('enabled'):t('disabled')}</span></span>
+    <span className={styles.loreMetadata}>
+      <span title={mode==='on_demand'?entry.load?.description:entry.load?.keywords?.join('、')} aria-label={t('worlds:triggerMode',{mode:trigger})}><ModeIcon size={14} aria-hidden="true"/>{trigger}</span>
+      <span data-enabled={enabled} data-trigger={enabled ? mode : undefined}>{enabled?t('enabled'):t('disabled')}</span>
+    </span>
     <ChevronRight size={17} className={open?styles.loreChevronOpen:''}/>
    </RowButton>
    {open&&<LoreEntryPanel entry={entry} trigger={trigger} id={panelId}/>}

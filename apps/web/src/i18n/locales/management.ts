@@ -75,7 +75,7 @@ export const managementZh = {
     "entryId": "条目 ID",
     "triggerMode": "触发策略：{{mode}}",
     "always": "常驻",
-    "onDemand": "按需读取",
+    "onDemand": "语义理解",
     "keywords": "关键字",
     "never": "不加载",
     "showRemaining_one": "显示更多（剩余 {{count, number}} 项）",

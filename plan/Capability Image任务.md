@@ -13,9 +13,9 @@
 
 ### 1. 定义组件与 HTTP 契约
 
-- 在 SDK 增加 `generateImage(input, controls?)`，导出输入、控制、结果和事件类型，将具名 image 事件接入 StageEvent 类型映射。
-- 定义桥接命令 `capabilities.generateImage`、`POST /api/v1/capabilities/image`、标准信封、图像超时错误及本地化文案。组件输入、宿主注入字段和 signal 传递分别验证。
-- **验收**　用同一组样例检查严格字段、可选 text、图片顺序、两种 task、合法与非法 timeoutMs。作者类型可从公开入口导入，订阅者可按阶段收窄载荷类型。
+- 在 SDK 增加 `generateImages(input, controls?)`，从 SDK 公开入口导出 ImageOptions、输入、控制、结果和事件类型，将具名 image 事件接入 StageEvent 类型映射。
+- 定义桥接命令 `capabilities.generateImages`、`POST /api/v1/capabilities/image`、标准信封、图像超时错误及本地化文案。组件输入、宿主注入字段和 signal 传递分别验证。
+- **验收**　用同一组样例检查严格字段、可选 text、图片顺序、两种 task、合法与非法 timeoutMs。作者类型可从公开入口导入，订阅者可按阶段收窄载荷类型。用方案列出的六个 ImageOptions 字段检查类型与 HTTP 契约一致。对象字面量拼错字段或传错类型时应产生类型错误，直接向 HTTP 发送同样的无效参数应在准入阶段拒绝。
 
 ### 2. 实现属主内整批文件发布
 
@@ -26,9 +26,9 @@
 ### 3. 接入模型与付费前准入
 
 - 将 image 用例接入 capabilities 路由、组合根和 `app/mount.ts`。校验会话访问和调用方绑定，捕获世界资源版本或插件实例，检查目标目录。将公开引用映射到模型输入，通过 `assets.openReference` 按序限量读取，再复用 prepare 与 generateImages。
-- **零付费验收**　监测模拟供应商的调用次数和 created 次数。显式 `options.count: 5`（即使用 MiniMax）、五张参考图、单图超过 10 MiB、输入累计超过 32 MiB、坏图、无效引用、型号与任务不匹配、型号要求提示词却只传参考图，均为零次。对大小提示偏小的输入流按实际字节验证中止。检查提示词 8,000 码点及各限额的边界值。
+- **零付费验收**　监测模拟供应商的调用次数和 created 次数。显式 `options.count: 5`（使用支持更多张数的 MiniMax 配置）、五张参考图、单图超过 10 MiB、输入累计超过 32 MiB、坏图、无效引用、型号与任务不匹配、型号要求提示词却只传参考图，均为零次。对大小提示偏小的输入流按实际字节验证中止。检查提示词 8,000 码点及各限额的边界值。分别验证公共字段在型号上不受支持（MOSI 请求 JPEG）、字段组合互斥（MiniMax 同传 size 和 aspectRatio）、已声明的 providerOptions 正常传递，以及无 SR 选项映射的型号拒绝非空选项。
 - **读取与写入归属验收**　覆盖当前世界简写、显式其他世界和插件媒体引用，以及外部 URL、越界路径和伪造属主字段。有效跨属主引用的结果写入发起组件的属主。
-- **已调用供应商后的验收**　覆盖文生图、带参考图、支持型号的 source/reference/mask、模型选项、项目代理和可选 text。模拟供应商多返第 5 张、单图或总字节超限、返回音频、坏图和空批次，均以 invalid_output 停止且无文件发布。
+- **已调用供应商后的验收**　覆盖文生图、带参考图、支持型号的 source/reference/mask、模型选项、项目代理和可选 text。用文本、图片交错的 Pi 输出验证图片次序和文本按换行合并，最终组件取得可读路径。模拟供应商多返第 5 张、单图或总字节超限、返回音频、坏图和空批次，均以 invalid_output 停止且无文件发布。
 
 ### 4. 接通宿主和组件生命周期
 

@@ -7,18 +7,37 @@
 | 层次 | 当前代码 | 本期目标 |
 | --- | --- | --- |
 | 服务端模型域 | `modelOps.prepare('image', ...)` 固定型号、凭据、代理，读取参考图并校验型号参数。`modelOps.generateImages(prepared, signal)` 经 Pi 返回有序的图片字节、MIME 和可选文本 | 复用这两个内部方法。供应商适配与媒体内容校验继续由模型域负责。[模型实现](../apps/server/src/domains/models/operations/media.ts) |
-| 会话组件 SDK | `models.list({task})` 已能筛选生图模型。生成调用目前有 `runAgent` 和 `tts`，参数发现仅支持 TTS | 新增 `useSRCapabilities().generateImage(input, controls?)` 和对应的输入、结果、事件类型。[舞台 SDK](../packages/sr-sdk/src/stage/capabilities.ts) |
-| 宿主与 HTTP | 宿主已有组件 scope、取消传递与会话绑定；服务端已挂载 Agent 和 TTS | 新增桥接命令 `capabilities.generateImage`、同步路由 `POST /api/v1/capabilities/image` 和会话 image 事件。[宿主分发](../apps/web/src/stage-host/commands.ts) · [路由挂载](../apps/server/src/app/mount.ts) |
+| 会话组件 SDK | `models.list({task})` 已能筛选生图模型。生成调用目前有 `runAgent` 和 `tts`，参数发现仅支持 TTS | 新增 `useSRCapabilities().generateImages(input, controls?)` 和对应的输入、结果、事件类型。[舞台 SDK](../packages/sr-sdk/src/stage/capabilities.ts) |
+| 宿主与 HTTP | 宿主已有组件 scope、取消传递与会话绑定；服务端已挂载 Agent 和 TTS | 新增桥接命令 `capabilities.generateImages`、同步路由 `POST /api/v1/capabilities/image` 和会话 image 事件。[宿主分发](../apps/web/src/stage-host/commands.ts) · [路由挂载](../apps/server/src/app/mount.ts) |
 | 资源 | `openReference` 可读取平台资源，现有写入一次发布一个文件。`useSRAssetUrl` 可展示已发布的图片 | 新增每次调用的整目录原子发布，返回可展示、可再次作为参考的逻辑路径。[资源服务](../apps/server/src/module/assets/service.ts) · [资源 Hook](../docs/sdk/05-world.md) |
+
+## Pi 接口与组件接口的对应关系
+
+项目使用 `@earendil-works/pi-ai@1.5.0`。Pi 的入口是 `models.generateImages(model, context, options?)`，一次调用等待整批结果。组件方法取同一复数名称，单图调用也返回数组。模型选择、资源读写与错误交付采用 SR 的舞台契约。[Pi 1.5.0 生图文档](https://github.com/earendil-works/pi/blob/v1.5.0/packages/ai/README.md#image-generation) · [SR 模型域映射](../apps/server/src/domains/models/operations/media.ts)
+
+| 组件传入或取得 | 服务端怎样对接 Pi |
+| --- | --- |
+| `modelConfigId`、`controls.signal` | 按已保存的连接选择 Pi 图像模型、凭据和代理，将有效取消信号传入模型调用。 |
+| `prompt`、`references[].assetPath` 和 `role` | 把提示词和读出的图片组装成 Pi 的有序文本块、图片块。图片块携带 MIME 与 Base64。SR 为项目适配器在 metadata 中按图片顺序附加角色，供原图、参考图和蒙版的型号规则使用。 |
+| `options`、`providerOptions` | 这两组生成参数由 SR 的适配器解释，经 metadata 传递。Pi 的调用选项另有鉴权、取消等用途。 |
+| `result.images`、`result.text` | Pi 返回 `AssistantImages`。模型域检查 stopReason，成功时按顺序解码图片，把文本块按原顺序用换行拼接。能力层发布图片并交付资源路径。组件契约提供图片顺序和汇总文本，图文在 Pi 输出中的交错位置只存在于原始响应中。 |
 
 ## 新增的组件接口
 
 ```ts
+type ImageOptions = {
+  size?: {width: number; height: number};
+  aspectRatio?: string;
+  count?: number;
+  seed?: number;
+  negativePrompt?: string;
+  outputMimeType?: 'image/png' | 'image/jpeg' | 'image/webp';
+};
 type ImageInput = {
   modelConfigId: string;
   prompt?: string;
   references?: {role: 'source' | 'reference' | 'mask'; assetPath: string}[];
-  options?: Record<string, Json>;
+  options?: ImageOptions;
   providerOptions?: Record<string, Json>;
   directory?: string;
 };
@@ -28,9 +47,13 @@ type ImageResult = {
   model: {modelConfigId: string; providerId: string; modelId: string};
   result: {images: string[]; text?: string};
 };
-// useSRCapabilities() 返回的对象新增此方法
-type GenerateImage = (input: ImageInput, controls?: ImageControls) => Promise<ImageResult>;
+// 拟加入 useSRCapabilities() 返回对象的方法签名
+interface ImageCapability {
+  generateImages(input: ImageInput, controls?: ImageControls): Promise<ImageResult>;
+}
 ```
+
+`ImageOptions` 列出作者可选的公共字段，SDK 提供类型提示，HTTP 严格校验字段名和类型。字段省略时交给型号采用默认值。尺寸范围、宽高比、组合限制和输出格式按所选型号校验，例如 MOSI 只接受一张 PNG，MiniMax 支持 JPEG，但要求 size 与 aspectRatio 互斥。型号专属字段放在 `providerOptions`，例如有原图时 NovelAI 可使用 `strength`。对于没有注册 SR 图像选项映射的 Pi 型号，沿用模型域对非空选项及 mask 的拒绝规则。[MOSI](../apps/server/src/domains/models/providers/pi/mosi.ts) · [MiniMax](../apps/server/src/domains/models/providers/pi/minimax-cn.ts) · [NovelAI](../apps/server/src/domains/models/providers/pi/novelai.ts)
 
 作者用 `models.list({task})` 选择配置，文生图使用 `text-to-image`，带参考图使用 `image-text-to-image`。每次调用有独立的 Promise 和服务端分配的 invocationId。组件传入 ImageInput；宿主从有效 scope 取得 binding，从当前会话取得 sessionId，在 HTTP JSON 正文中附加这两个字段和可选 timeoutMs。signal 通过请求取消链传递。路由严格校验字段并使用标准响应信封，SDK 向组件返回信封内的 ImageResult。
 
@@ -51,9 +74,10 @@ sequenceDiagram
     participant H as SDK 与宿主
     participant I as Image 路由与用例
     participant M as 服务端模型域
+    participant P as Pi 模型注册表
     participant A as 资源服务与属主
     participant E as 会话事件
-    C->>H: generateImage(input, controls)
+    C->>H: generateImages(input, controls)
     H->>I: POST /api/v1/capabilities/image（注入会话和绑定）
     I->>I: 校验访问、属主、目标目录与产品限额
     I->>M: prepare('image', input, resources)
@@ -64,7 +88,9 @@ sequenceDiagram
     M-->>I: 已校验的模型请求
     I->>I: 重验绑定和取消信号
     I->>E: created
-    I->>M: generateImages（开始供应商调用）
+    I->>M: modelOps.generateImages(prepared, signal)
+    M->>P: models.generateImages(model, context, options)
+    P-->>M: AssistantImages（stopReason 与有序输出块）
     M-->>I: 有序图片字节与可选文本
     I->>A: 校验输出后整批暂存
     A->>A: 重验属主和目标后整目录 rename
