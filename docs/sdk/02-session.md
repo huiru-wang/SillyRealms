@@ -12,6 +12,7 @@
 | `events.subscribe(types, listener)` | 取消订阅函数 | [接收原生会话事件](03-events.md) |
 | `send(text)` | `Promise<Accepted>` | 提交新的玩家输入 |
 | `setDraft(text)` | `Promise<SetDraftResult>` | 替换平台输入框当前草稿 |
+| `offerComposerPrediction(text)` | `() => void` | 在空输入框展示临时候选，返回撤回本次候选的函数 |
 
 连接建立和重连时由 SDK 查询最近一轮校准状态，连接断开或等待校准时为 `unknown`。受理执行后为 `generating`，匹配的终态结算后回到 `idle`。作者只需读取 `status`。
 
@@ -97,6 +98,21 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 `send(text)` 要求会话为 `idle`，文本去除两端空白后非空，原字符串长度最多 100,000 个 UTF-16 码元。服务端展开 EJS 后按同样规则校验最终正文。Promise 在玩家消息已保存时返回，含 runId、userEntryId、tipEntryId 和 userMessage。模型结果通过事件或 Run 查询读取。状态、输入或服务端校验失败时捕获异常。发送只提交文本，服务端从存储最新末端开始。草稿由当前 frame 管理。
 
 `setDraft(text)` 只替换本 frame 的草稿，允许空串。调用者可等待结果：成功为 `{ ok: true }`，失败为 `{ ok: false, reason }`。`draft_too_long` 表示长度超过 100,000 或运行时传入非字符串，`session_closed` 表示 frame 会话运行时已关闭。
+
+### 输入框候选
+
+`offerComposerPrediction(text)` 在当前 frame 已连接、会话空闲且草稿为空时提供占位文字。平台会去除首尾空白，忽略空值、非字符串、多行、以 `/` 开头或超过 100,000 个 UTF-16 码元的候选。调用不会改变草稿、焦点或发送状态。输入框折叠、录音或等待提交时隐藏候选。
+
+输入框聚焦后，单独按空格可以把可见的候选作为一次可撤销的编辑填入草稿，光标停在末尾。输入法组字、组合键和已有正文中的空格保留正常输入行为。手动编辑、调用 `setDraft`、开始新一轮或断开连接都会清除候选。
+
+最近一次有效提供的候选优先。撤回函数只清除自己提供的候选，可直接作为 React 清理函数。异步生成时，组件还要取消过时的请求，避免旧结果重新出现。
+
+```tsx
+const {offerComposerPrediction} = useSRSession()
+useEffect(() => {
+  if (prediction) return offerComposerPrediction(prediction)
+}, [offerComposerPrediction, prediction])
+```
 
 [会话类型](../../packages/sr-sdk/src/stage-contract.ts) · [运行时实现](../../packages/sr-sdk/src/stage/runtime.ts) · 下一章：[03 事件与流式输出](03-events.md)
 

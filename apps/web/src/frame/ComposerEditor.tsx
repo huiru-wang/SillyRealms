@@ -74,6 +74,7 @@ class CommandWidget extends WidgetType {
 type Props = {
   hidden:boolean; editor:RefObject<EditorView|null>; text:string; generation:number; selected:RegisteredCommand|undefined;
   chip:Chip|null; hint:string; attributes:Record<string,string>;
+  getPrediction:()=>string|null;
   onEdit:(text:string,entry:RegisteredCommand|null)=>void;
   onKey:(event:KeyboardEvent)=>boolean;
 };
@@ -107,6 +108,15 @@ export function ComposerEditor(props:Props) {
   useLayoutEffect(()=>{
     const initial = latest.current;
     raw.current=initial.text;
+    // A modified Space can also emit insertText. Keep that native edit out of the soft-keyboard path.
+    let nativeSpace = false;
+    function acceptPrediction(view: EditorView) {
+      const text = latest.current.getPrediction();
+      if (!text || view.state.doc.length || view.composing) return false;
+      view.dispatch({changes:{from:0,insert:text},selection:{anchor:text.length},scrollIntoView:true,
+        annotations:[Transaction.userEvent.of('input.complete'),isolateHistory.of('full')]});
+      return true;
+    }
     const view = new EditorView({parent:host.current!,state:EditorState.create({
       doc:initial.text,extensions:[
         token.init(()=>initial.selected ?? null),history(),drawSelection(),EditorView.lineWrapping,
@@ -131,10 +141,16 @@ export function ComposerEditor(props:Props) {
         EditorView.domEventHandlers({
           keydown(event,view) {
             if (event.isComposing || event.keyCode===229 || view.composing) return false;
+            nativeSpace = event.key===' ' && (event.repeat || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey);
+            if (event.key===' ' && !nativeSpace) return acceptPrediction(view);
             return latest.current.onKey(event) || (event.key==='Backspace' && removeToken(view));
           },
+          keyup() { nativeSpace = false; return false; },
+          blur() { nativeSpace = false; return false; },
           beforeinput(event,view) {
-            return event.cancelable && !event.isComposing && event.inputType==='deleteContentBackward' && removeToken(view);
+            if (!event.cancelable || event.isComposing) return false;
+            if (!nativeSpace && event.inputType==='insertText' && event.data===' ') return acceptPrediction(view);
+            return event.inputType==='deleteContentBackward' && removeToken(view);
           },
         }),
         keymap.of([...historyKeymap,{key:'Enter',run:insertNewline,shift:insertNewline},...standardKeymap]),config.of(appearance(initial)),

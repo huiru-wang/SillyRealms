@@ -38,7 +38,8 @@ export function useSRSession(): SessionView {
   const status = useSyncExternalStore(r.watch, () => r.status);
   const latestRunId = useSyncExternalStore(r.watch, () => r.latestRunId);
   return useMemo(
-    () => ({ runtimeConfig, status, latestRunId, runs: r.runs, events: r.events, send: r.send, setDraft: r.setDraft }),
+    () => ({ runtimeConfig, status, latestRunId, runs: r.runs, events: r.events, send: r.send, setDraft: r.setDraft,
+      offerComposerPrediction: r.offerComposerPrediction }),
     [r, runtimeConfig, status, latestRunId]
   );
 }

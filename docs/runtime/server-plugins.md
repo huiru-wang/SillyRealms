@@ -6,11 +6,22 @@
 
 日常启动只加载数据库已登记的第三方插件。待完成安装在管理页提供显式重试；文件缺失或需更换失败的包时，可以重新导入修正版。源码版默认数据根为 `data/`，设置 `SERVER_DATA_ROOT` 后安装包与数据库一起使用新的数据根。
 
-服务端启动时读取 `data/initial/manifest.json` 的 `plugins` 列表。每项声明 `id`、`file`、`version` 和可选的 `official`（默认 false）。文件来自 `data/initial/plugins/`，桌面与 Android 随发行包携带同一批 ZIP。行动建议 1.3.0 随包发行，可停用。设置与舞台共享 settings 分组（scopeId 为空串）中的唯一业务键 `promptTemplate`。保存默认模板会删除该键。
+服务端启动时读取 `data/initial/manifest.json` 的 `plugins` 列表。每项声明 `id`、`file`、`version` 和可选的 `official`（默认 false）。文件来自 `data/initial/plugins/`，桌面与 Android 随发行包携带同一批 ZIP。
 
 首次初始化按清单核对包内 ID 和版本，将插件安装到可写工作区的 `plugins/<publisher>/<name>/`。同一插件以完整 ID 为准。已安装同版或更高版本时直接加载工作区副本；若同版只剩数据库记录，可从该版本的 ZIP 恢复目录。初始化包版本更高时，按数字版本段及预发布标识比较后覆盖，构建元数据不参与排序。升级沿用普通插件的启停选择。文件发布和安装记录一同提交，失败时恢复原安装。由发行包安装的官方插件始终启用。
 
 仅接受 `specVersion: 4`，拒绝旧字段及服务端 `main` 入口。可以只提供预设、消息规则、设置或公开组件。世界卡和插件共用 `components`、`stage_slots`、`message_rules` 三个 UI 数组。`stage_main` 仅供世界卡使用。
+
+## 行动建议 1.4.0
+
+随包发行的 `sillyrealms/action-suggestions` 可停用。插件设置页分别提供两种功能的演示、提示词编辑与恢复默认操作。演示不调用模型。设置与舞台共用 `settings` 分组，`scopeId` 为空串。
+
+| 功能 | 用法 | 存储 |
+| --- | --- | --- |
+| 手动建议 | 选择 `/suggest` 并执行，可附加要求。点击建议填入草稿，点击箭头直接发送。 | 沿用 `promptTemplate` 字符串。保存默认模板时删除此键。 |
+| 输入预测（Composer Predictions） | 默认关闭。开启后，每次叙事成功完成，当前舞台额外调用一次会话模型，以玩家角色的第一人称生成一个行动。空输入框里按空格接收为草稿，编辑确认后自行发送。 | `composerPredictions` 保存 `enabled` 和可选的自定义 `prompt`。开关立即保存，提示词单独保存。关闭且使用默认提示词时删除此键。 |
+
+输入预测组件常驻 `floating` 插槽，订阅当前舞台的 `run.completed`。加载历史、停止或失败时不生成，同一轮重新生成成功可再次预测。组件在调用前读取设置，收到结果后核对设置版本。新轮次、断线和组件卸载会清理旧请求与候选。结果不完整或格式无效时保留原输入框，已有草稿始终优先。[输入框候选接口](../sdk/02-session.md#输入框候选)
 
 ## 完整预设与消息规则
 

@@ -138,6 +138,72 @@ async function test() {
   await input('/sug');check(!document.querySelector('[role=option]'),'unregister');
   await enable(true);await pick();await enable(false);await enable(true);const count=calls.length;
   await submit();check(calls.length===count&&chip(),'stale binding');
+  select(0);await key('Backspace');await input('');
+  next=undefined;
+  const event=async(event:string,runId:string,timestamp=1)=>{
+    await act(async()=>{
+      stage.receive({type:'event',event:{event,data:{runId,tipEntryId:'tip-'+timestamp,timestamp}}});
+      await bridge.settle();
+    });
+    // After the model resolves the component checks the setting revision again.
+    await act(async()=>bridge.settle());
+  };
+  const complete=async(id:string,timestamp=1)=>{
+    await event('run.created',id,timestamp);
+    await event('run.completed',id,timestamp);
+  };
+  const hint=()=>editor().querySelector('.sr-composer-placeholder')?.textContent;
+  const normal=hint();
+  const settings=(enabled:boolean,prompt?:string)=>bridge.command('plugin.data.set',{
+    token,input:{...ADDRESS,key:'composerPredictions',value:{enabled,...(prompt?{prompt}:{})}},
+  });
+  await complete('disabled');
+  check(calls.length===count && hint()===normal,'prediction off by default');
+  await settings(true);
+  await event('run.created','stopped');await event('run.stopped','stopped');
+  check(calls.length===count,'no prediction on stop');
+  answer='我向掌柜打听渡口的位置。';
+  await complete('turn');
+  await event('run.completed','turn');
+  check(calls.length===count+1 && calls.at(-1).request.context.kind==='session' &&
+    calls.at(-1).request.context.input.includes('first person') && !calls.at(-1).trace,'one component call per completion');
+  check(hint()===answer && !value() && editor().getAttribute('aria-placeholder')===answer,'only a placeholder');
+  await key(' ',{isComposing:true});await key(' ',{ctrlKey:true});await key(' ',{shiftKey:true});
+  const spaceInput=()=>editor().dispatchEvent(new InputEvent('beforeinput',{inputType:'insertText',data:' ',bubbles:true,cancelable:true}));
+  await act(async()=>{check(spaceInput(),'modified space leaves native insertion alone');});
+  check(!value()&&hint()===answer,'IME and modified space are ignored');
+  await key(' ');
+  check(value()===answer && view().state.selection.main.head===answer.length && sends.length===1,'accept into draft without sending');
+  await act(async()=>{undo(view());});
+  check(!value() && hint()===normal,'undo accepted draft without restoring suggestion');
+  await settings(true,'Only one move');
+  await complete('turn',2);
+  check(calls.length===count+2 && calls.at(-1).request.context.input==='Only one move' && hint()===answer,'same run regenerated, new prompt');
+  await act(async()=>{check(!spaceInput(),'soft space consumed');});
+  check(value()===answer,'soft keyboard space');
+  await input('my draft');
+  await complete('occupied');await key(' ');
+  check(calls.length===count+3 && value()==='my draft','never overwrite existing text');
+  await input('');
+  answer='one\ntwo';await complete('bad');
+  check(hint()===normal,'reject multiple lines');
+  answer='我打开信封。';
+  next=()=>new Promise(resolve=>{release=resolve;});
+  await complete('delayed');
+  await settings(false);
+  await act(async()=>release());
+  await act(async()=>bridge.settle());
+  check(hint()===normal,'disable during generation discards result');
+  await settings(true);
+  aborted=false;
+  next=signal=>new Promise(resolve=>signal.addEventListener('abort',()=>{aborted=true;resolve();},{once:true}));
+  await complete('old');await event('run.created','fresh');
+  check(aborted && hint()===normal,'abort previous prediction on new turn');
+  next=undefined;
+  await event('run.completed','fresh');
+  check(hint()===answer,'fresh result');
+  await enable(false);
+  check(hint()===normal && sends.length===1,'unmount withdraws prediction');
   await act(async()=>root.unmount());bridge.close();stage.close();port1.close();port2.close();
 }
 test().then(()=>document.title='passed',e=>{document.title='failed';document.querySelector('#result')!.textContent=String(e.stack??e);});

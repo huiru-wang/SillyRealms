@@ -58,6 +58,7 @@ export function PlatformComposer({ runtime: r, channel, buttons, commands }: { r
     if (expanded && modelAnchor.current) return trackComposerAnchor(modelAnchor.current,channel,'model');
   },[channel,expanded]);
   const idle = r.connected && r.status === 'idle' && !pending;
+  const prediction = expanded && idle && !voice && !draft ? r.prediction : null;
   const voiceAvailable = expanded && idle && !r.active;
   function cancelVoice() {
     if (!attempt.current) return;
@@ -208,7 +209,8 @@ export function PlatformComposer({ runtime: r, channel, buttons, commands }: { r
       {expanded && !!buttons?.length && <div className={styles.composerButtons}>{buttons}</div>}
       <div className={expanded ? styles.composer+' '+themeClass('composer') : undefined}>
         <ComposerEditor hidden={!expanded} editor={editor} text={draft} generation={r.draftGeneration} selected={slash.selected}
-              chip={slash.chip} hint={slash.placeholder || t('sessions:replyPlaceholder')}
+              chip={slash.chip} hint={slash.placeholder || prediction?.text || t('sessions:replyPlaceholder')}
+              getPrediction={()=>prediction && prediction === r.prediction && !attempt.current && !lock.current ? prediction.text : null}
               attributes={{...slash.aria,'aria-label':t('sessions:enterMessage'),'aria-multiline':'true'}}
               onEdit={(text,entry)=>{cancelVoice(); slash.edit(text,entry);}}
               onKey={event=>{

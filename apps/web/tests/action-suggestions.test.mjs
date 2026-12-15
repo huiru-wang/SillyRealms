@@ -6,7 +6,7 @@ import {runBrowserFixture,chrome} from './browser-fixture.mjs';
 import {readWorldFixture} from './fixtures/world-package.mjs';
 import {startPluginDataServer} from './fixtures/plugin-data-server.mjs';
 
-test('released action suggestions save and reset one key in settings and read it in the stage command', {skip:!chrome}, async () => {
+test('released action suggestions keep manual prompts and composer predictions independent across settings and stage', {skip:!chrome}, async () => {
   const host = await startPluginDataServer();
   const id = 'sillyrealms/action-suggestions';
   const address = {scope:'settings',scopeId:'',key:'promptTemplate'};

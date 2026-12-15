@@ -27,6 +27,7 @@ export class SessionRuntime {
   latestRunId: string | null = null;
   runtimeConfig: SessionView['runtimeConfig'] = null;
   draft = '';
+  prediction: {readonly text: string} | null = null;
   draftRevision = 0;
   draftGeneration = 0;
   stateRevision = 0;
@@ -78,6 +79,7 @@ export class SessionRuntime {
     this.changed();
   }
   connection(connected: boolean) {
+    this.prediction = null;
     this.runtimeConfig = null;
     this.connected = connected;
     this.status = 'unknown';
@@ -116,6 +118,7 @@ export class SessionRuntime {
     }
   }
   private accepted(runId: string) {
+    this.prediction = null;
     this.latestRunId = runId;
     this.active = { runId };
     this.status = 'generating';
@@ -166,9 +169,24 @@ export class SessionRuntime {
   }
   send = (text: string) => this.submit('session.send', { text });
   edit = (text: string) => {
+    this.prediction = null;
     this.draft = text;
     this.draftRevision++;
     this.changed();
+  };
+  offerComposerPrediction = (text: string): (() => void) => {
+    const value = typeof text === 'string' ? text.trim() : '';
+    if (this.closed || !this.connected || this.status !== 'idle' || this.draft ||
+        !value || value.length > 100000 || value.startsWith('/') || /[\r\n\u2028\u2029]/u.test(value))
+      return () => {};
+    const offer = { text: value };
+    this.prediction = offer;
+    this.changed();
+    return () => {
+      if (this.prediction !== offer) return;
+      this.prediction = null;
+      this.changed();
+    };
   };
   setDraft = async (text: string): Promise<SetDraftResult> => {
     if (this.closed) return { ok: false, reason: 'session_closed' };
@@ -179,6 +197,7 @@ export class SessionRuntime {
   };
   close() {
     this.closed = true;
+    this.prediction = null;
     this.runtimeConfig = null;
     this.controller?.abort();
     clearTimeout(this.retry);

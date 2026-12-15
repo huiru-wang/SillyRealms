@@ -74,6 +74,39 @@ test('latest Run follows calibration, consecutive runs across reconnects', async
   assert.deepEqual(snapshots.at(-1), ['idle', 'latest']);
   runtime.close();
 });
+test('composer predictions are ephemeral, scoped to their offer and never replace a draft',async()=>{
+  const runtime=new SessionRuntime(async()=>page);
+  runtime.connection(true);
+  await new Promise(setImmediate);
+  for(const text of ['', '  ', 'a\nb','/suggest','x'.repeat(100001),42]) {
+    runtime.offerComposerPrediction(text);
+    assert.equal(runtime.prediction,null);
+  }
+  const withdraw=runtime.offerComposerPrediction('same');
+  const current=runtime.offerComposerPrediction('same');
+  withdraw();
+  assert.equal(runtime.prediction.text,'same');
+  assert.equal(runtime.draftRevision,0);
+  current();
+  assert.equal(runtime.prediction,null);
+  runtime.offerComposerPrediction('one');
+  await runtime.setDraft('mine');
+  runtime.offerComposerPrediction('two');
+  assert.equal(runtime.prediction,null);
+  assert.equal(runtime.draft,'mine');
+  runtime.edit('');
+  runtime.offerComposerPrediction('three');
+  runtime.accept({event:'run.created',data:{runId:'r'}});
+  runtime.offerComposerPrediction('busy');
+  assert.equal(runtime.prediction,null);
+  runtime.accept({event:'run.completed',data:{runId:'r'}});
+  runtime.offerComposerPrediction('four');
+  runtime.connection(false);
+  assert.equal(runtime.prediction,null);
+  runtime.close();
+  runtime.offerComposerPrediction('closed');
+  assert.equal(runtime.prediction,null);
+});
 test('readonly history retains exact stopped reasons',async()=>{
   const run={id:'r',status:'stopped',stopReason:'output_limit_reached',messages:[{id:'a',role:'assistant',status:'partial',content:'部分正文',timestamp:1}]};
   const runtime=new SessionRuntime(async(name)=>name==='runs.get'?run:{...page,items:[run]});

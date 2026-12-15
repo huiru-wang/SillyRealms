@@ -67,6 +67,29 @@ async function test() {
   await act(async()=>{const marker=raw().indexOf('{{args}}'); editor.dispatch({changes:[{from:0,to:marker,insert:'A'},{from:marker+8,to:editor.state.doc.length,insert:'B{{args}}'}]});});
   await click('.prompt-save');
   check(await saved()==='A{{args}}B{{args}}','persist template for the stage');
+  const toggle='[role=switch]';
+  const prediction=async()=>(await command('plugin.data.get',{token:componentScopes.Setting,input:{...ADDRESS,key:'composerPredictions'}})).item?.value;
+  await click('[aria-controls="prediction-settings"]');
+  check(document.getElementById('manual-settings')!.hidden && button(toggle).getAttribute('aria-checked')==='false','separate mode, off by default');
+  const demo=document.querySelector<HTMLTextAreaElement>('#prediction-sample')!;
+  await act(async()=>{demo.focus();demo.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}));});
+  check(demo.value===demo.placeholder && !await prediction(),'local demo accepts space without saving');
+  await click('.prediction-example button');
+  check(!demo.value,'reset prediction demo');
+  const template=document.querySelector<HTMLTextAreaElement>('#prediction-template')!;
+  check(template.value.includes('<%- user.name %>') && template.value.includes('first person'),'prediction default');
+  await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(template,'Just one action');
+    template.dispatchEvent(new Event('input',{bubbles:true}));
+  });
+  await click(toggle);
+  check((await prediction()).enabled===true && !(await prediction()).prompt && template.value==='Just one action','switch saves independently');
+  await click('#prediction-settings .prompt-save');
+  await click(toggle);
+  check((await prediction()).enabled===false && (await prediction()).prompt==='Just one action','disable preserves custom prompt');
+  await click('#prediction-settings .prompt-reset');
+  await click('#prediction-settings .prompt-save');
+  check(!await prediction() && await saved()==='A{{args}}B{{args}}','reset affects only prediction settings');
   await act(async()=>root.unmount());bridge.close();
 }
 test().then(()=>document.title='passed',e=>{document.title='failed';document.querySelector('#result')!.textContent=String(e.stack??e);});
