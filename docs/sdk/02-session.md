@@ -83,6 +83,23 @@ async function readRecent(runs: SessionView['runs'], signal: AbortSignal) {
 
 `RunUsage.knownUsage` 汇总 inputTokens、outputTokens、totalTokens、cacheReadTokens、cacheWriteTokens。`recordedRequestCount` 是已记录请求数，`unknownUsageRequestCount` 是其中用量未知的请求数。
 
+### 工具调用
+
+`Run.tools` 始终是只读数组。每个元素对应一次工具调用。批量读取多份资料仍占一行。列表和单轮查询使用同一结构，订阅 `run.tool` 时从 `event.data.tool` 读取变化项。
+
+| ToolView 字段 | 含义 |
+|---|---|
+| assistantEntryId、toolCallId | 共同标识一次调用。不同助手消息可复用调用 ID |
+| assistantSeq、order | 按两者升序展示。order 在每条助手消息中从 0 开始 |
+| afterMessageId | 展示在这条可见消息之后。纯工具调用锚定此前的对白 |
+| label、summary | 可公开的工具名与摘要，按纯文本显示 |
+| status | running 包括等待结果提交，success 表示正常返回，failed 表示失败，interrupted 表示中断 |
+| resultEntryId | 三种终态才有的结果条目 ID |
+
+工具状态与整轮状态独立。单项资料不可用时，工具仍可正常返回，摘要标出不可用数量。WorldStory 将同一位置的多次调用折叠展示。工具不占用对白，也不进入复制和朗读文本。
+
+### 轮次停止原因
+
 **StopReason 完整取值**（分类仅用于查找）
 
 | 场景 | 原始值 |

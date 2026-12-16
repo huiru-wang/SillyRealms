@@ -1,3 +1,4 @@
+export { bindTool, type SRToolDefinition } from './tools.js';
 import { Agent } from '@earendil-works/pi-agent-core';
 import type { Api, AssistantMessage, Model, Models } from '@earendil-works/pi-ai';
 import { toPiMessage, type AgentInputMessage } from './to-pi-message.js';

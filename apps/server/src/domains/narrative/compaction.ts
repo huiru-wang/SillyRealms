@@ -37,6 +37,8 @@ function selectCut(path: SessionMessageEntry[], inputIndex: number, messages: Ag
   let keep = Math.max(1, Math.min(DEFAULT_COMPACTION_SETTINGS.keepRecentTokens, tailWithoutOldest, keepRecent));
   for (;;) {
     const { firstKeptEntryIndex: cut } = findCutPoint(path, 0, path.length, keep);
+    // A cut before any result would strand the corresponding assistant in the summary.
+    if (path[cut]?.message.role === 'toolResult') throw new AppError('INVALID_NARRATIVE_HISTORY');
     const history = path.slice(0, cut).map(row => row.message).filter(message => message !== input);
     if (history.length) {
       const omitted = new Set(history);

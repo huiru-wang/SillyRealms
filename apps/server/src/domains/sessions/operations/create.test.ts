@@ -1,3 +1,4 @@
+import { replayAssistant } from '../../../shared/transcript.js';
 import { seedMessage } from '../../../testing/run-fixtures.js';
 import type { Presentation } from '@sillyrealms/sdk/presentation';
 import { worldPublication } from '../../../testing/fixtures.js';
@@ -84,7 +85,7 @@ describe('create a ready session', () => {
     const result = create(input);
     expect(result.item).toMatchObject({ id: 'session', title: '夜归', tipEntryId: result.opening.message.id, state: { visits: 0 } });
     expect(services.sessions.getEntry('session', result.opening.message.id)!).toMatchObject({ sessionId: 'session', seq: 1, parentId: null, type: 'message', role: 'assistant',
-      payload: { message: { role: 'assistant', content: '掌柜，欢迎回来。掌柜！', timestamp: result.opening.message.timestamp } },
+      payload: { message: replayAssistant('掌柜，欢迎回来。掌柜！',result.opening.message.timestamp) },
       status: 'complete', extData: {} });
     expect(services.sessions.getRunState('session', result.opening.runId)).toEqual([
       { id: 'coins', value: 20 }, { id: 'energy', value: 5 }, { id: 'bag', value: { gold: 5 } },
@@ -223,7 +224,7 @@ describe('create a ready session', () => {
     expect(sessionContext.throughEntryId).toBe(user.id);
     const messages = await usecases.context.buildSessionMessages('session', { input: { entryId: user.id } });
     expect(messages.filter(message => message.role === 'assistant'))
-      .toEqual([{ role: 'assistant', timestamp: result.opening.message.timestamp, content: '掌柜，欢迎回来。掌柜！' }]);
+      .toEqual([replayAssistant('掌柜，欢迎回来。掌柜！',result.opening.message.timestamp)]);
     const instructions = messages.at(-2)!.content;
     const facts = messages.find(message => message.role === 'user' && typeof message.content === 'string' && message.content.includes('"value": 20'));
     expect(facts?.content).toContain('"gold": 5');

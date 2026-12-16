@@ -56,7 +56,7 @@ describe('session context', () => {
     const compiled = await context.prepareSessionMessages('session', { input: { entryId: 'current' } });
     const messages = compiled.rows.map(row => row.message);
     expect(messages.map(item => [item.role, item.content])).toEqual([
-      ['system', 'Main'], ['system', 'Before'], ['user', 'Past input'], ['assistant', 'Past answer'],
+      ['system', 'Main'], ['system', 'Before'], ['user', 'Past input'], ['assistant', [{type:'text',text:'Past answer'}]],
       ['user', 'Current input'], ['assistant', 'A custom example'],
     ]);
     expect(messages.filter(item => item.content === 'Current input')).toHaveLength(1);
@@ -90,7 +90,7 @@ describe('session context', () => {
     promptNode(preset.config.nodes, 'main').prompt = 'Alternate <%- user.input %>';
     services.presets.create({ ...preset, id: 'alternate' });
     const messages = await context.buildSessionMessages(snapshot, { presetId: 'alternate' });
-    expect(messages.map(message => message.content)).toEqual(['Alternate ', 'question', 'answer']);
+    expect(messages.map(message => message.content)).toEqual(['Alternate ', 'question', [{type:'text',text:'answer'}]]);
     await expect(context.buildSessionMessages(snapshot, { input: { entryId: 'u' } })).rejects.toMatchObject({ code: 'INVALID_NARRATIVE_HISTORY' });
     expect(services.sessions.require('session').runtimeConfig.narrativePresetId).toBe('preset');
   });
@@ -105,8 +105,8 @@ describe('session context', () => {
     const prepared = await context.prepareSessionMessages({ ...snapshot, historyEntries: snapshot.historyEntries.slice(-1),
       summary: '昨日抵达', summaryEntryId: 'summary' }, { input: { entryId: 'user' } });
     expect(prepared.rows.map(row => row.source)).toEqual(['summary', 'input', 'material']);
-    expect(prepared.loadedMaterials.map(item => item.materialId)).toEqual(['port']);
-    expect(prepared.rows.at(-1)?.material).toEqual({ role: 'lorebook', materialId: 'port' });
+    expect(prepared.loadedMaterials.map(item => item.id)).toEqual(['port']);
+    expect(prepared.rows.at(-1)?.material).toEqual({ kind: 'lorebook', id: 'port' });
     expect(Object.values(prepared.composition).reduce((sum, size) => sum + size, 0)).toBe(
       prepared.rows.reduce((sum, row) => sum + Buffer.byteLength(String(row.message.content)) + 16, 0));
   });
@@ -117,7 +117,7 @@ describe('session context', () => {
     append('a', 'assistant', '掌柜点头。');
     const options = { systemPrompt: '输入：<%- user.input %>', input: { text: '继续' } };
     const messages = await context.buildSessionMessages('session', options);
-    expect(messages.map(message => message.content)).toEqual(['输入：继续', '继续', '掌柜点头。', '继续']);
+    expect(messages.map(message => message.content)).toEqual(['输入：继续', '继续', [{type:'text',text:'掌柜点头。'}], '继续']);
     expect(services.sessions.require('session').tipEntryId).toBe('a');
     const atUser = await context.buildSessionMessages('session', { ...options, input: { entryId: 'u' } });
     expect(atUser.map(message => message.content)).toEqual(['输入：继续', '继续']);

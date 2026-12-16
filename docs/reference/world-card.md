@@ -211,7 +211,7 @@ order 默认 0，同值保留原数组顺序。条目 prompt 与角色 prompt �
 
 关键词区分大小写。每次发送时扫描当前 Run 和紧邻的前一个 Run 的全部公开玩家、助手消息，包含部分回复和开场；摘要与工具结果不参与扫描。角色与世界书共用资料 ID 命名空间；同轮新增项按 load.order 排序。相同顺序值先世界书后角色，同类型保留声明顺序。关键词自动加载在保留窗口内按 ID 去重。资料正文可用 EJS 读取状态。导入、替换和定义编辑拒绝 load.when 字段。
 
-on_demand 要求非空 prompt。Agent 在工具说明中看到 ID、类别、名称和 description，再用 `read_materials({ids})` 按 ID 读取。每次成功读取都按请求顺序保存正文快照，重复读取生成多条快照，激活 ID 只记录一次。禁用条目和其他模式不进入目录。角色旧写法 `{"order":10,"load":{"mode":"always"}}` 改成 `{"load":{"mode":"always","order":10}}` 后再导入。读取和导入都拒绝角色顶层的 `order`。
+on_demand 要求非空 prompt。Agent 在工具说明中看到 ID、类别、名称和 description，再用 `read_materials({ids})` 按 ID 读取。每次调用保存一条工具结果，批量读取按请求顺序保留正文块及重复项。身份数组仅含成功读取的 kind 和 id，激活 ID 只记录一次。禁用条目和其他模式不进入目录。角色旧写法 `{"order":10,"load":{"mode":"always"}}` 改成 `{"load":{"mode":"always","order":10}}` 后再导入。读取和导入都拒绝角色顶层的 `order`。
 
 ## 世界资源目录
 

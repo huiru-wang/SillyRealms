@@ -1,3 +1,4 @@
+import { replayAssistant } from '../../shared/transcript.js';
 import { seedMessage } from '../../testing/run-fixtures.js';
 import { worldPublication } from '../../testing/fixtures.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -92,7 +93,7 @@ describe('session records and references', () => {
 
 describe('run metrics, integrity and settlement', () => {
   const body = (id:string, role:'assistant'|'user', parentId:string|null) => ({
-    id, parentId, timestamp:1, payload:{message:{role,content:id,timestamp:1}},
+    id, parentId, timestamp:1, payload:{message:role==='assistant'?replayAssistant(id,1):{role,content:id,timestamp:1}},
   });
   function begin(runId: string) {
     const permit = services.cache.acquireRun({sessionId:'session',worldId:'world',runId});
@@ -118,13 +119,13 @@ describe('run metrics, integrity and settlement', () => {
     db.prepare("UPDATE runs SET state=NULL WHERE id='opening'").run();
     expect(sessions.getRun('session', 'opening').hasRunState).toBe(false);
   });
-  it('reads displayable thinking from older native messages and omits empty, redacted and signature fields', () => {
+  it('reads displayable thinking from native messages and omits empty, redacted and signature fields', () => {
     create();
     sessions.createOpening('session', 'opening', body('intro', 'assistant', null), []);
     const content = [{type:'text', text:'intro'}, {type:'thinking', thinking:'', thinkingSignature:'opaque'},
       {type:'thinking', thinking:'hidden', redacted:true}];
     function saveNative() {
-      db.prepare("UPDATE entries SET ext_data=? WHERE id='intro'").run(JSON.stringify({modelMessage:{role:'assistant', content}}));
+      db.prepare("UPDATE entries SET payload=? WHERE id='intro'").run(JSON.stringify({message:{...replayAssistant('intro',1),content}}));
     }
     saveNative();
     const before = sessions.getRun('session','opening').messages[0]!;
@@ -136,14 +137,14 @@ describe('run metrics, integrity and settlement', () => {
   it('checks both permit and execution identity, rolls back invalid messages and metrics, and releases without orphaning entries', () => {
     create();
     const {permit,user,assistantId} = begin('r');
-    const answer = body(assistantId,'assistant',user.id);
-    expect(() => sessions.appendAssistant({...permit},answer,'streaming')).toThrow('SESSION_WRITE_LOCKED');
-    expect(() => sessions.appendAssistant(permit,{...answer,parentId:null},'streaming')).toThrow('TIP_CONFLICT');
+    const answer = {id:assistantId, parentId:user.id, message:replayAssistant(assistantId,1), status:'streaming' as const};
+    expect(() => sessions.saveAssistant({...permit},answer)).toThrow('SESSION_WRITE_LOCKED');
+    expect(() => sessions.saveAssistant(permit,{...answer,parentId:null})).toThrow('TIP_CONFLICT');
     expect(() => sessions.settleRun(permit,null,{...main,context:{...main.context,requestId:'unowned'}})).toThrow('INVALID_REQUEST_METRICS');
     expect(sessions.getHistory('session').map(e=>e.id)).toEqual([user.id]);
     expect(sessions.getRun('session','r')).toMatchObject({status:'running',usage:{recordedRequestCount:0}});
     const injected = {...answer,extData:{output:{forged:true}}};
-    sessions.appendAssistant(permit,injected,'complete');
+    sessions.saveAssistant(permit,{...injected,status:'complete'});
     sessions.settleRun(permit,null,main);
     services.cache.releaseRun(permit);
     expect(sessions.getEntry('session',assistantId)).toMatchObject({extData:{},status:'complete',seq:2});
@@ -153,12 +154,47 @@ describe('run metrics, integrity and settlement', () => {
     services.cache.releaseRun(next.permit);
   });
 
+  it('checks result ownership, order and idempotency, then closes just the missing tail once on restart', () => {
+    create();
+    const { permit, assistantId } = begin('r');
+    const calls = ['a','b'].map(id => ({type:'toolCall' as const,id,name:'read_materials',arguments:{ids:[id]}}));
+    expect(() => sessions.saveAssistant(permit,{id:assistantId,status:'complete',message:{
+      ...replayAssistant('',1), content:[calls[0]!,calls[0]!], stopReason:'toolUse',
+    }})).toThrow('INVALID_NARRATIVE_HISTORY');
+    sessions.saveAssistant(permit,{id:assistantId,status:'complete',message:{
+      ...replayAssistant('',1), content:calls, stopReason:'toolUse',
+    }});
+    const result = {role:'toolResult' as const, toolName:'read_materials', toolCallId:'a', isError:false,
+      content:[{type:'text' as const,text:'secret'}],details:[{kind:'character',id:'a'}],timestamp:2};
+    const meta = {assistantEntryId:assistantId,order:0,source:'pi' as const,status:'success' as const,
+      display:{label:'读取世界资料',summary:'已读取 1 条'}};
+    expect(() => sessions.appendToolResult({...permit},result,meta)).toThrow('SESSION_WRITE_LOCKED');
+    expect(() => sessions.appendToolResult(permit,{...result,toolName:'forged'},meta)).toThrow();
+    expect(() => sessions.appendToolResult(permit,{...result,toolCallId:'b'},{...meta,order:1})).toThrow('TIP_CONFLICT');
+    expect(() => sessions.appendToolResult(permit,{...result,details:[{kind:'character',id:'a',text:'secret'}]},meta)).toThrow();
+    expect(sessions.require('session').tipEntryId).toBe(assistantId);
+    const first = sessions.appendToolResult(permit,result,meta);
+    expect(sessions.appendToolResult(permit,result,meta)).toEqual({id:first.id,inserted:false});
+    expect(() => sessions.appendToolResult(permit,{...result,timestamp:3},meta)).toThrow('MESSAGE_PERSIST_FAILED');
+    expect(sessions.require('session').tipEntryId).toBe(first.id);
+    services.cache.releaseRun(permit);
+    sessions.recoverInterruptedRuns();
+    const after = sessions.getHistory('session');
+    expect(after).toHaveLength(4);
+    expect(after[3]).toMatchObject({parentId:first.id,role:'toolResult',payload:{message:{toolCallId:'b',details:[],isError:true}},
+      extData:{tool:{source:'interruption',status:'interrupted'}}});
+    expect(sessions.getRun('session','r').tools.map(t=>t.status)).toEqual(['success','interrupted']);
+    sessions.recoverInterruptedRuns();
+    expect(sessions.getHistory('session')).toEqual(after);
+    expect(sessions.require('session').tipEntryId).toBe(after[3]?.id);
+  });
+
   it('preserves summary metrics alongside the main request and marks stale contexts', () => {
     create();
     const {permit,user,assistantId} = begin('r');
     sessions.appendSummary('session',{id:'c',parentId:user.id,runId:'r',text:'summary',coveredThroughEntryId:user.id,
       sourceHash:'0'.repeat(64),metrics:{requests:[{...main.requests[0]!,requestId:'summary-call'}]}},permit);
-    sessions.appendAssistant(permit,body(assistantId,'assistant','c'),'complete');
+    sessions.saveAssistant(permit,{id:assistantId,message:replayAssistant(assistantId,1),parentId:'c',status:'complete'});
     sessions.settleRun(permit,null,main);
     services.cache.releaseRun(permit);
     expect(sessions.recordedUsage('session')).toMatchObject({recordedRequestCount:2,unknownUsageRequestCount:2,

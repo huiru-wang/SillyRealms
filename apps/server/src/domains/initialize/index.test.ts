@@ -333,6 +333,11 @@ describe('application initialization', () => {
       const reader = createMaterialReader(turn.snapshot, turn.environment);
       expect(turn.loadedMaterials).toEqual([]);
       expect(turn.rows.at(-1)?.message.content).toBe('有人听说过龙左剑吗？');
+      expect(turn.rows.map(row => row.message.content).join('\n')).toMatch(/随口一提.*先调用 read_materials.*再写正文/);
+      expect(reader.catalog).toMatchObject([
+        {id:'li-niaoer', description:expect.stringMatching(/提到.*李鸟儿.*「鸟儿」.*查阅/)},
+        {id:'sealed-past', description:expect.stringMatching(/提到.*龙左剑.*武帝城.*查阅/)},
+      ]);
       expect(turn.rows.map(row => row.message.content).join('\n')).not.toMatch(/东海武帝城头|基调_外刚内柔/);
       expect(reader.catalog.map(({id, kind}) => [id, kind])).toEqual([
         ['li-niaoer', 'character'], ['sealed-past', 'lorebook'],

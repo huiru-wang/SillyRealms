@@ -175,17 +175,39 @@ describe('V2 database lifecycle and constraints', () => {
     expect(() => db.prepare("DELETE FROM presets WHERE id='p'").run()).toThrow();
     db.exec("INSERT INTO runs(id,session_id,status,created_at,finished_at) VALUES('run','s','completed',1,1)");
     const insert = db.prepare("INSERT INTO entries(id,session_id,run_id,seq,type,role,timestamp,payload,created_at,updated_at,status) VALUES(?,?,?,?,?,?,?,?,?,?,'complete')");
-    expect(() => insert.run('e', 'missing', 'run', 1, 'message', 'user', 1, '{}', 1, 1)).toThrow();
-    expect(() => insert.run('e', 's', 'run', 1, 'message', null, 1, '{}', 1, 1)).toThrow();
-    expect(() => insert.run('e', 's', 'run', 1, 'compaction', 'assistant', 1, '{}', 1, 1)).toThrow();
-    insert.run('e', 's', 'run', 1, 'message', 'assistant', 1, '{}', 1, 1);
-    insert.run('user', 's', 'run', 2, 'message', 'user', 1, '{}', 1, 1);
-    expect(() => insert.run('duplicate', 's', 'run', 3, 'message', 'user', 1, '{}', 1, 1)).toThrow();
-    const material = db.prepare("INSERT INTO entries(id,session_id,run_id,seq,type,role,material_id,timestamp,payload,created_at,updated_at) VALUES('material','s','run',3,'material',?,?,1,'{}',1,1)");
-    for (const [role,id] of [[null,'tower'],['lorebook',null],['character','  '],['user','tower']] as const) {
-      expect(() => material.run(role,id)).toThrow();
+    const user = JSON.stringify({message:{role:'user',timestamp:1,content:'hi'}});
+    const assistant = JSON.stringify({message:{role:'assistant',timestamp:1,content:[{type:'toolCall',id:'a',name:'read_materials',arguments:{}}]}});
+    expect(() => insert.run('e','missing','run',1,'message','user',1,user,1,1)).toThrow(/FOREIGN KEY/);
+    expect(() => insert.run('e','s','run',1,'message',null,1,user,1,1)).toThrow();
+    expect(() => insert.run('e','s','run',1,'compaction','assistant',1,assistant,1,1)).toThrow();
+    expect(() => insert.run('e','s','run',1,'model_message','assistant',1,assistant,1,1)).toThrow();
+    expect(() => insert.run('e','s','run',1,'message','assistant',1,user,1,1)).toThrow();
+    expect(() => insert.run('e','s','run',1,'message','assistant',1,'{}',1,1)).toThrow();
+    insert.run('e','s','run',1,'message','assistant',1,assistant,1,1);
+    insert.run('user','s','run',2,'message','user',1,user,1,1);
+    expect(() => insert.run('duplicate','s','run',3,'message','user',1,user,1,1)).toThrow(/UNIQUE/);
+    const internal = db.prepare("INSERT INTO entries(id,session_id,run_id,seq,type,role,timestamp,payload,ext_data,created_at,updated_at) VALUES(?,'s','run',?,?,?,1,?,?,1,1)");
+    const material = JSON.stringify({text:'Tower',details:[{kind:'lorebook',id:'tower'}]});
+    for (const details of [[],[{}],[{kind:'character',id:'  '}],[{kind:'user',id:'tower'}]]) {
+      expect(() => internal.run('m',3,'material',null,JSON.stringify({text:'Tower',details}),'{}')).toThrow();
     }
-    material.run('lorebook','tower');
+    expect(() => internal.run('m',3,'material','lorebook',material,'{}')).toThrow();
+    internal.run('m',3,'material',null,material,'{}');
+    const result = JSON.stringify({message:{role:'toolResult',toolCallId:'a',toolName:'read_materials',timestamp:1,content:[],isError:false}});
+    const meta = (assistantEntryId: string) => JSON.stringify({tool:{assistantEntryId,order:0,status:'success'}});
+    for (const invalid of ['{}',meta(' ')]) expect(() => internal.run('t',4,'message','toolResult',result,invalid)).toThrow();
+    internal.run('t',4,'message','toolResult',result,meta('e'));
+    expect(() => internal.run('dup',5,'message','toolResult',result,meta('e'))).toThrow(/idx_entries_tool_result/);
+    insert.run('e3','s','run',5,'message','assistant',1,assistant,1,1);
+    internal.run('t2',6,'message','toolResult',result,meta('e3'));
+    internal.run('c',7,'compaction',null,'{"summary":"s"}','{}');
+    const columns = db.prepare('PRAGMA table_xinfo(entries)').all();
+    expect(columns).toHaveLength(13);
+    expect(columns.map(column=>column.name)).not.toContain('material_id');
+    expect(db.prepare('PRAGMA index_list(entries)').all().filter(row=>row.origin==='c').map(row=>row.name).sort())
+      .toEqual(['idx_entries_parent','idx_entries_role','idx_entries_run','idx_entries_run_user','idx_entries_tool_result']);
+    expect(db.prepare('PRAGMA integrity_check').get()?.integrity_check).toBe('ok');
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     expect(db.prepare('PRAGMA table_xinfo(sessions)').all().map(c=>c.name)).not.toContain('reply_preset_ref');
     expect(() => insert.run('e2', 's', 'run', 1, 'compaction', null, 1, '{}', 1, 1)).toThrow();
     expect(db.prepare('PRAGMA table_info(entries)').all().map(column => column.name)).not.toContain('state');

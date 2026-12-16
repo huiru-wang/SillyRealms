@@ -1,3 +1,4 @@
+import type { ToolView } from '@sillyrealms/sdk/tool-contract';
 import type { Json, StateScope } from '@sillyrealms/sdk/state-validation';
 import type { NarrativeStopReason } from './turn-outcome.js';
 
@@ -47,7 +48,7 @@ export type AppEventData = {
   };
   'run.summarizing': RunEventFields;
   'run.summarized': RunEventFields & { entryId: string };
-  'run.tool': RunEventFields & { active: boolean };
+  'run.tool': RunEventFields & { tool: ToolView };
   'run.delta': RunEventFields & {
     messageId: string;
     offset: number;

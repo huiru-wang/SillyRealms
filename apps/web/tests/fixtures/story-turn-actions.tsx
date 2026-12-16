@@ -14,7 +14,7 @@ async function check() {
   const user = {id:'u', role:'user', status:'complete', content:'玩家输入', timestamp:1} as const;
   const reply = {id:'a', role:'assistant', status:'complete', content:'**第一段**', timestamp:2} as const;
   const historical: Run = {id:'old', status:'completed', stopReason:null, finishedAt:3, createdAt:1, hasRunState:true,
-    usage, messages:[user, reply, {...reply, id:'b', content:'第二段'}]};
+    usage, tools: [], messages:[user, reply, {...reply, id:'b', content:'第二段'}]};
   const items: Run[] = [
     {...historical, id:'live', status:'running', finishedAt:null, messages:[{...user, id:'u2'}]},
     {...historical, id:'plain', hasRunState:false, messages:[{...reply, id:'intro'}]},

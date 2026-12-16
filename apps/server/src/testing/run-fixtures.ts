@@ -1,3 +1,4 @@
+import { replayAssistant } from '../shared/transcript.js';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { JsonObject, JsonValue } from '../infrastructure/database/connection.js';
@@ -25,7 +26,9 @@ export function seedMessage(services: Services, sessionId: string, input: Fixtur
   const previous = tip ? sessions.getEntry(sessionId, tip) : null;
   const message = input.payload.message;
   const timestamp = input.timestamp ?? (message && typeof message === 'object' && !Array.isArray(message) ? Number(message.timestamp) : Date.now());
-  const entry = { id, parentId, timestamp, payload: input.payload };
+  const assistant = input.role === 'assistant' && message && typeof message === 'object' && !Array.isArray(message)
+    && typeof message.content === 'string' ? replayAssistant(message.content, timestamp) : undefined;
+  const entry = { id, parentId, timestamp, payload: assistant ? {message: assistant} : input.payload };
   if (input.type === 'compaction') {
     if (!previous) throw new Error('A fixture summary requires a parent');
     return sessions.appendSummary(sessionId, { id, parentId: previous.id, runId: previous.runId, text: String(input.payload.summary),
@@ -55,7 +58,8 @@ export function seedMessage(services: Services, sessionId: string, input: Fixtur
           return sessions.getEntry(sessionId, id)!;
         }
       }
-      sessions.appendAssistant(permit, { ...entry, parentId: sessions.require(sessionId).tipEntryId }, 'complete');
+      if (!assistant) throw new Error('Assistant fixture requires text');
+      sessions.saveAssistant(permit, { id, message: assistant, parentId: sessions.require(sessionId).tipEntryId, status: 'complete' });
       sessions.settleRun(permit, null, null);
     } finally { cache.releaseRun(permit); }
     if (input.state !== undefined) sessions.setRunState(sessionId, runId, input.state);

@@ -24,7 +24,7 @@ subscribe<K extends string>(
 | `run.summarizing` | 执行字段 | 开始 Pi 摘要，可能发生在工具续调之前 |
 | `run.summarized` | 执行字段、entryId | 摘要已保存 |
 | `run.delta` | 执行字段、messageId、offset、status、messages（一个助手输出） | 按各自偏移合并正文与思考，定稿以 snapshot 替换 |
-| `run.tool` | 执行字段、active | 检索工具开始或结束 |
+| `run.tool` | 执行字段、tool | 每次调用的 [ToolView](02-session.md#工具调用)，用于更新 Run.tools |
 | `run.usage` | 执行字段、usage（RunUsage） | 读取本次结算的轮次用量 |
 | `run.completed` | 执行字段、savedMessageIds、tipEntryId | 成功结算，此时可读取持久化结果 |
 | `run.stopped` | 同 completed，另有 stop_reason（StopReason） | 中止或失败已结算，可读取已保留的消息 |
@@ -35,6 +35,8 @@ subscribe<K extends string>(
 ## 合并流式正文与思考
 
 以 `data.messageId` 为键为每条助手消息分别保存正文和思考文本。同一 Run 可以有多个键。`offset` 对应 `delta.content`，`reasoningOffset` 对应 `delta.reasoning_content`，两者分别按 UTF-16 码元计数。只有思考到达时，`delta.content` 为空字符串。刷新时先订阅并缓冲事件，再读取 Run 快照。用快照初始化各条消息，按到达顺序应用缓冲事件。
+
+收到 `run.tool` 时按当前会话、runId、tool.assistantEntryId 和 tool.toolCallId 合并。终态优先于已过期的 running。查询与事件交错时同时缓冲 run.delta 和 run.tool，等待快照返回后再合并。缺少锚点或终态冲突时重读该轮。此事件不再提供全局 active 字段。
 
 对于 `streaming` 行，每段文本独立跳过快照已包含的增量前缀。收到 `messages[0].snapshot` 时同时替换正文和思考，省略的 `reasoning_content` 视为空。缺少前缀时重新读取该 Run。消息已完成或中断时忽略重叠的旧增量。标准 `WorldStory` 实现了此读取流程。
 

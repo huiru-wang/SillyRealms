@@ -1,3 +1,5 @@
+import type { ToolView } from '../tool-contract.ts';
+import { mergeTool } from './merge-tool.ts';
 import { mergeOutput } from './merge-output.ts';
 import type { StageEvent } from '../stage-contract.ts';
 import React from 'react';
@@ -88,7 +90,17 @@ const styles = `.sr-loading-text { position: relative; display: inline-block; ma
 .sr-story .sr-turn {
   width: 100%; max-width: 680px; min-width: 0; display: flex; flex-direction: column;
 }
-.sr-turn > .sr-message + .sr-message { margin-block-start: clamp(24px, 4cqi, 40px); }
+.sr-turn > .sr-tools {
+  margin-block-start: 12px; font-size: 13px; line-height: 1.6; color: var(--_story-muted);
+  overflow-wrap: anywhere;
+}
+.sr-tools summary { cursor: pointer; min-height: var(--touch-target, 32px); line-height: var(--touch-target, 32px); }
+.sr-tools summary:focus-visible { outline: 2px solid var(--_story-focus); outline-offset: 2px; }
+.sr-tool { display: flex; align-items: baseline; gap: 8px; padding-block: 4px; }
+.sr-tool::before { content: ''; border-radius: 50%; background: currentColor; width: 6px; height: 6px; flex: none; align-self: center; }
+.sr-tool[data-status="running"] { color: var(--_story-accent); }
+.sr-tool[data-status="failed"] { color: var(--_story-danger); }
+.sr-turn > :is(.sr-message, .sr-tools) + .sr-message { margin-block-start: clamp(24px, 4cqi, 40px); }
 .sr-turn-actions {
   margin-block-start: 8px; display: flex; align-items: center; gap: var(--control-gap, 4px);
   color: var(--_story-muted); font-size: 12px;
@@ -258,6 +270,24 @@ function Reasoning({ text, live }: { text: string; live: boolean }) {
   );
 }
 
+function ToolActivity({ tools }: { tools: readonly ToolView[] }) {
+  if (!tools.length) return null;
+  const rows = tools.map(tool =>
+    <div key={JSON.stringify([tool.assistantEntryId, tool.toolCallId])} className="sr-tool" data-status={tool.status}>
+      <span>{tool.label} · {tool.status === 'running' ? waitingText(tool.summary) : tool.summary}</span>
+    </div>);
+  if (tools.length === 1) return <div className="sr-tools" role="status">{rows}</div>;
+  const labels = { running: '执行中', success: '成功', failed: '失败', interrupted: '中断' };
+  const counts = Object.entries(labels).flatMap(([status, label]) => {
+    const count = tools.filter(item => item.status === status).length;
+    return count ? [count + ' 次' + label] : [];
+  });
+  return <details className="sr-tools">
+    <summary aria-live="polite">{tools.length} 次工具调用 · {counts.join('，')}</summary>
+    {rows}
+  </details>;
+}
+
 const emptyPage: RunPage = { items: [], nextCursor: null, hasMore: false, tipEntryId: null, activeRunId: null };
 export function WorldStory() {
   const viewport = React.useContext(ReadingContext);
@@ -268,8 +298,7 @@ function Messages() {
   const slots = React.useContext(StorySlots);
   const { runs, events, status } = useSRSession();
   const [panel, setPanel] = React.useState<TurnPanel | null>(null);
-  const [page, renderPage] = React.useState(emptyPage),
-    [toolActive, setToolActive] = React.useState(false);
+  const [page, renderPage] = React.useState(emptyPage);
   const [error, setError] = React.useState(''),
     [attempt, retry] = React.useState(0),
     [loading, setLoading] = React.useState(false);
@@ -286,33 +315,38 @@ function Messages() {
   const online = status !== 'unknown';
   React.useEffect(() => {
     let closed = false;
-    setToolActive(false);
-    let buffered: StageEvent<'run.delta'>[] | null = null;
-    type Delta = StageEvent<'run.delta'>;
-    const repairs = new Map<string, { controller: AbortController; events: Delta[] }>();
+    type Update = StageEvent<'run.delta' | 'run.tool'>;
+    let buffered: Update[] | null = null;
+    const repairs = new Map<string, { controller: AbortController; events: Update[] }>();
     function cancelRepairs() {
       for (const repair of repairs.values()) repair.controller.abort();
       repairs.clear();
     }
-    function applyDelta(event: Delta) {
+    function merge(page: RunPage, event: Update) {
+      if (event.event === 'run.tool') return mergeTool(page, event);
+      const next = mergeOutput(page, event);
+      if (next !== page) return next;
+      const run = page.items.find(item => item.id === event.data.runId);
+      const message = run?.messages.find(item => item.id === event.data.messageId);
+      return message && message.status !== 'streaming' ? page : undefined;
+    }
+    function applyUpdate(event: Update) {
       const { runId } = event.data;
       const repair = repairs.get(runId);
       if (repair) { repair.events.push(event); return; }
       const before = currentPage.current;
-      const next = mergeOutput(before, event);
-      if (next !== before) { setPage(() => next); return; }
-      const run = before.items.find(item => item.id === runId);
-      const message = run?.messages.find(item => item.id === event.data.messageId);
-      if (!run || (message && message.status !== 'streaming')) return;
-      // For a writable message, an unchanged page signals a gap in one of the two streams.
+      const next = merge(before, event);
+      if (next) { if (next !== before) setPage(() => next); return; }
       const controller = new AbortController();
       const events = [event];
       repairs.set(runId, { controller, events });
       void runs.get(runId, controller).then(saved => {
         if (controller.signal.aborted) return;
-        setPage(page => events.reduce(mergeOutput, {
-          ...page, items: page.items.map(item => item.id === runId ? saved : item),
-        }));
+        setPage(page => {
+          const items = page.items.some(item => item.id === runId)
+            ? page.items.map(item => item.id === runId ? saved : item) : [...page.items, saved];
+          return events.reduce<RunPage>((state, event) => merge(state, event) ?? state, { ...page, items });
+        });
       }).catch(() => {
         if (!controller.signal.aborted) void recent(false);
       }).finally(() => {
@@ -345,7 +379,7 @@ function Messages() {
             hasMore: previous.hasMore,
           };
         });
-        for (const update of updates) applyDelta(update);
+        for (const update of updates) applyUpdate(update);
       } catch (reason) {
         if (!ac.signal.aborted) {
           buffered = null;
@@ -358,13 +392,10 @@ function Messages() {
     const off = events.subscribe(
       ['run.created', 'run.delta', 'run.completed', 'run.stopped', 'run.tool'],
       (e) => {
-        if (e.event === 'run.delta') {
+        if (e.event === 'run.delta' || e.event === 'run.tool') {
           if (buffered) buffered.push(e);
-          else applyDelta(e);
-        } else if (e.event === 'run.tool') {
-          setToolActive(e.data.active);
+          else applyUpdate(e);
         } else {
-          setToolActive(false);
           void recent(false);
         }
       }
@@ -443,11 +474,13 @@ function Messages() {
         {error && <><ErrorNotification message={error}/><button onClick={() => retry((n) => n + 1)}>重试</button></>}
         {page.items.map(run => (
           <section className="sr-turn" data-run={run.id} key={run.id}>
-            {run.messages.map(item => message(item, run.id))}
+            {run.messages.map(item => <React.Fragment key={item.id}>
+              {message(item, run.id)}
+              <ToolActivity tools={run.tools.filter(tool => tool.afterMessageId === item.id)} />
+            </React.Fragment>)}
             {run.finishedAt !== null && <TurnActions run={run} open={setPanel}/>}
           </section>
         ))}
-        {toolActive && waitingText('读取世界资料')}
       </div>
       {panel && <TurnDialog panel={panel} close={() => setPanel(null)}/>}
     </section>

@@ -74,9 +74,11 @@ export function createRunCommands({ context, createAgent, sessions, presets, cac
         else console.error('Failed to settle narrative run', { sessionId, runId, phase: 'settlement', code });
         return;
       } finally { active.delete(sessionId); cache.releaseRun(permit); }
+      reason = settled.stopReason;
       if (!log) console.info('Narrative run settled', { sessionId, runId, phase: reason ? 'stopped' : 'completed',
         stopReason: reason, requests: settled.usage.recordedRequestCount });
       const common = fields();
+      for (const tool of settled.interrupted) emit({ event: 'run.tool', data: { ...common, tool } });
       if (settled.activationSaved) emit({ event: 'session.context_activation.updated', data: { sessionId, runId } });
       emit({ event: 'run.usage', data: { ...common, usage: settled.usage } });
       const data = { ...common, savedMessageIds: settled.savedMessageIds, tipEntryId: settled.tipEntryId };

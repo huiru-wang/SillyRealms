@@ -1,3 +1,4 @@
+import { replayAssistant } from '../shared/transcript.js';
 import { seedMessage } from '../testing/run-fixtures.js';
 import { worldPublication } from '../testing/fixtures.js';
 import { spawn } from 'node:child_process';
@@ -269,8 +270,8 @@ it('settles interrupted runs before listening and leaves completed recovery unch
     const permit = cache.acquireRun({sessionId,worldId:sessions.require(sessionId).worldId,runId});
     sessions.beginRun(sessionId,runId,{id:sessionId+'-user',parentId:null,timestamp:1,
       payload:{message:{role:'user',content:'go',timestamp:1}}},permit);
-    sessions.appendAssistant(permit, { id: runId+'-msg', parentId: sessionId+'-user', timestamp:2,
-      payload:{message:{role:'assistant',content:'Prefix',timestamp:2}} }, 'streaming');
+    sessions.saveAssistant(permit, { id: runId+'-msg', parentId: sessionId+'-user',
+      message: replayAssistant('Prefix', 2), status:'streaming' });
     if (sessionId==='stopping') sessions.markStopping(sessionId,runId);
     // Leave the durable state exactly as it would be after a process exit.
   }

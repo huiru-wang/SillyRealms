@@ -107,7 +107,7 @@ describe('narrative material selection', () => {
     ], { input: '' });
     expect(roles).not.toContain('sprites');
     expect(roles).not.toContain('PRIVATE');
-    expect(material.dynamic.map(item => item.materialId)).toEqual(['a','mention']);
+    expect(material.dynamic.map(item => item.id)).toEqual(['a','mention']);
     expect(lore).toBe('later');
   });
 

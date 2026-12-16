@@ -1,3 +1,5 @@
+import type { EntryKind } from './entry.js';
+import type { MaterialRef } from '../../shared/transcript.js';
 import type { z } from 'zod';
 import type { JsonObject } from '../../infrastructure/database/connection.js';
 import type {
@@ -11,15 +13,10 @@ export type Session = {
   userCharacterId: string; tipEntryId: string | null; title: string | null;
   state: JsonObject; createdAt: number; updatedAt: number;
 };
-export type LoadedMaterial = { role: 'lorebook' | 'character'; materialId: string; text: string };
-export type EntryKind = { type: 'message'; role: 'user' | 'assistant' }
-  | { type: 'model_message'; role: 'assistant' | 'toolResult' }
-  | { type: 'compaction'; role: null }
-  | { type: 'material'; role: LoadedMaterial['role']; materialId: string };
+export type LoadedMaterial = MaterialRef & { text: string };
 export type SessionEntry = {
   id: string; sessionId: string; parentId: string | null; runId: string; seq: number;
-  timestamp: number; payload: JsonObject; extData: JsonObject;
-  status: 'complete' | 'partial' | 'streaming' | null; createdAt: number; updatedAt: number;
+  timestamp: number; createdAt: number; updatedAt: number;
 } & EntryKind;
 
 export type SessionGroupOptions = z.infer<typeof sessionGroupPageSchema>;

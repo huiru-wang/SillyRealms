@@ -32,7 +32,7 @@ const custom = await context.buildSessionMessages(sessionId, { systemPrompt: '�
 
 关键词扫描取当前轮和前一轮的公开对白，覆盖已提交的部分回复。常驻资料进入预设变量，on_mention 新命中项按 order 渲染成带标题的资料快照。按需目录由本轮世界快照构建。有目录时注册 `read_materials({ ids })`，按请求顺序返回正文或 unavailable，保留重复 ID。成功结果以 Pi toolResult 回放。预设可通过 resources、state、user 和 system.language 读取渲染变量。
 
-首次发送或回放关键词资料时，模型收到的 user 消息以 `<material kind="character" id="…">` 或 `<material kind="lorebook" id="…">` 开头，以 `</material>` 结束。引擎在组装消息时转义 ID 和正文，并包装已保存的标题与正文。旧会话的资料快照也按此格式回放。`activeMaterial: false` 时仅包装保留历史中已有的资料。
+首次发送或回放关键词资料时，模型收到的 user 消息以 `<material kind="character" id="…">` 或 `<material kind="lorebook" id="…">` 开头，以 `</material>` 结束。引擎在组装消息时转义 ID 和正文，并包装已保存的标题与正文。`activeMaterial: false` 时仅包装保留历史中已有的资料。
 
 主请求发起时，叙事执行器在预算裁剪后归集激活清单。常驻角色与世界书按对应预设节点选入的 ID 统计；动态条目取本次请求保留的关键词资料快照和成功的 `read_materials` 工具结果，按类别去重。摘要中提及的条目不单独计入。
 
@@ -68,9 +68,10 @@ sequenceDiagram
     N->>S: 按 messageId 更新并保存原生响应
     N-->>H: run.delta，定稿含完整快照
     opt read_materials
-      P->>C: 渲染指定资料
-      N-->>H: run.tool 活动状态
-      N->>S: 保存匹配调用 ID 的工具结果
+      N-->>H: run.tool running
+      P->>C: 按本轮目录并发读取
+      N->>S: 按声明顺序提交每个调用的工具结果
+      N-->>H: run.tool 单次调用终态
     end
   end
   N->>S: 提交终态、用量和激活
@@ -92,10 +93,22 @@ sequenceDiagram
 | 条目 | 模型回放 | 舞台 |
 | --- | --- | --- |
 | message/user | 已保存的玩家正文 | 玩家消息 |
-| message/assistant | 原生内容保存在 extData.modelMessage，历史纯文本消息按文本回放 | 正文、可选的思考文本、时间和状态 |
-| material | 本次关键词载入的正文快照 | 通过激活面板查看所选项 |
-| model_message | 无可展示输出的工具调用及其 toolResult，保留 toolCallId、顺序和返回值 | 不占对白行 |
-| compaction | 摘要正文、tokensBefore、firstKeptEntryId | 摘要阶段事件 |
+| message/assistant | payload.message 保存完整 Pi 消息，原序包含 text、thinking 和 toolCall | 正文、可展示思考和状态，纯调用没有空消息 |
+| message/toolResult | payload.message 保存一次调用返回的一条原生结果 | 只提供工具展示摘要 |
+| material / NULL | payload.text 是单份关键词资料快照，payload.details 是单元素身份数组 | 激活面板 |
+| compaction / NULL | 摘要正文、tokensBefore、firstKeptEntryId | 摘要阶段事件 |
+
+v48 的消息统一存入 payload.message。开场使用本地构造的 replay 助手消息和零用量。流式输出在同一 ID 上更新原生快照，定稿整体替换。中断时若已公开的前缀长于原生终稿，ext_data.partialDisplay 只记录既有可见规则允许补足的后缀，模型回放仍使用原消息。最近两轮扫描和剧情模板只取对白文本块。
+
+### 工具执行与恢复
+
+工具用 `SRToolDefinition` 声明。叙事入口选择工具和权限，`bindTool` 将定义绑定为 Pi AgentTool。Pi 校验模型参数、调度并发执行及续调，SR 传入本轮只读的 `ctx.meta` 和 `ctx.materials.read`，检查执行权限与结果并负责持久化。一次性叙事执行不写入 Run。插件 Agent、轮后状态更新和自动摘要均不开放工具。
+
+一条定稿助手消息可声明多个工具。调用 ID 必须非空且在该消息内唯一，无法配对的消息以 partial 保存并停止执行。结果通过 `ext_data.tool.assistantEntryId` 和 `payload.message.toolCallId` 关联，联合唯一索引阻止重复写入。parent_id 始终指向物理上一条。ext_data.tool 另存 order、来源、终态和公开摘要。执行结束事件只记录展示信息，Pi 返回结果消息后按声明顺序提交。舞台契约见 [Run.tools](../sdk/02-session.md#工具调用)。
+
+关键词和成功读取的资料统一以 `{kind,id}` 表示。read_materials 在 payload.message.details 中按请求顺序保留所有成功项，包括重复读取。正文仅在 content 中，执行期 structuredContent 不写入消息。Pi 自建错误保留原生 details，错误不贡献资料身份。保留窗口内的旧快照按世界内唯一 ID 抑制重复关键词命中，激活按类别去重。
+
+停止结算和启动恢复只为已定稿的合法调用补齐缺失结果，来源为 interruption，isError 为 true。此标记表示未取得已提交的结果，不重试工具。流式碎片、无法关联的调用、因 error 或 aborted 未执行的调用及其补记成组排除在模型历史之外。正常完成的批次在摘要切点两侧保持完整。
 
 每次主请求（含工具续调）的有效输入上限为 `min(预设最大输入, 模型上下文窗口 − 有效输出上限)`。有效输出上限取预设与模型最大输出的较小值。请求记录保存实际输入上限、末端 entry ID 和模型消息内容指纹。当前模型、已渲染的历史前缀、预设节点与工具声明相符时，沿用该次实测输入并估算新增部分。缺少可比记录时用 Pi 估算，加上多字节文本的 UTF-8 修正。估算值可能与供应商计量不同。
 
@@ -109,7 +122,7 @@ sequenceDiagram
 
 主请求按调用记入 metrics.main，摘要调用记入 metrics.summaries。没有供应商计量的调用计为 unknown。预算失败的 Run 提供估算输入、输入上限、受保护内容大小和预设节点开销。已开始的 Run 停止时保留已提交消息，生成中的助手消息收为 partial，并保留已发布的正文与思考文本。
 
-完整条目轨迹及后续回放顺序见[三轮历史和一次新发送的样本](../../plan/舞台叙事上下文演进示例.json)。端点与事件字段见[HTTP](server-http.md)及[会话事件](server-events.md)。
+例如，玩家输入命中一条关键词资料，随后助手同时发起 A、B 两个调用并在结果返回后答复。落库与回放顺序为 `user → material → assistant(A,B) → toolResult(A) → toolResult(B) → assistant`。即使 B 先执行完，B 的结果仍以 A 的结果为物理父条目，两个结果都关联到同一个助手条目。端点与事件字段见[HTTP](server-http.md)及[会话事件](server-events.md)。
 
 ## Debug 回合日志
 

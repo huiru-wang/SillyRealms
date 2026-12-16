@@ -1,3 +1,4 @@
+import { replayAssistant } from '../../../shared/transcript.js';
 import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import { renderUserName } from '../../../shared/prompt-template.js';
@@ -56,7 +57,7 @@ export function createSessionUsecase({ worlds, sessions, state, models, settings
       const runId = randomUUID();
       const message = sessions.createOpening(session.id, runId, {
         id: randomUUID(), parentId: null, timestamp,
-        payload: { message: { role: 'assistant', content, timestamp } },
+        payload: { message: replayAssistant(content, timestamp) },
       }, snapshots.run);
       return { item: sessions.require(session.id), opening: { runId, message } };
     });

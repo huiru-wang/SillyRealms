@@ -1,3 +1,4 @@
+import { replayAssistant } from '../../shared/transcript.js';
 import type { StateDefinition } from '@sillyrealms/sdk/state-validation';
 import { createSessionEventsResponse } from '../../infrastructure/events/session-events.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -34,7 +35,7 @@ async function setup() {
     characters:[{id:'p',name:'Player',user_selectable:true}],openings:[{id:'start',name:'Start',content:'Opening'}]});
   services.sessions.create({id:'s',worldId:'world',userCharacterId:'p',runtimeConfig:{apiModelConfigId:'default',narrativePresetId:'story'}});
   services.sessions.createOpening('s','opening',{id:'opening-entry',parentId:null,timestamp:1,
-    payload:{message:{role:'assistant',content:'There is a locked door.',timestamp:1}}});
+    payload:{message:replayAssistant('There is a locked door.',1)}});
   const hub = new EventHub(), events:SessionEvent[] = [];
   hub.subscribe('s', event=>events.push(event));
   const usecases = createUsecases({services, events:hub, transaction:bindTransaction(db)});
@@ -102,7 +103,7 @@ it('replays saved material for session capabilities and reserves new keyword mat
   const permit = services.cache.acquireRun({ sessionId: 's', worldId: 'world', runId: 'earlier' });
   try {
     services.sessions.createRun(permit, 'Examine the door.');
-    services.sessions.appendMaterials(permit, [{ role: 'lorebook', materialId: 'map', text: 'A map hangs here.' }]);
+    services.sessions.appendMaterials(permit, [{ kind: 'lorebook', id: 'map', text: 'A map hangs here.' }]);
     services.sessions.settleRun(permit, null, null);
   } finally { services.cache.releaseRun(permit); }
 

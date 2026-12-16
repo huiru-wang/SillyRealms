@@ -20,7 +20,7 @@ export type ContextMaterials = ReturnType<typeof selectContextMaterials>;
 type Character = WorldCard['data']['characters'][number] & { enabled?: boolean };
 type LoreEntry = NonNullable<WorldCard['data']['lorebook']>['entries'][number];
 type LoadRule = NonNullable<Character['load']>;
-export type DynamicMaterial = Pick<LoadedMaterial, 'materialId' | 'role'> & { label: string; prompt: string; order: number };
+export type DynamicMaterial = Pick<LoadedMaterial, 'kind' | 'id'> & { label: string; prompt: string; order: number };
 
 type LoadEvaluation = Pick<ContextMaterialDiagnostic, 'reason' | 'keywordMatch'> & { active: boolean };
 
@@ -85,7 +85,7 @@ export function selectContextMaterials(input: MaterialSources) {
   const dynamic: DynamicMaterial[] = [];
   const entries = lore.flatMap(({ entry, index }) => {
     if (entry.load?.mode === 'on_mention') {
-      dynamic.push({ role: 'lorebook', materialId: entry.id, label: entry.title?.trim() || entry.id,
+      dynamic.push({ kind: 'lorebook', id: entry.id, label: entry.title?.trim() || entry.id,
         prompt: entry.prompt, order: entry.load.order ?? 0 });
       return [];
     }
@@ -100,7 +100,7 @@ export function selectContextMaterials(input: MaterialSources) {
     const { id, name, avatar, prompt } = character;
     if (!active(character, 'characters.' + id, { target: selection.characters, name, role: id === userCharacterId ? 'user' : 'character' })) continue;
     if (character.load?.mode === 'on_mention') {
-      if (prompt) dynamic.push({ role: 'character', materialId: id, label: name, prompt, order: character.load?.order ?? 0 });
+      if (prompt) dynamic.push({ kind: 'character', id, label: name, prompt, order: character.load?.order ?? 0 });
     } else {
       if (prompt !== undefined) bodies.push({ group: 'characters', position: roster.length, id: 'characters[' + index + '].prompt (id: ' + JSON.stringify(id) + ')', prompt });
       roster.push({ id, name, ...(avatar === undefined ? {} : { avatar }) });

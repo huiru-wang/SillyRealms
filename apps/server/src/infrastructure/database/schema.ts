@@ -1,33 +1,56 @@
 
 export const ENTRIES_SQL = `CREATE TABLE entries (
-    id           TEXT PRIMARY KEY NOT NULL,
-    session_id   TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-    parent_id    TEXT,
-    run_id       TEXT NOT NULL,
-    seq          INTEGER NOT NULL,
-    type         TEXT NOT NULL CHECK(type IN ('message', 'compaction', 'material', 'model_message')),
-    role         TEXT,
-    material_id  TEXT,
-    timestamp    INTEGER NOT NULL,
-    payload      TEXT NOT NULL CHECK(json_valid(payload) AND json_type(payload) = 'object'),
-    ext_data     TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(ext_data) AND json_type(ext_data) = 'object'),
-    status       TEXT,
-    created_at   INTEGER NOT NULL,
-    updated_at   INTEGER NOT NULL,
-    FOREIGN KEY(session_id,run_id) REFERENCES runs(session_id,id) ON DELETE CASCADE,
-    UNIQUE(session_id, seq),
-    CHECK (
-      (type = 'material' AND role IS NOT NULL AND role IN ('lorebook','character') AND material_id IS NOT NULL AND length(trim(material_id)) > 0 AND status IS NULL) OR
-      (type = 'model_message' AND role IS NOT NULL AND role IN ('assistant','toolResult') AND material_id IS NULL AND status IS NULL) OR
-      (type = 'compaction' AND role IS NULL AND material_id IS NULL AND status IS NULL) OR
-      (type = 'message' AND material_id IS NULL AND role IS NOT NULL AND status IS NOT NULL AND (
-        (role = 'user' AND status = 'complete') OR
-        (role = 'assistant' AND status IN ('streaming','complete','partial'))
-      ))
-    )
+  id TEXT PRIMARY KEY NOT NULL,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  parent_id TEXT,
+  run_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('message','material','compaction')),
+  role TEXT,
+  timestamp INTEGER NOT NULL,
+  payload TEXT NOT NULL CHECK (json_valid(payload) AND json_type(payload)='object'),
+  ext_data TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(ext_data) AND json_type(ext_data)='object'),
+  status TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  FOREIGN KEY(session_id,run_id) REFERENCES runs(session_id,id) ON DELETE CASCADE,
+  UNIQUE(session_id,seq),
+  CHECK (COALESCE(
+    (type='material' AND role IS NULL AND status IS NULL
+      AND json_type(payload,'$.text')='text'
+      AND json_type(payload,'$.details')='array'
+      AND json_array_length(payload,'$.details')=1
+      AND json_extract(payload,'$.details[0].kind') IN ('character','lorebook')
+      AND json_type(payload,'$.details[0].id')='text'
+      AND length(trim(json_extract(payload,'$.details[0].id')))>0)
+    OR (type='compaction' AND role IS NULL AND status IS NULL
+      AND json_type(payload,'$.summary')='text')
+    OR (type='message' AND json_extract(payload,'$.message.role')=role
+      AND json_type(payload,'$.message.timestamp')='integer'
+      AND json_extract(payload,'$.message.timestamp')=timestamp AND (
+        (role='user' AND status='complete'
+          AND json_type(payload,'$.message.content') IN ('text','array'))
+        OR (role='assistant' AND status IN ('streaming','complete','partial')
+          AND json_type(payload,'$.message.content')='array')
+        OR (role='toolResult' AND status IS NULL
+          AND json_type(payload,'$.message.content')='array'
+          AND json_type(payload,'$.message.isError') IN ('true','false')
+          AND json_type(payload,'$.message.toolCallId')='text'
+          AND length(trim(json_extract(payload,'$.message.toolCallId')))>0
+          AND json_type(ext_data,'$.tool.assistantEntryId')='text'
+          AND length(trim(json_extract(ext_data,'$.tool.assistantEntryId')))>0
+          AND json_type(ext_data,'$.tool.order')='integer'
+          AND json_extract(ext_data,'$.tool.order')>=0
+          AND json_extract(ext_data,'$.tool.status') IN ('success','failed','interrupted'))
+      )), 0))
 );`;
 
-export const ENTRY_INDEXES_SQL = `CREATE INDEX idx_entries_parent ON entries(session_id, parent_id);
+export const ENTRY_INDEXES_SQL = `CREATE UNIQUE INDEX idx_entries_tool_result ON entries(
+  session_id, run_id,
+  json_extract(ext_data,'$.tool.assistantEntryId'),
+  json_extract(payload,'$.message.toolCallId')
+) WHERE type='message' AND role='toolResult';
+CREATE INDEX idx_entries_parent ON entries(session_id, parent_id);
 CREATE UNIQUE INDEX idx_entries_run_user ON entries(session_id,run_id) WHERE type='message' AND role='user';
 CREATE INDEX idx_entries_run ON entries(session_id, run_id, seq);
 CREATE INDEX idx_entries_role ON entries(session_id, role, seq);`;

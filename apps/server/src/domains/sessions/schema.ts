@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { AppError } from '../../platform/errors.js';
 import type { JsonObject } from '../../infrastructure/database/connection.js';
 
 export const identifier = z.string().min(1).refine(value => value === value.trim(), 'Identifiers cannot have surrounding whitespace');
@@ -15,20 +14,6 @@ const jsonObject = z.custom<JsonObject>(value => value !== null && typeof value 
 
 const tokenCount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const duration = z.number().nonnegative().finite();
-
-const messageFields = { content: z.string(), timestamp: z.number().int().nonnegative() };
-const messagePayloadSchema = z.object({
-  message: z.discriminatedUnion('role', [
-    z.object({ ...messageFields, role: z.literal('user') }).strict(),
-    z.object({ ...messageFields, role: z.literal('assistant'), reasoning_content: z.string().optional() }).strict(),
-  ]),
-}).strict();
-
-export function validateMessagePayload(payload: unknown, role: 'user' | 'assistant') {
-  const { message } = messagePayloadSchema.parse(payload);
-  if (message.role !== role) throw new AppError('INVALID_REQUEST', '消息角色与条目不一致');
-  return message;
-}
 
 const usageSchema = z.object({
   // inputTokens already includes cached input. Cache counters are a breakdown, not extra input.

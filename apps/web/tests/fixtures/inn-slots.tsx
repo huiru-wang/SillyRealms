@@ -17,7 +17,7 @@ const entries = card.data.ui.stage_slots.map(entry => ({
   ...entry, owner: 'world', module: entry.component, slot: entry.slot as StageSlot,
 }));
 const runtime = new SessionRuntime(async <T,>(method: string): Promise<T> => {
-  if (method === 'runs.query') return { items: [{id:'run',status:'running',messages:[
+  if (method === 'runs.query') return { items: [{id:'run',status:'running',finishedAt:null,tools:[],messages:[
     {id:'a',role:'assistant',status:'streaming',content:'门开',timestamp:1},
   ]}], activeRunId:'run',tipEntryId:'a',hasMore:false,nextCursor:null } as T;
   if (method === 'state.query') return [{ path: '饭馆营业', value: {营业阶段:'营业中'} }] as T;
@@ -37,9 +37,23 @@ async function run() {
   check(story && button('.inn-trigger'), 'world header and SDK story mount together');
   await act(() => runtime.accept({event:'run.delta',data:{runId:'run',messageId:'a',offset:1,
     status:'complete',messages:[{role:'assistant',delta:{content:'开了'},snapshot:{content:'门开了'}}]}}));
-  await act(() => runtime.accept({event:'run.tool',data:{runId:'run',active:true}}));
+  const tool = { assistantEntryId:'a', afterMessageId:'a', assistantSeq:2, toolCallId:'first', order:0,
+    label:'读取世界资料', status:'running', summary:'执行中' };
+  const emit = (value:object) => act(() => runtime.accept({event:'run.tool',data:{runId:'run',tool:value}}));
+  await emit(tool);
   check(story?.textContent?.includes('读取世界资料'), 'visible tool status between messages');
-  await act(() => runtime.accept({event:'run.tool',data:{runId:'run',active:false}}));
+  await emit({...tool, toolCallId:'second', order:1, status:'failed', summary:'执行失败', resultEntryId:'r2'});
+  await emit({...tool, status:'success', summary:'已读取 2 条', resultEntryId:'r1'});
+  await emit(tool);
+  const summary = document.querySelector<HTMLElement>('.sr-tools summary')!;
+  check(summary.textContent?.includes('1 次成功，1 次失败'), 'parallel statuses survive stale starts');
+  summary.focus();
+  check(document.activeElement === summary, 'tool disclosure accessible by keyboard');
+  summary.click();
+  const rows = Array.from(document.querySelectorAll('.sr-tool'), row=>row.textContent);
+  check(rows.join('|') === '读取世界资料 · 已读取 2 条|读取世界资料 · 执行失败', 'declaration order');
+  await emit({...tool, toolCallId:'third', order:2, status:'interrupted', summary:'已中断', resultEntryId:'r3'});
+  check(summary.textContent?.includes('1 次中断') && story?.querySelector('details[open]'), 'interruption preserves expansion');
   await act(() => runtime.accept({event:'run.delta',data:{runId:'run',messageId:'b',offset:0,
     status:'streaming',timestamp:1,messages:[{role:'assistant',delta:{content:'有人进来。'}}]}}));
   const lines = Array.from(document.querySelectorAll('.sr-message.assistant'), article => article.textContent?.trim());

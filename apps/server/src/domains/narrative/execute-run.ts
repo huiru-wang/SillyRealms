@@ -29,7 +29,8 @@ export async function executeRun({ sessions, context, agent, permit, userEntryId
   try { ids = sessions.appendMaterials(permit, prepared.loadedMaterials); }
   catch { throw new AppError('MESSAGE_PERSIST_FAILED'); }
   const { messages, entries, materialRefs } = sessionTranscript(prepared, ids);
-  const recorder = recordRun(sessions, permit, entries, publish, signal);
+  const displays = configureNarrativeAgent(agent, prepared, signal, permit.runId);
+  const recorder = recordRun(sessions, permit, entries, publish, signal, displays);
   const stream = agent.streamFunction;
   const policy = config.contextStrategy;
   const budget = requestBudget(agent.state.model, policy);
@@ -51,12 +52,12 @@ export async function executeRun({ sessions, context, agent, permit, userEntryId
     try { return await raceAbort(Promise.resolve(key?.(provider)), signal); }
     catch (error) { failure = error; throw error; }
   };
-  configureNarrativeAgent(agent, prepared, signal);
   agent.finishTurn = ({ message }) => message.role === 'assistant' && message.stopReason === 'length'
     ? { action: 'end' } : undefined;
   agent.prepareRequest = async ({ context: current }) => {
     try {
       signal.throwIfAborted();
+      recorder.assertBatchClosed();
       const measured = result.metrics.requests.length ? result.metrics : previous;
       const estimate = meter.estimate(current.messages, measured);
       const next = await compact(current.messages, estimate, forceCompaction);

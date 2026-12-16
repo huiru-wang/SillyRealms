@@ -8,13 +8,15 @@ import { AppError } from '../../platform/errors.js';
 import type { ModelThinkingReader, ModelReader } from '../models/index.js';
 import type { PresetReader } from '../presets/index.js';
 import type { WorldReader } from '../worlds/index.js';
-import { SessionRepository, type EntryRow, type SessionRow } from './repository.js';
+import { SessionRepository, type SessionRow } from './repository.js';
 import { createSessionSchema, identifier, sessionGroupPageSchema, sessionListSchema, updateSessionSchema } from './schema.js';
 import type { CreateSessionInput, RequestMetrics, SessionEntry, SessionListOptions, SessionGroupOptions, WorldSessionGroup, SessionPage, Session, UpdateSessionInput, NarrativeStopReason } from './types.js';
-import { aggregateUsage, publicMessage, runOptionsSchema, type decodeRun, type RunMessage, type MessageInput, type RunOptions, type SummaryInput, type CompactionInput } from './run.js';
+import { projectTranscript, publicMessage } from './transcript.js';
+import { aggregateUsage, runOptionsSchema, type decodeRun, type MessageInput, type RunOptions, type SummaryInput, type CompactionInput } from './run.js';
 
 export type { CreateSessionInput, RequestMetrics, SessionEntry, SessionListOptions, SessionGroupOptions, WorldSessionGroup, SessionPage, Session, UpdateSessionInput, NarrativeStopReason } from './types.js';
-export type { RunUsage, RunOptions, MessageInput, RunMessage } from './run.js';
+export type { RunMessage } from './transcript.js';
+export type { RunUsage, RunOptions, MessageInput } from './run.js';
 
 export type { ContextActivation } from './context-activation.js';
 import type { ContextActivation } from './context-activation.js';
@@ -31,27 +33,13 @@ function toSession(row: SessionRow): Session {
   };
 }
 
-function toSessionEntry(row: EntryRow): SessionEntry {
-  const kind = row.type === 'model_message'
-    ? { type: 'model_message' as const, role: row.role }
-    : row.type === 'message'
-    ? { type: 'message' as const, role: row.role }
-    : row.type === 'material' ? { type: 'material' as const, role: row.role, materialId: row.materialId }
-    : { type: 'compaction' as const, role: null };
-  return {
-    ...kind,
-    id: row.id, sessionId: row.session_id, parentId: row.parent_id, runId: row.run_id, seq: row.seq,
-    timestamp: row.timestamp, payload: row.payload,
-    extData: row.ext_data, status: row.status,
-    createdAt: row.created_at, updatedAt: row.updated_at,
-  };
-}
-
-function projectRun(run: ReturnType<typeof decodeRun>, messages: RunMessage[]) {
+function projectRun(run: ReturnType<typeof decodeRun>, entries: SessionEntry[]) {
+  const { messages, tools } = projectTranscript(entries);
+  if (run.finishedAt !== null && tools.some(t => t.status === 'running')) throw new AppError('INVALID_NARRATIVE_HISTORY');
   return {
     id: run.id, status: run.status, stopReason: run.stopReason, hasRunState: run.hasRunState,
     ...(run.metrics.main?.budgetFailure ? { budgetFailure: run.metrics.main.budgetFailure } : {}),
-    createdAt: run.createdAt, finishedAt: run.finishedAt, usage: aggregateUsage([run.metrics]), messages,
+    createdAt: run.createdAt, finishedAt: run.finishedAt, usage: aggregateUsage([run.metrics]), messages, tools,
   };
 }
 
@@ -174,8 +162,7 @@ export class SessionService {
   }
 
   getEntry(sessionId: string, entryId: string): SessionEntry | null {
-    const entry = this.#repository.getEntry(identifier.parse(sessionId), identifier.parse(entryId));
-    return entry ? toSessionEntry(entry) : null;
+    return this.#repository.getEntry(identifier.parse(sessionId), identifier.parse(entryId));
   }
 
   getContextActivation(sessionId: string) {
@@ -184,7 +171,7 @@ export class SessionService {
 
   createOpening(sessionId: string, runId: string, entry: MessageInput, state: JsonValue[] = []) {
     this.#assertSessionWrite(sessionId);
-    return publicMessage(toSessionEntry(this.#repository.createRun(sessionId, runId, entry, 'assistant', state)));
+    return publicMessage(this.#repository.createRun(sessionId, runId, entry, 'assistant', state));
   }
 
   createRun(permit: RunWritePermit, text: string) {
@@ -192,39 +179,34 @@ export class SessionService {
     this.#assertRunWrite(sessionId, runId, permit);
     if (!text.trim() || text.length > 100_000) throw new AppError('INVALID_REQUEST');
     const entry = this.#repository.createPlayerRun(sessionId, runId, text);
-    return { runId, userEntryId: entry.id, tipEntryId: entry.id, userMessage: publicMessage(toSessionEntry(entry)) };
+    return { runId, userEntryId: entry.id, tipEntryId: entry.id, userMessage: publicMessage(entry) };
   }
 
   beginRun(sessionId: string, runId: string, user: MessageInput, permit: RunWritePermit) {
     this.#assertRunWrite(sessionId, runId, permit);
-    return toSessionEntry(this.#repository.createRun(sessionId, runId, user, 'user'));
+    return this.#repository.createRun(sessionId, runId, user, 'user');
   }
 
   appendSummary(sessionId: string, input: SummaryInput, permit?: RunWritePermit) {
     if (permit) this.#assertRunWrite(sessionId, input.runId, permit);
     else this.#assertSessionWrite(sessionId);
-    return toSessionEntry(this.#repository.appendSummary(sessionId, input));
+    return this.#repository.appendSummary(sessionId, input);
   }
 
-  appendAssistant(permit: RunWritePermit, message: MessageInput, status: 'streaming' | 'complete' | 'partial') {
+  saveAssistant(permit: RunWritePermit, value: Parameters<SessionRepository['saveAssistant']>[2]) {
     this.#assertRunWrite(permit.sessionId, permit.runId, permit);
-    return this.#repository.appendAssistant(permit.sessionId, permit.runId, message, status);
+    return this.#repository.saveAssistant(permit.sessionId, permit.runId, value);
   }
 
-  updateAssistant(permit: RunWritePermit, id: string, content: string, status: 'streaming' | 'complete' | 'partial', reasoning?: string) {
+  appendToolResult(permit: RunWritePermit, message: Parameters<SessionRepository['appendToolResult']>[2],
+    meta: Parameters<SessionRepository['appendToolResult']>[3]) {
     this.#assertRunWrite(permit.sessionId, permit.runId, permit);
-    return this.#repository.updateAssistant(permit.sessionId, permit.runId, id, content, status, reasoning);
+    return this.#repository.appendToolResult(permit.sessionId, permit.runId, message, meta);
   }
 
   appendMaterials(permit: RunWritePermit, materials: readonly LoadedMaterial[]) {
     this.#assertRunWrite(permit.sessionId, permit.runId, permit);
     return this.#repository.appendMaterials(permit.sessionId, permit.runId, materials);
-  }
-
-  saveModelMessage(permit: RunWritePermit, id: string, message: Parameters<SessionRepository['saveModelMessage']>[3],
-    status?: 'complete' | 'partial', retainedReasoning?: string) {
-    this.#assertRunWrite(permit.sessionId, permit.runId, permit);
-    this.#repository.saveModelMessage(permit.sessionId, permit.runId, id, message, status, retainedReasoning);
   }
 
   latestMainRequest(sessionId: string) { return this.#repository.latestMain(sessionId); }
@@ -236,7 +218,7 @@ export class SessionService {
 
   saveCompaction(permit: RunWritePermit, input: Omit<CompactionInput, 'runId'>) {
     this.#assertRunWrite(permit.sessionId, permit.runId, permit);
-    return toSessionEntry(this.#repository.appendSummary(permit.sessionId, { ...input, runId: permit.runId }));
+    return this.#repository.appendSummary(permit.sessionId, { ...input, runId: permit.runId });
   }
 
   settleRun(permit: RunWritePermit, reason: NarrativeStopReason | null, metrics: RequestMetrics | null, activation?: ContextActivation) {
@@ -253,15 +235,15 @@ export class SessionService {
 
   listRuns(sessionId: string, options: RunOptions = {}) {
     const { selected, entries, ...page } = this.#repository.readRuns(identifier.parse(sessionId), runOptionsSchema.parse(options));
-    const messages = new Map<string, RunMessage[]>(selected.map(run => [run.id, []]));
-    for (const entry of entries) messages.get(entry.run_id)!.push(publicMessage(toSessionEntry(entry)));
-    return { ...page, items: selected.map(run => projectRun(run, messages.get(run.id)!)) };
+    const byRun = new Map<string, SessionEntry[]>(selected.map(run => [run.id, []]));
+    for (const entry of entries) byRun.get(entry.runId)!.push(entry);
+    return { ...page, items: selected.map(run => projectRun(run, byRun.get(run.id)!)) };
   }
 
 
   getRun(sessionId: string, id: string) {
     const { run, entries } = this.#repository.readRun(sessionId, identifier.parse(id));
-    return projectRun(run, entries.map(entry => publicMessage(toSessionEntry(entry))));
+    return projectRun(run, entries);
   }
 
   recordedUsage(sessionId: string) {
@@ -299,12 +281,12 @@ export class SessionService {
 
   getContextHistory(sessionId: string, tipId: string, includeCurrentTurn = false) {
     const { entries, summary, scanMessages, runId } = this.#repository.contextHistory(sessionId, tipId, includeCurrentTurn);
-    return { runId, scanMessages, entries: entries.map(toSessionEntry), summary: summary ? toSessionEntry(summary) : null };
+    return { runId, scanMessages, entries, summary };
   }
 
   getHistory(sessionId: string): SessionEntry[] {
     const session = this.require(sessionId);
-    return session.tipEntryId === null ? [] : this.#repository.contextEntries(sessionId, session.tipEntryId).map(toSessionEntry);
+    return session.tipEntryId === null ? [] : this.#repository.contextEntries(sessionId, session.tipEntryId);
   }
 
   getState(sessionId: string): JsonObject | null {

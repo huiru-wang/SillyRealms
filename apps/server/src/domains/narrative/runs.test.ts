@@ -1,8 +1,9 @@
+import { replayAssistant } from '../../shared/transcript.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall, type TranscriptContext } from '@earendil-works/pi-ai';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createServices, type Services } from '../../app/services.js';
 import { openDatabase } from '../../infrastructure/database/connection.js';
 import { EventHub } from '../../infrastructure/events/event-hub.js';
@@ -72,6 +73,24 @@ describe('session narrative commands', () => {
     const submitting = narrative.submit('session', '<%- user.name %>');
     await expect(narrative.submit('session', 'duplicate')).rejects.toThrow('RUN_ALREADY_ACTIVE');
     await expect(submitting).resolves.toHaveProperty('userEntryId');
+  });
+
+  it('publishes no terminal state when both result insertion and settlement fail, then recovers once', async () => {
+    const observed: unknown[] = [];
+    events.subscribe('session', e => observed.push(e.event === 'run.tool' ? e.data.tool : e.event));
+    db.exec(`CREATE TEMP TRIGGER reject_result BEFORE INSERT ON entries WHEN NEW.role = 'toolResult'
+      BEGIN SELECT RAISE(ABORT, 'result storage unavailable'); END`);
+    faux.setResponses([fauxAssistantMessage(fauxToolCall('read_materials',{ids:['ledger']},{id:'read'}),{stopReason:'toolUse'})]);
+    const {runId} = await narrative.submit('session','查账');
+    await vi.waitFor(() => expect(services.cache.hasActiveRun('session')).toBe(false));
+    expect(observed).toEqual(['run.created',expect.objectContaining({status:'running',toolCallId:'read'})]);
+    expect(services.sessions.getRun('session',runId)).toMatchObject({status:'running',tools:[{status:'running'}]});
+    await expect(narrative.submit('session','新输入')).rejects.toThrow('STORAGE_UNAVAILABLE');
+    db.exec('DROP TRIGGER reject_result');
+    services.sessions.recoverInterruptedRuns();
+    services.sessions.recoverInterruptedRuns();
+    expect(services.sessions.getRun('session',runId)).toMatchObject({status:'stopped',tools:[{status:'interrupted'}]});
+    expect(services.sessions.getHistory('session').filter(e => e.role === 'toolResult')).toHaveLength(1);
   });
 
   it('releases pending template admissions during shutdown', async () => {
@@ -158,7 +177,7 @@ describe('session narrative commands', () => {
     expect(run.usage.recordedRequestCount).toBe(2);
     expect(services.sessions.getContextActivation('session').ids?.lorebook).toContain('ledger');
     const rows = services.sessions.getHistory('session');
-    expect(rows.map(item => item.type)).toEqual(['message', 'message', 'model_message', 'message']);
+    expect(rows.map(item => item.type)).toEqual(['message', 'message', 'message', 'message']);
     let replay: unknown;
     faux.setResponses([context => {
       replay = context.messages.filter(item => item.role === 'toolResult');
@@ -168,6 +187,144 @@ describe('session narrative commands', () => {
     await narrative.submit('session', '再确认一次。');
     expect(await next).toBe('run.completed');
     expect(replay).toMatchObject([{ toolCallId: 'call-1', toolName: 'read_materials' }]);
+  });
+
+  it('keeps a mixed parallel batch paired and exposes only committed display summaries', async () => {
+    const received: unknown[] = [];
+    events.subscribe('session', event => {
+      if (event.event !== 'run.tool') return;
+      const view = services.sessions.getRun('session', String(event.data.runId));
+      received.push({ tool: event.data.tool, snapshot: view.tools });
+    });
+    const mixed = [fauxThinking('思考'), fauxText('查账'),
+      fauxToolCall('read_materials', {ids:['ledger','missing','ledger']}, {id:'A'}),
+      fauxText('再查'), fauxToolCall('read_materials', {ids:['missing']}, {id:'B'})];
+    faux.setResponses([fauxAssistantMessage(mixed, {stopReason:'toolUse'}), fauxAssistantMessage('查好了')]);
+    const done = terminal();
+    const {runId} = await narrative.submit('session', '查');
+    expect(await done).toBe('run.completed');
+    const [,assistant,first,second] = services.sessions.getHistory('session');
+    expect(assistant?.payload).toMatchObject({message:{content:mixed}});
+    const ledger = {kind:'lorebook',id:'ledger'};
+    expect(first?.payload).toMatchObject({message:{toolCallId:'A',details:[ledger,ledger]}});
+    expect(second?.payload).toMatchObject({message:{toolCallId:'B',details:[]}});
+    expect(second?.parentId).toBe(first?.id);
+    const run = services.sessions.getRun('session',runId);
+    expect(run.messages.map(m=>m.content)).toEqual(['查','查账再查','查好了']);
+    expect(run.tools).toMatchObject(['A','B'].map((toolCallId,order)=>({
+      toolCallId,order,status:'success',assistantEntryId:assistant?.id,afterMessageId:assistant?.id,
+    })));
+    expect(received).toMatchObject([
+      {tool:{status:'running',toolCallId:'A'}},{tool:{status:'running',toolCallId:'B'}},
+      {tool:run.tools[0],snapshot:[run.tools[0],{status:'running'}]},
+      {tool:run.tools[1],snapshot:run.tools},
+    ]);
+    expect(JSON.stringify(received)).not.toMatch(/ledger|missing|east gate|思考/);
+  });
+
+  it('closes every declared call when interrupted at the first start', async () => {
+    const states: unknown[] = [];
+    events.subscribe('session',event=>{
+      if (event.event !== 'run.tool') return;
+      states.push(event.data.tool);
+      if (states.length === 1) narrative.stop('session',String(event.data.runId));
+    });
+    faux.setResponses([fauxAssistantMessage(['A','B'].map(id =>
+      fauxToolCall('read_materials',{ids:['ledger']},{id})),{stopReason:'toolUse'})]);
+    const done = terminal();
+    const {runId,userEntryId} = await narrative.submit('session','停止');
+    expect(await done).toBe('run.stopped');
+    const run = services.sessions.getRun('session',runId);
+    expect(run.messages.map(m=>m.id)).toEqual([userEntryId]);
+    expect(run.tools).toMatchObject(['A','B'].map(toolCallId=>({toolCallId,status:'interrupted',afterMessageId:userEntryId})));
+    expect(states.slice(-2)).toEqual(run.tools);
+    expect(services.sessions.getHistory('session').map(row=>row.role)).toEqual(['user','assistant','toolResult','toolResult']);
+  });
+
+  it('replays one keyword snapshot and one batch, suppressing later mentions only for successful identities', async () => {
+    const mention = (id:string) => ({id,title:id,prompt:'<正文>',load:{mode:'on_mention' as const,keywords:['触发']}});
+    services.worlds.update('world',{lorebook:{entries:[mention('station'),{
+      id:'ledger',title:'账本',prompt:'记账正文',load:{mode:'on_demand',description:'账本目录'},
+    }]}});
+    const calls = ['A','B'].map((id,i)=>fauxToolCall('read_materials',{ids:i ? ['missing'] : ['ledger']},{id}));
+    faux.setResponses([fauxAssistantMessage([fauxText('查找'),...calls],{stopReason:'toolUse'}),fauxAssistantMessage('回复')]);
+    const done = terminal();
+    await narrative.submit('session','触发');
+    expect(await done).toBe('run.completed');
+    const rows = services.sessions.getHistory('session');
+    expect(rows.map(row=>[row.type,row.role])).toEqual([
+      ['message','user'],['material',null],['message','assistant'],['message','toolResult'],['message','toolResult'],['message','assistant'],
+    ]);
+    expect(rows[1]?.payload).toEqual({text:'【世界书 · station】\n&lt;正文&gt;',details:[{kind:'lorebook',id:'station'}]});
+    services.worlds.update('world',{lorebook:{entries:['station','ledger','missing'].map(mention)}});
+    const ctx = createContextService(services);
+    const prepared = await ctx.prepareSessionMessages('session',{input:{text:'触发'}});
+    expect(prepared.loadedMaterials.map(m=>m.id)).toEqual(['missing']);
+    expect(prepared.rows.filter(row=>row.message.role==='toolResult')).toHaveLength(2);
+    expect(prepared.rows.find(row=>row.entryId===rows[1]?.id)?.message.content)
+      .toBe('<material kind="lorebook" id="station">\n【世界书 · station】\n&amp;lt;正文&amp;gt;\n</material>');
+  });
+
+  it('separates reused IDs and keeps Pi validation errors out of activation and public output', async () => {
+    const call = (args: Record<string,string[]>) => fauxToolCall('read_materials', args, {id:'same'});
+    faux.setResponses([
+      fauxAssistantMessage(call({}),{stopReason:'toolUse'}),
+      fauxAssistantMessage(call({ids:['ledger']}),{stopReason:'toolUse'}),
+      fauxAssistantMessage('结束'),
+    ]);
+    const done = terminal();
+    const {runId,userEntryId} = await narrative.submit('session','查');
+    expect(await done).toBe('run.completed');
+    const run = services.sessions.getRun('session', runId);
+    expect(run.tools.map(t=>t.status)).toEqual(['failed','success']);
+    expect(run.tools.every(t=>t.afterMessageId===userEntryId && t.toolCallId==='same')).toBe(true);
+    expect(new Set(run.tools.map(t=>t.assistantEntryId)).size).toBe(2);
+    expect(JSON.stringify(run)).not.toMatch(/east gate|ledger|Validation failed/);
+    const results = services.sessions.getHistory('session').filter(row=>row.role==='toolResult');
+    expect(results[0]?.payload.message).toMatchObject({isError:true,details:{}});
+    expect(results[1]?.payload.message).toMatchObject({isError:false,details:[{kind:'lorebook',id:'ledger'}]});
+    expect(services.sessions.listRuns('session').items[0]).toEqual(run);
+  });
+
+  it('rejects duplicate IDs before dispatch and excludes the invalid group from replay', async () => {
+    const call = () => fauxToolCall('read_materials',{ids:['ledger']},{id:'duplicate'});
+    faux.setResponses([fauxAssistantMessage([fauxText('前缀'),call(),call()],{stopReason:'toolUse'})]);
+    const done = terminal();
+    const {runId} = await narrative.submit('session','查');
+    expect(await done).toBe('run.stopped');
+    expect(services.sessions.getRun('session',runId)).toMatchObject({stopReason:'model_output_invalid',tools:[]});
+    expect(services.sessions.getHistory('session').at(-1)).toMatchObject({status:'partial',extData:{invalidCalls:true}});
+    const messages = await createContextService(services).buildSessionMessages('session');
+    expect(JSON.stringify(messages)).not.toContain('duplicate');
+  });
+
+  it('keeps a length-rejected batch as failed and scans only spoken text', async () => {
+    const calls = ['A','B'].map(id=>fauxToolCall('read_materials',{ids:['ledger']},{id}));
+    faux.setResponses([fauxAssistantMessage([fauxThinking('机密'),fauxText('东'),...calls,fauxText('门')],{stopReason:'length'})]);
+    const done = terminal();
+    const {runId} = await narrative.submit('session','查');
+    expect(await done).toBe('run.stopped');
+    const run = services.sessions.getRun('session',runId);
+    expect(run.stopReason).toBe('output_limit_reached');
+    expect(run.tools.map(t=>t.status)).toEqual(['failed','failed']);
+    const ctx = createContextService(services);
+    expect(ctx.getSessionContext('session').scanMessages).toEqual(['查','东门']);
+    expect(services.sessions.getContextActivation('session').ids?.lorebook).toEqual([]);
+    expect(faux.state.callCount).toBe(1);
+  });
+
+  it('does not accept a second result after a write failure, settling all remaining calls as interrupted', async () => {
+    const { sessions } = services;
+    const failure = vi.spyOn(sessions, 'appendToolResult').mockImplementationOnce(()=>{ throw Error('write failed'); });
+    const calls = ['A','B'].map(id=>fauxToolCall('read_materials',{ids:['ledger']},{id}));
+    faux.setResponses([fauxAssistantMessage(calls,{stopReason:'toolUse'})]);
+    const done = terminal();
+    const {runId} = await narrative.submit('session','查');
+    expect(await done).toBe('run.stopped');
+    expect(failure).toHaveBeenCalledTimes(1);
+    expect(sessions.getRun('session',runId)).toMatchObject({stopReason:'message_persist_failed',
+      tools:[{status:'interrupted'},{status:'interrupted'}]});
+    expect(faux.state.callCount).toBe(1);
   });
 
   it('stops from the admission event and releases the permit before terminal delivery', async () => {
@@ -187,7 +344,7 @@ describe('session narrative commands', () => {
 
   function opening(content: string) {
     services.sessions.createOpening('session', 'opening', { id: 'opening-message', parentId: null, timestamp: 1,
-      payload: { message: { role: 'assistant', content, timestamp: 1 } } });
+      payload: { message: replayAssistant(content, 1) } });
   }
 
   it('compresses old story before a tool continuation and keeps the pending input and tool pair', async () => {
@@ -212,8 +369,8 @@ describe('session narrative commands', () => {
     expect(await done).toBe('run.completed');
     expect(seen.indexOf('run.summarized')).toBeGreaterThan(seen.indexOf('run.tool'));
     const history = services.sessions.getHistory('session');
-    expect(history.map(row => row.type)).toEqual(['message', 'message', 'model_message', 'model_message', 'compaction', 'message']);
-    expect(history[4]!.extData.firstKeptEntryId).toBe(history[1]!.id);
+    expect(history.map(row => row.type)).toEqual(['message', 'message', 'message', 'message', 'compaction', 'message']);
+    expect(history[4]!.extData).toMatchObject({firstKeptEntryId:history[1]!.id});
     expect(history[4]!.parentId).toBe(history[3]!.id);
     expect(continued.slice(-3)).toEqual(['user', 'assistant', 'toolResult']);
     expect(services.sessions.getRun('session', runId).usage.recordedRequestCount).toBe(3);
@@ -506,9 +663,8 @@ describe('session narrative commands', () => {
     try {
       const { userEntryId } = services.sessions.createRun(permit, '起点');
       const native = fauxAssistantMessage('保留正文');
-      services.sessions.appendAssistant(permit, { id: 'retained', parentId: userEntryId, timestamp: native.timestamp,
-        payload: { message: { role: 'assistant', timestamp: native.timestamp, content: '保留正文' } } }, 'streaming');
-      services.sessions.saveModelMessage(permit, 'retained', native, 'complete');
+      services.sessions.saveAssistant(permit, { id: 'retained', parentId: userEntryId, message: native, status: 'streaming' });
+      services.sessions.saveAssistant(permit, { id: 'retained', message: native, status: 'complete' });
       services.sessions.saveCompaction(permit, { id: 'checkpoint', parentId: 'retained', text: '起点摘要',
         firstKeptEntryId: 'retained', tokensBefore: 800, metrics: null });
       const before = services.sessions.getContextHistory('session', 'retained');

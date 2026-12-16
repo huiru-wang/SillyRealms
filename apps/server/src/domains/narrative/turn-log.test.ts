@@ -1,3 +1,4 @@
+import { replayAssistant } from '../../shared/transcript.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,7 +38,7 @@ it('prints the exact Pi inputs for a tool call, compaction and continuation alon
     services.sessions.create({ id: 'session', worldId: 'world', userCharacterId: 'player',
       runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' } });
     services.sessions.createOpening('session', 'opening', { id: 'opening-message', parentId: null, timestamp: 1,
-      payload: { message: { role: 'assistant', content: 'A'.repeat(3600), timestamp: 1 } } });
+      payload: { message: replayAssistant('A'.repeat(3600),1) } });
 
     const requests: TranscriptContext['messages'][] = [];
     const replies = [fauxAssistantMessage(fauxToolCall('read_materials', { ids: ['ledger'] }), { stopReason: 'toolUse' }),
@@ -65,7 +66,7 @@ it('prints the exact Pi inputs for a tool call, compaction and continuation alon
     const checked = services.sessions.getContextHistory('session', tip, true);
     expect(checked.entries.filter(entry => entry.role === 'user').map(entry => entry.payload.message)).toContainEqual(
       expect.objectContaining({content: '查账'}));
-    expect(checked.entries.some(entry => entry.type === 'model_message' && entry.role === 'toolResult')).toBe(true);
+    expect(checked.entries.some(entry => entry.type === 'message' && entry.role === 'toolResult')).toBe(true);
     expect(new Set(checked.entries.map(entry => entry.id)).size).toBe(checked.entries.length);
     const inputs = [...card.matchAll(/^│ \[\n([\s\S]*?)\n│ \]$/gm)].map(match =>
       JSON.parse('[' + match[1]!.replace(/^│ /gm, '') + ']'));

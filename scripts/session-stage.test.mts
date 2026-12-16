@@ -111,8 +111,8 @@ test(
         assert.equal(runtime.latestRunId, opening.runId);
         const openingBalance = await runtime.state.query({ scope: 'run' }, ['收支账']);
         assert.equal(typeof openingBalance[0].value, 'number');
-        const tools: boolean[] = [];
-        runtime.events.subscribe(['run.tool'], event => tools.push(event.data.active));
+        const tools: StageEvent<'run.tool'>['data']['tool'][] = [];
+        runtime.events.subscribe(['run.tool'], event => tools.push(event.data.tool));
         const visible: string[] = [];
         const deltas: StageEvent<'run.delta'>[] = [];
         runtime.events.subscribe(['run.delta'], (event) => {
@@ -164,7 +164,11 @@ test(
         ]);
         assert.deepEqual(current.messages.flatMap(m => m.role === 'assistant' ? [m.reasoning_content] : []), ['查账','翻页']);
         assert.ok(deltas.filter(e => e.data.runId === run.id).every(e => !Object.hasOwn(e.data.messages[0].delta,'reasoning_content')));
-        assert.deepEqual(tools, [true, false]);
+        assert.deepEqual(tools.map(tool => tool.status), ['running', 'success']);
+        assert.deepEqual(current.tools, [tools[1]]);
+        assert.equal(tools[0].assistantEntryId, current.messages[1].id);
+        assert.equal(tools[0].toolCallId, tools[1].toolCallId);
+        assert.deepEqual(completed.data.savedMessageIds, current.messages.map(m => m.id));
         assert.deepEqual(calls, ['story', 'second-story', 'second-story']);
         assert.deepEqual(await runtime.state.query({ scope: 'run' }, ['收支账']), openingBalance);
         assert.equal(current.stopReason, null);

@@ -7,6 +7,7 @@
     ".": "./src/stage/index.tsx",
     "./image-contract": "./src/image-contract.ts",
     "./tts-contract": "./src/tts-contract.ts",
+    "./tool-contract": "./src/tool-contract.ts",
     "./agent-contract": "./src/agent-contract.ts",
     "./stage-ui": "./src/stage-ui.ts",
     "./preset-nodes": "./src/preset-nodes.ts",

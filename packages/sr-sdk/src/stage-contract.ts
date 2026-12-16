@@ -1,3 +1,4 @@
+import type { ToolView } from './tool-contract.js';
 import type {ImageEventData, ImageStages} from './image-contract.ts';
 import type {TtsEventData,TtsStages} from './tts-contract.ts';
 import type { AgentEventData, AgentStages, AgentThinkingLevel } from './agent-contract.ts';
@@ -68,6 +69,7 @@ export type Run = {
   id: string;
   createdAt: number;
   messages: readonly Message[];
+  tools: readonly ToolView[];
   usage: RunUsage;
 } & (
   | { status: 'running' | 'stopping'; stopReason: null; finishedAt: null }
@@ -162,7 +164,7 @@ export type SessionEventData = {
   };
   'run.summarizing': Execution;
   'run.summarized': Execution & { entryId: string };
-  'run.tool': Execution & { active: boolean };
+  'run.tool': Execution & { tool: ToolView };
   'run.delta': Execution & { messageId: string; offset: number; reasoningOffset?: number; status: 'streaming' | 'complete' | 'partial'; messages: readonly [Output] };
   'run.usage': Execution & { usage: RunUsage };
   'run.completed': Saved;

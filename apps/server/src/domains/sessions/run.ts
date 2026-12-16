@@ -2,8 +2,8 @@ import { narrativeStopReasonSchema } from '../../shared/turn-outcome.js';
 import { z } from 'zod';
 import { AppError } from '../../platform/errors.js';
 import type { JsonObject } from '../../infrastructure/database/connection.js';
-import { metricsSchema, validateMessagePayload } from './schema.js';
-import type { RequestMetrics, SessionEntry } from './types.js';
+import { metricsSchema } from './schema.js';
+import type { RequestMetrics } from './types.js';
 
 export const runMetricsSchema = z.object({
   main: metricsSchema.nullable(),
@@ -18,9 +18,6 @@ export type RunOptions = z.infer<typeof runOptionsSchema>;
 export type MessageInput = {
   id: string; parentId: string | null; timestamp: number; payload: JsonObject;
 };
-export const checkpointSchema = z.object({
-  firstRunId: z.string().min(1).nullable(), summaryEntryId: z.string().min(1).nullable(),
-}).strict();
 export type SummaryInput = {
   id: string; parentId: string; runId: string; text: string; previousSummaryEntryId?: string; coveredThroughEntryId: string; sourceHash: string;
   metrics: RequestMetrics | null;
@@ -29,25 +26,6 @@ export type CompactionInput = {
   id: string; parentId: string; runId: string; text: string;
   firstKeptEntryId: string; retainedInputEntryId?: string; tokensBefore: number; metrics: RequestMetrics | null;
 };
-/** Only displayable text is public. Pi also stores opaque signatures and redacted blocks. */
-export function publicThinking(blocks: readonly unknown[]): string {
-  return blocks.flatMap(block => block && typeof block === 'object' && 'type' in block && block.type === 'thinking'
-    && !('redacted' in block && block.redacted) && 'thinking' in block && typeof block.thinking === 'string'
-    ? [block.thinking] : []).join('');
-}
-
-export function publicMessage(entry: SessionEntry) {
-  if (entry.type !== 'message' || !entry.status) throw new AppError('INVALID_ENTRY_TYPE');
-  const message = validateMessagePayload(entry.payload, entry.role);
-  const native = entry.extData.modelMessage;
-  if (message.role === 'assistant' && !message.reasoning_content && native && typeof native === 'object' && !Array.isArray(native)
-      && native.role === 'assistant' && Array.isArray(native.content)) {
-    const reasoning = publicThinking(native.content);
-    if (reasoning) message.reasoning_content = reasoning;
-  }
-  return { id: entry.id, status: entry.status, ...message };
-}
-export type RunMessage = ReturnType<typeof publicMessage>;
 export function aggregateUsage(records: Iterable<RunMetrics>) {
   const knownUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
   let recordedRequestCount = 0, unknownUsageRequestCount = 0;

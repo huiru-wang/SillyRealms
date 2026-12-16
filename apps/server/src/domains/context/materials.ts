@@ -1,3 +1,4 @@
+import { materialRefs } from '../../shared/transcript.js';
 import { renderTemplates } from '../../infrastructure/template-runtime/index.js';
 import type { LoadedMaterial } from '../sessions/index.js';
 import type { ContextMaterials } from './stages/activation/index.js';
@@ -8,9 +9,9 @@ import type { TemplateEnvironment } from './stages/render/session-template.js';
 export type MaterialListing = { id: string; kind: 'lorebook' | 'character'; name: string; description: string };
 type ReadItem = { id: string; content: string; material: LoadedMaterial } | { id: string; material: null };
 
-export function materialSnapshot(role: LoadedMaterial['role'], materialId: string, label: string, body: string): LoadedMaterial {
-  const kind = role === 'character' ? '角色' : '世界书';
-  return { role, materialId, text: '【' + kind + ' · ' + label + '】\n' + body };
+export function materialSnapshot(kind: LoadedMaterial['kind'], id: string, label: string, body: string): LoadedMaterial {
+  const category = kind === 'character' ? '角色' : '世界书';
+  return { kind, id, text: '【' + category + ' · ' + label + '】\n' + body };
 }
 
 /** The advertised directory and the read allowlist are projections of the same frozen records. */
@@ -52,7 +53,8 @@ export function createMaterialReader(snapshot: Pick<SessionContext, 'world'>, en
     }
     return ids.map(id => cache.get(id) ?? { id, material: null });
   }
-  return { catalog, read };
+  for (const item of catalog) Object.freeze(item);
+  return { catalog: Object.freeze(catalog), read };
 }
 export type MaterialReader = ReturnType<typeof createMaterialReader>;
 
@@ -61,21 +63,16 @@ export async function loadMatchedMaterials(snapshot: Pick<SessionContext, 'histo
   if (!materials.dynamic.length) return [];
   const existing = new Set<string>();
   for (const entry of snapshot.historyEntries) {
-    if (entry.type === 'material') existing.add(entry.materialId);
-    if (entry.type !== 'model_message' || entry.role !== 'toolResult') continue;
-    const result = entry.payload.modelMessage;
-    if (!result || typeof result !== 'object' || Array.isArray(result)
-      || result.toolName !== 'read_materials' || result.isError || !Array.isArray(result.details)) continue;
-    for (const item of result.details) {
-      if (item && typeof item === 'object' && !Array.isArray(item) && typeof item.materialId === 'string') existing.add(item.materialId);
-    }
+    const refs = entry.type === 'material' ? entry.payload.details
+      : entry.role === 'toolResult' ? materialRefs(entry.payload.message) : [];
+    for (const ref of refs) existing.add(ref.id);
   }
-  const fresh = materials.dynamic.filter(item => !existing.has(item.materialId));
+  const fresh = materials.dynamic.filter(item => !existing.has(item.id));
   if (!fresh.length) return [];
   const texts = await renderTemplates({
     ...environment, scope: 'material',
-    nodes: fresh.map(item => ({ id: item.role + '.' + item.materialId, prompt: item.prompt })),
+    nodes: fresh.map(item => ({ id: item.kind + '.' + item.id, prompt: item.prompt })),
   }, signal);
   return fresh.flatMap((item, index) => texts[index]!.trim()
-    ? [materialSnapshot(item.role, item.materialId, item.label, texts[index]!)] : []);
+    ? [materialSnapshot(item.kind, item.id, item.label, texts[index]!)] : []);
 }

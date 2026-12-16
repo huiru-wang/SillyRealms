@@ -664,7 +664,8 @@ describe('v15 run API', () => {
     expect(Object.keys(first).sort()).toEqual(['activeRunId','hasMore','items','nextCursor','tipEntryId']);
     expect(first).toMatchObject({activeRunId:null,hasMore:true,tipEntryId:'c',items:[{id:'r-c'}]});
     expect(first.items[0]).toEqual(await page('/r-c'));
-    expect(Object.keys(first.items[0]).sort()).toEqual(['createdAt','finishedAt','hasRunState','id','messages','status','stopReason','usage']);
+    expect(Object.keys(first.items[0]).sort()).toEqual(['createdAt','finishedAt','hasRunState','id','messages','status','stopReason','tools','usage']);
+    expect(first.items[0].tools).toEqual([]);
     const cursor = encodeURIComponent(first.nextCursor);
     seed('d');
     const second = await page('?limit=1&cursor='+cursor);

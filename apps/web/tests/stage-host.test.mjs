@@ -1,3 +1,4 @@
+import { mergeTool } from '../../../packages/sr-sdk/src/stage/merge-tool.ts';
 import {fileURLToPath} from 'node:url';
 import {chrome, runBrowserFixture} from './browser-fixture.mjs';
 import { mergeOutput } from '../../../packages/sr-sdk/src/stage/merge-output.ts';
@@ -6,6 +7,23 @@ import assert from 'node:assert/strict';
 import {sessionOperations} from '../src/stage-host/commands.ts';
 import {SessionRuntime} from '../../../packages/sr-sdk/src/stage/runtime.ts';
 const signal=new AbortController().signal;
+
+test('tool snapshots tolerate reordering, stale starts and IDs reused by later messages',()=>{
+  const original={items:[{id:'r',messages:[{id:'u'}],tools:[],finishedAt:null}]};
+  const a={assistantEntryId:'first',assistantSeq:2,afterMessageId:'u',order:0,toolCallId:'x',status:'running'};
+  const b={...a,order:1,toolCallId:'y',status:'failed',resultEntryId:'ry'};
+  const update=(page,tool)=>mergeTool(page,{data:{runId:'r',tool}});
+  const ordered=update(update(original,b),a);
+  const complete={...a,status:'success',resultEntryId:'rx'};
+  const saved=update(ordered,complete);
+  assert.equal(update(saved,a),saved);
+  assert.equal(update(saved,complete),saved);
+  assert.equal(update(saved,{...complete,resultEntryId:'conflict'}),undefined);
+  assert.equal(update(saved,{...a,afterMessageId:'gap'}),undefined);
+  const later={...a,assistantEntryId:'second',assistantSeq:5};
+  assert.deepEqual(update(saved,later).items[0].tools,[complete,b,later]);
+  assert.equal(saved.items[0].messages,original.items[0].messages);
+});
 test('bound proxy sends v15 identities, scopes, pagination and rejects unbound targets',async()=>{
   const calls=[];
   const host=sessionOperations('s','w',async(path,options)=>calls.push([path,options.body&&JSON.parse(options.body)]));

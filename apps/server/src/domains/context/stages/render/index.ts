@@ -1,4 +1,4 @@
-import type { AssistantMessage, ToolResultMessage } from '@earendil-works/pi-ai';
+import type { AssistantMessage, ToolResultMessage, UserMessage } from '@earendil-works/pi-ai';
 import { escapeUTF8 } from 'entities';
 import type { ContextActivation, LoadedMaterial } from '../../../sessions/index.js';
 import type { PresetNode } from '../../../presets/index.js';
@@ -6,13 +6,12 @@ import type { SessionContext } from '../capture/index.js';
 import type { ContextNodeDiagnostic, MessageSource } from '../../diagnostics.js';
 import type { TemplateEnvironment } from './session-template.js';
 import { renderPresetPrompts } from './preset-prompts.js';
-import { narrativeMessage } from '../history/index.js';
 import type { ContextMaterials } from '../activation/index.js';
 
 export type RenderedMessage = {
-  message: { role: 'system' | 'user' | 'assistant'; content: string; timestamp: number } | AssistantMessage | ToolResultMessage;
+  message: { role: 'system' | 'user' | 'assistant'; content: string; timestamp: number } | AssistantMessage | ToolResultMessage | UserMessage;
   source: MessageSource;
-  material?: Pick<LoadedMaterial, 'role' | 'materialId'>;
+  material?: Pick<LoadedMaterial, 'kind' | 'id'>;
   entryId?: string;
   runId?: string;
   tokensBefore?: number;
@@ -26,9 +25,9 @@ export function summaryMessage(content: string, timestamp = 0): RenderedMessage 
   return { source: 'summary', message: { role: 'system', content, timestamp } };
 }
 
-function materialMessage({ role, materialId, text }: LoadedMaterial, timestamp: number): RenderedMessage {
-  const content = `<material kind="${role}" id="${escapeUTF8(materialId)}">\n${escapeUTF8(text)}\n</material>`;
-  return { source: 'material', material: { role, materialId }, message: { role: 'user', content, timestamp } };
+function materialMessage({ kind, id, text }: LoadedMaterial, timestamp: number): RenderedMessage {
+  const content = `<material kind="${kind}" id="${escapeUTF8(id)}">\n${escapeUTF8(text)}\n</material>`;
+  return { source: 'material', material: { kind, id }, message: { role: 'user', content, timestamp } };
 }
 
 type RenderInput = Pick<SessionContext, 'historyEntries' | 'summaryEntryId' | 'summaryTimestamp' | 'tokensBefore'> & {
@@ -45,22 +44,26 @@ export async function renderContext(snapshot: RenderInput, materials: ContextMat
     const messages: RenderedMessage[] = [];
     if (node.kind === 'context') {
       if (materials.context.summary) messages.push({ ...summaryMessage(materials.context.summary, snapshot.summaryTimestamp), tokensBefore: snapshot.tokensBefore, entryId: snapshot.summaryEntryId ?? undefined });
+      const excluded = new Set<string>();
       for (const entry of snapshot.historyEntries) {
-        const native = entry.type === 'model_message' ? entry.payload.modelMessage : entry.extData.modelMessage;
-        if (native && typeof native === 'object' && !Array.isArray(native) && native.role === entry.role
-          && (native.role === 'assistant' || native.role === 'toolResult') && Array.isArray(native.content)) {
-          messages.push({ source: 'history', entryId: entry.id, runId: entry.runId,
-            message: native as unknown as AssistantMessage | ToolResultMessage });
-          continue;
-        }
         if (entry.type === 'material') {
-          const material = { role: entry.role, materialId: entry.materialId, text: String(entry.payload.text) };
+          const material = { ...entry.payload.details[0], text: entry.payload.text };
           messages.push({ ...materialMessage(material, entry.timestamp), entryId: entry.id, runId: entry.runId });
           continue;
         }
-        const item = narrativeMessage(entry);
-        if (item) messages.push({ source: item.id === snapshot.inputEntryId ? 'input' : 'history', entryId: item.id, runId: entry.runId,
-          message: { role: item.role, content: item.text, timestamp: item.timestamp } });
+        if (entry.type !== 'message') continue;
+        if (entry.role === 'assistant') {
+          const { content, stopReason } = entry.payload.message;
+          if (entry.extData.invalidCalls || (content.some(b => b.type === 'toolCall') &&
+              (entry.extData.unfinalized || stopReason === 'error' || stopReason === 'aborted'))) {
+            excluded.add(entry.id);
+            continue;
+          }
+        }
+        if (entry.role === 'toolResult' && excluded.has(entry.extData.tool.assistantEntryId)) continue;
+        messages.push({ source: entry.id === snapshot.inputEntryId ? 'input' : 'history',
+          entryId: entry.id, runId: entry.runId,
+          message: entry.payload.message as UserMessage | AssistantMessage | ToolResultMessage });
       }
       if (snapshot.inputText && snapshot.inputEntryId === undefined) messages.push({
         source: 'input',

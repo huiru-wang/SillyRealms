@@ -8,7 +8,7 @@
 
 Service 公共输入输出采用显式驼峰领域类型，存储行到领域对象的转换位于 Service，存储行及列名留在模块内部。HTTP 使用 V2 管理接口契约；跨模块展示字段由 route 调属主 Service 组合，不放回 Repository JOIN 或相互依赖的 Service 展示逻辑。作者 JSON、状态键及文档协议里的键不做递归改名。
 
-业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=47`。首次启动使用空工作区，旧格式数据库由对应版本的程序打开。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
+业务接口统一前缀为 `/api/v1`。以下路径均省略此前缀，健康检查 `GET /health` 除外。V2 使用独立数据库；Web 接入世界内容库、预设、模型配置、设置和基础会话和叙事运行页。新库使用 `user_version=48`。首次启动使用空工作区，旧格式数据库由对应版本的程序打开。世界展示使用可空的 `worlds.presentation_json`，作品发行信息使用必填的 `worlds.publication_json`。createApp 必须同时装配 services 和 usecases；server在每次监听HTTP前执行initialize，业务播种不在openDatabase内。initialize 在同一同步事务中调用 presets.ensureBuiltins 和 settings.ensure，缺失时恢复稳定 ID 为 sr-default-preset 的内置预设并补齐设置记录。已存在的预设内容、revision、时间戳和设置（包括自定义默认项、显式 null）不覆盖；同名自定义预设不覆盖，恢复项采用名称避重。默认模型保持 null，不创建模型或凭据；不需要前端向导。
 
 ## 普通 JSON 响应
 
@@ -297,7 +297,7 @@ PATCH /sessions/:id 接受 title 和部分 runtimeConfig，例如 {"runtimeConfi
 
 每次 `PATCH /sessions/:id` 成功后向当前会话发布一次 `session.configuration.updated`，包括重复提交相同值和条件补选未改变模型的情况。每次 `PATCH /presets/:id` 成功后向引用该预设的每个会话各发布一次。失败请求不发布。
 
-开场、用户和助手消息经轮次查询读取。摘要 entry 在服务内部维护覆盖边界与原文指纹。savedMessageIds 只列普通消息，tipEntryId 可以指向摘要。
+开场、用户和助手消息经轮次查询读取。摘要 entry 在服务内部维护覆盖边界与原文指纹。savedMessageIds 与本轮公开 messages 的 ID 列表一致。tipEntryId 指向实际末端，可能是纯工具调用、结果或摘要。
 
 ### 运行期间写入锁
 
@@ -327,9 +327,7 @@ create-session 用例在同一个同步事务中校验选择、计算初始快�
 
 消息保持线性父链。parentId 可省略，默认当前 tip；显式值不匹配时返回 TIP_CONFLICT。追加只核对本会话当前 tip 与最大 seq。新条目、seq 与 tip 的原子更新归 SessionRepository；没有 setTip 或分支切换接口。
 
-普通消息的存储结构为 `payload: {message: {role, content, timestamp, ...}}`。role 必须与条目一致，content 是字符串，timestamp 是非负整数毫秒。助手消息的流式快照可带 `reasoning_content`。定稿后轮次接口从 `ext_data.modelMessage` 提取可展示的思考文本；中断时可保留已经推送的思考前缀。工具调用、签名和已遮蔽的块仅供原生消息链路使用。
-
-消息读取使用公开 Message 投影。内部 entry 的父链、状态快照和摘要元数据留在 Server。
+消息条目在 `payload.message` 保存 Pi 原生结构，角色与时间和条目列一致。HTTP 使用单独的公开 Message 投影，正文和可展示的思考为字符串。工具参数、结果正文、签名、遮蔽块及内部错误不进入工具展示。详见[存储与回放](server-narrative.md#存储压缩与恢复)。
 
 会话范围的读取、修改、状态及 SSE 入口先确认真实会话，再执行可选访问检查；拒绝与不存在统一返回 SESSION_NOT_FOUND。异步检查结束后先检查停机，再确认会话仍存在。配置了访问检查时，会话列表只返回获准条目。
 
@@ -348,6 +346,7 @@ GET /runs 接受 limit（默认 5，范围 1–5）及绑定会话的 cursor。�
   "items": [{
     "id": "r1", "status": "stopped", "stopReason": "output_limit_reached",
     "createdAt": 1100, "finishedAt": 1200, "hasRunState": false,
+    "tools": [],
     "messages": [
       {"id":"u1","role":"user","status":"complete","content":"推门","timestamp":1100},
       {"id":"a1","role":"assistant","status":"partial","content":"门后传来","timestamp":1200}
@@ -357,6 +356,8 @@ GET /runs 接受 limit（默认 5，范围 1–5）及绑定会话的 cursor。�
   "hasMore": false, "nextCursor": null, "activeRunId": null, "tipEntryId": "a1"
 }
 ```
+
+列表和单轮详情都返回 [Run.tools](../sdk/02-session.md#工具调用)，无工具时为空数组。纯工具消息不占用 messages 中的对白位置。
 
 列表和单轮详情的 hasRunState 均由该轮已保存的状态根数量派生。SQL NULL 与空数组返回 false，有状态根即返回 true，字段值通过现有状态接口按需读取。
 
@@ -468,7 +469,7 @@ state 用例组合属主服务和 StateService，每项实际变化在提交后�
 
 ## SSE 与下载例外
 
-- SSE 成功返回原始 `text/event-stream`，只有 event/data 帧，data 均为 JSON 对象，不套 HTTP 包络、不输出裸 [DONE]。run.created、run.summarizing、run.summarized、run.delta、run.usage 和 run.completed/run.stopped 使用完整运行身份；每个 accepted run 仅发一次总 usage，再发唯一终态。字段与连接生命周期见 [会话事件](server-events.md)。
+- SSE 成功返回原始 `text/event-stream`，只有 event/data 帧，data 均为 JSON 对象，不套 HTTP 包络、不输出裸 [DONE]。run.created、run.summarizing、run.summarized、run.delta、run.tool、run.usage 和 run.completed/run.stopped 使用完整运行身份；每个 accepted run 仅发一次总 usage，再发唯一终态。字段与连接生命周期见 [会话事件](server-events.md)。
 - SSE 的 HEAD 只返回响应头，不建立订阅、心跳或事件流。
 - 文件成功返回原始字节流，保留MIME、长度和attachment下载头；HEAD 返回响应头且释放已打开资源。
 - SSE 握手或文件打开之前的失败仍是普通 HTTP JSON 失败包络；传输已经开始后不把流改成 JSON 包络。
