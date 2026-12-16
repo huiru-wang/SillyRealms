@@ -1,12 +1,14 @@
 # SillyRealms
 
+**版本导航**　以下使用说明对应仓库根的 V1。旧版教程与演示链接指向存档。V2 正在规划独立的 Web 与 Agent Server，参阅[目标架构](docs/README.md)、[逐阶段方案](plan/sillyrealms-v2/README.md)和[独立工程验收](plan/sillyrealms-v2/00-workspace.md)。
+
 **把角色、设定和玩法，做成可以进入的 AI 互动世界。**
 
 SillyRealms（SR）是面向多角色故事的 AI 叙事创作与游玩平台。你可以把人物、世界书、开局、剧情状态、自定义界面和素材组织为一张世界卡，交给玩家选择身份、进入故事，并用自然语言行动。
 
-[开始体验](docs/getting-started.md) · [制作第一张世界卡](docs/creator/first-world.md) · [让 Agent 辅助创作](docs/creator/agent-authoring.md) · [从酒馆迁移](docs/creator/from-sillytavern.md) · [完整文档](docs/README.md)
+[开始体验](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/getting-started.md) · [制作第一张世界卡](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/creator/first-world.md) · [让 Agent 辅助创作](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/creator/agent-authoring.md) · [从酒馆迁移](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/creator/from-sillytavern.md) · [V1 文档存档](https://github.com/huiru-wang/SillyRealms/tree/744551283b6d1c78304eba30d7cb55ea2903e82f/docs)
 
-![《雾港来信》真实运行画面：故事正文与旅途面板](docs/assets/fog-harbor-session.png)
+![《雾港来信》真实运行画面：故事正文与旅途面板](https://github.com/huiru-wang/SillyRealms/raw/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/assets/fog-harbor-session.png)
 
 *同一份作品中，故事、银币、线索和当前目标共同构成玩家的旅途。示例界面由官方正文组件与作者面板组合而成。*
 
@@ -14,9 +16,9 @@ SillyRealms（SR）是面向多角色故事的 AI 叙事创作与游玩平台。
 
 《雾港来信》里，你扮演一名携信抵港的旅人。打听收件人的下落，和守灯人交谈，找到线索，再决定下一步行动。
 
-![雾港来信操作演示](docs/assets/fog-harbor-play.gif)
+![雾港来信操作演示](https://github.com/huiru-wang/SillyRealms/raw/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/assets/fog-harbor-play.gif)
 
-[查看演示录制与验证说明](docs/assets/README.md)
+[查看演示录制与验证说明](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/assets/README.md)
 
 ## 你可以创作什么
 
@@ -27,7 +29,7 @@ SillyRealms（SR）是面向多角色故事的 AI 叙事创作与游玩平台。
 | 有独特阅读体验的互动作品 | 直接使用官方 `WorldStory`，或组合面板、插图、消息组件与自定义舞台 |
 | 可以完整交给玩家的作品 | 用 ZIP 携带世界设定、组件和素材；导入后创建会话游玩 |
 
-![世界介绍与角色入口](docs/assets/fog-harbor-detail.png)
+![世界介绍与角色入口](https://github.com/huiru-wang/SillyRealms/raw/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/assets/fog-harbor-detail.png)
 
 *介绍、角色与开局属于作品的一部分。不同开局可以给故事不同的起点和初始状态。*
 
@@ -45,11 +47,11 @@ SillyRealms（SR）是面向多角色故事的 AI 叙事创作与游玩平台。
 | 变量、状态栏、正则展示 | 状态定义、消息展示规则和组件 |
 | 插件脚本与自动化行为 | 按行为逐项适配并记录差异 |
 
-当前导入的是 **SR 格式的 JSON 或 ZIP**。酒馆 PNG、MVU、STscript 和插件需要分析与转换。[迁移指南](docs/creator/from-sillytavern.md)会说明哪些内容能保留、哪些需要改写，仓库也提供专门的[迁移 Skill](skills/sr-tavern-migrate/SKILL.md)。
+当前导入的是 **SR 格式的 JSON 或 ZIP**。酒馆 PNG、MVU、STscript 和插件需要分析与转换。[迁移指南](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/creator/from-sillytavern.md)会说明哪些内容能保留、哪些需要改写，仓库也提供专门的[迁移 Skill](skills/sr-tavern-migrate/SKILL.md)。
 
 ## 开始体验
 
-Android 内测版可构建为独立 arm64 APK，手机端的安装和验收见 [Android 客户端](docs/runtime/android.md)。
+Android 内测版可构建为独立 arm64 APK，手机端的安装和验收见 [Android 客户端](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/runtime/android.md)。
 
 需要 **Node.js 22.19+** 和 **pnpm 10.12.1**。在仓库根目录执行：
 
@@ -58,22 +60,22 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-打开 [http://127.0.0.1:5176](http://127.0.0.1:5176)，配置模型，在世界库进入内置作品《小饭馆》，选择「掌柜的」和「小馆开门」即可开始会话。[完整体验步骤](docs/getting-started.md) · [小饭馆源码](data/initial/worlds/xiaofanguan/world.json)
+打开 [http://127.0.0.1:5176](http://127.0.0.1:5176)，配置模型，在世界库进入内置作品《小饭馆》，选择「掌柜的」和「小馆开门」即可开始会话。[完整体验步骤](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/getting-started.md) · [内置世界卡](data/initial/worlds/)
 
-[Windows 与 macOS 桌面客户端](docs/runtime/desktop.md) · [Linux 单机部署](deploy/README.md) · [本地运行、调试与备份](docs/runtime/local-development.md)
+[Windows 与 macOS 桌面客户端](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/runtime/desktop.md) · [Linux 单机部署](deploy/README.md) · [本地运行、调试与备份](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/runtime/local-development.md)
 
 ## 开始创作
 
 | 你现在想做的事 | 从这里开始 |
 | --- | --- |
-| 改出自己的第一张卡 | [第一张世界卡](docs/creator/first-world.md) |
-| 设计人物、世界书和开局 | [世界内容](docs/creator/world-content.md) |
-| 为故事增加金币、线索和进度 | [状态与玩法](docs/creator/state-and-rules.md) |
-| 增加面板、图片和自定义舞台 | [展示与舞台](docs/creator/presentation.md) |
-| 请 Agent 完成创作或迁移 | [Agent 创作指南](docs/creator/agent-authoring.md) · [仓库 Skills](skills/README.md) |
-| 检查并分享作品 | [打包与分享](docs/creator/packaging.md) |
+| 改出自己的第一张卡 | [第一张世界卡](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/creator/first-world.md) |
+| 设计人物、世界书和开局 | [世界内容](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/creator/world-content.md) |
+| 为故事增加金币、线索和进度 | [状态与玩法](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/creator/state-and-rules.md) |
+| 增加面板、图片和自定义舞台 | [展示与舞台](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/creator/presentation.md) |
+| 请 Agent 完成创作或迁移 | [Agent 创作指南](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/creator/agent-authoring.md) · [仓库 Skills](skills/) |
+| 检查并分享作品 | [打包与分享](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/creator/packaging.md) |
 
-![《雾港来信》手机界面](docs/assets/fog-harbor-mobile.png)
+![《雾港来信》手机界面](https://github.com/huiru-wang/SillyRealms/raw/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/assets/fog-harbor-mobile.png)
 
 *同一张卡适配窄屏；作者可以为作品组织适合手机阅读的状态与正文布局。*
 
@@ -83,10 +85,10 @@ pnpm dev
 
 创作主要通过**文件或 Agent 制作 → 导入试玩 → 修改迭代**进行。世界详情展示作者内容，尚未提供完整的可视化世界卡编辑器。状态规则用于指导模型，玩法需要实际试玩验证。
 
-后续插件系统将支持扩展叙事提示词和输出。查阅[当前运行契约](docs/runtime/web-runtime.md)，或阅读 [plan](plan/) 中各方案的状态说明。
+V2 计划让插件提供 Agent 定义、工具、变量与界面。查阅[V1 运行契约](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/runtime/web-runtime.md)，或阅读 [plan](plan/) 中各方案的状态说明。
 
 ## 参与 SR
 
 欢迎补充教程、改进示例、报告问题，或分享你完成的作品。问题反馈请附 SR 版本、复现步骤和最小世界卡；分享素材时说明来源与使用条件。
 
-[贡献指南](CONTRIBUTING.md) · [反馈问题](https://github.com/huiru-wang/SillyRealms/issues) · [创作者文档](docs/creator/README.md) · [SDK 参考](docs/sdk/README.md)
+[贡献指南](CONTRIBUTING.md) · [反馈问题](https://github.com/huiru-wang/SillyRealms/issues) · [创作者文档](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/creator/README.md) · [SDK 参考](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/sdk/README.md)

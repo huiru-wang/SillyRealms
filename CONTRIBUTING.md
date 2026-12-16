@@ -2,11 +2,11 @@
 
 欢迎通过文档、示例、世界卡、问题反馈和代码改进 SR。
 
-[项目首页](README.md) · [创作者文档](docs/creator/README.md) · [反馈问题](https://github.com/huiru-wang/SillyRealms/issues)
+[项目首页](README.md) · [创作者文档](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/creator/README.md) · [反馈问题](https://github.com/huiru-wang/SillyRealms/issues)
 
 ## 分享世界卡与示例
 
-先完成[打包与分享](docs/creator/packaging.md)中的检查。提交作品或示例时，请说明：
+先完成[打包与分享](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/creator/packaging.md)中的检查。提交作品或示例时，请说明：
 
 - 玩家扮演谁、第一场互动怎么玩。
 - 适用的 SR 版本、使用的模型与预设要求。
@@ -28,7 +28,7 @@
 
 教程应包含目标效果、最小步骤、预期结果和排错入口。新增字段或能力说明要与当前代码一致；规划内容放在 plan，参考文档描述已实现的契约。
 
-字段和接口以 [格式参考](docs/reference/world-card.md)、[SDK](docs/sdk/README.md)和实际校验器为准。Skills 负责工作流程，复用这些文档和示例，避免复制另一份协议。
+V1 历史字段参见[格式参考](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/reference/world-card.md)、[SDK](https://github.com/huiru-wang/SillyRealms/blob/744551283b6d1c78304eba30d7cb55ea2903e82f/docs/sdk/README.md)。当前行为以对应版本的实际校验器为准。V2 的提案和任务统一保存在 [V2 方案目录](plan/sillyrealms-v2/README.md)。Skills 负责工作流程，复用这些文档和示例，避免复制另一份协议。
 
 修改教程后检查相对链接和示例命令。修改示例后重新校验最终包，并核对截图是否仍对应真实界面。
 
