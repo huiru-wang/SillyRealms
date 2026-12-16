@@ -1,3 +1,4 @@
+import { ActivityIcon } from '../../../../../packages/sr-sdk/src/activity-icon';
 import {ErrorNotice} from '../../app/ui';
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -50,6 +51,8 @@ export function ActivationGroups({ result, worldId }: { result: ActivationResult
               <code title={id}>{id}</code>
               <span title={title ?? undefined}>{title}</span>
               <div className={styles.mechanism} title={mechanism || undefined}>
+                {condition?.mode === 'on_mention' && <ActivityIcon kind="spark" />}
+                {condition?.mode === 'on_demand' && <ActivityIcon kind="atom" />}
                 {mechanism ? <Badge overflow="truncate">{mechanism}</Badge> : <small>{t('activationMissing')}</small>}
               </div>
               <span className={styles.conditionDetail} title={detail || undefined}>{detail}</span>

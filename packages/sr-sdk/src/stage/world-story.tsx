@@ -1,3 +1,4 @@
+import { ActivityIcon } from '../activity-icon';
 import type { ToolView } from '../tool-contract.ts';
 import { mergeTool } from './merge-tool.ts';
 import { mergeOutput } from './merge-output.ts';
@@ -91,15 +92,40 @@ const styles = `.sr-loading-text { position: relative; display: inline-block; ma
   width: 100%; max-width: 680px; min-width: 0; display: flex; flex-direction: column;
 }
 .sr-turn > .sr-tools {
-  margin-block-start: 12px; font-size: 13px; line-height: 1.6; color: var(--_story-muted);
+  margin-block-start: 12px; font-size: 13px; line-height: 1.6;
+  color: var(--_story-text); color: color-mix(in srgb, var(--_story-muted) 65%, var(--_story-text));
   overflow-wrap: anywhere;
 }
-.sr-tools summary { cursor: pointer; min-height: var(--touch-target, 32px); line-height: var(--touch-target, 32px); }
-.sr-tools summary:focus-visible { outline: 2px solid var(--_story-focus); outline-offset: 2px; }
-.sr-tool { display: flex; align-items: baseline; gap: 8px; padding-block: 4px; }
-.sr-tool::before { content: ''; border-radius: 50%; background: currentColor; width: 6px; height: 6px; flex: none; align-self: center; }
-.sr-tool[data-status="running"] { color: var(--_story-accent); }
-.sr-tool[data-status="failed"] { color: var(--_story-danger); }
+.sr-tool, .sr-tools summary { display: flex; align-items: flex-start; gap: 8px; padding-block: 4px; }
+.sr-tools summary {
+  min-height: var(--touch-target, 32px); box-sizing: border-box; align-items: center;
+  list-style: none; cursor: pointer; width: fit-content; max-width: 100%;
+}
+.sr-tools summary::-webkit-details-marker { display: none; }
+.sr-tools summary::after {
+  content: ''; flex: none; width: 5px; height: 5px; margin: -3px 3px 0 1px;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+.sr-tools[open] summary::after { transform: rotate(225deg); margin-block-start: 3px; }
+.sr-tools summary:hover { color: var(--_story-text); }
+.sr-tools summary:focus-visible { outline: 2px solid var(--_story-focus); outline-offset: 3px; }
+.sr-tools [data-activity-icon] { flex: none; color: var(--_story-accent); }
+.sr-tool > svg { margin-block-start: calc((1lh - 18px) / 2); }
+.sr-tools[open] .sr-tool { margin-inline-start: 9px; padding-inline-start: 16px; border-inline-start: 1px solid var(--_story-line); }
+.sr-tool[data-status="failed"], .sr-tool[data-status="failed"] > svg { color: var(--_story-danger); }
+.sr-tool[data-status="interrupted"] > svg { color: inherit; }
+@media (prefers-reduced-motion: no-preference) {
+  .sr-tools [data-status="running"] ellipse {
+    transform-origin: center; animation: sr-orbit 3.6s ease-in-out infinite;
+  }
+  .sr-tools [data-status="running"] g:first-child ellipse { --orbit-angle: 12deg; }
+  .sr-tools [data-status="running"] circle { animation: sr-nucleus 1.8s ease-in-out infinite; }
+}
+@keyframes sr-orbit {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(var(--orbit-angle, -12deg)); }
+}
+@keyframes sr-nucleus { 50% { opacity: .42; } }
 .sr-turn > :is(.sr-message, .sr-tools) + .sr-message { margin-block-start: clamp(24px, 4cqi, 40px); }
 .sr-turn-actions {
   margin-block-start: 8px; display: flex; align-items: center; gap: var(--control-gap, 4px);
@@ -274,6 +300,7 @@ function ToolActivity({ tools }: { tools: readonly ToolView[] }) {
   if (!tools.length) return null;
   const rows = tools.map(tool =>
     <div key={JSON.stringify([tool.assistantEntryId, tool.toolCallId])} className="sr-tool" data-status={tool.status}>
+      <ActivityIcon kind="atom" />
       <span>{tool.label} · {tool.status === 'running' ? waitingText(tool.summary) : tool.summary}</span>
     </div>);
   if (tools.length === 1) return <div className="sr-tools" role="status">{rows}</div>;
@@ -282,8 +309,12 @@ function ToolActivity({ tools }: { tools: readonly ToolView[] }) {
     const count = tools.filter(item => item.status === status).length;
     return count ? [count + ' 次' + label] : [];
   });
+  const running = tools.some(tool => tool.status === 'running');
   return <details className="sr-tools">
-    <summary aria-live="polite">{tools.length} 次工具调用 · {counts.join('，')}</summary>
+    <summary aria-live="polite" data-status={running ? 'running' : undefined}>
+      <ActivityIcon kind="atom" />
+      <span>{tools.length} 次工具调用 · {counts.join('，')}</span>
+    </summary>
     {rows}
   </details>;
 }

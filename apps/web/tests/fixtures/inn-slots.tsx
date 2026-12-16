@@ -42,6 +42,30 @@ async function run() {
   const emit = (value:object) => act(() => runtime.accept({event:'run.tool',data:{runId:'run',tool:value}}));
   await emit(tool);
   check(story?.textContent?.includes('读取世界资料'), 'visible tool status between messages');
+  const icon = story!.querySelector<SVGSVGElement>('.sr-tool [data-activity-icon="atom"]')!;
+  check(icon?.getAttribute('aria-hidden') === 'true' && icon.getBoundingClientRect().width === 18, 'decorative atom at story size');
+  const orbits = Array.from(icon.querySelectorAll('ellipse'));
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  check(orbits.length === 2 && orbits.every(el => (getComputedStyle(el).animationName === 'none') === reduced),
+    'only animate running orbits when motion is allowed');
+  // Verify the actual rendered transforms at rest and mid-animation.
+  const animations = orbits.flatMap(el => el.getAnimations());
+  for (const progress of [0, .5]) {
+    for (const animation of animations) {
+      animation.pause();
+      animation.currentTime = Number(animation.effect!.getTiming().duration) * progress;
+    }
+    const [left, right] = orbits.map(el => el.getCTM()!);
+    const close = (a:number,b:number) => Math.abs(a-b) < .001;
+    const size = (el:SVGEllipseElement) => [el.rx.baseVal.value, el.ry.baseVal.value].join();
+    check(size(orbits[0]) === size(orbits[1]) && left.b < 0 && right.b > 0 &&
+      close(left.a, right.a) && close(left.b, -right.b) && close(left.c, -right.c) && close(left.d, right.d),
+      'atom orbits mirror each other');
+    for (const el of orbits) {
+      const center = new DOMPoint(el.cx.baseVal.value, el.cy.baseVal.value).matrixTransform(el.getCTM()!);
+      check(close(center.x,9) && close(center.y,9), 'orbit centered on the nucleus');
+    }
+  }
   await emit({...tool, toolCallId:'second', order:1, status:'failed', summary:'执行失败', resultEntryId:'r2'});
   await emit({...tool, status:'success', summary:'已读取 2 条', resultEntryId:'r1'});
   await emit(tool);
@@ -50,6 +74,9 @@ async function run() {
   summary.focus();
   check(document.activeElement === summary, 'tool disclosure accessible by keyboard');
   summary.click();
+  check(summary.querySelector('[data-activity-icon="atom"]') && story?.querySelectorAll('.sr-tool [data-activity-icon="atom"]').length === 2,
+    'group and individual calls share the atom');
+  check(!story?.querySelector('.sr-tools')?.getAnimations({subtree:true}).length, 'terminal tools are static');
   const rows = Array.from(document.querySelectorAll('.sr-tool'), row=>row.textContent);
   check(rows.join('|') === '读取世界资料 · 已读取 2 条|读取世界资料 · 执行失败', 'declaration order');
   await emit({...tool, toolCallId:'third', order:2, status:'interrupted', summary:'已中断', resultEntryId:'r3'});

@@ -87,6 +87,12 @@ test('large activation lists open both groups and put each lore ID above its tit
   assert.equal((lore.match(/role="region"/g) || []).length, 2);
   assert.match(lore, /<code title="lore-23">lore-23<\/code><span title="Entry 23">Entry 23<\/span>/);
   assert.match(lore, /person-11/);
+  assert.doesNotMatch(lore, /data-activity-icon/);
+  const dynamic = render([
+    {id: 'match', condition: {mode:'on_mention',keywords:['门']}},
+    {id: 'lookup', condition: {mode:'on_demand',description:'人物出场时'}},
+  ]);
+  assert.deepEqual([...dynamic.matchAll(/data-activity-icon="([^"]+)"/g)].map(match => match[1]), ['spark', 'atom']);
   const people = render([]);
   assert.match(people, /person-11/);
   assert.equal((people.match(/<li>/g) || []).length, 12);
