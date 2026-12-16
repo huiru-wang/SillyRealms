@@ -1,5 +1,5 @@
-import {useEffect,useRef,useState,type CSSProperties} from 'react';
-import {NavLink,Outlet,useLocation,useMatch} from 'react-router-dom';
+import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties} from 'react';
+import {NavLink,Outlet,useLocation,useMatch,useNavigationType} from 'react-router-dom';
 import {useTranslation} from 'react-i18next';
 import {BookOpen,Box,Puzzle,Layers3,PanelLeft,Settings} from 'lucide-react';
 import {restoreDialogFocus} from '../components/ui/focus';
@@ -34,17 +34,27 @@ export function AppShell(){
  const shown=narrow?drawer:!collapsed;
  const main=useRef<HTMLElement>(null),closer=useRef<HTMLButtonElement>(null);
  const desktopOpener=useRef<HTMLButtonElement>(null);
- const {pathname}=useLocation();
+ const {pathname,key}=useLocation();
+ const navigationType=useNavigationType();
  const sessionDetail=useMatch('/sessions/:sessionId');
+ const sessionEntry=sessionDetail&&navigationType!=='POP'?key:null;
  const shell=useRef<HTMLDivElement>(null);
  useDrawerGesture(shell,narrow&&!sessionDetail,drawer,width,pathname,setDrawer);
  const separateWindowBar=desktopPlatform&&!sessionDetail;
+ const wideManagement=!narrow&&!sessionDetail;
+ const windowBarToggle=separateWindowBar&&narrow;
  function visibleToggle(){
   if(desktopOpener.current)return desktopOpener.current;
   return Array.from(main.current?.querySelectorAll<HTMLButtonElement>('[data-sidebar-toggle]')??[]).find(button=>button.getClientRects().length>0);
  }
  useEffect(()=>{const resize=()=>setViewport(window.innerWidth);window.addEventListener('resize',resize);return()=>window.removeEventListener('resize',resize);},[]);
  useEffect(()=>{setDrawer(false);},[pathname,narrow]);
+ // Each in-app entry, including a repeat click on the current session, closes once.
+ useLayoutEffect(()=>{
+  if(!sessionEntry)return;
+  setCollapsed(true);
+  if(document.activeElement?.closest('#sr-sidebar'))main.current?.focus({preventScroll:true});
+ },[sessionEntry]);
  useEffect(()=>{
   if(!drawer||!narrow)return;
   closer.current?.focus();
@@ -58,7 +68,7 @@ export function AppShell(){
    requestAnimationFrame(()=>{const next=collapsed?closer.current:visibleToggle();if(next)restoreDialogFocus(next,keyboard);});
   }
  }
- return <div ref={shell} className={styles.layout} data-desktop={desktopPlatform} data-open={shown} data-dragging={dragging} style={{'--sidebar-width':width+'px'} as CSSProperties}>
+ return <div ref={shell} className={styles.layout} data-desktop={desktopPlatform} data-wide-management={wideManagement||undefined} data-open={shown} data-dragging={dragging} style={{'--sidebar-width':width+'px'} as CSSProperties}>
   <a className={styles.skipLink} href="#main-content">{t('skipToContent')}</a>
   {narrow&&<button className={styles.shade} inert={!drawer} tabIndex={-1} aria-label={t('closeNavigationShade')} onClick={()=>setDrawer(false)}/>}
   <aside id="sr-sidebar" className={styles.sidebar} inert={!shown} aria-label={t('navigation')} role={narrow&&drawer?'dialog':undefined} aria-modal={narrow&&drawer||undefined}
@@ -83,10 +93,10 @@ export function AppShell(){
   </aside>
   <div className={styles.canvas} inert={narrow&&drawer}>
    {separateWindowBar&&<div className={styles.windowBar}>
-    {!shown&&<IconButton ref={desktopOpener} aria-label={t('openNavigation')} aria-controls="sr-sidebar" aria-expanded={false}
+    {windowBarToggle&&!shown&&<IconButton ref={desktopOpener} aria-label={t('openNavigation')} aria-controls="sr-sidebar" aria-expanded={false}
      onClick={toggle}><PanelLeft aria-hidden="true" strokeWidth={1.6} size={19}/></IconButton>}
    </div>}
-   <main ref={main} id="main-content" className={styles.main} tabIndex={-1}><Outlet context={separateWindowBar?null:{shown,toggle} satisfies SidebarControls}/></main>
+   <main ref={main} id="main-content" className={styles.main} tabIndex={-1}><Outlet context={windowBarToggle?null:{shown,toggle} satisfies SidebarControls}/></main>
   </div>
  </div>;
 }

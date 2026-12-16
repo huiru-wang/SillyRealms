@@ -5,6 +5,13 @@
 .sidebar>header,.sidebar nav,.tree,.settings{width:var(--sidebar-width);box-sizing:border-box}
 .sidebar header{display:flex;align-items:center;justify-content:space-between;padding:24px 14px 16px 20px}
 .sidebar header strong{font-size:22px;letter-spacing:-.045em}
+.layout[data-wide-management] .sidebar header{
+ padding-top:calc(var(--window-bar-height,0px) + var(--page-header-top));
+ padding-bottom:var(--page-header-gap);
+}
+.layout[data-wide-management] .sidebar header strong{line-height:var(--page-header-height)}
+.layout[data-wide-management] .main{transition:padding-left var(--motion-layout) var(--ease-layout)}
+.layout[data-wide-management][data-open=true] .main{padding-left:var(--space-2)}
 .sidebar nav{display:flex;flex-direction:column;gap:var(--space-1);padding:0 10px}
 .sidebar nav a,.settings{display:grid;grid-template-columns:17px minmax(0,1fr);align-items:center;column-gap:10px;min-height:var(--control-height);padding:0 10px;font-size:var(--font-16)}
 .sidebar nav a,.settings,.sessions a{border-radius:var(--radius-control);color:var(--text-secondary)}
@@ -67,7 +74,7 @@
  .layout[data-desktop] .sidebar{background:color-mix(in srgb,var(--sidebar-bg) 72%,var(--sr-window-backdrop,var(--sidebar-bg)))}
 }
 .layout[data-desktop][data-open=false] .sidebar{border-right-width:0}
-.layout[data-desktop] .sidebar header{
+.layout[data-desktop]:not([data-wide-management]) .sidebar header{
  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:var(--window-bar-height) auto;row-gap:var(--space-2);
  padding:0 var(--space-3) var(--space-4) var(--space-5);
 }

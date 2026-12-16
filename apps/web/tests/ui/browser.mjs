@@ -40,6 +40,18 @@ async function checkTitleToggle(selector){
  })()`);
  assert(result,'Sidebar toggle missing or misaligned with '+selector);
 }
+async function checkExpandedHeader(kind,width){
+ const geometry=await evaluate(`(()=>{
+  const rect=selector=>document.querySelector(selector).getBoundingClientRect();
+  const center=r=>r.y+r.height/2;
+  const title=rect('[data-page-header] h1'),sidebar=rect('#sr-sidebar');
+  return {gap:title.left-sidebar.right,top:rect('[data-page-header]').top-rect('main').top,
+   title:center(title),brand:center(rect('#sr-sidebar header strong')),toggle:center(rect('#sr-sidebar header button'))};
+ })()`);
+ const {gap,top,title,brand,toggle}=geometry;
+ assert(gap===20&&top===28&&Math.abs(title-brand)<1&&Math.abs(title-toggle)<1,
+  'Expanded sidebar alignment: '+kind+' '+width+' '+JSON.stringify(geometry));
+}
 try{
  let port;for(let i=0;i<60;i++){try{port=Number((await readFile(join(dir,'chrome/DevToolsActivePort'),'utf8')).split('\n')[0]);break;}catch{await pause(100);}}
  const tab=(await(await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(t=>t.type==='page');ws=new WebSocket(tab.webSocketDebuggerUrl);await new Promise(r=>ws.addEventListener('open',r,{once:true}));
@@ -53,11 +65,12 @@ try{
   for(const width of [320,375,820,1280]){
    await call('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:width<=760});
    let anchor;
-   for(const kind of ['worlds','presets','models','settings']){
+   for(const kind of ['worlds','presets','models','plugins','settings']){
     await call('Page.navigate',{url:origin+'/'+kind+(mode==='dark'?'?sidebar=collapsed':'')});await until('!!document.querySelector("[data-page-header] h1")');
     await evaluate(`import('/src/styles/theme.ts').then(m=>m.setTheme(m.builtinTheme('${mode}')))`);await pause(100);
     const geometry=await evaluate(`(()=>{const title=document.querySelector('[data-page-header] h1'),r=title.getBoundingClientRect(),style=getComputedStyle(title);return {x:r.x,y:r.y,size:style.fontSize,line:style.lineHeight,overflow:document.documentElement.scrollWidth>innerWidth,buttons:[...document.querySelectorAll('.sr-page-actions .sr-button')].map(b=>({height:b.getBoundingClientRect().height,bottom:b.getBoundingClientRect().bottom,right:b.getBoundingClientRect().right,compact:b.dataset.size==='compact'||b.classList.contains('sr-icon-button')}))}})()`);
     if(mode==='dark'||width<=760)await checkTitleToggle('[data-page-header] h1');
+    else await checkExpandedHeader(kind,width);
     assert(!geometry.overflow,'Main page overflows: '+kind+' '+width);
     if(!anchor)anchor=geometry;
     assert(Math.abs(geometry.x-anchor.x)<1&&Math.abs(geometry.y-anchor.y)<1&&geometry.size===anchor.size&&geometry.line===anchor.line,'Title anchor mismatch: '+kind+' '+width+' '+JSON.stringify({anchor,geometry}));
