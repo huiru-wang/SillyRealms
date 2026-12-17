@@ -1,6 +1,6 @@
 # SillyRealms
 
-**版本导航**　以下使用说明对应仓库根的 V1。旧版教程与演示链接指向存档。V2 正在规划独立的 Web 与 Agent Server，参阅[目标架构](docs/README.md)、[逐阶段方案](plan/sillyrealms-v2/README.md)和[独立工程验收](plan/sillyrealms-v2/00-workspace.md)。
+**版本导航**　以下使用说明对应仓库根的 V1。旧版教程与演示链接指向存档。V2 已提供独立的 [Web 与 Agent Server](v2/README.md)，参阅[目标架构](docs/README.md)、[逐阶段方案](plan/sillyrealms-v2/README.md)和[独立工程验收](plan/sillyrealms-v2/00-workspace.md)。
 
 **把角色、设定和玩法，做成可以进入的 AI 互动世界。**
 

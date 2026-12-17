@@ -2,7 +2,7 @@
 
 SillyRealms 希望让作者把人物、关系、规则和界面组织成一份可进入的世界，也让用户可以在同一个世界中不断行动、回顾和尝试另一条故事线。Agent 负责理解和调用能力，世界卡决定作品的内容，用户保留对模型、会话和呈现方式的选择。
 
-**版本说明**　下文描述 V2 的目标。当前仓库根仍是 V1，运行方式见[项目首页](../README.md)。[现行设计规范](design/README.md)只对已有产品生效。V2 仍处于规划阶段，详见[十四阶段路线与任务](../plan/sillyrealms-v2/README.md)。旧版资料可在[清理前的文档树](https://github.com/huiru-wang/SillyRealms/tree/744551283b6d1c78304eba30d7cb55ea2903e82f/docs)查阅。
+**版本说明**　下文描述 V2 的目标。当前仓库根仍是 V1，运行方式见[项目首页](../README.md)。[现行设计规范](design/README.md)只对已有产品生效。V2 已实现 M1–M3 的[通用 Agent 产品](../v2/README.md)，[验收记录](../v2/docs/acceptance.md)列出了运行边界。世界卡、舞台和插件仍属于后续阶段，详见[十四阶段路线与任务](../plan/sillyrealms-v2/README.md)。旧版资料可在[清理前的文档树](https://github.com/huiru-wang/SillyRealms/tree/744551283b6d1c78304eba30d7cb55ea2903e82f/docs)查阅。
 
 ## 三条用户路径
 
