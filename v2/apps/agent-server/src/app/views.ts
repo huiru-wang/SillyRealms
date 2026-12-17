@@ -1,8 +1,8 @@
 import { createHmac, randomBytes } from 'node:crypto'
 import type { History, PublicEntry, RunView, Detail, View, Page, Thread } from '@sr/protocol'
 import { aggregateUsage } from '../agent/usage.js'
-import type { Entry, Run } from '../agent/types.js'
-import type { Store } from '../agent/store.js'
+import type { Entry, Run, RunRecord } from '../agent/types.js'
+import type { Store, Notice, HistoryRow } from '../agent/store.js'
 import { check } from '../agent/validate.js'
 import { textOf } from '../agent/context.js'
 
@@ -57,22 +57,37 @@ export class Views {
   history(id: string, cursor: string | null, limit: number): History {
     const t = this.store.require('threads', id)
     const [head, next] = cursor ? this.decode(cursor, 'history/' + id) : [t.headRunId, t.headRunId]
-    const runs: RunView[] = []
-    let more: string | null = null
-    for (const r of this.store.ancestors(id, next)) {
-      if (runs.length === limit) {
-        more = r.id
-        break
-      }
-      runs.push(this.run(r))
-    }
+    const ids = this.store.branch(id, next, limit + 1)
+    const more = ids.length > limit ? ids.pop() : null
+    const runs = this.store
+      .batch(this.store.db.historyRows(ids))
+      .map((record) => this.project(record, record.activity))
     return {
       runs: runs.reverse(),
       nextCursor: more ? this.encode('history/' + id, head!, more) : null,
       initialMessages: more ? undefined : t.initialMessages,
     }
   }
-  run(r: Run): RunView {
+  runPage(threadId: string | null, cursor: string | null, limit: number) {
+    const scope = 'runs/' + JSON.stringify(threadId)
+    const before = cursor ? this.decode(cursor, scope)[0] : undefined
+    const items = this.store.db.runPage(threadId, before, limit + 1)
+    const more = items.length > limit
+    if (more) items.pop()
+    return { items, nextCursor: more ? this.encode(scope, items.at(-1)!.id) : null }
+  }
+  private single(run: Run, events = this.store.db.list('events', { runId: run.id })) {
+    const usageStatus = events.find((e) => e.type === 'run.' + run.status)?.data
+      .usageStatus as RunRecord['usageStatus']
+    return this.project(
+      { run, entries: this.store.db.list('entries', { runId: run.id }), usageStatus },
+      events,
+    )
+  }
+  private project(
+    { run: r, entries, usageStatus }: Omit<RunRecord, 'run'> & { run: HistoryRow },
+    events: Notice[],
+  ): RunView {
     const {
       id,
       threadId,
@@ -88,8 +103,6 @@ export class Views {
       error,
       data,
     } = r
-    const { entries, usageStatus } = this.store.record(id)
-    const events = this.store.db.list('events', { runId: id })
     let partialText = '',
       thinking = ''
     const toolCalls: RunView['toolCalls'] = []
@@ -136,10 +149,11 @@ export class Views {
   }
   detail(id: string, inspect = false): Detail {
     const r = this.store.require('runs', id)
+    const events = this.store.db.list('events', { runId: id })
     const ranges = r.snapshot?.ranges
     const messages = r.snapshot?.messages
     return {
-      ...this.run(r),
+      ...this.single(r, events),
       cursor: this.cursor(),
       diagnostics: inspect
         ? {
@@ -150,9 +164,17 @@ export class Views {
             tools: r.snapshot?.tools,
             ranges,
             messages: Array.isArray(messages)
-              ? messages.map((m) => ({ role: m.role, text: textOf(m).slice(0, 240) }))
+              ? messages.map((m) =>
+                  m.history
+                    ? { role: 'history', ...m.history }
+                    : 'opening' in m
+                      ? { role: 'opening', index: m.opening }
+                      : 'compactionId' in m
+                        ? { role: 'summary', compactionId: m.compactionId }
+                        : { role: m.role, text: textOf(m).slice(0, 240) },
+                )
               : undefined,
-            events: this.store.db.list('events', { runId: id }),
+            events,
           }
         : undefined,
     }
@@ -160,34 +182,44 @@ export class Views {
   cursor() {
     return this.store.db.lastEvent()?.offset ?? 0
   }
-  threads(): Thread[] {
-    return this.store.db
-      .list('threads')
-      .reverse()
-      .map(({ id, headRunId, createdAt }) => {
-        const first = this.store.db.list('runs', { threadId: id }, 0, 1)[0]
-        return { id, headRunId, createdAt, title: first?.input.trim().slice(0, 48) || '新对话' }
-      })
+  threads(cursor: string | null, limit: number): Page<Thread> {
+    const before = cursor ? this.decode(cursor, 'threads')[0] : undefined
+    const items = this.store.db.threadPage(before, limit + 1)
+    const more = items.length > limit
+    if (more) items.pop()
+    return { items, nextCursor: more ? this.encode('threads', items.at(-1)!.id) : null }
   }
   view(id: string, limit: number): View {
     const t = this.store.require('threads', id)
     const active = this.store.active(id)
-    const all = this.store.db.list('runs', { threadId: id })
-    const latest = all.at(-1)
-    const settled = all.filter((r) => r.status !== 'running')
-    const totals = {
-      usage: aggregateUsage(settled.flatMap((r) => (r.usage ? [r.usage] : []))),
-      runs: settled.length,
-      incomplete: settled.some((r) => this.store.terminal(r)?.data.usageStatus !== 'complete'),
+    const history = this.history(id, null, limit)
+    const activeRun = active ? this.single(active) : null
+    const latest = active ? undefined : this.store.db.runPage(id, undefined, 1)[0]
+    const lastRun =
+      activeRun ??
+      (latest
+        ? (history.runs.find((r) => r.runId === latest.id) ??
+          this.single(this.store.require('runs', latest.id)))
+        : null)
+    let runs = 0,
+      incomplete = false
+    const meters = this.store.db.meters(id)
+    function* values() {
+      for (const m of meters) {
+        runs++
+        if (m.usageStatus !== 'complete') incomplete = true
+        if (m.usage) yield m.usage
+      }
     }
+    const totals = { usage: aggregateUsage(values()), runs, incomplete }
     return {
       totals,
       threadId: id,
       headRunId: t.headRunId,
       cursor: this.cursor(),
-      history: this.history(id, null, limit),
-      activeRun: active ? this.run(active) : null,
-      lastRun: latest ? this.run(latest) : null,
+      history,
+      activeRun,
+      lastRun,
     }
   }
 }

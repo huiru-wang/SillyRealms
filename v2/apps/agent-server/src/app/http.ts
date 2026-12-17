@@ -113,7 +113,7 @@ export function http(
         return send(store.save(table, body.value, id ? body.revision : 0, body.archived), id ? 200 : 201)
       }
       if (resource === 'threads') {
-        if (!id && get) return send(views.page(resource, views.threads(), cursor, limit))
+        if (!id && get) return send(views.threads(cursor, limit))
         if (!id && post) {
           fields(await read(req), '')
           return send(store.createThread(), 201)
@@ -142,18 +142,8 @@ export function http(
             return send({ requestId, runId: row.id, status: row.status })
           }
           const threadId = params.get('threadId')
-          const rows = store.db
-            .list('runs', threadId ? { threadId } : {})
-            .reverse()
-            .map((r) => ({
-              id: r.id,
-              threadId: r.threadId,
-              agentId: r.agentId,
-              status: r.status,
-              createdAt: r.createdAt,
-              usage: r.usage,
-            }))
-          return send(views.page('runs/' + threadId, rows, cursor, limit))
+          if (threadId !== null) key(threadId)
+          return send(views.runPage(threadId, cursor, limit))
         }
       }
       throw new Fault('not_found', 404)

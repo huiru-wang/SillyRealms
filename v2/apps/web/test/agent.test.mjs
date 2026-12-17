@@ -63,6 +63,12 @@ for (const dev of [false, true])
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
     page.setDefaultTimeout(6000)
     const errors = []
+    const listRequests = []
+    page.on('request', (r) => {
+      const u = new URL(r.url())
+      if (r.method() === 'GET' && u.pathname === '/v1/runs' && !u.searchParams.has('requestId'))
+        listRequests.push(u)
+    })
     page.on('pageerror', (e) => errors.push(e.message))
     const button = (name) => page.getByRole('button', { name, exact: true })
     const visible = (text) => page.getByText(text, { exact: true }).first().waitFor()
@@ -115,10 +121,38 @@ for (const dev of [false, true])
       const box = await button('发送').boundingBox()
       assert.ok(box.x + box.width <= width)
     }
+    assert.equal(listRequests.length, 0)
+    const existing = await api('runs')
+    assert.equal(existing.items.length, 3)
+    if (!dev) {
+      const agentId = (await api('agents')).items[0].id
+      const modelConfigId = (await api('model-configs')).items[0].id
+      for (let i = 0; i < 18; i++) {
+        const res = await fetch(url + '/v1/runs', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            agentId,
+            modelConfigId,
+            input: '简答',
+            requestId: 'audit-' + i,
+          }),
+        })
+        assert.equal(res.status, 202)
+      }
+    }
     await button('打开导航').click()
     await page.getByRole('button', { name: '运行记录', exact: true }).first().click()
     await page.locator('.audit').first().waitFor()
-    assert.equal((await api('runs')).items.length, 3)
+    assert.equal(listRequests.length, 1)
+    assert.equal(await page.locator('.audit').count(), dev ? 3 : 20)
+    if (!dev) {
+      await button('加载更多记录').click()
+      await page.locator('.audit').nth(20).waitFor()
+      assert.equal(listRequests.length, 2)
+      assert.ok(listRequests[1].searchParams.get('cursor'))
+      assert.equal(await button('加载更多记录').count(), 0)
+    }
     assert.deepEqual(errors, [])
   })
 
@@ -149,12 +183,20 @@ test(
       .getByText(/已完成 · 330/)
       .waitFor()
     await click('关闭')
+    await p.getByLabel('超出窗口时').selectOption('rolling_summary')
+    await p.getByLabel('摘要指令').fill('保留决定与未完成事项')
+    await click('＋ 摘要')
+    const summaryNode = p.locator('.node').filter({ hasText: '摘要' })
+    await summaryNode.getByLabel('上移').click()
+    await summaryNode.getByLabel('上移').click()
     await click('保存Agent')
     await p.getByText('已保存 · 修订 1').waitFor()
     const other = await b.newPage()
     await other.goto(url)
     await other.getByRole('button', { name: 'Agent 管理', exact: true }).click()
     await click('问答助手', other)
+    assert.equal(await other.getByLabel('超出窗口时').inputValue(), 'rolling_summary')
+    assert.equal(await other.getByLabel('摘要指令').inputValue(), '保留决定与未完成事项')
     await name(p).fill('第一版')
     await click('保存Agent')
     await p.getByText('已保存 · 修订 2').waitFor()

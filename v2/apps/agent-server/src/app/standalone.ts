@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
-import { Store } from '../agent/store.js'
+import { Store, byRun } from '../agent/store.js'
 import { createAgentRuntime } from '../agent/runtime.js'
 import { textOf } from '../agent/context.js'
 import type { ToolDefinition, ContextProvider } from '../agent/types.js'
@@ -33,17 +33,20 @@ export function standalone(
       additionalProperties: false,
     },
     async execute(args, scope) {
-      const records = scope.threadId ? store.history(scope.threadId, scope.previousRunId) : []
-      const matches = records
-        .flatMap((r) =>
-          r.entries.flatMap((e) =>
-            e.type === 'message' && ['assistant', 'user'].includes(e.message.role)
-              ? [textOf(e.message)]
-              : [],
-          ),
-        )
-        .filter((s) => s.includes(String(args.query)))
-        .slice(-10)
+      const matches: string[] = []
+      let head = scope.previousRunId
+      while (scope.threadId && head && matches.length < 10) {
+        scope.signal.throwIfAborted()
+        const ids = store.branch(scope.threadId, head, 33)
+        head = ids.length > 32 ? ids.pop()! : null
+        const grouped = byRun(store.db.messages(ids))
+        for (const id of ids)
+          for (const e of (grouped.get(id) ?? []).reverse()) {
+            if (e.message.role !== 'user' && e.message.role !== 'assistant') continue
+            const text = textOf(e.message)
+            if (text.includes(String(args.query)) && matches.length < 10) matches.unshift(text)
+          }
+      }
       return { content: [{ type: 'text', text: JSON.stringify(matches) }], isError: false }
     },
   }

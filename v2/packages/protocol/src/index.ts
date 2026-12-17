@@ -11,7 +11,8 @@ export interface Definition {
   nodes: PromptNode[]
   tools: string[]
   contextStrategy: {
-    compression: 'trim' | 'extract'
+    compression: 'trim' | 'extract' | 'rolling_summary'
+    summaryPrompt?: string
     maxHistoryRuns?: number
     maxInputTokens?: number
     excerptTokens?: number
@@ -105,6 +106,9 @@ export interface RunView extends Receipt {
   partialText: string
   thinking: string
   toolCalls: { assistantEntryId: string; callId: string; name: string; status: string }[]
+}
+export type RunListItem = Pick<RunView, 'status' | 'createdAt' | 'agentId' | 'threadId' | 'usage'> & {
+  id: string
 }
 export type Page<T> = { items: T[]; nextCursor: string | null }
 export type Thread = { id: string; headRunId: string | null; createdAt: number; title: string }

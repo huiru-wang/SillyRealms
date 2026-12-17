@@ -186,6 +186,49 @@ test('real Pi OpenAI-compatible transport with local HTTP service only', async (
   assert.equal(r.usage.totalTokens, 16)
   assert.equal(r.usageStatus, 'partial')
   assert.doesNotMatch(JSON.stringify(r), /local-test-key/)
+
+  const thread = await api('threads', {}, 201)
+  const definition = {
+    ...menu,
+    nodes: [{ type: 'summary', id: 's' }, { type: 'history', id: 'h' }, menu.nodes[2]],
+    contextStrategy: { compression: 'rolling_summary', summaryPrompt: 'Merge facts', maxInputTokens: 2000 },
+  }
+  const send = async (requestId, input, expectedHead) =>
+    done(
+      (
+        await api(
+          'runs',
+          { requestId, threadId: thread.id, expectedHead, input, definition, modelConfigId: 'local' },
+          202,
+        )
+      ).runId,
+    )
+  const first = await send('long', 'A'.repeat(1300), null)
+  assert.equal(first.status, 'completed', first.error)
+  const second = await send('next', 'B'.repeat(600), first.runId)
+  assert.equal(second.status, 'completed', second.error)
+  const summary = calls.find((c) => JSON.stringify(c.body.messages).includes('Merge facts'))
+  assert.ok(summary)
+  assert.equal(summary.authorization, 'Bearer local-test-key')
+  assert.equal(summary.body.tools, undefined)
+  assert.equal(summary.body.temperature, 0)
+  assert.ok(JSON.stringify(summary.body.messages).includes('A'.repeat(1300)))
+  assert.ok(!JSON.stringify(summary.body.messages).includes('B'.repeat(600)))
+  assert.equal(calls.length, 4)
+  assert.doesNotMatch(JSON.stringify(calls.at(-1).body.messages), /AAAA/)
+  assert.match(JSON.stringify(calls.at(-1).body.messages), /本地响应/)
+  assert.equal(second.entries.find((e) => e.type === 'compaction').summary, '本地响应')
+  assert.equal(second.usage.totalTokens, 32)
+  assert.equal(second.usageStatus, 'partial')
+  assert.equal(second.diagnostics.events.filter((e) => e.type === 'summary.started').length, 1)
+  const page = await api('runs?threadId=' + thread.id + '&limit=1')
+  assert.equal(page.items[0].id, second.runId)
+  const older = await api('runs?threadId=' + thread.id + '&cursor=' + page.nextCursor)
+  assert.deepEqual(
+    older.items.map((r) => r.id),
+    [first.runId],
+  )
+  await api('runs?cursor=' + page.nextCursor, undefined, 400)
 })
 
 test(

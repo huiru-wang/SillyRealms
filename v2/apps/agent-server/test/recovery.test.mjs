@@ -95,3 +95,52 @@ test('unknown database is rejected without writing', (t) => {
   assert.equal(reopened.prepare('PRAGMA user_version').get().user_version, 999)
   reopened.close()
 })
+
+test('interruption after a charged summary leaves head intact and recovers its usage once', (t) => {
+  const path = dir(t)
+  const script = `
+import {Store} from './dist/agent/store.js'
+import {SQLite} from './dist/infrastructure/sqlite.js'
+import {createAgentRuntime} from './dist/agent/runtime.js'
+import {menu,localConfig,localBinding} from './dist/infrastructure/local.js'
+const store=new Store(new SQLite(process.argv[1]))
+const runtime=createAgentRuntime({store,models:[localConfig],resolve:async()=>({
+  ...localBinding(), count:ms=>ms.some(m=>m.role==='assistant')?120:10
+})})
+const definition={...menu,tools:[],nodes:[{type:'summary',id:'s'},menu.nodes[1],menu.nodes[2]],
+  contextStrategy:{compression:'rolling_summary',maxInputTokens:100}}
+const {id:threadId}=store.createThread()
+const request={threadId,definition,modelConfigId:'local'}
+await runtime.run({...request,input:'A'})
+store.subscribe(e=>{if(e.type==='summary.ended')process.kill(process.pid,'SIGKILL')})
+await runtime.run({...request,input:'B'})
+`
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', script, path], {
+    cwd: fileURLToPath(new URL('../', import.meta.url)),
+    timeout: 10000,
+    encoding: 'utf8',
+  })
+  assert.equal(child.signal, 'SIGKILL', child.stderr)
+  for (let i = 0; i < 2; i++) {
+    const store = new Store(new SQLite(path))
+    try {
+      recover(store)
+      const [first, second] = store.db.list('runs')
+      assert.equal(store.require('threads', first.threadId).headRunId, first.id)
+      assert.equal(second.status, 'failed')
+      assert.equal(second.error, 'interrupted')
+      assert.equal(second.usage.totalTokens, 10)
+      assert.equal(store.record(second.id).usageStatus, 'complete')
+      assert.equal(second.window, undefined)
+      assert.deepEqual(
+        store.db
+          .list('events', { runId: second.id })
+          .filter((e) => e.type.endsWith('.started'))
+          .map((e) => e.type),
+        ['summary.started'],
+      )
+    } finally {
+      store.db.close()
+    }
+  }
+})

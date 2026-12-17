@@ -1,6 +1,17 @@
 import { randomUUID } from 'node:crypto'
 import type { JsonObject } from '@earendil-works/pi-ai'
-import type { AgentDefinition, ModelConfig, Run, Entry, Thread, RunRecord, UsageStatus } from './types.js'
+import type {
+  AgentDefinition,
+  ModelConfig,
+  Run,
+  Entry,
+  Thread,
+  RunRecord,
+  UsageStatus,
+  ContextWindow,
+  MessageEntry,
+} from './types.js'
+import type { UsageFact } from './usage.js'
 import { check, key, validateAgent, validateModel } from './validate.js'
 
 export type Revision<T> = { id: string; value: T; revision: number; archived: boolean }
@@ -25,7 +36,28 @@ export interface Tables {
 export type Table = keyof Tables
 type Listener = (notice: Notice) => unknown
 type Filter = { threadId?: string; runId?: string; requestId?: string; status?: string }
+export type RunListItem = Pick<Run, 'id' | 'threadId' | 'agentId' | 'status' | 'createdAt' | 'usage'>
+export type HistoryRow = RunListItem &
+  Pick<Run, 'requestId' | 'modelConfigId' | 'previousRunId' | 'input' | 'error' | 'data' | 'completedAt'>
+export type ThreadRow = Pick<Thread, 'id' | 'headRunId' | 'createdAt'> & { title: string }
+export type Meter = { usage: Run['usage']; usageStatus?: UsageStatus }
+export type Boundary = { runId: string; seq: number; retainedInputEntryId?: string }
 export interface Storage {
+  // Newest first. Only follow committed predecessors of this exact head.
+  branch(threadId: string, head: string, limit: number, stop?: string): string[]
+  window(runId: string): ContextWindow | undefined
+  boundary(entryId: string): Boundary | undefined
+  messages(ids: string[], floor?: Boundary): MessageEntry[]
+  runs(ids: string[]): Run[]
+  historyRows(ids: string[]): HistoryRow[]
+  threadPage(before: string | undefined, limit: number): ThreadRow[]
+  entries(ids: string[]): Entry[]
+  activity(ids: string[]): Notice[]
+  meters(threadId: string): Iterable<Meter>
+  usageFacts(runId: string): UsageFact[]
+  settlementEvents(runId: string): Notice[]
+  lastMessage(runId: string): MessageEntry | undefined
+  runPage(threadId: string | null, before: string | undefined, limit: number): RunListItem[]
   read<K extends Table>(table: K, id: string): Tables[K] | undefined
   list<K extends Table>(table: K, filter?: Filter, after?: number, limit?: number): Tables[K][]
   write<K extends Table>(table: K, value: Tables[K]): void
@@ -33,7 +65,93 @@ export interface Storage {
   lastEvent(runId?: string): Notice | undefined
   close(): void
 }
+export function listItem({ id, threadId, agentId, status, createdAt, usage }: Run): RunListItem {
+  return { id, threadId, agentId, status, createdAt, usage }
+}
 export class Memory implements Storage {
+  branch(threadId: string, head: string, limit: number, stop?: string) {
+    const ids: string[] = []
+    const seen = new Set<string>()
+    let id: string | null = head
+    while (id && ids.length < limit) {
+      const r = this.rows.get('runs/' + id) as Run | undefined
+      check(r?.threadId === threadId && r.status === 'completed' && !seen.has(id), 'invalid_branch')
+      ids.push(id)
+      if (id === stop) break
+      seen.add(id)
+      id = r.previousRunId
+    }
+    return ids
+  }
+  window(id: string) {
+    return structuredClone((this.rows.get('runs/' + id) as Run | undefined)?.window)
+  }
+  boundary(id: string) {
+    const e = this.rows.get('entries/' + id) as Entry | undefined
+    if (e?.type === 'message' && e.message.role !== 'toolResult') return { runId: e.runId, seq: e.seq }
+  }
+  runs(ids: string[]) {
+    return ids.map((id) => this.read('runs', id)!)
+  }
+  historyRows(ids: string[]) {
+    return this.runs(ids)
+  }
+  threadPage(before: string | undefined, limit: number) {
+    const rows = this.list('threads').reverse()
+    const start = before ? rows.findIndex((t) => t.id === before) + 1 : 0
+    return rows.slice(start, start + limit).map(({ id, headRunId, createdAt }) => ({
+      id,
+      headRunId,
+      createdAt,
+      title: this.list('runs', { threadId: id }, 0, 1)[0]?.input.trim().slice(0, 48) || '新对话',
+    }))
+  }
+  private batch<K extends 'events' | 'entries'>(table: K, ids: string[]) {
+    const wanted = new Set(ids),
+      rows: Tables[K][] = []
+    for (const [k, v] of this.rows)
+      if (k.startsWith(table + '/') && 'runId' in v && v.runId && wanted.has(v.runId))
+        rows.push(structuredClone(v) as Tables[K])
+    return rows
+  }
+  entries(ids: string[]) {
+    return this.batch('entries', ids)
+  }
+  messages(ids: string[], floor?: Boundary) {
+    return this.entries(ids).filter(
+      (e): e is MessageEntry =>
+        e.type === 'message' &&
+        (!floor || e.runId !== floor.runId || e.seq >= floor.seq || e.id === floor.retainedInputEntryId),
+    )
+  }
+  activity(ids: string[]) {
+    return this.batch('events', ids)
+  }
+  usageFacts(runId: string) {
+    return this.list('entries', { runId })
+  }
+  settlementEvents(runId: string) {
+    return this.list('events', { runId })
+  }
+  lastMessage(runId: string) {
+    return this.list('entries', { runId })
+      .reverse()
+      .find((e) => e.type === 'message')
+  }
+  *meters(threadId: string) {
+    const status = new Map<string, UsageStatus>()
+    for (const v of this.rows.values())
+      if ('offset' in v && v.threadId === threadId && v.runId && v.data.usageStatus)
+        status.set(v.runId, v.data.usageStatus as UsageStatus)
+    for (const v of this.rows.values())
+      if ('status' in v && v.threadId === threadId && v.status !== 'running')
+        yield { usage: structuredClone(v.usage), usageStatus: status.get(v.id) }
+  }
+  runPage(threadId: string | null, before: string | undefined, limit: number) {
+    const rows = this.list('runs', threadId ? { threadId } : {}).reverse()
+    const start = before ? rows.findIndex((r) => r.id === before) + 1 : 0
+    return rows.slice(start, start + limit).map(listItem)
+  }
   private rows = new Map<string, Tables[Table]>()
   private undo = new Map<string, Tables[Table] | undefined>()
   read<K extends Table>(t: K, id: string) {
@@ -70,6 +188,16 @@ export class Memory implements Storage {
   close() {}
 }
 
+export function byRun<T extends { runId: string | null }>(rows: T[]) {
+  const groups = new Map<string, T[]>()
+  for (const row of rows) {
+    if (row.runId === null) continue
+    const group = groups.get(row.runId)
+    if (group) group.push(row)
+    else groups.set(row.runId, [row])
+  }
+  return groups
+}
 export class Store {
   private listeners = new Set<Listener>()
   private pending?: Notice[]
@@ -163,21 +291,32 @@ export class Store {
       return thread
     })
   }
-  *ancestors(threadId: string, head: string | null) {
-    const seen = new Set<string>()
-    while (head) {
-      const run: Run = this.require('runs', head)
-      check(!seen.has(head) && run.status === 'completed' && run.threadId === threadId, 'invalid_branch')
-      seen.add(head)
-      yield run
-      head = run.previousRunId
-    }
+  branch(threadId: string, head: string | null, limit = Infinity, stop?: string) {
+    if (!head || limit <= 0) return []
+    const ids = this.db.branch(threadId, head, limit, stop)
+    check(ids[0] === head, 'invalid_branch')
+    return ids
+  }
+  batch<R extends HistoryRow>(runs: R[]) {
+    const ids = runs.map((r) => r.id)
+    const entries = byRun(this.db.entries(ids))
+    const events = byRun(this.db.activity(ids))
+    return runs.map((run) => {
+      const activity = events.get(run.id) ?? []
+      const end = activity.find((e) => e.type === 'run.' + run.status)
+      return {
+        run,
+        entries: entries.get(run.id) ?? [],
+        activity,
+        usageStatus: end?.data.usageStatus as UsageStatus | undefined,
+      }
+    })
   }
   terminal(run: Run) {
     const latest = this.db.lastEvent(run.id)
     return latest?.type === 'run.' + run.status
       ? latest
-      : this.db.list('events', { runId: run.id }).find((e) => e.type === 'run.' + run.status)
+      : this.db.activity([run.id]).find((e) => e.type === 'run.' + run.status)
   }
   record(id: string): RunRecord {
     const run = this.require('runs', id)
@@ -187,13 +326,8 @@ export class Store {
     return { run, entries, usageStatus: end?.data.usageStatus as UsageStatus }
   }
   history(threadId: string, head = this.require('threads', threadId).headRunId, limit = Infinity) {
-    const rows: RunRecord[] = []
-    if (!limit) return rows
-    for (const r of this.ancestors(threadId, head)) {
-      rows.push(this.record(r.id))
-      if (rows.length >= limit) break
-    }
-    return rows.reverse()
+    const ids = this.branch(threadId, head, limit)
+    return this.batch(this.db.runs(ids.reverse())).map(({ activity, ...record }) => record)
   }
   updateData(runId: string, namespace: string, value: JsonObject) {
     key(namespace)

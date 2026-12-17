@@ -51,16 +51,20 @@ export function validateAgent(a: AgentDefinition) {
   check(Array.isArray(a.tools) && new Set(a.tools).size === a.tools.length, 'tools')
   for (const t of a.tools) key(t, 'tools')
   const s = a.contextStrategy
-  fields(s, 'compression maxInputTokens maxHistoryRuns excerptTokens')
+  fields(s, 'compression maxInputTokens maxHistoryRuns excerptTokens summaryPrompt')
   check(
     s.compression === 'trim' ||
+      (s.compression === 'rolling_summary' &&
+        a.nodes.some((n) => n.type === 'summary' && n.enabled !== false)) ||
       (s.compression === 'extract' &&
         a.nodes.some((n) => n.type === 'summary' && n.enabled !== false) &&
         s.excerptTokens),
     'compression',
   )
+  if (s.summaryPrompt !== undefined)
+    check(typeof s.summaryPrompt === 'string' && s.summaryPrompt.trim(), 'summaryPrompt')
   for (const [k, v] of Object.entries(s))
-    if (k !== 'compression' && !(k === 'maxHistoryRuns' && v === 0)) positive(v, k)
+    if (k !== 'summaryPrompt' && k !== 'compression' && !(k === 'maxHistoryRuns' && v === 0)) positive(v, k)
 }
 function validateText(m: { role: string; content: string }) {
   check(['user', 'assistant', 'system'].includes(m.role) && typeof m.content === 'string', 'message')

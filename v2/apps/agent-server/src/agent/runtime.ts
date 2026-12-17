@@ -15,6 +15,7 @@ import type {
 } from './types.js'
 import { bind, registry, alias } from './tools.js'
 import { build, textOf, type Budget, type Renderer } from './context.js'
+import { summarize } from './summary.js'
 import { check, Fault, freeze } from './validate.js'
 
 export interface Binding {
@@ -57,14 +58,15 @@ export function createAgentRuntime(options: Options) {
     const { signal } = controller
     const timeout = setTimeout(() => controller.abort('run_timeout'), limits.runMs)
     let error: string | null = null
+    let window: Run['window']
     try {
-      await loop(run, credentialRef, signal)
+      window = await loop(run, credentialRef, signal)
     } catch (e) {
       error = signal.aborted ? 'run_timeout' : e instanceof Fault ? e.message : 'execution_failed'
     } finally {
       clearTimeout(timeout)
     }
-    return finish(store, run.id, error)
+    return finish(store, run.id, error, window)
   }
   async function loop(run: Run, credentialRef: string, signal: AbortSignal) {
     signal.throwIfAborted()
@@ -102,9 +104,13 @@ export function createAgentRuntime(options: Options) {
           check(!s.includes('<%'), 'renderer_missing')
           return s
         }),
+      JSON.stringify([model.contextWindow, limits.maxInput, limits.margin, !!binding.count]),
     )
     signal.throwIfAborted()
+    let window = ctx.window
+    let pendingFloor = false
     let turn = 0,
+      summaries = 0,
       calls = 0,
       seq = run.input ? 1 : 0,
       spent = 0,
@@ -168,7 +174,12 @@ export function createAgentRuntime(options: Options) {
           type: 'message',
           message,
         })
+        ctx.generated(id, message)
         if (message.role === 'assistant') {
+          if (pendingFloor && window) {
+            window.firstKeptEntryId = id
+            pendingFloor = false
+          }
           assistantEntryId = id
           spent += message.usage?.totalTokens ?? reserved
           const batch = message.content.filter((c) => c.type === 'toolCall')
@@ -215,16 +226,48 @@ export function createAgentRuntime(options: Options) {
         ...(thinkingLevel && thinkingLevel !== 'off' ? { reasoning: thinkingLevel } : {}),
         toolExecution: 'sequential',
         convertToLlm: () => view,
-        prepareRequest: ({ context }) => {
+        prepareRequest: async ({ context }) => {
           signal.throwIfAborted()
           check(!fatal && !pending.size, 'tool_protocol')
-          check(++turn <= limits.turns, 'limit_exceeded')
+          check(++turn + summaries <= limits.turns, 'limit_exceeded')
           received = false
-          const fit = ctx.fit(context.messages, { ...limits, count }, spent)
+          const budget = { ...limits, count }
+          const fit = await ctx.fit(context.messages, budget, async (prior, removed, available) => {
+            let reserve = 0
+            return summarize(
+              run,
+              binding,
+              signal,
+              budget,
+              prior,
+              removed,
+              available,
+              (n) => {
+                check(turn + ++summaries <= limits.turns, 'limit_exceeded')
+                check(spent + n <= limits.maxTotal, 'token_limit')
+                reserve = n
+                emit('summary.started', {
+                  turnIndex: turn,
+                  reserved: n,
+                  missingPrice: !!binding.missingPrice,
+                })
+              },
+              (usage, stopReason) => {
+                spent += usage?.totalTokens ?? reserve
+                emit('summary.ended', {
+                  turnIndex: turn,
+                  stopReason,
+                  usage: usage ? JSON.parse(JSON.stringify(usage)) : null,
+                })
+              },
+            )
+          })
+          signal.throwIfAborted()
           view = fit.view
           reserved = fit.count + maxOutputTokens
+          check(spent + reserved <= limits.maxTotal, 'token_limit')
           check(Buffer.byteLength(JSON.stringify(view)) <= 4 * 1024 * 1024, 'context_overflow')
-          if (fit.trimmed)
+          if ('first' in fit)
             store.transaction(() => {
               const id = randomUUID(),
                 c = fit.compaction
@@ -238,7 +281,19 @@ export function createAgentRuntime(options: Options) {
                   ...c,
                   firstKeptEntryId: c.firstKeptEntryId ?? id,
                 })
-              emit('context.compacted', { trimmed: fit.trimmed, turnIndex: turn })
+              pendingFloor = !fit.first
+              window = {
+                key: ctx.key,
+                firstKeptEntryId: fit.first ?? id,
+                compactionId: c ? id : undefined,
+                retainedInputEntryId: fit.retainedInputEntryId,
+              }
+              emit('context.compacted', {
+                trimmed: fit.trimmed,
+                turnIndex: turn,
+                firstKeptEntryId: fit.first ?? null,
+                compactionId: c ? id : null,
+              })
             })
         },
       },
@@ -258,6 +313,7 @@ export function createAgentRuntime(options: Options) {
     )
     signal.throwIfAborted()
     check(ended && final && !pending.size && !fatal, 'incomplete_response')
+    return window
   }
   async function run(request: AgentRequest) {
     const a = admit(store, structuredClone(request))

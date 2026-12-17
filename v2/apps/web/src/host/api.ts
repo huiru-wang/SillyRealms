@@ -82,7 +82,10 @@ export function failure(e: unknown) {
     head_conflict: '对话已更新，请核对最新消息。',
     credential_unavailable: '缺少匹配的服务端凭据。',
     maxOutputTokens: '请检查最大输出 Token。',
-    compression: '节选模式需要摘要节点和节选长度。',
+    compression: '请启用摘要节点。节选模式还需要设置节选长度。',
+    summary_input_overflow: '单条记录和旧摘要超过模型输入上限，请调整上下文预算。',
+    summary_capacity_exceeded: '摘要未能缩短上下文，请调整摘要指令或预算。',
+    summary_failed: '模型未返回完整摘要，当前分支未改变。',
     receipt_uncertain: '暂时无法确认提交结果，请用原请求核对。',
   }
   if (e instanceof Error)

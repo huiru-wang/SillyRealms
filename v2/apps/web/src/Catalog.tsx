@@ -131,38 +131,56 @@ function Editor({ agent, change, c }: { agent: Definition; change: (a: Definitio
             onChange={(e) =>
               change({
                 ...agent,
-                contextStrategy: { ...s, compression: e.target.value as 'trim' | 'extract' },
+                contextStrategy: { ...s, compression: e.target.value as typeof s.compression },
               })
             }
           >
             <option value="trim">移除最早整轮</option>
+            <option value="rolling_summary">模型滚动摘要</option>
             <option value="extract">节选至摘要节点</option>
           </select>
         </label>
+        {s.compression === 'rolling_summary' && (
+          <label>
+            摘要指令（可选）
+            <textarea
+              value={s.summaryPrompt ?? ''}
+              placeholder="合并旧摘要，保留事实、决定和待办"
+              onChange={(e) =>
+                change({ ...agent, contextStrategy: { ...s, summaryPrompt: e.target.value || undefined } })
+              }
+            />
+          </label>
+        )}
         {(
           [
             ['maxHistoryRuns', '历史轮数上限'],
             ['maxInputTokens', '输入 Token 上限'],
             ['excerptTokens', '节选 Token'],
           ] as const
-        ).map(([key, title]) => (
-          <label key={key}>
-            {title}
-            <input
-              type="number"
-              min={key === 'maxHistoryRuns' ? 0 : 1}
-              placeholder="平台默认"
-              value={s[key] ?? ''}
-              onChange={(e) =>
-                change({
-                  ...agent,
-                  contextStrategy: { ...s, [key]: e.target.value === '' ? undefined : +e.target.value },
-                })
-              }
-            />
-          </label>
-        ))}
+        )
+          .filter(([key]) => key !== 'excerptTokens' || s.compression === 'extract')
+          .map(([key, title]) => (
+            <label key={key}>
+              {title}
+              <input
+                type="number"
+                min={key === 'maxHistoryRuns' ? 0 : 1}
+                placeholder="平台默认"
+                value={s[key] ?? ''}
+                onChange={(e) =>
+                  change({
+                    ...agent,
+                    contextStrategy: { ...s, [key]: e.target.value === '' ? undefined : +e.target.value },
+                  })
+                }
+              />
+            </label>
+          ))}
       </div>
+      {s.compression === 'rolling_summary' && (
+        <p>使用当前模型生成摘要，消耗计入本轮。建议把摘要节点放在历史节点前。</p>
+      )}
       <h3>可用工具</h3>
       {c.tools.map((t) => (
         <details key={t.name}>

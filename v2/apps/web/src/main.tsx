@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import type { RunView, Revision } from '@sr/protocol'
 import { catalog, empty, createThread, seed } from './host/catalog.js'
 import { api, failure } from './host/api.js'
+import { useRunPage } from './host/useRunPage.js'
 import { useDetail, useThread } from './host/useThread.js'
 import { CatalogPage } from './Catalog.js'
 import './style.css'
@@ -249,6 +250,7 @@ function App() {
   const active = ready && c.threads.some((t) => t.id === id) ? id : ''
   const host = useThread(active, refresh, report)
   const { view, pending } = host
+  const audit = useRunPage(page === 'runs', report)
   const runs = view?.history.runs ?? []
   const list = useRef<HTMLDivElement>(null)
   const scroll = useRef<Record<string, number>>({})
@@ -532,8 +534,10 @@ function App() {
             <div className="page">
               <h1>运行记录</h1>
               <p>包括测试草稿、失败记录和已回退的分支。</p>
-              <button onClick={() => void refresh()}>刷新记录</button>
-              {c.runs.map((r) => (
+              <button disabled={audit.loading} onClick={() => void audit.load()}>
+                刷新记录
+              </button>
+              {audit.items.map((r) => (
                 <div className="audit row wrap" key={r.id}>
                   <small>{new Date(r.createdAt).toLocaleString()}</small>
                   <strong>{c.agents.find((a) => a.id === r.agentId)?.value.name ?? '临时定义'}</strong>
@@ -553,6 +557,11 @@ function App() {
                   <button onClick={() => open(r.id)}>详情</button>
                 </div>
               ))}
+              {audit.nextCursor && (
+                <button disabled={audit.loading} onClick={() => void audit.load(audit.nextCursor)}>
+                  加载更多记录
+                </button>
+              )}
             </div>
           </section>
         ) : (

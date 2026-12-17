@@ -1,6 +1,5 @@
 import { api, list, submit } from './api.js'
 import type {
-  Status,
   Revision,
   Definition,
   ModelConfig,
@@ -11,22 +10,15 @@ import type {
 } from '@sr/protocol'
 
 export async function catalog() {
-  const [agents, models, providers, credentials, tools, threads, runs] = await Promise.all([
+  const [agents, models, providers, credentials, tools, threads] = await Promise.all([
     list<Revision<Definition>>('agents'),
     list<Revision<ModelConfig>>('model-configs'),
     api<ModelInfo[]>('models'),
     api<Credential[]>('credentials'),
     api<ToolInfo[]>('tools'),
     list<Thread>('threads'),
-    list<{
-      id: string
-      status: Status
-      createdAt: number
-      agentId: string | null
-      threadId: string | null
-    }>('runs'),
   ])
-  return { agents, models, providers, credentials, tools, threads, runs }
+  return { agents, models, providers, credentials, tools, threads }
 }
 export type Catalog = Awaited<ReturnType<typeof catalog>>
 export const empty: Catalog = {
@@ -36,7 +28,6 @@ export const empty: Catalog = {
   credentials: [],
   tools: [],
   threads: [],
-  runs: [],
 }
 export function blankAgent(): Definition {
   return {

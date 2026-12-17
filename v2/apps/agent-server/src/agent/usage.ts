@@ -1,5 +1,5 @@
 import type { Usage } from '@earendil-works/pi-ai'
-import type { Entry, UsageStatus } from './types.js'
+import type { UsageStatus } from './types.js'
 
 export function zero(): Usage {
   return {
@@ -11,10 +11,13 @@ export function zero(): Usage {
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
   }
 }
-export function aggregateUsage(values: readonly Usage[]) {
-  if (!values.length) return null
+export function aggregateUsage(values: Iterable<Usage>) {
+  let any = false,
+    provided = true
   const sum = zero()
   for (const u of values) {
+    any = true
+    provided &&= u.cost.totalFromProvider === true
     for (const key of ['input', 'output', 'cacheRead', 'cacheWrite'] as const) {
       sum[key] += u[key]
       sum.cost[key] += u.cost[key]
@@ -24,13 +27,24 @@ export function aggregateUsage(values: readonly Usage[]) {
     sum.totalTokens += u.totalTokens
     sum.cost.total += u.cost.total
   }
-  sum.cost.totalFromProvider = values.every((u) => u.cost.totalFromProvider === true)
+  if (!any) return null
+  sum.cost.totalFromProvider = provided
   return sum
 }
 
-export function settle(entries: Entry[], attempts: number, missingPrice = false, uncertainTool = false) {
-  const values: Usage[] = []
-  let known = 0
+export type UsageFact = { id: string } & (
+  | { type: 'message'; message: { role: string; usage?: Usage; stopReason?: string } }
+  | { type: 'compaction'; usage?: Usage }
+)
+export function settle(
+  entries: UsageFact[],
+  attempts: number,
+  missingPrice = false,
+  uncertainTool = false,
+  summaryUsage: Usage[] = [],
+) {
+  const values: Usage[] = [...summaryUsage]
+  let known = summaryUsage.length
   const seen = new Set<string>()
   for (const e of entries) {
     if (seen.has(e.id)) continue
@@ -39,7 +53,7 @@ export function settle(entries: Entry[], attempts: number, missingPrice = false,
     if ('role' in m && m.role === 'assistant') {
       if (
         !m.usage ||
-        (['aborted', 'error'].includes(m.stopReason) && !m.usage.totalTokens && !m.usage.cost.total)
+        (['aborted', 'error'].includes(m.stopReason ?? '') && !m.usage.totalTokens && !m.usage.cost.total)
       )
         continue
       known++

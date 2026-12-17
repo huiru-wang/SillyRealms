@@ -17,7 +17,8 @@ export type PromptNode = { id: string; name?: string; enabled?: boolean } & (
 export interface ContextStrategy {
   maxInputTokens?: number
   maxHistoryRuns?: number
-  compression: 'trim' | 'extract'
+  compression: 'trim' | 'extract' | 'rolling_summary'
+  summaryPrompt?: string
   excerptTokens?: number
 }
 export interface AgentDefinition {
@@ -116,7 +117,16 @@ export interface Thread {
   headRunId: string | null
 }
 
+export interface ContextWindow {
+  key: string
+  firstKeptEntryId: string
+  compactionId?: string
+  retainedInputEntryId?: string
+}
+
 export interface Run {
+  window?: ContextWindow
+  inputEntryId?: string
   requestId: string | null
   digest?: string
   expectedHead?: string | null
@@ -151,6 +161,7 @@ export type CompactionEntry = EntryBase & {
   type: 'compaction'
   summary: string
   firstKeptEntryId: string
+  retainedInputEntryId?: string
   tokensBefore: number
   usage?: Usage
 }
