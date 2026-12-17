@@ -1,9 +1,0 @@
-node_modules/
-dist/
-coverage/
-*.tsbuildinfo
-.local/
-.env*
-!.env.example
-*.pem
-*.key
