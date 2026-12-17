@@ -160,10 +160,10 @@ describe('world definitions and tags', () => {
 
   it('validates references through services before changing world content or tags', () => {
     agent('story');
-    const world = worlds.create({ ...content(), tags: ['keep'], defaultAgentId: 'story' });
-    expect(() => worlds.update(world.id, { name: 'lost', tags: ['lost'], defaultAgentId: 'missing' })).toThrow('INVALID_REQUEST');
+    const world = worlds.create({ ...content(), tags: ['keep'] });
+    expect(() => worlds.update(world.id, { name: 'lost', tags: ['lost'], extensions:{defaultAgentId:'missing'} })).toThrow();
     expect(worlds.get(world.id)).toEqual(world);
-    expect(() => worlds.create({ ...content(), id: 'failed', defaultAgentId: 'missing', tags: ['orphan'] })).toThrow('INVALID_REQUEST');
+    expect(() => worlds.create({ ...content(), id: 'failed', extensions:{defaultAgentId:'missing'}, tags: ['orphan'] })).toThrow();
     expect(worlds.get('failed')).toBeNull();
     expect(worlds.listTags()).toEqual([{ name: 'keep', worldCount: 1 }]);
   });

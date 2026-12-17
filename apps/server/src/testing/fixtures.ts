@@ -1,25 +1,16 @@
-import type { AgentDefinition, PromptNode } from '../module/agent/definitions.js';
+import type { AgentDefinition } from '../domains/agent/index.js';
 
-export function promptNode(nodes: readonly PromptNode[], id: string) {
-  const node = nodes.find(item => item.id === id);
-  if (!node || node.type !== 'template') throw new Error('Expected prompt node: ' + id);
-  return node;
+export function instruction(items: AgentDefinition['instructions'], id:string) {
+  const item=items.find(i=>i.id===id);
+  if(!item) throw Error('Missing instruction '+id);
+  return item;
 }
 
 export function narrativeAgent(name = 'Story'): AgentDefinition {
   return {
     id: 'story', name, contextProviders: ['world'], tools: ['read_materials'],
-    nodes: [...(['main', 'characterInfo', 'worldInfo', 'worldResources'] as const).map(id => ({
-        id, type: 'template' as const, enabled: true,
-        role: 'system' as const,
-        content: '',
-      })),
-      { id: 'context', type: 'context' }, { id: 'input', type: 'input' },
-      ],
-      contextStrategy: {
-        strategy: 'rolling_summary', maxContextTokens: 30000,
-        maxOutputTokens: 4096, summaryPrompt: 'Summarize earlier history',
-      },
+    instructions: ['main', 'characterInfo', 'worldInfo', 'worldResources'].map(id => ({id, enabled: true, content:''})),
+    context: { maxContextTokens:30000, maxOutputTokens:4096, summaryPrompt:'Summarize earlier history' }
   };
 }
 

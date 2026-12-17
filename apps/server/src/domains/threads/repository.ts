@@ -1,3 +1,4 @@
+import { excludedAssistant } from '../../shared/transcript.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { AssistantMessage, ToolResultMessage } from '@earendil-works/pi-ai';
 import type { ToolView } from '@sillyrealms/sdk/tool-contract';
@@ -10,11 +11,11 @@ import type { DatabaseSync } from 'node:sqlite';
 import { identifier } from './schema.js';
 import { AppError } from '../../platform/errors.js';
 import { encodeJson, type JsonObject, type JsonValue } from '../../infrastructure/database/connection.js';
-import type { SessionEntry, LoadedMaterial, NarrativeStopReason } from './types.js';
-import { decodeRun, type MessageInput, type RunOptions, type SummaryInput, type CompactionInput } from './run.js';
+import type { SessionEntry, ThreadRef, LoadedMaterial, NarrativeStopReason } from './types.js';
+import { decodeRun, type MessageInput, type RunOptions, type CompactionInput } from './run.js';
 
-import { addUsage, decodeUsage, type RunUsage, type ExecutionStats } from '../../module/agent/usage.js';
-import type { Checkpoint } from './run.js';
+import { emptyUsage, addUsage, encodeUsage, decodeUsage, type RunUsage, type UsageReport } from '../../shared/usage.js';
+import { checkpointSchema, type Checkpoint } from './run.js';
 const runColumns = `id, thread_id, agent_id, seq, status, stop_reason, created_at, finished_at, usage,
   json_extract(context_checkpoint_json,'$.diagnostics.budgetFailure') AS budget_failure`;
 
@@ -34,7 +35,8 @@ function decodeEntry(row: Record<string, unknown>): SessionEntry {
     ...kind,
     timestamp,
     id: String(row.id),
-    threadId: row.thread_id === null ? null : String(row.thread_id),
+    sessionId: String(row.session_id),
+    threadId: String(row.thread_id),
     parentId: row.parent_id === null ? null : String(row.parent_id),
     runId: String(row.run_id),
     seq: Number(row.seq),
@@ -43,41 +45,90 @@ function decodeEntry(row: Record<string, unknown>): SessionEntry {
   };
 }
 
+function ids(target: ThreadRef): [string, string] {
+  return [target.sessionId, target.threadId];
+}
+
 export class ThreadRepository {
   constructor(readonly db: DatabaseSync) {}
 
-  create(id: string) {
+  create(target: ThreadRef) {
     const now = Date.now();
-    this.db.prepare('INSERT INTO threads(id,created_at,updated_at) VALUES(?,?,?)').run(id, now, now);
+    const result = this.db
+      .prepare(
+        `INSERT INTO threads(session_id,id,usage,created_at,updated_at)
+      VALUES(?,?,?,?,?) ON CONFLICT(session_id,id) DO NOTHING`,
+      )
+      .run(...ids(target), encodeUsage(emptyUsage()), now, now);
+    if (!result.changes) throw new AppError('RESOURCE_CONFLICT');
   }
 
-  exists(id: string) {
-    return !!this.db.prepare('SELECT 1 FROM threads WHERE id=?').get(id);
+  list(sessionId: string, limit: number, before?: { createdAt: number; id: string }) {
+    const boundary = before ? ' AND (created_at,id)<(?,?)' : '';
+    const rows = this.db
+      .prepare(
+        'SELECT id,created_at FROM threads WHERE session_id=?' + boundary + ' ORDER BY created_at DESC,id DESC LIMIT ?',
+      )
+      .all(sessionId, ...(before ? [before.createdAt, before.id] : []), limit + 1);
+    const items = rows.slice(0, limit).map((row) => ({ id: String(row.id) }));
+    const last = rows.length > limit ? rows[limit - 1] : undefined;
+    return { items, next: last ? { createdAt: Number(last.created_at), id: String(last.id) } : null };
   }
 
-  delete(id: string) {
-    this.db.prepare('DELETE FROM threads WHERE id=?').run(id);
+  exists(target: ThreadRef) {
+    return !!this.db.prepare('SELECT 1 FROM threads WHERE session_id=? AND id=?').get(...ids(target));
   }
 
-  tip(id: string): string | null {
-    if (id.startsWith('@run:'))
-      return (
-        (this.db.prepare('SELECT id FROM entries WHERE scope_id=? ORDER BY seq DESC LIMIT 1').get(id)?.id as string) ??
-        null
-      );
-    const row = this.db.prepare('SELECT tip_entry_id FROM threads WHERE id=?').get(id);
-    if (!row) throw new AppError('SESSION_NOT_FOUND');
+  delete(target: ThreadRef) {
+    transaction(this.db, () => {
+      if (this.activeId(target)) throw new AppError('RUN_ALREADY_ACTIVE');
+      const result = this.db.prepare('DELETE FROM threads WHERE session_id=? AND id=?').run(...ids(target));
+      if (!result.changes) throw new AppError('THREAD_NOT_FOUND');
+    });
+  }
+
+  mainTips(sessionIds: string[]) {
+    const tips = new Map<string, string | null>();
+    if (!sessionIds.length) return tips;
+    const rows = this.db
+      .prepare(
+        "SELECT session_id,tip_entry_id FROM threads WHERE id='main' AND session_id IN (" +
+          sessionIds.map(() => '?').join(',') +
+          ')',
+      )
+      .all(...sessionIds);
+    for (const row of rows) tips.set(String(row.session_id), row.tip_entry_id as string | null);
+    if (tips.size !== sessionIds.length) throw new AppError('INVALID_NARRATIVE_HISTORY');
+    return tips;
+  }
+
+  tip(target: ThreadRef): string | null {
+    const row = this.db.prepare('SELECT tip_entry_id FROM threads WHERE session_id=? AND id=?').get(...ids(target));
+    if (!row) throw new AppError(target.threadId === 'main' ? 'INVALID_NARRATIVE_HISTORY' : 'THREAD_NOT_FOUND');
     return row.tip_entry_id as string | null;
   }
 
-  getEntry(scopeId: string, entryId: string): SessionEntry | null {
-    const row = this.db.prepare('SELECT * FROM entries WHERE scope_id=? AND id=?').get(scopeId, entryId);
+  previewTip(target: ThreadRef): string | null {
+    const row = this.db
+      .prepare(
+        `SELECT id FROM entries WHERE session_id=? AND thread_id=? AND run_id=(
+      SELECT id FROM runs WHERE session_id=? AND thread_id=? AND status IN ('completed','stopped')
+      ORDER BY seq DESC LIMIT 1) ORDER BY seq DESC LIMIT 1`,
+      )
+      .get(...ids(target), ...ids(target));
+    return row ? String(row.id) : null;
+  }
+
+  getEntry(target: ThreadRef, entryId: string): SessionEntry | null {
+    const row = this.db
+      .prepare('SELECT * FROM entries WHERE session_id=? AND thread_id=? AND id=?')
+      .get(...ids(target), entryId);
     return row ? decodeEntry(row) : null;
   }
 
   /** Check the expected predecessor and advance the tip with the insertion in one transaction. */
   #appendEntry(
-    scopeId: string,
+    target: ThreadRef,
     value: MessageInput & {
       runId: string;
       extData?: JsonObject;
@@ -90,23 +141,23 @@ export class ThreadRepository {
     const payload = encodeJson(value.payload, 'object'),
       ext = encodeJson(value.extData ?? {}, 'object');
     return transaction(this.db, () => {
-      const tip = this.tip(scopeId);
+      const tip = this.tip(target);
       const parent = value.parentId;
       if (parent !== tip) throw new AppError('TIP_CONFLICT');
       const latest = this.db
-        .prepare('SELECT id,seq FROM entries WHERE scope_id=? ORDER BY seq DESC LIMIT 1')
-        .get(scopeId);
+        .prepare('SELECT id,seq FROM entries WHERE session_id=? AND thread_id=? ORDER BY seq DESC LIMIT 1')
+        .get(...ids(target));
       if (parent !== (latest?.id ?? null)) throw new AppError('INVALID_PARENT_CHAIN');
       const seq = Number(latest?.seq ?? 0) + 1;
       const now = Date.now();
       this.db
         .prepare(
-          'INSERT INTO entries(id,thread_id,parent_id,run_id,seq,type,role,timestamp,payload,ext_data,status,created_at,updated_at) ' +
-            'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+          'INSERT INTO entries(id,session_id,thread_id,parent_id,run_id,seq,type,role,timestamp,payload,ext_data,status,created_at,updated_at) ' +
+            'VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
         )
         .run(
           value.id,
-          scopeId.startsWith('@run:') ? null : scopeId,
+          ...ids(target),
           parent,
           value.runId,
           seq,
@@ -119,129 +170,234 @@ export class ThreadRepository {
           now,
           now,
         );
-      this.db.prepare('UPDATE threads SET tip_entry_id=?,updated_at=? WHERE id=?').run(value.id, now, scopeId);
-      return this.#requireEntry(scopeId, value.id);
+      this.db
+        .prepare('UPDATE threads SET tip_entry_id=?,updated_at=? WHERE session_id=? AND id=?')
+        .run(value.id, now, ...ids(target));
+      return this.#requireEntry(target, value.id);
     });
   }
 
-  contextEntries(scopeId: string, tipId: string): SessionEntry[] {
+  historyEntries(target: ThreadRef, tipId: string): SessionEntry[] {
     return this.db
       .prepare(
-        'SELECT * FROM entries WHERE scope_id=? AND seq <= ' +
-          '(SELECT seq FROM entries WHERE scope_id=? AND id=?) ORDER BY seq',
+        'SELECT * FROM entries WHERE session_id=? AND thread_id=? AND seq <= ' +
+          '(SELECT seq FROM entries WHERE session_id=? AND thread_id=? AND id=?) ORDER BY seq',
       )
-      .all(scopeId, scopeId, tipId)
+      .all(...ids(target), ...ids(target), tipId)
       .map(decodeEntry);
   }
 
-  contextHistory(scopeId: string, tipId: string, strategyKey?: string) {
-    const tip = this.#requireEntry(scopeId, tipId);
-    const compacted = this.db
+  contextHistory(target: ThreadRef, tipId: string) {
+    const tip = this.#requireEntry(target, tipId);
+    const row = this.db
       .prepare(
-        "SELECT * FROM entries WHERE scope_id=? AND seq<=? AND type='compaction' " +
-          "AND json_type(ext_data,'$.firstKeptEntryId')='text' ORDER BY seq DESC LIMIT 1",
+        `SELECT * FROM entries WHERE session_id=? AND thread_id=? AND
+       type='compaction' AND seq<=? ORDER BY seq DESC LIMIT 1`,
       )
-      .get(scopeId, tip.seq);
-    const summary = compacted ? decodeEntry(compacted) : null;
+      .get(...ids(target), tip.seq);
+    const summary = row ? decodeEntry(row) : null;
     if (summary && summary.type !== 'compaction') throw new AppError('INVALID_NARRATIVE_HISTORY');
-    let floor = summary ? this.#requireEntry(scopeId, String(summary.extData.firstKeptEntryId)).seq : 0;
-    const adopted =
-      strategyKey &&
-      this.db
-        .prepare(
-          `SELECT json_extract(context_checkpoint_json,'$.window') AS boundary
-      FROM runs WHERE thread_id=? AND seq<(SELECT seq FROM runs WHERE id=?) AND json_type(context_checkpoint_json,'$.window')='object'
-      ORDER BY seq DESC LIMIT 1`,
-        )
-        .get(scopeId, tip.runId);
-    const window =
-      adopted && adopted.boundary ? (JSON.parse(String(adopted.boundary)) as Checkpoint['window']) : undefined;
-    const boundary =
-      window && window.strategyKey === strategyKey && window.compactionId === summary?.id && window.firstKeptEntryId
-        ? this.getEntry(scopeId, window.firstKeptEntryId)
-        : null;
-    const upper = boundary && window && this.getEntry(scopeId, window.throughEntryId);
-    const useWindow =
-      boundary &&
-      upper &&
-      boundary.seq >= floor &&
-      boundary.seq <= upper.seq &&
-      upper.seq < tip.seq &&
-      boundary.role !== 'toolResult' &&
-      boundary.type !== 'compaction';
-    if (useWindow) floor = boundary.seq;
-    const entries = this.db
-      .prepare(
-        "SELECT * FROM entries WHERE scope_id=? AND seq BETWEEN ? AND ? AND type IN ('message','material') ORDER BY seq",
-      )
-      .all(scopeId, floor, tip.seq)
-      .map(decodeEntry);
-    const retainedId = useWindow ? window?.retainedInputEntryId : summary?.extData.retainedInputEntryId;
-    if (typeof retainedId === 'string') {
-      const input = this.#requireEntry(scopeId, retainedId);
-      if (
-        input.type !== 'message' ||
-        input.role !== 'user' ||
-        input.seq >= floor ||
-        (!useWindow && input.runId !== summary?.runId)
-      )
-        throw new AppError('INVALID_NARRATIVE_HISTORY');
-      if (input.seq < floor) entries.unshift(input);
+    let lower = 0;
+    let retained: SessionEntry | undefined;
+    if (summary) {
+      const { firstKeptEntryId, coveredThroughEntryId, retainedInputEntryId } = summary.extData;
+      const bound = this.#boundary(
+        target,
+        summary.seq - 1,
+        coveredThroughEntryId,
+        firstKeptEntryId,
+        retainedInputEntryId,
+      );
+      lower = bound.lower;
+      retained = bound.retained;
     }
-    // Keyword selection has a fixed Run window independent of the adopted prompt checkpoint.
-    const scanMessages = this.db
-      .prepare(
-        `
+
+    // Keyword matching always inspects the most recent two turns even if already summarized.
+    const db = this.db;
+    const scanMessages = () =>
+      db
+        .prepare(
+          `
       SELECT * FROM entries INDEXED BY idx_entries_run
-      WHERE scope_id=? AND seq<=? AND type='message' AND role IN ('user','assistant')
-        AND run_id IN (SELECT id FROM runs WHERE scope_id=? AND seq<=
-          (SELECT seq FROM runs WHERE scope_id=? AND id=?) ORDER BY seq DESC LIMIT 2)
-      ORDER BY seq
-    `,
-      )
-      .all(scopeId, tip.seq, scopeId, scopeId, tip.runId)
-      .map((row) => publicMessage(decodeEntry(row)).content);
+      WHERE session_id=? AND thread_id=? AND seq<=? AND type='message' AND role IN ('user','assistant')
+        AND run_id IN (SELECT id FROM runs WHERE session_id=? AND thread_id=? AND seq<=
+          (SELECT seq FROM runs WHERE session_id=? AND thread_id=? AND id=?) ORDER BY seq DESC LIMIT 2)
+      ORDER BY seq`,
+        )
+        .all(...ids(target), tip.seq, ...ids(target), ...ids(target), tip.runId)
+        .map((row) => publicMessage(decodeEntry(row)).content);
+
+    function materialRefs() {
+      const references = db.prepare(`
+      SELECT DISTINCT json_extract(m.value,'$.kind') AS kind,json_extract(m.value,'$.id') AS id
+      FROM entries AS e,json_each(CASE
+        WHEN e.type='material' THEN json_extract(e.payload,'$.details')
+        WHEN role='toolResult' AND json_extract(e.payload,'$.message.toolName')='read_materials'
+          AND NOT json_extract(e.payload,'$.message.isError') THEN json_extract(e.payload,'$.message.details')
+        END) AS m
+      WHERE session_id=? AND thread_id=? AND seq BETWEEN ? AND ?
+        AND (e.type='material' OR role='toolResult')`);
+      const refs = references.all(...ids(target), lower, tip.seq);
+      if (retained) {
+        const first = db
+          .prepare('SELECT min(seq) AS seq FROM entries WHERE session_id=? AND thread_id=? AND run_id=?')
+          .get(...ids(target), retained.runId);
+        refs.push(...references.all(...ids(target), Number(first?.seq), retained.seq));
+      }
+      return refs.map((r) => ({ kind: String(r.kind), id: String(r.id) }));
+    }
     return {
-      entries,
       summary,
-      scanMessages,
-      runId: tip.runId,
-      window: {
-        firstKeptEntryId: useWindow ? boundary.id : (summary?.extData.firstKeptEntryId as string | undefined),
-        retainedInputEntryId: retainedId as string | undefined,
-        compactionId: summary?.id,
+      get scanMessages() {
+        return scanMessages();
       },
+      get materials() {
+        return materialRefs();
+      },
+      pages: this.#pages(target, lower, tip.seq, retained),
     };
   }
 
-  createRun(scopeId: string, runId: string, entry: MessageInput, role: 'user' | 'assistant', agentId: string) {
+  #boundary(target: ThreadRef, upper: number, coveredId: string, keptId: string | null, retainedId?: string) {
+    const covered = this.#requireEntry(target, coveredId);
+    if (covered.seq > upper || covered.type !== 'message') throw new AppError('INVALID_NARRATIVE_HISTORY');
+    if (
+      covered.role === 'assistant' &&
+      (excludedAssistant(covered) || acceptedCalls(covered).length || covered.status === 'streaming')
+    )
+      throw new AppError('INVALID_NARRATIVE_HISTORY');
+    if (covered.role === 'toolResult') this.#assertBatchClosed(target, covered);
+    // Context skips invalid assistant/tool batches. A summary cannot skip any other entry.
+    let nextId: string | null = null;
+    let lower = upper + 1;
+    let excluded: string | undefined;
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM entries WHERE session_id=? AND thread_id=? AND seq>? AND seq<=?
+      AND type!='compaction' ORDER BY seq`,
+      )
+      .iterate(...ids(target), covered.seq, upper);
+    for (const row of rows) {
+      const entry = decodeEntry(row);
+      if (entry.role === 'assistant' && excludedAssistant(entry)) {
+        excluded = entry.id;
+        continue;
+      }
+      if (entry.role === 'toolResult') {
+        if (excluded === entry.extData.tool.assistantEntryId) continue;
+        throw new AppError('INVALID_NARRATIVE_HISTORY');
+      }
+      nextId = entry.id;
+      lower = entry.seq;
+      break;
+    }
+    if (nextId !== keptId) throw new AppError('INVALID_NARRATIVE_HISTORY');
+    const retained = retainedId ? this.#requireEntry(target, retainedId) : undefined;
+    if (
+      retained &&
+      (covered.role !== 'toolResult' ||
+        retained.role !== 'user' ||
+        retained.seq >= covered.seq ||
+        retained.runId !== covered.runId)
+    )
+      throw new AppError('INVALID_NARRATIVE_HISTORY');
+    return { lower, retained, covered };
+  }
+
+  #assertBatchClosed(target: ThreadRef, result: Extract<SessionEntry, { role: 'toolResult' }>) {
+    const { assistantEntryId, order } = result.extData.tool;
+    const assistant = this.#requireEntry(target, assistantEntryId);
+    if (
+      assistant.role !== 'assistant' ||
+      assistant.runId !== result.runId ||
+      assistant.seq >= result.seq ||
+      excludedAssistant(assistant)
+    )
+      throw new AppError('INVALID_NARRATIVE_HISTORY');
+    const calls = acceptedCalls(assistant);
+    if (calls.length !== order + 1 || calls[order]?.id !== result.payload.message.toolCallId)
+      throw new AppError('INVALID_NARRATIVE_HISTORY');
+  }
+
+  *#pages(target: ThreadRef, lower: number, upper: number, retained?: SessionEntry): Generator<SessionEntry[]> {
+    if (retained) {
+      const first = this.db
+        .prepare(
+          `SELECT min(seq) AS seq FROM entries WHERE session_id=? AND thread_id=?
+        AND run_id=? AND seq<=? AND (type='material' OR role='user')`,
+        )
+        .get(...ids(target), retained.runId, retained.seq);
+      yield* this.#pages(target, Number(first?.seq), retained.seq);
+    }
+    // Consume a bounded range in one SQLite call. Never keep a cursor open while awaiting a model.
+    const sql = this.db.prepare(`SELECT * FROM entries WHERE session_id=? AND thread_id=?
+      AND seq BETWEEN ? AND ? AND type IN ('message','material') ORDER BY seq LIMIT 64`);
+    while (lower <= upper) {
+      const page: SessionEntry[] = [];
+      let bytes = 0;
+      for (const row of sql.iterate(...ids(target), lower, upper)) {
+        page.push(decodeEntry(row));
+        bytes += Buffer.byteLength(String(row.payload));
+        if (bytes >= 256 * 1024) break;
+      }
+      if (!page.length) break;
+      lower = page.at(-1)!.seq + 1;
+      yield page;
+    }
+  }
+
+  createRun(
+    target: ThreadRef,
+    runId: string,
+    entry: MessageInput,
+    role: 'user' | 'assistant',
+    agentId: string,
+    materials: readonly LoadedMaterial[] = [],
+  ) {
     return transaction(this.db, () => {
       identifier.parse(runId);
       const opening = role === 'assistant';
       if (opening && entry.parentId !== null) throw new AppError('INVALID_REQUEST');
-      if (this.#activeId(scopeId)) throw new AppError('RUN_ALREADY_ACTIVE');
-      const threadId = scopeId === '@run:' + runId ? null : scopeId;
+      if (this.activeId(target)) throw new AppError('RUN_ALREADY_ACTIVE');
+      if (this.tip(target) !== entry.parentId) throw new AppError('TIP_CONFLICT');
       this.db
-        .prepare('INSERT INTO runs(id,thread_id,status,created_at,finished_at,agent_id) VALUES(?,?,?,?,?,?)')
+        .prepare(
+          'INSERT INTO runs(id,session_id,thread_id,status,created_at,finished_at,agent_id) VALUES(?,?,?,?,?,?,?)',
+        )
         .run(
           runId,
-          threadId,
+          ...ids(target),
           opening ? 'completed' : 'running',
           entry.timestamp,
           opening ? entry.timestamp : null,
           agentId,
         );
-      return this.#appendEntry(scopeId, { ...entry, runId, type: 'message', role, status: 'complete' });
+      const materialIds = this.#appendMaterials(target, runId, materials);
+      const message = this.#appendEntry(target, {
+        ...entry,
+        parentId: materialIds.at(-1) ?? entry.parentId,
+        runId,
+        type: 'message',
+        role,
+        status: 'complete',
+      });
+      return { message, materialIds };
     });
   }
 
-  createPlayerRun(scopeId: string, runId: string, text: string, agentId: string) {
+  createPlayerRun(
+    target: ThreadRef,
+    runId: string,
+    text: string,
+    agentId: string,
+    materials: readonly LoadedMaterial[],
+    parentId: string | null,
+  ) {
     return transaction(this.db, () => {
-      const parentId = this.tip(scopeId);
       const timestamp = Date.now(),
         id = randomUUID();
       return this.createRun(
-        scopeId,
+        target,
         runId,
         {
           id,
@@ -251,41 +407,50 @@ export class ThreadRepository {
         },
         'user',
         agentId,
+        materials,
       );
     });
   }
 
-  appendSummary(scopeId: string, input: SummaryInput | CompactionInput) {
+  appendSummary(target: ThreadRef, input: CompactionInput, usage?: RunUsage) {
     return transaction(this.db, () => {
-      const parent = this.#requireEntry(scopeId, input.parentId);
+      const parent = this.#requireEntry(target, input.parentId);
       if (parent.runId !== input.runId) throw new AppError('TIP_CONFLICT');
-      this.requireRun(scopeId, input.runId);
       if (!input.text.trim()) throw new AppError('INVALID_REQUEST');
-      let extData: JsonObject;
-      if ('firstKeptEntryId' in input) {
-        const kept = this.#requireEntry(scopeId, input.firstKeptEntryId);
-        if (kept.seq > parent.seq || kept.type === 'compaction' || kept.role === 'toolResult')
-          throw new AppError('INVALID_NARRATIVE_HISTORY');
-        extData = { firstKeptEntryId: kept.id, tokensBefore: input.tokensBefore };
-        if (input.retainedInputEntryId) {
-          const user = this.#requireEntry(scopeId, input.retainedInputEntryId);
-          if (user.type !== 'message' || user.role !== 'user' || user.seq >= kept.seq || user.runId !== input.runId)
-            throw new AppError('INVALID_NARRATIVE_HISTORY');
-          extData.retainedInputEntryId = user.id;
-        }
-      } else {
-        const covered = this.getEntry(scopeId, input.coveredThroughEntryId);
-        if (!/^[a-f0-9]{64}$/.test(input.sourceHash) || covered?.type !== 'message')
-          throw new AppError('INVALID_REQUEST');
-        extData = {
-          summary: {
-            coveredThroughEntryId: input.coveredThroughEntryId,
-            sourceHash: input.sourceHash,
-            ...(input.previousSummaryEntryId ? { previousSummaryEntryId: input.previousSummaryEntryId } : {}),
-          },
-        };
-      }
-      const entry = this.#appendEntry(scopeId, {
+      // A previously retained user turn can outlive several of its tool batches.
+      // Re-summarizing that turn must keep those batches covered.
+      const previous = this.db
+        .prepare(
+          `SELECT ext_data FROM entries WHERE session_id=? AND thread_id=?
+        AND type='compaction' ORDER BY seq DESC LIMIT 1`,
+        )
+        .get(...ids(target));
+      const last = previous ? JSON.parse(String(previous.ext_data)) : null;
+      const coveredThroughEntryId =
+        last?.retainedInputEntryId === input.coveredThroughEntryId
+          ? String(last.coveredThroughEntryId)
+          : input.coveredThroughEntryId;
+      const { covered } = this.#boundary(
+        target,
+        parent.seq,
+        coveredThroughEntryId,
+        input.firstKeptEntryId,
+        input.retainedInputEntryId,
+      );
+      if (
+        last &&
+        last.retainedInputEntryId !== input.coveredThroughEntryId &&
+        covered.seq <= this.#requireEntry(target, last.coveredThroughEntryId).seq
+      )
+        throw new AppError('INVALID_NARRATIVE_HISTORY');
+      const extData: JsonObject = {
+        coveredThroughEntryId,
+        firstKeptEntryId: input.firstKeptEntryId,
+        tokensBefore: input.tokensBefore,
+      };
+      if (input.retainedInputEntryId) extData.retainedInputEntryId = input.retainedInputEntryId;
+      if (usage) this.progress(target, input.runId, usage);
+      return this.#appendEntry(target, {
         id: input.id,
         runId: input.runId,
         parentId: input.parentId,
@@ -296,15 +461,14 @@ export class ThreadRepository {
         payload: { summary: input.text },
         extData,
       });
-      return entry;
     });
   }
 
-  appendMaterials(scopeId: string, runId: string, materials: readonly LoadedMaterial[]) {
+  #appendMaterials(target: ThreadRef, runId: string, materials: readonly LoadedMaterial[]) {
     return transaction(this.db, () => {
-      let parentId = this.tip(scopeId);
+      let parentId = this.tip(target);
       return materials.map((material) => {
-        parentId = this.#appendEntry(scopeId, {
+        parentId = this.#appendEntry(target, {
           id: randomUUID(),
           parentId,
           runId,
@@ -320,7 +484,7 @@ export class ThreadRepository {
   }
 
   saveAssistant(
-    scopeId: string,
+    target: ThreadRef,
     runId: string,
     value: {
       id: string;
@@ -335,10 +499,10 @@ export class ThreadRepository {
     const payload = encodeJson({ message }, 'object', { omitUndefinedProperties: true });
     const extData = { ...(partialDisplay && { partialDisplay }), ...(invalidCalls && { invalidCalls }) };
     return transaction(this.db, () => {
-      const tip = this.tip(scopeId);
-      if (this.#activeId(scopeId) !== runId) throw new AppError('MESSAGE_PERSIST_FAILED');
+      const tip = this.tip(target);
+      if (this.activeId(target) !== runId) throw new AppError('MESSAGE_PERSIST_FAILED');
       if (id !== tip) {
-        return this.#appendEntry(scopeId, {
+        return this.#appendEntry(target, {
           id,
           runId,
           type: 'message',
@@ -353,37 +517,37 @@ export class ThreadRepository {
       const changed = this.db
         .prepare(
           'UPDATE entries SET timestamp=?,payload=?,ext_data=?,status=?,updated_at=? ' +
-            "WHERE scope_id=? AND run_id=? AND id=? AND type='message' AND role='assistant' AND status='streaming'",
+            "WHERE session_id=? AND thread_id=? AND run_id=? AND id=? AND type='message' AND role='assistant' AND status='streaming'",
         )
-        .run(message.timestamp, payload, encodeJson(extData), status, Date.now(), scopeId, runId, id);
+        .run(message.timestamp, payload, encodeJson(extData), status, Date.now(), ...ids(target), runId, id);
       if (!changed.changes) throw new AppError('MESSAGE_PERSIST_FAILED');
-      return this.#requireEntry(scopeId, id);
+      return this.#requireEntry(target, id);
     });
   }
 
-  appendToolResult(scopeId: string, runId: string, message: ToolResultMessage, meta: ToolMeta) {
+  appendToolResult(target: ThreadRef, runId: string, message: ToolResultMessage, meta: ToolMeta) {
     const payload = JSON.parse(encodeJson({ message }, 'object', { omitUndefinedProperties: true })) as JsonObject;
     return transaction(this.db, () => {
-      const assistant = this.#requireEntry(scopeId, meta.assistantEntryId);
+      const assistant = this.#requireEntry(target, meta.assistantEntryId);
       if (assistant.role !== 'assistant' || assistant.runId !== runId) throw new AppError('INVALID_NARRATIVE_HISTORY');
       const call = acceptedCalls(assistant)[meta.order];
       if (!call || call.id !== message.toolCallId || call.name !== message.toolName)
         throw new AppError('INVALID_NARRATIVE_HISTORY');
       const existing = this.db
         .prepare(
-          "SELECT * FROM entries WHERE scope_id=? AND run_id=? AND type='message' AND role='toolResult' " +
+          "SELECT * FROM entries WHERE session_id=? AND thread_id=? AND run_id=? AND type='message' AND role='toolResult' " +
             "AND json_extract(ext_data,'$.tool.assistantEntryId')=? AND json_extract(payload,'$.message.toolCallId')=?",
         )
-        .get(scopeId, runId, assistant.id, call.id);
+        .get(...ids(target), runId, assistant.id, call.id);
       if (existing) {
         const saved = decodeEntry(existing);
         if (!isDeepStrictEqual(saved.payload, payload) || !isDeepStrictEqual(saved.extData, { tool: meta }))
           throw new AppError('MESSAGE_PERSIST_FAILED');
         return { id: saved.id, inserted: false };
       }
-      if (this.#activeId(scopeId) !== runId) throw new AppError('MESSAGE_PERSIST_FAILED');
-      const tip = this.tip(scopeId);
-      const parent = tip && this.#requireEntry(scopeId, tip);
+      if (this.activeId(target) !== runId) throw new AppError('MESSAGE_PERSIST_FAILED');
+      const tip = this.tip(target);
+      const parent = tip && this.#requireEntry(target, tip);
       if (
         !parent ||
         (meta.order === 0
@@ -394,7 +558,7 @@ export class ThreadRepository {
       )
         throw new AppError('TIP_CONFLICT');
       const id = randomUUID();
-      this.#appendEntry(scopeId, {
+      this.#appendEntry(target, {
         id,
         runId,
         parentId: tip,
@@ -410,14 +574,14 @@ export class ThreadRepository {
   }
 
   /** Only close missing results after Pi has stopped, or during exclusive startup recovery. */
-  #closeTranscript(scopeId: string, runId: string) {
+  #closeTranscript(target: ThreadRef, runId: string) {
     this.db
       .prepare(
         "UPDATE entries SET status='partial',ext_data=?,updated_at=? " +
-          "WHERE scope_id=? AND run_id=? AND status='streaming'",
+          "WHERE session_id=? AND thread_id=? AND run_id=? AND status='streaming'",
       )
-      .run(encodeJson({ unfinalized: true }), Date.now(), scopeId, runId);
-    const entries = this.#runMessages(scopeId, [runId]);
+      .run(encodeJson({ unfinalized: true }), Date.now(), ...ids(target), runId);
+    const entries = this.#runMessages(target, [runId]);
     const { messages, tools } = projectTranscript(entries);
     const interrupted: ToolView[] = [];
     for (const view of tools) {
@@ -433,7 +597,7 @@ export class ThreadRepository {
         display: { label: view.label, summary: '已中断' },
       };
       const saved = this.appendToolResult(
-        scopeId,
+        target,
         runId,
         {
           role: 'toolResult',
@@ -451,215 +615,195 @@ export class ThreadRepository {
     return { savedMessageIds: messages.map((m) => m.id), interrupted };
   }
 
-  progress(scopeId: string, runId: string, usage: RunUsage, checkpoint?: Checkpoint) {
+  progress(target: ThreadRef, runId: string, usage: RunUsage, checkpoint?: Checkpoint) {
+    if (checkpoint) {
+      const { throughEntryId, compactionId } = checkpointSchema.parse(checkpoint);
+      if (compactionId !== null && this.#requireEntry(target, compactionId).type !== 'compaction')
+        throw new AppError('INVALID_NARRATIVE_HISTORY');
+      if (throughEntryId !== null) {
+        const end = this.#requireEntry(target, throughEntryId);
+        if (end.runId !== runId || (end.role !== 'user' && end.role !== 'toolResult'))
+          throw new AppError('INVALID_NARRATIVE_HISTORY');
+        if (end.role === 'toolResult') this.#assertBatchClosed(target, end);
+      }
+    }
     const saved = this.db
       .prepare(
         `UPDATE runs SET usage=?,context_checkpoint_json=coalesce(?,context_checkpoint_json)
-      WHERE scope_id=? AND id=? AND status IN ('running','stopping')`,
+      WHERE session_id=? AND thread_id=? AND id=? AND status IN ('running','stopping')`,
       )
-      .run(encodeJson(usage), checkpoint ? JSON.stringify(checkpoint) : null, scopeId, runId);
+      .run(encodeUsage(usage), checkpoint ? JSON.stringify(checkpoint) : null, ...ids(target), runId);
     if (!saved.changes) throw new AppError('RUN_NOT_FOUND');
   }
 
   finishRun(
-    scopeId: string,
+    target: ThreadRef,
     runId: string,
     reason: NarrativeStopReason | null,
-    stats: ExecutionStats | null,
+    stats: UsageReport | null,
     onCommit?: () => void,
   ) {
     return transaction(this.db, () => {
-      const run = this.requireRun(scopeId, runId);
+      const run = this.requireRun(target, runId);
       if (run.finishedAt !== null) throw new AppError('RUN_NOT_FOUND');
-      const transcript = this.#closeTranscript(scopeId, runId);
+      const transcript = this.#closeTranscript(target, runId);
       if (transcript.interrupted.length) reason ??= 'model_output_invalid';
       const usage = stats?.usage ?? { ...run.usage, complete: false };
-      const diagnostics =
-        stats && (stats.latest || stats.budgetFailure)
-          ? JSON.stringify({ latest: stats.latest, budgetFailure: stats.budgetFailure })
-          : null;
+      const failure = stats?.budgetFailure;
+      const diagnostics = failure
+        ? JSON.stringify(checkpointSchema.shape.diagnostics.shape.budgetFailure.parse(failure))
+        : null;
+      const initial = failure
+        ? JSON.stringify(
+            checkpointSchema.parse({
+              compactionId: null,
+              throughEntryId: null,
+              diagnostics: {
+                inputTokens: null,
+                maxContextTokens: failure.inputLimit,
+                maxOutputTokens: stats.maxOutputTokens,
+                budgetFailure: failure,
+              },
+            }),
+          )
+        : null;
       const result = this.db
         .prepare(
           `UPDATE runs SET status=?, stop_reason=?, usage=?, finished_at=?,
         context_checkpoint_json=CASE WHEN ? IS NULL THEN context_checkpoint_json
-          ELSE json_set(coalesce(context_checkpoint_json,'{}'),'$.diagnostics',json(?)) END
-        WHERE scope_id=? AND id=? AND status IN ('running','stopping')`,
+          ELSE json_set(coalesce(context_checkpoint_json,?),'$.diagnostics.budgetFailure',json(?)) END
+        WHERE session_id=? AND thread_id=? AND id=? AND status IN ('running','stopping')`,
         )
         .run(
           reason ? 'stopped' : 'completed',
           reason,
-          encodeJson(usage),
+          encodeUsage(usage),
           Date.now(),
           diagnostics,
+          initial,
           diagnostics,
-          scopeId,
+          ...ids(target),
           runId,
         );
       if (result.changes !== 1) throw new AppError('RUN_NOT_FOUND');
-      if (run.threadId) {
-        const sum = addUsage(this.usage(run.threadId), usage);
+      {
+        const sum = addUsage(this.usage(target), usage);
         this.db
-          .prepare('UPDATE threads SET usage=?,updated_at=? WHERE id=?')
-          .run(encodeJson(sum), Date.now(), run.threadId);
+          .prepare('UPDATE threads SET usage=?,updated_at=? WHERE session_id=? AND id=?')
+          .run(encodeUsage(sum), Date.now(), ...ids(target));
       }
       onCommit?.();
-      return { stopReason: reason, usage, tipEntryId: this.tip(scopeId), ...transcript };
+      return { stopReason: reason, usage, tipEntryId: this.tip(target), ...transcript };
     });
   }
-  markStopping(scopeId: string, runId: string) {
+  markStopping(target: ThreadRef, runId: string) {
     if (
       !this.db
-        .prepare("UPDATE runs SET status='stopping' WHERE scope_id=? AND id=? AND status IN ('running','stopping')")
-        .run(scopeId, runId).changes
+        .prepare(
+          "UPDATE runs SET status='stopping' WHERE session_id=? AND thread_id=? AND id=? AND status IN ('running','stopping')",
+        )
+        .run(...ids(target), runId).changes
     )
       throw new AppError('RUN_NOT_FOUND');
   }
 
   recoverInterruptedRuns() {
-    transaction(this.db, () => {
-      for (const run of this.db
-        .prepare("SELECT scope_id,id,status FROM runs WHERE status IN ('running','stopping')")
-        .all())
-        this.finishRun(
-          String(run.scope_id),
-          String(run.id),
-          run.status === 'stopping' ? 'cancelled' : 'server_shutdown',
-          null,
-        );
-    });
+    // Each owner settles independently. A later failure must not undo a committed recovery.
+    const runs = this.db
+      .prepare("SELECT session_id,thread_id,id,status FROM runs WHERE status IN ('running','stopping') ORDER BY seq")
+      .all();
+    for (const run of runs)
+      this.finishRun(
+        { sessionId: String(run.session_id), threadId: String(run.thread_id) },
+        String(run.id),
+        run.status === 'stopping' ? 'cancelled' : 'server_shutdown',
+        null,
+      );
   }
 
-  requireRun(scopeId: string, runId: string) {
-    const row = this.db.prepare(`SELECT ${runColumns} FROM runs WHERE scope_id=? AND id=?`).get(scopeId, runId);
+  requireRun(target: ThreadRef, runId: string) {
+    const row = this.db
+      .prepare(`SELECT ${runColumns} FROM runs WHERE session_id=? AND thread_id=? AND id=?`)
+      .get(...ids(target), runId);
     if (!row) throw new AppError('RUN_NOT_FOUND');
     return decodeRun(row);
   }
 
-  #activeId(scopeId: string) {
+  hasUnsettledRun(sessionId: string) {
+    return !!this.db
+      .prepare("SELECT 1 FROM runs WHERE session_id=? AND status IN ('running','stopping') LIMIT 1")
+      .get(sessionId);
+  }
+
+  activeId(target: ThreadRef) {
     const row = this.db
-      .prepare("SELECT id FROM runs WHERE scope_id=? AND status IN ('running','stopping')")
-      .get(scopeId);
+      .prepare("SELECT id FROM runs WHERE session_id=? AND thread_id=? AND status IN ('running','stopping')")
+      .get(...ids(target));
     return row ? String(row.id) : null;
   }
 
-  #runMessages(scopeId: string, runIds: string[]) {
+  #runMessages(target: ThreadRef, runIds: string[]) {
     if (!runIds.length) return [];
     const placeholders = runIds.map(() => '?').join(',');
     return this.db
       .prepare(
-        "SELECT * FROM entries WHERE scope_id=? AND type='message' AND run_id IN (" +
+        "SELECT * FROM entries WHERE session_id=? AND thread_id=? AND type='message' AND run_id IN (" +
           placeholders +
           ') ORDER BY run_id,seq',
       )
-      .all(scopeId, ...runIds)
+      .all(...ids(target), ...runIds)
       .map(decodeEntry);
   }
 
-  readRun(scopeId: string, runId: string) {
+  readRun(target: ThreadRef, runId: string) {
     return transaction(this.db, () => {
-      const run = this.requireRun(scopeId, runId);
-      return { run, entries: this.#runMessages(scopeId, [runId]) };
+      const run = this.requireRun(target, runId);
+      return { run, entries: this.#runMessages(target, [runId]) };
     });
   }
 
-  readRuns(scopeId: string, options: RunOptions) {
+  readRuns(target: ThreadRef, options: RunOptions) {
     return transaction(this.db, () => {
-      const session = this.db.prepare('SELECT tip_entry_id FROM threads WHERE id=?').get(scopeId);
-      if (!session) throw new AppError('SESSION_NOT_FOUND');
+      const session = this.db
+        .prepare('SELECT tip_entry_id FROM threads WHERE session_id=? AND id=?')
+        .get(...ids(target));
+      if (!session) throw new AppError('THREAD_NOT_FOUND');
       const limit = options.limit ?? 5;
       const rows = this.db
-        .prepare(`SELECT ${runColumns} FROM runs WHERE thread_id=? AND seq<? ORDER BY seq DESC LIMIT ?`)
-        .all(scopeId, options.beforeSeq ?? Number.MAX_SAFE_INTEGER, limit + 1);
+        .prepare(
+          `SELECT ${runColumns} FROM runs WHERE session_id=? AND thread_id=? AND seq<? ORDER BY seq DESC LIMIT ?`,
+        )
+        .all(...ids(target), options.beforeSeq ?? Number.MAX_SAFE_INTEGER, limit + 1);
       const selected = rows.slice(0, limit).map(decodeRun);
       const hasMore = rows.length > limit;
       return {
         selected,
         entries: this.#runMessages(
-          scopeId,
+          target,
           selected.map((run) => run.id),
         ),
         tipEntryId: session.tip_entry_id === null ? null : String(session.tip_entry_id),
-        activeRunId: this.#activeId(scopeId),
+        activeRunId: this.activeId(target),
         hasMore,
         nextSeq: hasMore ? selected.at(-1)!.seq : null,
       };
     });
   }
 
-  usage(id: string) {
-    const row = this.db.prepare('SELECT usage FROM threads WHERE id=?').get(id);
-    if (!row) throw new AppError('SESSION_NOT_FOUND');
+  usage(target: ThreadRef) {
+    const row = this.db.prepare('SELECT usage FROM threads WHERE session_id=? AND id=?').get(...ids(target));
+    if (!row) throw new AppError('THREAD_NOT_FOUND');
     return decodeUsage(row.usage);
   }
 
-  latestMain(id: string): ExecutionStats['latest'] {
+  diagnostics(target: ThreadRef) {
     const row = this.db
       .prepare(
-        `SELECT json_extract(context_checkpoint_json,'$.diagnostics.latest') AS ctx
-      FROM runs WHERE thread_id=? AND ctx IS NOT NULL ORDER BY seq DESC LIMIT 1`,
+        `SELECT json_extract(context_checkpoint_json,'$.diagnostics') AS diagnostics
+      FROM runs WHERE session_id=? AND thread_id=? AND context_checkpoint_json IS NOT NULL ORDER BY seq DESC LIMIT 1`,
       )
-      .get(id);
-    if (row) return JSON.parse(String(row.ctx));
-  }
-
-  budgetFailure(id: string): ExecutionStats['budgetFailure'] {
-    const row = this.db
-      .prepare(
-        `SELECT json_extract(context_checkpoint_json,'$.diagnostics.budgetFailure') AS failure
-      FROM runs WHERE thread_id=? ORDER BY seq DESC LIMIT 1`,
-      )
-      .get(id);
-    if (row?.failure) return JSON.parse(String(row.failure));
-  }
-
-  latestCompleted(id: string) {
-    const row = this.db
-      .prepare("SELECT id FROM runs WHERE thread_id=? AND status='completed' ORDER BY seq DESC LIMIT 1")
-      .get(id);
-    if (!row) throw new AppError('CONTEXT_UNAVAILABLE');
-    return { threadId: id, runId: String(row.id) };
-  }
-
-  source(threadId: string, runId: string) {
-    const run = this.db
-      .prepare(`SELECT context_checkpoint_json FROM runs WHERE id=? AND thread_id=? AND status='completed'`)
-      .get(runId, threadId);
-    const reply = this.db
-      .prepare(
-        `SELECT * FROM entries WHERE scope_id=? AND run_id=? AND role='assistant'
-      AND status='complete' ORDER BY seq DESC LIMIT 1`,
-      )
-      .get(threadId, runId);
-    if (!run || !reply) throw new AppError('CONTEXT_UNAVAILABLE');
-    const checkpoint: Checkpoint | undefined = run.context_checkpoint_json
-      ? JSON.parse(String(run.context_checkpoint_json))
-      : undefined;
-    return { reply: decodeEntry(reply), parts: checkpoint?.parts ?? [] };
-  }
-
-  range(id: string, from: string, through: string) {
-    return this.db
-      .prepare(
-        `SELECT * FROM entries WHERE thread_id=? AND seq BETWEEN
-      (SELECT seq FROM entries WHERE thread_id=? AND id=?) AND (SELECT seq FROM entries WHERE thread_id=? AND id=?)
-      AND type IN ('material','message') ORDER BY seq`,
-      )
-      .all(id, id, from, id, through)
-      .map(decodeEntry);
-  }
-
-  locate(runId: string) {
-    const row = this.db.prepare('SELECT scope_id,thread_id FROM runs WHERE id=?').get(runId);
-    if (!row) throw new AppError('RUN_NOT_FOUND');
-    return { scopeId: String(row.scope_id), threadId: row.thread_id as string | null };
-  }
-
-  page(beforeSeq: number, limit: number, allowed?: string[]) {
-    const filter = allowed ? ' AND (thread_id IS NULL OR thread_id IN (SELECT value FROM json_each(?)))' : '';
-    return this.db
-      .prepare(`SELECT ${runColumns} FROM runs WHERE seq<?${filter} ORDER BY seq DESC LIMIT ?`)
-      .all(beforeSeq, ...(allowed ? [JSON.stringify(allowed)] : []), limit)
-      .map(decodeRun);
+      .get(...ids(target));
+    return row?.diagnostics ? checkpointSchema.shape.diagnostics.parse(JSON.parse(String(row.diagnostics))) : null;
   }
 
   data(runId: string, namespace: string, key: string) {
@@ -690,8 +834,8 @@ export class ThreadRepository {
     });
   }
 
-  #requireEntry(scopeId: string, entryId: string): SessionEntry {
-    const row = this.getEntry(scopeId, entryId);
+  #requireEntry(target: ThreadRef, entryId: string): SessionEntry {
+    const row = this.getEntry(target, entryId);
     if (!row) throw new AppError('ENTRY_NOT_FOUND');
     return row;
   }

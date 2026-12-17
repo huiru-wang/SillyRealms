@@ -38,3 +38,13 @@ export function invalidCallIds(calls: readonly { id: string }[]) {
 export function toolLabel(name: string) {
   return name === 'read_materials' ? '读取世界资料' : '工具调用';
 }
+
+/** Failed tool-call batches are excluded both when rendering and when checking a compaction boundary. */
+export function excludedAssistant(entry: {
+  extData: { invalidCalls?: boolean; unfinalized?: boolean };
+  payload: { message: { content: readonly Block[]; stopReason: string } };
+}) {
+  const { content, stopReason } = entry.payload.message;
+  return Boolean(entry.extData.invalidCalls || (content.some(b => b.type === 'toolCall') &&
+    (entry.extData.unfinalized || stopReason === 'error' || stopReason === 'aborted')));
+}

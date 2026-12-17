@@ -101,7 +101,7 @@ export function selectContextMaterials(input: MaterialSources) {
       roster.push({ id, name, ...(avatar === undefined ? {} : { avatar }) });
     }
   }
-  dynamic.sort((a,b) => a.order - b.order);
+
   return {
     data: { system: { language: languageNames[input.locale] }, user: { id: userCharacterId, name: userName },
       characters: roster, lorebook: { entries }, state: records },

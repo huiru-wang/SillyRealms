@@ -14,6 +14,8 @@ export {
   useSRWorld,
   useSRSession,
   useSRCapabilities,
+  useSRAgent,
+  useSRModels,
   useSRState,
   useSRStateAPI,
 } from './context.js';
@@ -33,6 +35,7 @@ export type {
   SessionEventData,
   SessionStatus,
   SessionView,
+  ThreadRef, ThreadTarget, ThreadUsage,
   StageSessionConfig,
   SetDraftResult,
   StageEvent,
@@ -45,9 +48,9 @@ export type {
 } from '../stage-contract.js';
 export const SR = Object.freeze({ ComposerButton, WorldStory, ErrorNotification, MessageBody: MessageContent, Document: WorldDocumentRenderer });
 
-export type {ModelConnection, ModelConnectionPage, ModelTask} from './capabilities';
+export type {SRModels, ModelConnection, ModelConnectionPage, ModelTask} from './capabilities';
 
-export type { AgentRequest, AgentEvent, AgentControls, AgentContext, RunControls, RunResult, RunDataKey, RunDataRow, TextResult } from '../agent-contract.ts';
+export type { SRAgent, RunRequest, ExecuteRequest, CompleteRequest, CompletionMessage, GenerationOptions, AgentEvent, AgentControls, RunControls, RunResult, RunDataKey, RunDataRow, TextResult } from '../agent-contract.ts';
 
 export {useSRCommand} from './commands';
 export type {SessionCommand, CommandCall, CommandText} from './commands';

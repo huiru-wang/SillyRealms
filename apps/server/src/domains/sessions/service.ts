@@ -1,10 +1,10 @@
+import type { AgentReader } from '../agent/index.js';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { JsonObject } from '../../infrastructure/database/connection.js';
 import type { RuntimeCache, RunWritePermit } from '../../infrastructure/cache/index.js';
 import { AppError } from '../../platform/errors.js';
 import type { ModelThinkingReader, ModelReader } from '../models/index.js';
-import type { AgentRegistry } from '../../module/agent/definitions.js';
 import type { ThreadLifecycle, MessageInput } from '../threads/index.js';
 import type { WorldReader } from '../worlds/index.js';
 import { SessionRepository, type SessionRow } from './repository.js';
@@ -40,25 +40,29 @@ export { createSessionSchema, sessionGroupPosition } from './schema.js';
 
 type Dependencies = {
   worlds: WorldReader;
-  agents: Pick<AgentRegistry, 'require'>;
+  agents: AgentReader;
   threads: ThreadLifecycle;
   models: ModelReader;
   catalog: ModelThinkingReader;
   cache: RuntimeCache;
 };
 
-function toSession(row: SessionRow, threads: ThreadLifecycle): Session {
+function configuration(row: SessionRow) {
   return {
     id: row.id,
     worldId: row.world_id,
     runtimeConfig: row.runtime_config,
     userCharacterId: row.user_character_id,
-    tipEntryId: threads.tip(row.id),
+
     title: row.title,
     state: row.state,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+function toSession(row: SessionRow, threads: ThreadLifecycle): Session {
+  return { ...configuration(row), tipEntryId: threads.tip({ sessionId: row.id, threadId: 'main' }) };
 }
 
 /** Public session operations. Cross-module checks use services; persistence stays private. */
@@ -69,6 +73,15 @@ export class SessionService {
   constructor(db: DatabaseSync, dependencies: Dependencies) {
     this.#repository = new SessionRepository(db);
     this.#dependencies = dependencies;
+  }
+
+  configuration(id: string) {
+    const row = this.#repository.get(identifier.parse(id));
+    if (!row) throw new AppError('SESSION_NOT_FOUND');
+    return configuration(row);
+  }
+  countByAgentId(id: string) {
+    return this.#repository.countByAgentId(id);
   }
 
   usesModel(id: string): boolean {
@@ -110,24 +123,28 @@ export class SessionService {
       throw new AppError('INVALID_SESSION_CHARACTER');
     }
     const config = value.runtimeConfig;
-    this.#dependencies.agents.require(config.agentId, world.extensions?.agents);
+    this.#dependencies.agents.require(config.agentId);
     this.#validateConfigReferences(config);
     return this.#repository.atomic(() => {
       const id = value.id ?? randomUUID();
-      this.#dependencies.threads.create(id);
-      return toSession(this.#repository.create({ ...value, id }), this.#dependencies.threads);
+      const row = this.#repository.create({ ...value, id });
+      this.#dependencies.threads.createMain(id);
+      return toSession(row, this.#dependencies.threads);
     });
   }
 
+  #withTips(rows: SessionRow[]): Session[] {
+    const tips = this.#dependencies.threads.mainTips(rows.map((row) => row.id));
+    return rows.map((row) => ({ ...configuration(row), tipEntryId: tips.get(row.id) ?? null }));
+  }
+
   list(options: SessionListOptions = {}): Session[] {
-    return this.#repository
-      .list(sessionListSchema.parse(options))
-      .map((row) => toSession(row, this.#dependencies.threads));
+    return this.#withTips(this.#repository.list(sessionListSchema.parse(options)));
   }
 
   listPage(options: SessionListOptions = {}): SessionPage {
     const page = this.#repository.listPage(sessionListSchema.parse(options));
-    return { items: page.items.map((row) => toSession(row, this.#dependencies.threads)), hasMore: page.hasMore };
+    return { items: this.#withTips(page.items), hasMore: page.hasMore };
   }
 
   listIds(): string[] {
@@ -171,11 +188,7 @@ export class SessionService {
       patch.expectedModelConfigId !== current.runtimeConfig.apiModelConfigId
     )
       throw new AppError('REFERENCE_CONFLICT');
-    if (patch.runtimeConfig?.agentId)
-      this.#dependencies.agents.require(
-        patch.runtimeConfig.agentId,
-        this.#dependencies.worlds.require(current.worldId).extensions?.agents,
-      );
+    if (patch.runtimeConfig?.agentId) this.#dependencies.agents.require(patch.runtimeConfig.agentId);
     if (patch.runtimeConfig)
       this.#validateConfigReferences({
         ...patch.runtimeConfig,
@@ -199,11 +212,8 @@ export class SessionService {
 
   delete(id: string): boolean {
     this.#assertSessionWrite(identifier.parse(id));
-    return this.#repository.atomic(() => {
-      if (!this.#repository.delete(id)) return false;
-      this.#dependencies.threads.delete(id);
-      return true;
-    });
+    if (this.#dependencies.threads.hasUnsettledRun(id)) throw new AppError('SESSION_WRITE_LOCKED');
+    return this.#repository.delete(id);
   }
 
   touch(id: string) {

@@ -1,3 +1,4 @@
+import {createAgent,emptyUsage} from '../../agent/index.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -38,8 +39,15 @@ it('binds each driving scene to its opening, then uses the saved lesson across r
     db = openDatabase(path);
     const restored = createServices(db, root);
     const context = createContextService(restored);
-    const prompt = async (id: string) => (await context.buildSessionMessages(id, { input: { text: '向右看。' } }))
-      .map(message => message.content).join('\n');
+    const prompt=async(id:string)=>{
+      const signal=new AbortController().signal;
+      const session=restored.sessions.require(id);
+      const prepared=await context.prepareTurn({session,threadId:'main',throughEntryId:session.tipEntryId,input:'向右看。',
+        definition:restored.agents.require(session.runtimeConfig.agentId),signal});
+      const agent=createAgent(restored.registry,restored.catalog.requireChat('openai','gpt-4o'),async()=>'test');
+      const {messages}=await context.buildMessages(prepared,{agent,signal,stats:{usage:emptyUsage()}});
+      return messages.map(message=>'content' in message ? message.content:'').join('\n');
+    };
     for (const [id, task] of scenes) {
       expect(restored.sessions.require(id).runtimeConfig.openingId).toBe(id);
       expect(await prompt(id)).toContain('"任务":"' + task + '"');

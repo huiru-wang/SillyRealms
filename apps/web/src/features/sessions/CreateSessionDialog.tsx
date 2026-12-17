@@ -1,3 +1,4 @@
+import {PresetSelect} from '../presets/PresetSelect';
 import {readSession} from './client';
 import {useNotify} from '../../components/ui/Notifications';
 import {errorKey} from '../../i18n/errors.ts';
@@ -21,6 +22,7 @@ export function CreateSessionDialog({onClose,world,worldContext}:{onClose:()=>vo
  const navigate=useNavigate(),{refreshSessions}=useManagement();
  const {opening,character}=initialSessionSelection(world,worldContext.characterId,worldContext.openingId);
  const title=worldContext.openingName,worldId=world.id;
+ const [agentId,setAgentId]=useState<string>();
  const [busy,setBusy]=useState(false),pending=useRef(false);
  const creationRequest=useRef<{key:string;id:string}|null>(null);
  const selectedOpening=world.openings.find(item=>item.id===opening);
@@ -29,7 +31,7 @@ export function CreateSessionDialog({onClose,world,worldContext}:{onClose:()=>vo
  const valid=!!selectedOpening&&!!selectedRole;
  const submit=async()=>{
   if(!valid||pending.current)return;pending.current=true;setBusy(true);
-  const input={worldId,openingId:opening,userCharacterId:character,...(title.trim()?{title:title.trim()}: {})};
+  const input={worldId,...(agentId?{runtimeConfig:{agentId}}:{}),openingId:opening,userCharacterId:character,...(title.trim()?{title:title.trim()}: {})};
   const key=JSON.stringify(input);
   if(creationRequest.current?.key!==key)creationRequest.current={key,id:randomId()};
   const body={...input,id:creationRequest.current.id};
@@ -39,7 +41,7 @@ export function CreateSessionDialog({onClose,world,worldContext}:{onClose:()=>vo
    catch(reason){
     if(!(reason instanceof ApiError)||!['SERVER_UNAVAILABLE','INVALID_RESPONSE','RESOURCE_CONFLICT'].includes(reason.errorCode))throw reason;
     const recovered=await readSession(body.id).catch(()=>null);
-    if(!recovered||recovered.item.worldId!==body.worldId||recovered.item.userCharacterId!==body.userCharacterId||recovered.item.runtimeConfig.openingId!==body.openingId||!recovered.item.tipEntryId)throw reason;
+    if(!recovered||recovered.item.worldId!==body.worldId||recovered.item.userCharacterId!==body.userCharacterId||recovered.item.runtimeConfig.openingId!==body.openingId||(agentId&&recovered.item.runtimeConfig.agentId!==agentId)||!recovered.item.tipEntryId)throw reason;
     result=recovered;
    }
    refreshSessions();onClose();navigate('/sessions/'+encodeURIComponent(result.item.id));
@@ -50,6 +52,6 @@ export function CreateSessionDialog({onClose,world,worldContext}:{onClose:()=>vo
   <dl className={worldStyles.startSummary}>
    <div><dt>{i18n.t("sessions:currentOpening")}</dt><dd>{worldContext.openingName}</dd></div>
    <div><dt>{i18n.t("sessions:playAs")}</dt><dd><span className={worldStyles.startAvatar} aria-hidden="true"><WorldAssetImage worldId={worldId} source={selectedRole?.avatar}/></span><span>{selectedRole?.name??"—"}</span></dd></div>
-  </dl><p role={lockedPairUnavailable?"alert":undefined}>{i18n.t(lockedPairUnavailable?"sessions:reselectOpeningRole":"sessions:openingConfirmation")}</p>
+  </dl><div className="sr-field"><span className="sr-field-caption">{i18n.t("presets:preset")}</span><PresetSelect value={agentId} onChange={setAgentId} disabled={busy}/></div><p role={lockedPairUnavailable?"alert":undefined}>{i18n.t(lockedPairUnavailable?"sessions:reselectOpeningRole":"sessions:openingConfirmation")}</p>
  </Modal>;
 }

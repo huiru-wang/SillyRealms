@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ERRORS } from '../../platform/errors.js';
 import { RuntimeCache } from './index.js';
 
-const owner = { sessionId: 'one', worldId: 'world', runId: 'run-one' };
+const owner = { threadId:'main', sessionId: 'one', worldId: 'world', runId: 'run-one' };
 
 describe('in-memory run write ownership', () => {
   it('blocks external writes and rejects forged, foreign and expired permits', () => {

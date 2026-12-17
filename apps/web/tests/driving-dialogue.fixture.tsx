@@ -17,7 +17,7 @@ const state={
   },
   update:async()=>[{success:true}],
 };
-const runtime={state,runtimeConfig:{openingId:OPENING_ID},status:'idle',connected:true,latestRunId:null,watch:()=>()=>{},runs:{},
+const runtime={session:()=>runtime,state,runtimeConfig:{openingId:OPENING_ID},status:'idle',connected:true,latestRunId:null,watch:()=>()=>{},runs:{},
   events:{subscribe:(names,fn)=>{
     const listener=e=>{if(names.includes(e.event))fn(e);};
     subscriptions.add(listener);return ()=>subscriptions.delete(listener);
@@ -27,11 +27,11 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,40));
 function check(condition,detail){if(!condition)throw Error(detail);}
 (async()=>{
   flushSync(()=>root.render(<StateContext.Provider value={state}>
-    <RuntimeContext.Provider value={runtime}><CapabilitiesContext.Provider value={{models:{}}}><DrivingStage/></CapabilitiesContext.Provider></RuntimeContext.Provider>
+    <RuntimeContext.Provider value={runtime}><CapabilitiesContext.Provider value={{capabilities:{},models:{}}}><DrivingStage/></CapabilitiesContext.Provider></RuntimeContext.Provider>
   </StateContext.Provider>));await wait();
   check(queries.join(',')==='session,global','read only the saved lesson and voice preferences');
   check(document.querySelector('.drive-tag strong')?.textContent===maps[OPENING_ID].name,'scene matches '+OPENING_ID);
-  const ids={runId:'r1',messageId:'a1',offset:0};
+  const ids={threadId:'main',runId:'r1',messageId:'a1',offset:0};
   const created={...ids,messages:[{id:'u1',role:'user',content:'慢慢向右。'}]};
   emit('run.created',created);
   emit('run.created',created);

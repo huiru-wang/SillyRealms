@@ -46,7 +46,7 @@ async function run() {
   for (const reason of ['cancelled','output_limit_reached'] as const) {
     const id='live-'+reason;
     items.unshift(stopped(id,reason,'保留的正文'));
-    const event={event:'run.stopped',data:{runId:id,stop_reason:reason}};
+    const event={event:'run.stopped',data:{threadId:'main',runId:id,stop_reason:reason}};
     await act(async () => {runtime.accept(event);runtime.accept(event);});
     checkHistory();
   }
@@ -59,7 +59,7 @@ async function run() {
   const panel = () => document.querySelector<HTMLDetailsElement>('[data-message="a"] details');
   const readThought = () => panel()?.querySelector('.sr-reasoning-content')?.textContent;
   const emit = (offset:number, reasoningOffset:number, content:string, reasoning_content?:string) => act(async () => {
-    runtime.accept({event:'run.delta', data:{runId:liveRun.id, messageId:'a', timestamp:3, offset, reasoningOffset,
+    runtime.accept({event:'run.delta', data:{threadId:'main',runId:liveRun.id, messageId:'a', timestamp:3, offset, reasoningOffset,
       status:'streaming', messages:[{role:'assistant',delta:{content,reasoning_content}}]}});
   });
   await emit(0,0,'','甲🙂');

@@ -24,7 +24,7 @@ function sources(): MaterialSources {
         global: [{ id: 'day', type: 'number', value: 1, description: 'Day' }],
         session: [{ id: 'coins', type: 'number', value: 0, description: 'Coins' }],
       },
-      extensions: null, coverMosaicEnabled: false, defaultAgentId: null,
+      extensions: null, coverMosaicEnabled: false,
       state: {}, tags: [], createdAt: 0, updatedAt: 0,
     },
     userCharacterId: 'traveler', inputText: 'Enter the harbor',

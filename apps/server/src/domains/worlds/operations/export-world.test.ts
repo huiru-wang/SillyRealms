@@ -127,7 +127,8 @@ describe('export world use case', () => {
   it('keeps local agent references out of portable cards and leaves the receiving world unbound', async () => {
     const worldReply = services.agents.require('narrative');
     const world = await importWorld(input());
-    services.worlds.updateManagement(world.id, { defaultAgentId: worldReply.id, expectedRevision: world.revision });
+    services.settings.ensure({defaultApiModelConfigId:null});
+    services.settings.update({defaultAgentId:worldReply.id});
     const download = await exportWorld(world.id);
     const bytes = new Uint8Array(await new Response(download.body).arrayBuffer());
     const entries = await unzipBytes(bytes), card = JSON.parse(entries['world.json']!.toString());
@@ -135,8 +136,8 @@ describe('export world use case', () => {
     expect(card.data).not.toHaveProperty('defaultAgentId');
     expect(card.data).not.toHaveProperty('default_agent_id');
     const imported = await importWorld({ format: 'zip', bytes }, randomUUID());
-    expect(imported.defaultAgentId).toBeNull();
-    expect(services.worlds.require(world.id).defaultAgentId).toBe(worldReply.id);
+    expect(imported).not.toHaveProperty('defaultAgentId');
+    expect(services.settings.get().defaultAgentId).toBe(worldReply.id);
   });
 
   it.each([true, false])('round-trips the current cover mosaic flag (%s) through JSON and ZIP without changing the original', async enabled => {

@@ -34,11 +34,11 @@ async function run() {
   </UIContext.Provider></RuntimeContext.Provider>));
   const story = document.querySelector('.sr-story');
   check(story && button('.inn-trigger'), 'world header and SDK story mount together');
-  await act(() => runtime.accept({event:'run.delta',data:{runId:'run',messageId:'a',offset:1,
+  await act(() => runtime.accept({event:'run.delta',data:{threadId:'main',runId:'run',messageId:'a',offset:1,
     status:'complete',messages:[{role:'assistant',delta:{content:'开了'},snapshot:{content:'门开了'}}]}}));
   const tool = { assistantEntryId:'a', afterMessageId:'a', assistantSeq:2, toolCallId:'first', order:0,
     label:'读取世界资料', status:'running', summary:'执行中' };
-  const emit = (value:object) => act(() => runtime.accept({event:'run.tool',data:{runId:'run',tool:value}}));
+  const emit = (value:object) => act(() => runtime.accept({event:'run.tool',data:{threadId:'main',runId:'run',tool:value}}));
   await emit(tool);
   check(story?.textContent?.includes('读取世界资料'), 'visible tool status between messages');
   const icon = story!.querySelector<SVGSVGElement>('.sr-tool [data-activity-icon="atom"]')!;
@@ -80,7 +80,7 @@ async function run() {
   check(rows.join('|') === '读取世界资料 · 已读取 2 条|读取世界资料 · 执行失败', 'declaration order');
   await emit({...tool, toolCallId:'third', order:2, status:'interrupted', summary:'已中断', resultEntryId:'r3'});
   check(summary.textContent?.includes('1 次中断') && story?.querySelector('details[open]'), 'interruption preserves expansion');
-  await act(() => runtime.accept({event:'run.delta',data:{runId:'run',messageId:'b',offset:0,
+  await act(() => runtime.accept({event:'run.delta',data:{threadId:'main',runId:'run',messageId:'b',offset:0,
     status:'streaming',timestamp:1,messages:[{role:'assistant',delta:{content:'有人进来。'}}]}}));
   const lines = Array.from(document.querySelectorAll('.sr-message.assistant'), article => article.textContent?.trim());
   check(lines.join('|') === '门开了|有人进来。', 'two independent replies remain in order on the mounted stage');

@@ -8,7 +8,7 @@ let db: DatabaseSync, models: ModelService, settings: SettingsService;
 beforeEach(() => {
   db = openDatabase(':memory:');
   models = new ModelService(db);
-  settings = new SettingsService(db, { models });
+  settings = new SettingsService(db, { models, requireAgent:()=>{throw Error("unexpected agent")} });
 });
 afterEach(() => db.close());
 
@@ -32,7 +32,7 @@ describe('settings initialization', () => {
     expect(settings.update({ defaultApiModelConfigId: null })).toMatchObject({ locale, defaultApiModelConfigId: null });
     expect(settings.ensure({ locale: 'zh-CN',  defaultApiModelConfigId: null }))
       .toMatchObject({ locale, defaultApiModelConfigId: null });
-    expect(new SettingsService(db, { models }).get().locale).toBe(locale);
+    expect(new SettingsService(db, { models, requireAgent:()=>{throw Error("unexpected agent")} }).get().locale).toBe(locale);
   });
 
   it('returns existing choices unchanged instead of treating ensure as an update', () => {
@@ -51,7 +51,7 @@ describe('cover mosaic density', () => {
       expect(settings.update({ coverMosaicDensity })).toMatchObject({
         coverMosaicDensity, locale: 'zh-CN',
       });
-      expect(new SettingsService(db, { models }).get().coverMosaicDensity).toBe(coverMosaicDensity);
+      expect(new SettingsService(db, { models, requireAgent:()=>{throw Error("unexpected agent")} }).get().coverMosaicDensity).toBe(coverMosaicDensity);
     }
     expect(settings.update({ locale: 'ja', defaultApiModelConfigId: null })).toMatchObject({
       coverMosaicDensity: 64, locale: 'ja',

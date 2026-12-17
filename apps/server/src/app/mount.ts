@@ -1,3 +1,4 @@
+import { createPresetRoutes } from '../domains/agent/routes.js';
 import { createAssetRoutes } from '../module/assets/routes.js';
 import { createCapabilityRoutes } from '../domains/capabilities/routes.js';
 import { createRuntimeRoutes } from '../domains/threads/routes.js';
@@ -18,7 +19,10 @@ import { createSettingsRoutes } from '../domains/settings/routes.js';
 import { createStateRoutes } from '../domains/state/routes.js';
 import { createWorldRoutes } from '../domains/worlds/routes.js';
 
-export function mountAssetRoutes(app: Hono, services: Pick<AppOptions['services'], 'worlds' | 'readPluginMedia' | 'assets'>) {
+export function mountAssetRoutes(
+  app: Hono,
+  services: Pick<AppOptions['services'], 'worlds' | 'readPluginMedia' | 'assets'>,
+) {
   app.route('/api/v1/assets', createAssetRoutes(services.worlds, services.readPluginMedia, services.assets));
 }
 
@@ -30,36 +34,74 @@ export function mountRoutes(
   deploymentFor: (origin: string) => RuntimeConfig,
 ) {
   const access = bindSessionAccess(services.sessions, canAccessSession, shutdownSignal);
-  app.get('/health', c => success(c, { ok: true }));
-  app.get('/api/v1/deployment', async c => {
+  app.get('/health', (c) => success(c, { ok: true }));
+  app.get('/api/v1/deployment', async (c) => {
     c.header('Cache-Control', 'no-store');
     if (new URL(c.req.url).search) throw new AppError('INVALID_REQUEST');
     return success(c, deploymentFor(new URL(c.req.url).origin));
   });
-  app.route('/api/v1/plugins', createPluginRoutes(services.plugins, usecases.plugins, access, () => {
-    events.broadcast({ event: 'plugins.catalog.updated', data: {} });
-  }));
-  app.route('/api/v1/api-model-configs', createModelRoutes(
-    services.models, services.credentials, usecases.modelConfigs, usecases.testModel, shutdownSignal, services.catalog, usecases.modelOps.describe,
-  ));
+  app.route(
+    '/api/v1/plugins',
+    createPluginRoutes(services.plugins, usecases.plugins, access, () => {
+      events.broadcast({ event: 'plugins.catalog.updated', data: {} });
+    }),
+  );
+  app.route(
+    '/api/v1/api-model-configs',
+    createModelRoutes(
+      services.models,
+      services.credentials,
+      usecases.modelConfigs,
+      usecases.testModel,
+      shutdownSignal,
+      services.catalog,
+      usecases.modelOps.describe,
+    ),
+  );
   app.route('/api/v1/providers', createProviderRoutes({ listProviders: usecases.listProviders }));
   app.route('/api/v1/capabilities', createCapabilityRoutes(usecases.tts, usecases.image, access, shutdownSignal));
-  app.route('/api/v1', createRuntimeRoutes(usecases.runtime,services,access,shutdownSignal,!!canAccessSession));
+  app.route('/api/v1', createRuntimeRoutes(usecases.runtime, services, access, shutdownSignal, events));
   app.route('/api/v1/sessions', createSessionDetailRoutes(createSessionDetailQuery(services, deploymentFor), access));
   app.route('/api/v1/themes', createThemeRoutes(services.themes, usecases.importTheme));
   app.route('/api/v1/markdown-styles', createMarkdownStyleRoutes(services.markdownStyles));
+  app.route(
+    '/api/v1/agent-definitions',
+    createPresetRoutes(services.agents, usecases.presets, access, usecases.extensions, usecases.previewPreset),
+  );
   app.route('/api/v1/app-settings', createSettingsRoutes(services.settings));
   mountAssetRoutes(app, services);
-  app.route('/api/v1/worlds', createWorldRoutes({
-    worlds: services.worlds, sessions: services.sessions, cache: services.cache, worldUpdates: usecases.worldUpdates,
-    importWorld: usecases.importWorld, exportWorld: usecases.exportWorld,
-    deleteWorld: usecases.deleteWorld, access: canAccessSession ? access : undefined,
-  }));
-  app.route('/api/v1/sessions', createSessionRoutes({
-    createSession: usecases.createSession,
-    sessions: services.sessions, worlds: services.worlds, events, access, filterByAccess: Boolean(canAccessSession), shutdownSignal, streamShutdownSignal,
-  }));
-  app.route('/api/v1/state', createStateRoutes({
-    state: usecases.state, access, shutdownSignal,
-  }));
+  app.route(
+    '/api/v1/worlds',
+    createWorldRoutes({
+      worlds: services.worlds,
+      sessions: services.sessions,
+      cache: services.cache,
+      worldUpdates: usecases.worldUpdates,
+      importWorld: usecases.importWorld,
+      exportWorld: usecases.exportWorld,
+      deleteWorld: usecases.deleteWorld,
+      access: canAccessSession ? access : undefined,
+    }),
+  );
+  app.route(
+    '/api/v1/sessions',
+    createSessionRoutes({
+      createSession: usecases.createSession,
+      sessions: services.sessions,
+      worlds: services.worlds,
+      events,
+      access,
+      filterByAccess: Boolean(canAccessSession),
+      shutdownSignal,
+      streamShutdownSignal,
+    }),
+  );
+  app.route(
+    '/api/v1/state',
+    createStateRoutes({
+      state: usecases.state,
+      access,
+      shutdownSignal,
+    }),
+  );
 }

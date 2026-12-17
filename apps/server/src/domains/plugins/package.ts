@@ -1,4 +1,4 @@
-import { parseAgent } from '../../module/agent/definitions.js';
+import { parseAgent } from '../agent/index.js';
 import {pluginUI} from '../../shared/stage-ui.js';
 import {parseSRAssetUri} from '@sillyrealms/sdk/assets';
 import type { SRPluginManifest, SRPluginTranslation } from '@sillyrealms/plugin-sdk';

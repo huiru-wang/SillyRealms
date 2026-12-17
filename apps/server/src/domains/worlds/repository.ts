@@ -19,14 +19,13 @@ export type WorldContentRow = {
   state_definition_json: JsonValue | null;
   ui_json: WorldContent['ui'];
   extensions_json: JsonObject | null;
-  default_agent_id: string | null;
 };
 export type WorldRow = WorldContentRow & {
   id: string; updateSourceId?: string; revision: number; state: JsonObject; tags: string[]; created_at: number; updated_at: number;
 };
 const contentColumns = [
   'spec_version', 'publication_json', 'name', 'presentation_json', 'cover', 'characters_json', 'openings_json', 'resources_json',
-  'lorebook_json', 'state_definition_json', 'ui_json', 'extensions_json', 'default_agent_id',
+  'lorebook_json', 'state_definition_json', 'ui_json', 'extensions_json',
 ] as const;
 const nullableJsonFields = new Set(['publication_json', 'presentation_json', 'lorebook_json', 'state_definition_json', 'extensions_json']);
 
@@ -95,7 +94,6 @@ export class WorldRepository {
       state_definition_json: nullableJson('state_definition_json'),
       ui_json: parseStoredUI(row.ui_json),
       extensions_json: nullableJson('extensions_json') as JsonObject | null,
-      default_agent_id: row.default_agent_id === null ? null : String(row.default_agent_id),
       state: JSON.parse(String(row.state)) as JsonObject,
       tags: this.db.prepare(`SELECT t.name FROM world_tags w JOIN tags t ON t.id=w.tag_id
         WHERE w.world_id=? AND t.type='world' ORDER BY w.sort_order, t.name`).all(id)
@@ -143,7 +141,7 @@ export class WorldRepository {
     return rows.map(row => ({ ...(row.update_source_id ? {updateSourceId: String(row.update_source_id)} : {}), id: String(row.id), name: String(row.name), publication: JSON.parse(String(row.publication_json)) as WorldPublication, cover: row.cover === null ? null : String(row.cover), cover_mosaic_enabled: Number(row.cover_mosaic_enabled) === 1, tags: tags.get(String(row.id)) ?? [], created_at: Number(row.created_at), updated_at: Number(row.updated_at) }));
   }
 
-  updateManagement(id: string, patch: { name?: string; extensions_json?: JsonObject; default_agent_id?: string | null }, tags: string[] | undefined, revision: number): WorldRow | null {
+  updateManagement(id: string, patch: { name?: string; extensions_json?: JsonObject }, tags: string[] | undefined, revision: number): WorldRow | null {
     return transaction(this.db, () => {
       const changes = Object.entries(patch);
       const assignments = changes.map(([key]) => key + '=?');

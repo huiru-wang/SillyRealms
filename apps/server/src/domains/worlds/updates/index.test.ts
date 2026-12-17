@@ -208,23 +208,23 @@ describe('world update orchestration', () => {
     const agent = narrativeAgent();
     services.agents.register(agent);
     const model = services.models.create({ name: 'Model', providerId: 'test', modelId: 'test', credentialRef: 'never-used' });
-    world = services.worlds.updateManagement(world.id, { expectedRevision: world.revision, name: '本地名称', tags: ['本地标签'], coverMosaicEnabled: true, defaultAgentId: agent.id });
+    world = services.worlds.updateManagement(world.id, { expectedRevision: world.revision, name: '本地名称', tags: ['本地标签'], coverMosaicEnabled: true });
     services.worlds.setState(world.id, { coins: 99, extra: true });
     const session = services.sessions.create({ worldId: world.id, userCharacterId: 'traveler', runtimeConfig: { agentId: agent.id, apiModelConfigId: model.id }, state: { personal: 'keep' } });
     const entry = seedMessage(services, session.id, { type: 'message', role: 'user', runId: 'run', payload: { message: { role: 'user', content: 'keep history', timestamp: 1 } } }, db);
     const messages: SessionEvent[] = [];
     events.subscribe(session.id, event => { services.cache.assertWorldRead(world.id); messages.push(event); });
     const originalSession = services.sessions.require(session.id);
-    const originalRun = services.threads.getRun(session.id,entry.runId);
+    const originalRun = services.threads.getRun({sessionId:session.id,threadId:'main'},entry.runId);
     await updates.refresh(world.id);
     const cached = await services.worlds.readReleaseIndex(world.id);
     const upgraded = await apply();
     expect(upgraded).toMatchObject({ id: world.id, revision: world.revision + 1, name: '本地名称', tags: ['本地标签'], coverMosaicEnabled: true,
-      defaultAgentId: agent.id, state: { coins: 99, extra: true }, publication: { release: { version: '2.0.0' }, update_url: updateUrl } });
+      state: { coins: 99, extra: true }, publication: { release: { version: '2.0.0' }, update_url: updateUrl } });
     expect(upgraded.characters[0]).toMatchObject({ prompt: 'Prompt 2.0.0' });
     expect(services.sessions.require(session.id)).toEqual(originalSession);
-    expect(services.threads.getRun(session.id,entry.runId)).toEqual(originalRun);
-    expect(services.threads.getEntry(session.id, entry.id)).toEqual(entry);
+    expect(services.threads.getRun({sessionId:session.id,threadId:'main'},entry.runId)).toEqual(originalRun);
+    expect(services.threads.getEntry({sessionId:session.id,threadId:'main'}, entry.id)).toEqual(entry);
     expect(await services.worlds.readReleaseIndex(world.id)).toEqual(cached);
     expect((await services.worlds.readOriginal(world.id))!.bytes).toEqual(Buffer.from(artifact('2.0.0').bytes));
     expect(messages).toEqual([{ event: 'world.updated', data: { sessionId: session.id, worldId: world.id, version: '2.0.0', revision: upgraded.revision, timestamp: expect.any(Number) } }]);
@@ -254,7 +254,7 @@ describe('world update orchestration', () => {
     downloads.getArtifact.mockImplementationOnce(async () => { started.resolve(); return download.promise; });
     const pending = apply(), rejected = expect(pending).rejects.toThrow('WORLD_UPDATE_BUSY');
     await started.promise;
-    const run = services.cache.acquireRun({ worldId: world.id, sessionId: 'running', runId: 'run' });
+    const run = services.cache.acquireRun({threadId:'main', worldId: world.id, sessionId: 'running', runId: 'run' });
     download.resolve(artifact('2.0.0'));
     await rejected;
     services.cache.releaseRun(run);
@@ -301,7 +301,7 @@ describe('world update orchestration', () => {
     expect(() => services.sessions.update(session.id, { title: 'race' })).toThrow('SESSION_WRITE_LOCKED');
     expect(() => services.sessions.setState(session.id, {})).toThrow('STATE_WRITE_LOCKED');
     expect(() => services.sessions.create({ worldId: world.id, userCharacterId: 'traveler', runtimeConfig: session.runtimeConfig })).toThrow('WORLD_UPDATE_IN_PROGRESS');
-    expect(() => services.cache.acquireRun({ worldId: world.id, sessionId: session.id, runId: 'race' })).toThrow('WORLD_UPDATE_IN_PROGRESS');
+    expect(() => services.cache.acquireRun({threadId:'main', worldId: world.id, sessionId: session.id, runId: 'race' })).toThrow('WORLD_UPDATE_IN_PROGRESS');
     await expect(services.worlds.openOriginal(world.id)).rejects.toThrow('WORLD_UPDATE_IN_PROGRESS');
     resume.resolve();
     await pending;

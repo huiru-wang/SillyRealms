@@ -1,55 +1,22 @@
 import type { StreamFn } from '@earendil-works/pi-agent-core';
-import { z } from 'zod';
+import { addUsage, type UsageReport, type RunUsage } from '../../shared/usage.js';
+export { addUsage, decodeUsage, emptyUsage, type RunUsage } from '../../shared/usage.js';
 import { hasInputUsageReport, normalizeUsage, providerErrorCode } from '../../domains/models/index.js';
 import { TurnLog } from './turn-log.js';
 
-const tokens = z.number().int().nonnegative().safe();
-const usageSchema = z
-  .object({
-    inputTokens: tokens,
-    outputTokens: tokens,
-    totalTokens: tokens,
-    cacheReadTokens: tokens,
-    cacheWriteTokens: tokens,
-    complete: z.boolean(),
-  })
-  .strict();
-export type RunUsage = z.infer<typeof usageSchema>;
-export function emptyUsage(): RunUsage {
-  return { inputTokens: 0, outputTokens: 0, totalTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, complete: true };
-}
-export function decodeUsage(raw: unknown) {
-  return usageSchema.parse(JSON.parse(String(raw)));
-}
-export function addUsage(a: RunUsage, b: RunUsage): RunUsage {
-  const sum = emptyUsage();
-  for (const key of ['inputTokens', 'outputTokens', 'totalTokens', 'cacheReadTokens', 'cacheWriteTokens'] as const)
-    sum[key] = a[key] + b[key];
-  sum.complete = a.complete && b.complete;
-  return usageSchema.parse(sum);
-}
 export type LastContext = {
   provider: string;
   modelId: string;
   apiModelConfigId: string;
   contextWindowTokens: number;
   effectiveInputLimit: number;
-  baseline?: { throughEntryId: string; digest: string };
   contextComposition: { systemBytes: number; summaryBytes: number; historyBytes: number };
   inputTokens: number | null;
   cacheReadTokens: number | null;
 };
-export type ExecutionStats = {
-  usage: RunUsage;
+export type ExecutionStats = UsageReport & {
   started?: boolean;
   latest?: LastContext;
-  budgetFailure?: {
-    kind: 'fixed' | 'boundary' | 'summary';
-    estimatedInput: number;
-    inputLimit: number;
-    fixedTokens: number;
-    nodes: { name: string; tokens: number }[];
-  };
   progress?: (usage: RunUsage, adopt: boolean) => void;
   persistenceError?: unknown;
 };
@@ -83,7 +50,7 @@ export function measuredStream(
         (reply) => {
           const usage = normalizeUsage(reply.usage, reported);
           if (usage) {
-            stats.usage = addUsage(before, { ...usage, complete: true });
+            stats.usage = addUsage(before, { ...usage, complete: reply.stopReason !== 'aborted' });
             if (latest) {
               latest.inputTokens = usage.inputTokens;
               latest.cacheReadTokens = usage.cacheReadTokens;

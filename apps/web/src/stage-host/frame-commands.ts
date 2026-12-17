@@ -3,10 +3,15 @@ import {ApiError} from '../api';
 import {sessionOperations} from './commands';
 
 export function frameCommands(port1:MessagePort, signal:AbortSignal, sessionId:string|null, worldId:string|null,
-  onError?:(method:unknown,code:string)=>void, calibrate?:()=>Promise<unknown>, scopes?:ComponentScopes) {
+  onError?:(method:unknown,code:string)=>void, calibrate?:()=>Promise<unknown>, scopes?:ComponentScopes, onBusy?:(busy:boolean)=>void) {
   const pending = new Map<number,AbortController>();
-  const ops = sessionOperations(sessionId,worldId,undefined,scopes);
-  signal.addEventListener('abort',()=>{ for(const ac of pending.values()) ac.abort(); pending.clear(); },{once:true});
+  let busy = false;
+  const ops = sessionOperations(sessionId,worldId,undefined,scopes, value=>{
+    if(signal.aborted)return;
+    busy=value;
+    onBusy?.(value);
+  });
+  signal.addEventListener('abort',()=>{ for(const ac of pending.values()) ac.abort(); pending.clear(); if(busy)onBusy?.(false); },{once:true});
   return async (data:MessageEvent['data']) => {
     if(signal.aborted || !data) return;
     if (data.type === 'cancel') {

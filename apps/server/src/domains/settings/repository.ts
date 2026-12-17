@@ -8,6 +8,7 @@ export type StoredAppSettings = {
   proxy_url: string | null;
   locale: AppLocale;
   cover_mosaic_density: number;
+  default_agent_id: string | null;
   default_api_model_config_id: string | null;
   created_at: number;
   updated_at: number;
@@ -25,6 +26,7 @@ export class SettingsRepository {
       proxy_url: row.proxy_url === null ? null : String(row.proxy_url),
       locale: row.locale as AppLocale,
       cover_mosaic_density: Number(row.cover_mosaic_density),
+      default_agent_id: row.default_agent_id === null ? null : String(row.default_agent_id),
       default_api_model_config_id: row.default_api_model_config_id === null ? null : String(row.default_api_model_config_id),
       created_at: Number(row.created_at),
       updated_at: Number(row.updated_at),
@@ -39,14 +41,14 @@ export class SettingsRepository {
 
   ensure(value: SettingsValues): StoredAppSettings {
     const now = Date.now();
-    this.db.prepare('INSERT INTO app_settings(id,proxy_url,locale,cover_mosaic_density,default_api_model_config_id,created_at,updated_at) VALUES(1,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING')
-      .run(value.proxyUrl, value.locale, value.coverMosaicDensity, value.defaultApiModelConfigId, now, now);
+    this.db.prepare('INSERT INTO app_settings(id,proxy_url,locale,cover_mosaic_density,default_api_model_config_id,default_agent_id,created_at,updated_at) VALUES(1,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING')
+      .run(value.proxyUrl, value.locale, value.coverMosaicDensity, value.defaultApiModelConfigId, value.defaultAgentId, now, now);
     return this.get();
   }
 
   update(value: SettingsValues): StoredAppSettings {
-    this.db.prepare('UPDATE app_settings SET proxy_url=?,locale=?,cover_mosaic_density=?,default_api_model_config_id=?,updated_at=? WHERE id=1')
-      .run(value.proxyUrl, value.locale, value.coverMosaicDensity, value.defaultApiModelConfigId, Date.now());
+    this.db.prepare('UPDATE app_settings SET proxy_url=?,locale=?,cover_mosaic_density=?,default_api_model_config_id=?,default_agent_id=?,updated_at=? WHERE id=1')
+      .run(value.proxyUrl, value.locale, value.coverMosaicDensity, value.defaultApiModelConfigId, value.defaultAgentId, Date.now());
     return this.get();
   }
 }

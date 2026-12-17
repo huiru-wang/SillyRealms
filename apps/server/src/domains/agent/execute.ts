@@ -1,20 +1,17 @@
 import type { Agent, AgentMessage } from '@earendil-works/pi-agent-core';
+import { normalizeContext, toToolDeclaration } from '@earendil-works/pi-ai';
 import { convertToLlm } from '@earendil-works/pi-coding-agent';
-import { measureContext, type MessageSource } from '../../shared/composition.js';
 import { visibleText, invalidCallIds } from '../../shared/transcript.js';
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent } from '@earendil-works/pi-agent-core';
-import type { AgentRequest } from '@sillyrealms/sdk/agent-contract';
-import type { AgentDefinition } from './definitions.js';
+import type { GenerationOptions } from '@sillyrealms/sdk/agent-contract';
 import type { ExecutionStats, LastContext } from './usage.js';
 import { effectiveAgentOptions, checkAgentPayload } from './options.js';
 import { AppError } from '../../platform/errors.js';
 import { raceAbort } from '../../platform/race-abort.js';
 import { providerErrorCode } from '../../domains/models/index.js';
-import { createInputMeter } from './input-budget.js';
-import { createCompactor, requestBudget } from './compaction.js';
 import { measuredStream } from './usage.js';
-import { promptAgent } from '../../module/agent/index.js';
+import { promptAgent } from './prompt.js';
 
 type Recorder = {
   assertBatchClosed(): void;
@@ -27,20 +24,14 @@ type Execution = {
   agent: Agent;
   messages: AgentMessage[];
   entries: Map<AgentMessage, string>;
-  userEntryId: string;
-  sources: Map<AgentMessage, MessageSource>;
-  scopeId?: string;
+  budget: { input: number; output: number };
   signal: AbortSignal;
-  options?: AgentRequest['options'];
-  policy: AgentDefinition['contextStrategy'];
+  options?: GenerationOptions;
   modelConfigId: string;
   stats: ExecutionStats;
-  previous?: LastContext;
   recorder?: Recorder;
-  onRequest?: (messages: AgentMessage[]) => void;
-  onCut?: Parameters<typeof createCompactor>[0]['onCut'];
-  onSummary?: () => void;
-  fixedNodes?: { name: string; messageIndexes: number[] }[];
+  composition: () => LastContext['contextComposition'];
+  prepareNext: (batch: AgentMessage[], overflow: boolean) => Promise<AgentMessage[]>;
 };
 
 // Temporary execution keeps only the current Pi transcript in memory.
@@ -66,6 +57,7 @@ function transient(entries: Map<AgentMessage, string>): Recorder {
         output = true;
       if (event.type !== 'message_end') return;
       const message = event.message;
+      if (message.role !== 'assistant' && message.role !== 'toolResult') return;
       if (message.role === 'assistant' && invalidCallIds(message.content.filter((item) => item.type === 'toolCall')))
         throw new AppError('MODEL_OUTPUT_INVALID');
       entries.set(message, randomUUID());
@@ -77,56 +69,29 @@ export async function execute({
   agent,
   messages,
   entries,
-  userEntryId,
-  sources,
-  scopeId = randomUUID(),
+  budget,
   signal,
   options,
-  policy,
   modelConfigId,
   stats,
-  previous,
   recorder = transient(entries),
-  onRequest,
-  onCut = () => {},
-  onSummary = () => {},
-  fixedNodes = [],
+  composition,
+  prepareNext,
 }: Execution) {
   const model = agent.state.model;
-  const effective = effectiveAgentOptions(model, {
-    ...options,
-    maxOutputTokens: options?.maxOutputTokens ?? Math.min(policy.maxOutputTokens, model.maxTokens),
-  });
+  const effective = effectiveAgentOptions(model, { ...options, maxOutputTokens: budget.output });
   agent.state.thinkingLevel = effective.thinkingLevel;
+  // Replacing Pi's transcript on continuation also replaces its implicit
+  // tool delta. Declare the frozen executable set on every model request.
+  const declarations = normalizeContext({ messages: [], tools: agent.state.tools.map(toToolDeclaration) }).messages;
   agent.convertToLlm = convertToLlm;
-  policy = { ...policy, maxOutputTokens: effective.maxOutputTokens };
   const stream = agent.streamFunction;
-  const budget = requestBudget(model, policy);
-  const meter = createInputMeter(entries, model);
-  const compact = createCompactor({
-    agent,
-    stream,
-    scopeId,
-    onCut,
-    onSummary,
-    entries,
-    userEntryId,
-    meter,
-    policy,
-    metrics: stats,
-    signal,
-    fixedNodes: () =>
-      fixedNodes.map((node) => ({
-        name: node.name,
-        tokens: node.messageIndexes.reduce((sum, index) => sum + meter.size(messages[index]!), 0),
-      })),
-  });
-  let composition = measureContext([]);
+  const pending: AgentMessage[] = [];
+  let recording = false;
   let failure: unknown,
     overflow = false,
     forceCompaction = false;
   let requestMessages: AgentMessage[] = messages;
-  let baseline: ReturnType<typeof meter.baseline>;
   // Pi translates thrown hooks into an assistant error. Retain the domain error for settlement.
   const key = agent.getApiKey;
   agent.getApiKey = async (provider) => {
@@ -143,22 +108,11 @@ export async function execute({
     try {
       signal.throwIfAborted();
       recorder.assertBatchClosed();
-      const measured = stats.latest ?? previous;
-      const estimate = meter.estimate(current.messages, measured);
-      const next = await compact(current.messages, estimate, forceCompaction);
-      forceCompaction = false;
-      requestMessages = [...next];
-      baseline = meter.baseline(next);
-      composition = measureContext(
-        next.flatMap((message) => {
-          const source =
-            message.role === 'compactionSummary'
-              ? 'summary'
-              : (sources.get(message) ?? (entries.has(message) ? 'history' : 'system'));
-          return convertToLlm([message]).map((item) => ({ source, content: item.content }));
-        }),
-      );
-      return { context: { ...current, messages: next } };
+      if (pending.length || forceCompaction) {
+        requestMessages = await prepareNext(pending.splice(0), forceCompaction);
+        forceCompaction = false;
+      }
+      return { context: { ...current, messages: [...declarations, ...requestMessages] } };
     } catch (error) {
       failure ??= error instanceof AppError ? error : new AppError('SUMMARY_FAILED');
       throw error;
@@ -168,12 +122,7 @@ export async function execute({
     stream,
     stats,
     () => {
-      try {
-        onRequest?.(requestMessages);
-      } catch (error) {
-        failure = error;
-        throw error;
-      }
+      recording = true;
       recorder.startRequest();
       overflow = false;
       return {
@@ -182,8 +131,7 @@ export async function execute({
         apiModelConfigId: modelConfigId,
         effectiveInputLimit: budget.input,
         contextWindowTokens: model.contextWindow,
-        baseline,
-        contextComposition: composition,
+        contextComposition: composition(),
         inputTokens: null,
         cacheReadTokens: null,
       };
@@ -217,9 +165,10 @@ export async function execute({
         }
         try {
           recorder.onEvent(event);
+          if (recording && event.type === 'message_end' && entries.has(event.message)) pending.push(event.message);
           if (
             event.type === 'message_end' &&
-            !input.includes(event.message) &&
+            recording &&
             event.message.role === 'assistant' &&
             event.message.content.some(
               (block) => block.type === 'toolCall' && !agent.state.tools.some((tool) => tool.name === block.name),
@@ -231,6 +180,8 @@ export async function execute({
           throw error;
         }
       },
+    }).catch((error) => {
+      throw failure ?? error;
     });
   let reply = await prompt(messages);
   if (
@@ -243,6 +194,8 @@ export async function execute({
   ) {
     forceCompaction = true;
     // Resume exactly the rejected request. Its transcript includes any completed tools.
+    recording = false;
+    pending.length = 0;
     recorder.pauseRecording();
     agent.state.messages = [];
     reply = await prompt(requestMessages);

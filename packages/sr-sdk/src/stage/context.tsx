@@ -11,7 +11,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { DEFAULT_LOCALE, isAppLocale, type AppLocale } from '../locale';
 import type { ReadStatus, SessionView, Target, Value, WorldView } from '../stage-contract.ts';
-import type { SRCapabilities } from './capabilities';
+import type { Bindings, SRCapabilities } from './capabilities';
 import type { SessionRuntime } from './runtime.ts';
 
 export const RuntimeContext = createContext<SessionRuntime | null>(null);
@@ -32,23 +32,24 @@ function useRuntime() {
   if (!runtime) throw Error('SESSION_UNAVAILABLE');
   return runtime;
 }
-export function useSRSession(): SessionView {
+export function useSRSession():SessionView { return useBoundSession(); }
+export function useBoundSession(bindings?:Bindings,scope?:string): SessionView {
   const r = useRuntime();
   const runtimeConfig = useSyncExternalStore(r.watch, () => r.runtimeConfig);
   const status = useSyncExternalStore(r.watch, () => r.status);
   const latestRunId = useSyncExternalStore(r.watch, () => r.latestRunId);
-  return useMemo(
-    () => ({ runtimeConfig, status, latestRunId, runs: r.runs, events: r.events, send: r.send, setDraft: r.setDraft,
-      offerComposerPrediction: r.offerComposerPrediction }),
-    [r, runtimeConfig, status, latestRunId]
-  );
+  const view = useMemo(() => r.session(bindings?.command,scope,bindings?.lifetime),[r,bindings,scope]);
+  return useMemo(() => ({ ...view, runtimeConfig, status, latestRunId }), [view,runtimeConfig,status,latestRunId]);
 }
-export const CapabilitiesContext = createContext<SRCapabilities | null>(null);
-export function useSRCapabilities(): SRCapabilities {
-  const capabilities = useContext(CapabilitiesContext);
-  if (!capabilities) throw Error('CAPABILITIES_UNAVAILABLE');
-  return capabilities;
+export const CapabilitiesContext = createContext<Bindings | null>(null);
+function useBindings() {
+  const bindings = useContext(CapabilitiesContext);
+  if (!bindings) throw Error('CAPABILITIES_UNAVAILABLE');
+  return bindings;
 }
+export function useSRCapabilities():SRCapabilities { return useBindings().capabilities; }
+export function useSRAgent(){ return useBindings().agent; }
+export function useSRModels(){ return useBindings().models; }
 export function useSRStateAPI() {
   const runtime = useContext(RuntimeContext);
   const standalone = useContext(StateContext);

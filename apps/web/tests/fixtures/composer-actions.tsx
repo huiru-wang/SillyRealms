@@ -26,9 +26,17 @@ async function run() {
     (method, code) => notifySessionCommandError(method, code, notice => hostNotices.push(notice.error)));
   rpc.port2.onmessage = ({data}) => void dispatch(data);
   let rejectCommands = false;
-  const runtime = new SessionRuntime(async <T,>(method: string, data: object) => {
+  let lateReceipt:((id:string)=>void)|undefined;
+  let finishRun:(()=>void)|undefined;
+  const runtime = new SessionRuntime(async <T,>(method: string, data: object, _:unknown, accepted?:(id:string)=>void) => {
     calls.push(method);
-    if (rejectCommands) return bridge.command<T>(method, data);
+    if (rejectCommands) return bridge.command<T>(method, {...data,timeoutMs:1});
+    if(method==='agent.run'&&(data as any).request.input==='Delayed'){
+      lateReceipt=accepted;
+      await new Promise<void>(resolve=>{finishRun=resolve;});
+      return {runId:'slow'} as T;
+    }
+    accepted?.('run');
     return {runId:'run'} as T;
   }, async () => ({items:[],hasMore:false,nextCursor:null,activeRunId:null,tipEntryId:null}));
   const {port1, port2} = new MessageChannel();
@@ -76,12 +84,12 @@ async function run() {
   await waitFor(() => mic.disabled, 'disabled microphone during generation');
   check(true);
   await act(async () => send.click());
-  if (calls.join(',') !== 'session.send,composer.stop') throw Error('Incorrect send or stop command');
+  if (calls.join(',') !== 'agent.run,runs.stop') throw Error('Incorrect send or stop command');
   rejectCommands = true;
   await act(async () => send.click());
   await waitFor(() => hostNotices.length===1 && !send.disabled, 'host rejected stop');
   if (frameNotices.length) throw Error('Composer repeated the host stop notification');
-  await act(async () => runtime.accept({event:'run.stopped',data:{runId:'run'}}));
+  await act(async () => runtime.accept({event:'run.stopped',data:{threadId:'main',runId:'run'}}));
   await waitFor(() => !mic.disabled, 'microphone after stopping');
   check(false);
   if (!send.disabled) throw Error('Empty composer did not reset');
@@ -89,6 +97,20 @@ async function run() {
   await act(async () => send.click());
   await waitFor(() => hostNotices.length===2 && !send.disabled, 'host rejected send');
   if (frameNotices.length || runtime.draft!=='重试这条消息') throw Error('Rejected send repeated the notification or lost the draft');
+  rejectCommands=false;
+  await act(async()=>runtime.edit('Delayed'));
+  await act(async()=>send.click());
+  if(runtime.draft!=='Delayed' || !send.disabled || !lateReceipt)throw Error('Draft cleared before receipt');
+  await act(async()=>runtime.edit('new draft'));
+  await act(async()=>lateReceipt!('slow'));
+  await waitFor(()=>!!send.querySelector('.lucide-square')&&!send.disabled,'stop while response still streaming');
+  if(runtime.draft!=='new draft')throw Error('Late receipt erased the new draft');
+  await act(async()=>send.click());
+  if(calls.at(-1)!=='runs.stop')throw Error('Cannot stop before the POST completes');
+  await act(async()=>runtime.accept({event:'run.stopped',data:{threadId:'main',runId:'slow'}}));
+  await act(async()=>finishRun!());
+  if(runtime.draft!=='new draft')throw Error('Terminal response erased the new draft');
+  rejectCommands=true;
   rpc.port2.onmessage = null;
   await act(async () => send.click());
   await waitFor(() => !send.disabled && frameNotices.length>0, 'local request timeout');

@@ -15,17 +15,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createServices, type Services } from '../../../app/services.js';
 import { openDatabase } from '../../../infrastructure/database/connection.js';
 import { EventHub } from '../../../infrastructure/events/event-hub.js';
-import { narrativeAgent, promptNode, worldPublication } from '../../../testing/fixtures.js';
-import { createContextService } from '../../context/index.js';
-import { createInputMeter } from '../../../module/agent/input-budget.js';
-import { createAgent } from '../../../module/agent/index.js';
+import { narrativeAgent, worldPublication } from '../../../testing/fixtures.js';
+import { createContextService, renderHistory } from '../../context/index.js';
+import { createInputMeter } from '../../context/index.js';
+import { createAgent } from '../../agent/index.js';
 import { createRuntime, type Runtime } from './runs.js';
-import { emptyUsage } from '../../../module/agent/usage.js';
+import { emptyUsage } from '../../agent/index.js';
 
 describe('session narrative commands', () => {
   let root: string, db: ReturnType<typeof openDatabase>, services: Services, narrative: Runtime;
   let faux: ReturnType<typeof fauxProvider>, events: EventHub;
   let release: () => void;
+  const target = { sessionId: 'session', threadId: 'main' };
+  const submit = (input: string) => narrative.start({ input }, target);
+  async function reconstruct(input: string) {
+    const prepared = await createContextService(services).prepareTurn({
+      session: services.sessions.configuration('session'),
+      threadId: 'main',
+      throughEntryId: services.threads.tip(target),
+      definition: services.agents.require('definition'),
+      input,
+      signal: new AbortController().signal,
+    });
+    return { ...prepared, rows: renderHistory([...prepared.history!.pages].flat()) };
+  }
   function replace({ config }: { config: ReturnType<typeof narrativeAgent> }) {
     release();
     release = services.agents.register({ ...config, id: 'definition' });
@@ -73,6 +86,9 @@ describe('session narrative commands', () => {
     events = new EventHub();
     narrative = createRuntime({
       ...services,
+      resolveStageCaller: () => {
+        throw Error('unexpected binding');
+      },
       events,
       context: createContextService(services),
       createAgent: () => createAgent(registry, model, async () => 'fixture'),
@@ -94,7 +110,7 @@ describe('session narrative commands', () => {
     });
   }
 
-  it('saves the rendered input once and reuses it in the receipt, event and model context', async () => {
+  it('saves literal input once and reuses it in the receipt, event and model context', async () => {
     const done = terminal();
     let published: unknown;
     events.subscribe('session', (e) => {
@@ -107,22 +123,24 @@ describe('session narrative commands', () => {
         return fauxAssistantMessage('好。');
       },
     ]);
-    const receipt = await narrative.submit('session', '<%- user.name %> <%%- missing %>');
-    expect(receipt.userMessage.content).toBe('Player <%- missing %>');
+    const receipt = await submit('<%- user.name %> <%%- missing %>');
+    expect(receipt.userMessage.content).toBe('<%- user.name %> <%%- missing %>');
     expect(published).toMatchObject([{ id: receipt.userEntryId, content: receipt.userMessage.content }]);
     expect(await done).toBe('run.completed');
     expect(modelInput).toBe(receipt.userMessage.content);
-    expect(services.threads.getRun('session', receipt.runId).messages[0]).toEqual(receipt.userMessage);
+    expect(services.threads.getRun({ sessionId: 'session', threadId: 'main' }, receipt.runId).messages[0]).toEqual(
+      receipt.userMessage,
+    );
   });
 
   it('rejects invalid submissions before persistence and releases admission for retry', async () => {
-    for (const source of ['<%- missing %>', '<%# empty %>', '<%- "a".repeat(100001) %>']) {
-      await expect(narrative.submit('session', source)).rejects.toThrow();
-      expect(services.threads.getHistory('session')).toHaveLength(0);
+    for (const source of ['', '  ', 'a'.repeat(100001)]) {
+      await expect(submit(source)).rejects.toThrow();
+      expect(services.threads.getHistory({ sessionId: 'session', threadId: 'main' })).toHaveLength(0);
       expect(services.cache.hasActiveRun('session')).toBe(false);
     }
-    const submitting = narrative.submit('session', '<%- user.name %>');
-    await expect(narrative.submit('session', 'duplicate')).rejects.toThrow('RUN_ALREADY_ACTIVE');
+    const submitting = submit('<%- user.name %>');
+    await expect(submit('duplicate')).rejects.toThrow('RUN_ALREADY_ACTIVE');
     await expect(submitting).resolves.toHaveProperty('userEntryId');
   });
 
@@ -136,30 +154,32 @@ describe('session narrative commands', () => {
         stopReason: 'toolUse',
       }),
     ]);
-    const { runId } = await narrative.submit('session', '查账');
+    const { runId } = await submit('查账');
     await vi.waitFor(() => expect(services.cache.hasActiveRun('session')).toBe(false));
     expect(observed).toEqual(['run.created', expect.objectContaining({ status: 'running', toolCallId: 'read' })]);
-    expect(services.threads.getRun('session', runId)).toMatchObject({
+    expect(services.threads.getRun({ sessionId: 'session', threadId: 'main' }, runId)).toMatchObject({
       status: 'running',
       tools: [{ status: 'running' }],
     });
-    await expect(narrative.submit('session', '新输入')).rejects.toThrow('STORAGE_UNAVAILABLE');
+    await expect(submit('新输入')).rejects.toThrow('RUN_ALREADY_ACTIVE');
     db.exec('DROP TRIGGER reject_result');
     services.threads.recoverInterruptedRuns();
     services.threads.recoverInterruptedRuns();
-    expect(services.threads.getRun('session', runId)).toMatchObject({
+    expect(services.threads.getRun({ sessionId: 'session', threadId: 'main' }, runId)).toMatchObject({
       status: 'stopped',
       tools: [{ status: 'interrupted' }],
     });
-    expect(services.threads.getHistory('session').filter((e) => e.role === 'toolResult')).toHaveLength(1);
+    expect(
+      services.threads.getHistory({ sessionId: 'session', threadId: 'main' }).filter((e) => e.role === 'toolResult'),
+    ).toHaveLength(1);
   });
 
   it('releases pending template admissions during shutdown', async () => {
-    const submitting = narrative.submit('session', '<%- user.name %>');
+    const submitting = submit('<%- user.name %>');
     const rejected = expect(submitting).rejects.toThrow();
     await narrative.shutdown();
     await rejected;
-    expect(services.threads.getHistory('session')).toHaveLength(0);
+    expect(services.threads.getHistory({ sessionId: 'session', threadId: 'main' })).toHaveLength(0);
     expect(services.cache.hasActiveRun('session')).toBe(false);
   });
 
@@ -181,7 +201,7 @@ describe('session narrative commands', () => {
         },
       ]);
       const done = terminal();
-      await narrative.submit('session', '读账本');
+      await submit('读账本');
       expect(await done).toBe('run.completed');
       // Pi omits reasoning on the wire for an Agent with thinking disabled.
       const expected = level === 'high' ? 'high' : undefined;
@@ -193,12 +213,12 @@ describe('session narrative commands', () => {
     const updates: unknown[] = [];
     events.subscribe('session', (event) => {
       if (event.event !== 'run.delta') return;
-      const run = services.threads.getRun('session', String(event.data.runId));
+      const run = services.threads.getRun({ sessionId: 'session', threadId: 'main' }, String(event.data.runId));
       updates.push({ ...event.data, saved: run.messages.at(-1) });
     });
     faux.setResponses([fauxAssistantMessage([fauxThinking('甲🙂'), fauxThinking('乙'), fauxText('答')])]);
     const done = terminal();
-    await narrative.submit('session', '问');
+    await submit('问');
     expect(await done).toBe('run.completed');
     expect(updates).toMatchObject([
       {
@@ -235,12 +255,12 @@ describe('session narrative commands', () => {
       if (mode === 'cancel')
         events.subscribe('session', (event) => {
           if (event.event === 'run.delta' && event.data.status === 'streaming')
-            narrative.stop('session', String(event.data.runId));
+            narrative.stop(target, String(event.data.runId));
         });
       const done = terminal();
-      const { runId } = await narrative.submit('session', '问');
+      const { runId } = await submit('问');
       expect(await done).toBe('run.stopped');
-      const run = services.threads.getRun('session', runId);
+      const run = services.threads.getRun({ sessionId: 'session', threadId: 'main' }, runId);
       expect(run.messages.at(-1)).toMatchObject({ content: '', reasoning_content: '已接收' });
       expect(faux.state.callCount).toBe(1);
       if (mode === 'stop') expect(run.stopReason).toBe('model_output_invalid');
@@ -252,13 +272,9 @@ describe('session narrative commands', () => {
     db.prepare("UPDATE sessions SET runtime_config=json_set(runtime_config,'$.thinking_level','max') WHERE id=?").run(
       'session',
     );
-    const done = terminal();
-    const { runId } = await narrative.submit('session', '读账本');
-    expect(await done).toBe('run.stopped');
-    expect(services.threads.getRun('session', runId)).toMatchObject({
-      stopReason: 'model_capability_unsupported',
-      usage: emptyUsage(),
-    });
+    await expect(submit('读账本')).rejects.toThrow('MODEL_CAPABILITY_UNSUPPORTED');
+    expect(services.threads.getHistory({ sessionId: 'session', threadId: 'main' })).toHaveLength(0);
+    expect(faux.state.callCount).toBe(0);
     expect(
       services.sessions.update('session', { expectedModelConfigId: 'model', runtimeConfig: { thinkingLevel: null } })
         .runtimeConfig.thinkingLevel,
@@ -274,12 +290,12 @@ describe('session narrative commands', () => {
       fauxAssistantMessage('东门见。'),
     ]);
     const done = terminal();
-    const { runId } = await narrative.submit('session', '从哪里出发？');
+    const { runId } = await submit('从哪里出发？');
     expect(await done).toBe('run.completed');
-    const run = services.threads.getRun('session', runId);
+    const run = services.threads.getRun({ sessionId: 'session', threadId: 'main' }, runId);
     expect(run.messages.map((item) => item.content)).toEqual(['从哪里出发？', '查账🙂', '东门见。']);
     expect(faux.state.callCount).toBe(2);
-    const rows = services.threads.getHistory('session');
+    const rows = services.threads.getHistory({ sessionId: 'session', threadId: 'main' });
     expect(rows.map((item) => item.type)).toEqual(['message', 'message', 'message', 'message']);
     let replay: unknown;
     faux.setResponses([
@@ -289,7 +305,7 @@ describe('session narrative commands', () => {
       },
     ]);
     const next = terminal();
-    await narrative.submit('session', '再确认一次。');
+    await submit('再确认一次。');
     expect(await next).toBe('run.completed');
     expect(replay).toMatchObject([{ toolCallId: 'call-1', toolName: 'read_materials' }]);
   });
@@ -298,7 +314,7 @@ describe('session narrative commands', () => {
     const received: unknown[] = [];
     events.subscribe('session', (event) => {
       if (event.event !== 'run.tool') return;
-      const view = services.threads.getRun('session', String(event.data.runId));
+      const view = services.threads.getRun({ sessionId: 'session', threadId: 'main' }, String(event.data.runId));
       received.push({ tool: event.data.tool, snapshot: view.tools });
     });
     const mixed = [
@@ -310,15 +326,15 @@ describe('session narrative commands', () => {
     ];
     faux.setResponses([fauxAssistantMessage(mixed, { stopReason: 'toolUse' }), fauxAssistantMessage('查好了')]);
     const done = terminal();
-    const { runId } = await narrative.submit('session', '查');
+    const { runId } = await submit('查');
     expect(await done).toBe('run.completed');
-    const [, assistant, first, second] = services.threads.getHistory('session');
+    const [, assistant, first, second] = services.threads.getHistory({ sessionId: 'session', threadId: 'main' });
     expect(assistant?.payload).toMatchObject({ message: { content: mixed } });
     const ledger = { kind: 'lorebook', id: 'ledger' };
     expect(first?.payload).toMatchObject({ message: { toolCallId: 'A', details: [ledger, ledger] } });
     expect(second?.payload).toMatchObject({ message: { toolCallId: 'B', details: [] } });
     expect(second?.parentId).toBe(first?.id);
-    const run = services.threads.getRun('session', runId);
+    const run = services.threads.getRun({ sessionId: 'session', threadId: 'main' }, runId);
     expect(run.messages.map((m) => m.content)).toEqual(['查', '查账再查', '查好了']);
     expect(run.tools).toMatchObject(
       ['A', 'B'].map((toolCallId, order) => ({
@@ -343,7 +359,7 @@ describe('session narrative commands', () => {
     events.subscribe('session', (event) => {
       if (event.event !== 'run.tool') return;
       states.push(event.data.tool);
-      if (states.length === 1) narrative.stop('session', String(event.data.runId));
+      if (states.length === 1) narrative.stop(target, String(event.data.runId));
     });
     faux.setResponses([
       fauxAssistantMessage(
@@ -352,15 +368,15 @@ describe('session narrative commands', () => {
       ),
     ]);
     const done = terminal();
-    const { runId, userEntryId } = await narrative.submit('session', '停止');
+    const { runId, userEntryId } = await submit('停止');
     expect(await done).toBe('run.stopped');
-    const run = services.threads.getRun('session', runId);
+    const run = services.threads.getRun({ sessionId: 'session', threadId: 'main' }, runId);
     expect(run.messages.map((m) => m.id)).toEqual([userEntryId]);
     expect(run.tools).toMatchObject(
       ['A', 'B'].map((toolCallId) => ({ toolCallId, status: 'interrupted', afterMessageId: userEntryId })),
     );
     expect(states.slice(-2)).toEqual(run.tools);
-    expect(services.threads.getHistory('session').map((row) => row.role)).toEqual([
+    expect(services.threads.getHistory({ sessionId: 'session', threadId: 'main' }).map((row) => row.role)).toEqual([
       'user',
       'assistant',
       'toolResult',
@@ -396,27 +412,26 @@ describe('session narrative commands', () => {
       fauxAssistantMessage('回复'),
     ]);
     const done = terminal();
-    await narrative.submit('session', '触发');
+    await submit('触发');
     expect(await done).toBe('run.completed');
-    const rows = services.threads.getHistory('session');
+    const rows = services.threads.getHistory({ sessionId: 'session', threadId: 'main' });
     expect(rows.map((row) => [row.type, row.role])).toEqual([
-      ['message', 'user'],
       ['material', null],
+      ['message', 'user'],
       ['message', 'assistant'],
       ['message', 'toolResult'],
       ['message', 'toolResult'],
       ['message', 'assistant'],
     ]);
-    expect(rows[1]?.payload).toEqual({
+    expect(rows[0]?.payload).toEqual({
       text: '【世界书 · station】\n&lt;正文&gt;',
       details: [{ kind: 'lorebook', id: 'station' }],
     });
     services.worlds.update('world', { lorebook: { entries: ['station', 'ledger', 'missing'].map(mention) } });
-    const ctx = createContextService(services);
-    const prepared = await ctx.prepareSessionMessages('session', { input: { text: '触发' } });
+    const prepared = await reconstruct('触发');
     expect(prepared.loadedMaterials.map((m) => m.id)).toEqual(['missing']);
     expect(prepared.rows.filter((row) => row.message.role === 'toolResult')).toHaveLength(2);
-    expect(prepared.rows.find((row) => row.entryId === rows[1]?.id)?.message.content).toBe(
+    expect(prepared.rows.find((row) => row.entryId === rows[0]?.id)?.message.content).toBe(
       '<material kind="lorebook" id="station">\n【世界书 · station】\n&amp;lt;正文&amp;gt;\n</material>',
     );
   });
@@ -429,34 +444,39 @@ describe('session narrative commands', () => {
       fauxAssistantMessage('结束'),
     ]);
     const done = terminal();
-    const { runId, userEntryId } = await narrative.submit('session', '查');
+    const { runId, userEntryId } = await submit('查');
     expect(await done).toBe('run.completed');
-    const run = services.threads.getRun('session', runId);
+    const run = services.threads.getRun({ sessionId: 'session', threadId: 'main' }, runId);
     expect(run.tools.map((t) => t.status)).toEqual(['failed', 'success']);
     expect(run.tools.every((t) => t.afterMessageId === userEntryId && t.toolCallId === 'same')).toBe(true);
     expect(new Set(run.tools.map((t) => t.assistantEntryId)).size).toBe(2);
     expect(JSON.stringify(run)).not.toMatch(/east gate|ledger|Validation failed/);
-    const results = services.threads.getHistory('session').filter((row) => row.role === 'toolResult');
+    const results = services.threads
+      .getHistory({ sessionId: 'session', threadId: 'main' })
+      .filter((row) => row.role === 'toolResult');
     expect(results[0]?.payload.message).toMatchObject({ isError: true, details: {} });
     expect(results[1]?.payload.message).toMatchObject({
       isError: false,
       details: [{ kind: 'lorebook', id: 'ledger' }],
     });
-    expect(services.threads.listRuns('session').items[0]).toEqual(run);
+    expect(services.threads.listRuns({ sessionId: 'session', threadId: 'main' }).items[0]).toEqual(run);
   });
 
   it('rejects duplicate IDs before dispatch and excludes the invalid group from replay', async () => {
     const call = () => fauxToolCall('read_materials', { ids: ['ledger'] }, { id: 'duplicate' });
     faux.setResponses([fauxAssistantMessage([fauxText('前缀'), call(), call()], { stopReason: 'toolUse' })]);
     const done = terminal();
-    const { runId } = await narrative.submit('session', '查');
+    const { runId } = await submit('查');
     expect(await done).toBe('run.stopped');
-    expect(services.threads.getRun('session', runId)).toMatchObject({ stopReason: 'model_output_invalid', tools: [] });
-    expect(services.threads.getHistory('session').at(-1)).toMatchObject({
+    expect(services.threads.getRun({ sessionId: 'session', threadId: 'main' }, runId)).toMatchObject({
+      stopReason: 'model_output_invalid',
+      tools: [],
+    });
+    expect(services.threads.getHistory({ sessionId: 'session', threadId: 'main' }).at(-1)).toMatchObject({
       status: 'partial',
       extData: { invalidCalls: true },
     });
-    const messages = await createContextService(services).buildSessionMessages('session');
+    const messages = (await reconstruct('next')).rows;
     expect(JSON.stringify(messages)).not.toContain('duplicate');
   });
 
@@ -466,13 +486,12 @@ describe('session narrative commands', () => {
       fauxAssistantMessage([fauxThinking('机密'), fauxText('东'), ...calls, fauxText('门')], { stopReason: 'length' }),
     ]);
     const done = terminal();
-    const { runId } = await narrative.submit('session', '查');
+    const { runId } = await submit('查');
     expect(await done).toBe('run.stopped');
-    const run = services.threads.getRun('session', runId);
+    const run = services.threads.getRun({ sessionId: 'session', threadId: 'main' }, runId);
     expect(run.stopReason).toBe('output_limit_reached');
     expect(run.tools.map((t) => t.status)).toEqual(['failed', 'failed']);
-    const ctx = createContextService(services);
-    expect(ctx.getSessionContext('session').scanMessages).toEqual(['查', '东门']);
+    expect((await reconstruct('next')).history?.scanMessages).toEqual(['查', '东门']);
     expect(faux.state.callCount).toBe(1);
   });
 
@@ -484,10 +503,10 @@ describe('session narrative commands', () => {
     const calls = ['A', 'B'].map((id) => fauxToolCall('read_materials', { ids: ['ledger'] }, { id }));
     faux.setResponses([fauxAssistantMessage(calls, { stopReason: 'toolUse' })]);
     const done = terminal();
-    const { runId } = await narrative.submit('session', '查');
+    const { runId } = await submit('查');
     expect(await done).toBe('run.stopped');
     expect(failure).toHaveBeenCalledTimes(1);
-    expect(threads.getRun('session', runId)).toMatchObject({
+    expect(threads.getRun({ sessionId: 'session', threadId: 'main' }, runId)).toMatchObject({
       stopReason: 'message_persist_failed',
       tools: [{ status: 'interrupted' }, { status: 'interrupted' }],
     });
@@ -496,19 +515,19 @@ describe('session narrative commands', () => {
 
   it('stops from the admission event and releases the permit before terminal delivery', async () => {
     const off = events.subscribe('session', (event) => {
-      if (event.event === 'run.created') narrative.stop('session', String(event.data.runId));
+      if (event.event === 'run.created') narrative.stop(target, String(event.data.runId));
     });
     const done = terminal();
-    const receipt = await narrative.submit('session', '等一下');
+    const receipt = await submit('等一下');
     expect(await done).toBe('run.stopped');
     off();
-    expect(services.threads.getRun('session', receipt.runId)).toMatchObject({
+    expect(services.threads.getRun({ sessionId: 'session', threadId: 'main' }, receipt.runId)).toMatchObject({
       stopReason: 'cancelled',
       messages: [receipt.userMessage],
     });
     faux.setResponses([fauxAssistantMessage('继续。')]);
     const next = terminal();
-    await narrative.submit('session', '继续');
+    await submit('继续');
     expect(await next).toBe('run.completed');
   });
 
@@ -527,8 +546,8 @@ describe('session narrative commands', () => {
     replace({
       config: {
         ...definition,
-        contextStrategy: {
-          ...definition.contextStrategy,
+        context: {
+          ...definition.context,
           maxContextTokens: 2100,
           maxOutputTokens: 400,
         },
@@ -559,10 +578,10 @@ describe('session narrative commands', () => {
       },
     ]);
     const done = terminal();
-    const { runId } = await narrative.submit('session', '查账');
+    const { runId } = await submit('查账');
     expect(await done).toBe('run.completed');
     expect(seen.indexOf('run.summarized')).toBeGreaterThan(seen.indexOf('run.tool'));
-    const history = services.threads.getHistory('session');
+    const history = services.threads.getHistory({ sessionId: 'session', threadId: 'main' });
     expect(history.map((row) => row.type)).toEqual([
       'message',
       'message',
@@ -575,9 +594,11 @@ describe('session narrative commands', () => {
     expect(history[4]!.parentId).toBe(history[3]!.id);
     expect(continued.slice(-3)).toEqual(['user', 'assistant', 'toolResult']);
     expect(faux.state.callCount).toBe(3);
-    expect(services.threads.getRun('session', runId).usage).toEqual(services.threads.recordedUsage('session'));
-    const restored = services.threads.getContextHistory('session', history.at(-1)!.id);
-    expect(restored.entries.map((row) => row.id)).toEqual([
+    expect(services.threads.getRun({ sessionId: 'session', threadId: 'main' }, runId).usage).toEqual(
+      services.threads.recordedUsage({ sessionId: 'session', threadId: 'main' }),
+    );
+    const restored = services.threads.getContextHistory({ sessionId: 'session', threadId: 'main' }, history.at(-1)!.id);
+    expect([...restored.pages].flat().map((row) => row.id)).toEqual([
       history[1]!.id,
       history[2]!.id,
       history[3]!.id,
@@ -585,134 +606,71 @@ describe('session narrative commands', () => {
     ]);
   });
 
-  function smallBudget(strategy: 'rolling_summary' | 'sliding_window' = 'rolling_summary', tail = '按掌柜视角。') {
+  function smallBudget(tail = '按掌柜视角。') {
     const definition = structuredClone(services.agents.require('definition'));
     replace({
       config: {
         ...definition,
-        nodes: [...definition.nodes, { id: 'tail', type: 'template', role: 'assistant', enabled: true, content: tail }],
-        contextStrategy: { ...definition.contextStrategy, maxContextTokens: 600, maxOutputTokens: 700, strategy },
+        instructions: [...definition.instructions, { id: 'tail', enabled: true, content: tail }],
+        context: { ...definition.context, maxContextTokens: 600, maxOutputTokens: 700 },
       },
     });
   }
 
-  it('records retained lorebook entries from the main request after sliding-window trimming', async () => {
-    const residentIds = ['town', 'map', 'calendar', 'customs', 'shops', 'guilds'];
-    const dynamicIds = ['harbor', 'inn', 'market'];
-    services.worlds.update('world', {
-      lorebook: {
-        entries: [
-          ...residentIds.map((id) => ({ id, prompt: id })),
-          ...dynamicIds.map((id) => ({
-            id,
-            prompt: id === 'harbor' ? 'H'.repeat(6000) : id,
-            load: { mode: 'on_mention', keywords: [id] },
-          })),
-        ],
+  it('keeps instructions before the summary and current input last', async () => {
+    smallBudget();
+    opening('旧'.repeat(3300));
+    const responses = [];
+    responses.push(fauxAssistantMessage('旧事摘要'));
+    let request = '';
+    faux.setResponses([
+      ...responses,
+      (context) => {
+        request = JSON.stringify(context.messages);
+        return fauxAssistantMessage('上菜了。');
       },
-    });
-    const config = structuredClone(services.agents.require('definition'));
-    promptNode(config.nodes, 'worldInfo').content = '<%- lorebook.entries.map(e => e.prompt).join(" ") %>';
-    replace({ config });
-
-    async function turn(input: string) {
-      let materialIds: string[] = [];
-      faux.setResponses([
-        (ctx) => {
-          materialIds = ctx.messages.flatMap((message) => {
-            if (typeof message.content !== 'string') return [];
-            const match = /^<material kind="lorebook" id="([^"]+)">/.exec(message.content);
-            return match ? [match[1]!] : [];
-          });
-          return fauxAssistantMessage('OK');
-        },
-      ]);
-      const done = terminal();
-      await narrative.submit('session', input);
-      expect(await done).toBe('run.completed');
-      return materialIds;
-    }
-
-    await turn('harbor');
-    await turn('inn and market');
-    for (const trim of [false, true]) {
-      if (trim) smallBudget('sliding_window');
-      const materialIds = await turn('continue');
-      const retained = trim ? ['inn', 'market'] : dynamicIds;
-      expect(materialIds).toEqual(retained);
-    }
+    ]);
+    const done = terminal();
+    await submit('开门迎客');
+    expect(await done).toBe('run.completed');
+    expect(request).not.toContain('旧旧旧');
+    expect(request.indexOf('开门迎客')).toBeGreaterThan(-1);
+    expect(request.indexOf('按掌柜视角')).toBeGreaterThan(-1);
+    expect(request.indexOf('按掌柜视角')).toBeLessThan(request.indexOf('开门迎客'));
+    const receipts = services.threads.getHistory({ sessionId: 'session', threadId: 'main' });
+    expect(receipts.filter((entry) => entry.type === 'compaction')).toHaveLength(1);
   });
 
-  it.each(['rolling_summary', 'sliding_window'] as const)(
-    'keeps post-context instructions and input in order with %s',
-    async (strategy) => {
-      smallBudget(strategy);
-      opening('旧'.repeat(3300));
-      const responses = [];
-      if (strategy === 'rolling_summary') responses.push(fauxAssistantMessage('旧事摘要'));
-      let request = '';
-      faux.setResponses([
-        ...responses,
-        (context) => {
-          request = JSON.stringify(context.messages);
-          return fauxAssistantMessage('上菜了。');
-        },
-      ]);
-      const done = terminal();
-      await narrative.submit('session', '开门迎客');
-      expect(await done).toBe('run.completed');
-      expect(request).not.toContain('旧旧旧');
-      expect(request.indexOf('开门迎客')).toBeGreaterThan(-1);
-      expect(request.indexOf('按掌柜视角')).toBeGreaterThan(request.indexOf('开门迎客'));
-      const receipts = services.threads.getHistory('session');
-      expect(receipts.filter((entry) => entry.type === 'compaction')).toHaveLength(
-        strategy === 'rolling_summary' ? 1 : 0,
-      );
-      expect(services.threads.latestMain('session')?.effectiveInputLimit).toBe(600);
-    },
-  );
-
-  it('carries the sliding boundary through an untrimmed run and a restart, invalidating it on budget expansion', async () => {
-    smallBudget('sliding_window');
-    opening('OLD_PREFIX'.repeat(500));
-    const seen: string[] = [];
-    const run = async (label: string) => {
-      faux.setResponses([
-        (ctx) => {
-          seen.push(JSON.stringify(ctx.messages));
-          return fauxAssistantMessage('ok');
-        },
-      ]);
-      const done = terminal();
-      const result = await narrative.submit('session', label);
-      expect(await done).toBe('run.completed');
-      const raw = db.prepare('SELECT context_checkpoint_json FROM runs WHERE id=?').get(result.runId)!;
-      return { result, window: JSON.parse(String(raw.context_checkpoint_json)).window };
-    };
-    const first = await run('first'),
-      second = await run('second');
-    expect(first.window.firstKeptEntryId).toBe(first.result.userEntryId);
-    expect(second.window.firstKeptEntryId).toBe(first.result.userEntryId);
-    await narrative.shutdown();
-    const registry = createModels(),
-      model = faux.getModel();
-    registry.setProvider(faux.provider);
-    const restarted = createServices(db, root, undefined, undefined, registry);
-    const release = restarted.agents.register(services.agents.require('definition'));
-    narrative = createRuntime({
-      ...restarted,
-      events,
-      context: createContextService(restarted),
-      createAgent: () => createAgent(registry, model, async () => 'fixture'),
-    });
-    const third = await run('third');
-    expect(third.window.firstKeptEntryId).toBe(first.result.userEntryId);
-    expect(seen.join('')).not.toContain('OLD_PREFIX');
-    expect(seen[2]).toContain('first');
-    release();
-    restarted.agents.register({ ...narrativeAgent(), id: 'definition' });
-    await run('expanded');
-    expect(seen[3]).toContain('OLD_PREFIX');
+  it('commits an effective summary even if the subsequent main request fails', async () => {
+    smallBudget();
+    opening('old '.repeat(900));
+    faux.setResponses([
+      fauxAssistantMessage('saved summary'),
+      fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'failed' }),
+    ]);
+    const failed = terminal();
+    await submit('first');
+    expect(await failed).toBe('run.stopped');
+    const summary = services.threads
+      .getHistory({ sessionId: 'session', threadId: 'main' })
+      .find((e) => e.type === 'compaction');
+    expect(summary).toBeDefined();
+    const restarted = createServices(db, root);
+    expect(restarted.threads.getContextHistory(target, services.threads.tip(target)!).summary?.id).toBe(summary!.id);
+    let seen = '';
+    faux.setResponses([
+      (ctx) => {
+        seen = JSON.stringify(ctx.messages);
+        return fauxAssistantMessage('ok');
+      },
+    ]);
+    const second = terminal();
+    await submit('second');
+    expect(await second).toBe('run.completed');
+    expect(seen).toContain('saved summary');
+    expect(
+      services.threads.getHistory({ sessionId: 'session', threadId: 'main' }).filter((e) => e.type === 'compaction'),
+    ).toHaveLength(1);
   });
 
   it('uses the definition summary prompt and only the selected history in a separate request', async () => {
@@ -722,11 +680,8 @@ describe('session narrative commands', () => {
     replace({
       config: {
         ...definition,
-        nodes: [
-          { id: 'preface', type: 'template', role: 'user', enabled: true, content: '前置指令' },
-          ...definition.nodes,
-        ],
-        contextStrategy: { ...definition.contextStrategy, summaryPrompt },
+        instructions: [{ id: 'preface', enabled: true, content: '前置指令' }, ...definition.instructions],
+        context: { ...definition.context, summaryPrompt },
       },
     });
     const old = '第一天。'.repeat(500);
@@ -745,24 +700,25 @@ describe('session narrative commands', () => {
       fauxAssistantMessage('开席。'),
     ]);
     const done = terminal();
-    await narrative.submit('session', '请客入座');
+    await submit('请客入座');
     expect(await done).toBe('run.completed');
     expect(request?.messages).toEqual([
       { role: 'system', content: summaryPrompt, timestamp: expect.any(Number) },
       { role: 'user', content: JSON.stringify({ history: '[Assistant]: ' + old }), timestamp: expect.any(Number) },
     ]);
-    expect(services.threads.getHistory('session').find((row) => row.type === 'compaction')?.payload.summary).toBe(
-      poem,
-    );
+    expect(
+      services.threads.getHistory({ sessionId: 'session', threadId: 'main' }).find((row) => row.type === 'compaction')
+        ?.payload.summary,
+    ).toBe(poem);
     expect(deltas.join('')).not.toContain('故人来');
     expect(deltas.join('')).toContain('开席');
   });
 
   it.each([539, 540])('evaluates the rolling trigger with %i estimated tokens out of 600', async (estimated) => {
     services.worlds.update('world', { lorebook: { entries: [] } });
-    smallBudget('rolling_summary', 'F'.repeat(640));
-    // ASCII costs one token per four characters. The fixed tail and input cost 161.
-    opening('A'.repeat((estimated - 161) * 4));
+    smallBudget('F'.repeat(640));
+    // ASCII costs one token per four characters. Instructions, input and three message envelopes cost 173.
+    opening('A'.repeat((estimated - 173) * 4));
     let maxTokens: number | undefined;
     faux.setResponses(
       estimated === 539
@@ -776,32 +732,40 @@ describe('session narrative commands', () => {
           ],
     );
     const done = terminal();
-    await narrative.submit('session', 'I');
+    await submit('I');
     expect(await done).toBe('run.completed');
     expect(faux.state.callCount).toBe(estimated === 539 ? 1 : 2);
     if (estimated === 540) {
       // A single old entry is removed. Its entire replacement (including Pi's envelope)
-      // targets floor((600 - 161) * 0.60). A longer valid result can still be adopted.
-      const envelope = createInputMeter(new Map(), faux.getModel()).size({
+      // targets floor((600 - 169) * 0.60). A longer valid result can still be adopted.
+      const envelope = createInputMeter().size({
         role: 'compactionSummary',
         summary: '',
         tokensBefore: estimated,
         timestamp: 0,
       });
-      expect(maxTokens).toBe(263 - envelope);
-      expect(services.threads.getHistory('session').some((entry) => entry.type === 'compaction')).toBe(true);
+      expect(maxTokens).toBe(258 - envelope);
+      expect(
+        services.threads
+          .getHistory({ sessionId: 'session', threadId: 'main' })
+          .some((entry) => entry.type === 'compaction'),
+      ).toBe(true);
     }
   });
 
   it('sends a request above the soft trigger when all its content is protected', async () => {
     services.worlds.update('world', { lorebook: { entries: [] } });
-    smallBudget('rolling_summary', 'F'.repeat(539 * 4));
+    smallBudget('F'.repeat(539 * 4));
     faux.setResponses([fauxAssistantMessage('ok')]);
     const done = terminal();
-    await narrative.submit('session', 'input');
+    await submit('input');
     expect(await done).toBe('run.completed');
     expect(faux.state.callCount).toBe(1);
-    expect(services.threads.getHistory('session').some((entry) => entry.type === 'compaction')).toBe(false);
+    expect(
+      services.threads
+        .getHistory({ sessionId: 'session', threadId: 'main' })
+        .some((entry) => entry.type === 'compaction'),
+    ).toBe(false);
   });
 
   it.each([
@@ -814,31 +778,40 @@ describe('session narrative commands', () => {
     opening('旧'.repeat(3300));
     faux.setResponses([reply]);
     const done = terminal();
-    const { runId } = await narrative.submit('session', '开门');
+    const { runId } = await submit('开门');
     expect(await done).toBe('run.stopped');
-    expect(services.threads.getRun('session', runId)).toMatchObject({
+    expect(services.threads.getRun({ sessionId: 'session', threadId: 'main' }, runId)).toMatchObject({
       stopReason: 'summary_failed',
       usage: { totalTokens: expect.any(Number) },
     });
-    expect(services.threads.getHistory('session').map((entry) => entry.type)).toEqual(['message', 'message']);
+    expect(services.threads.getHistory({ sessionId: 'session', threadId: 'main' }).map((entry) => entry.type)).toEqual([
+      'message',
+      'message',
+    ]);
   });
 
   it('reports fixed definition costs before starting a request', async () => {
-    smallBudget('rolling_summary', '规则'.repeat(2400));
+    smallBudget('规则'.repeat(2400));
     const done = terminal();
-    const { runId } = await narrative.submit('session', '上菜');
+    const { runId } = await submit('上菜');
     expect(await done).toBe('run.stopped');
-    const run = services.threads.getRun('session', runId);
+    const run = services.threads.getRun({ sessionId: 'session', threadId: 'main' }, runId);
     expect(run).toMatchObject({
       stopReason: 'context_budget_exceeded',
       usage: emptyUsage(),
       budgetFailure: {
         kind: 'fixed',
         inputLimit: 600,
-        nodes: expect.arrayContaining([{ name: 'tail', tokens: expect.any(Number) }]),
+        nodes: expect.arrayContaining([{ name: 'instructions', tokens: 3604 }]),
       },
     });
-    expect(services.threads.budgetFailure('session')).toEqual(run.budgetFailure);
+    expect(run.budgetFailure?.nodes.map((n) => n.name)).toEqual([
+      'instructions',
+      'tools',
+      'materials',
+      'input',
+      'requiredTools',
+    ]);
   });
 
   it('counts a rejected summary without advancing the checkpoint', async () => {
@@ -846,15 +819,18 @@ describe('session narrative commands', () => {
     opening('旧'.repeat(3300));
     faux.setResponses([fauxAssistantMessage('长'.repeat(4000))]);
     const done = terminal();
-    const { runId } = await narrative.submit('session', '上菜');
+    const { runId } = await submit('上菜');
     expect(await done).toBe('run.stopped');
     expect(faux.state.callCount).toBe(1);
-    expect(services.threads.getRun('session', runId)).toMatchObject({
+    expect(services.threads.getRun({ sessionId: 'session', threadId: 'main' }, runId)).toMatchObject({
       stopReason: 'summary_capacity_exceeded',
       usage: { totalTokens: expect.any(Number) },
       budgetFailure: { kind: 'summary' },
     });
-    expect(services.threads.getHistory('session').map((entry) => entry.type)).toEqual(['message', 'message']);
+    expect(services.threads.getHistory({ sessionId: 'session', threadId: 'main' }).map((entry) => entry.type)).toEqual([
+      'message',
+      'message',
+    ]);
   });
 
   it('summarizes an earlier tool batch inside the live turn while retaining the original player entry', async () => {
@@ -862,8 +838,8 @@ describe('session narrative commands', () => {
     replace({
       config: {
         ...definition,
-        contextStrategy: {
-          ...definition.contextStrategy,
+        context: {
+          ...definition.context,
           maxContextTokens: 1600,
           maxOutputTokens: 400,
         },
@@ -896,33 +872,40 @@ describe('session narrative commands', () => {
       },
     ]);
     const done = terminal();
-    const receipt = await narrative.submit('session', '依次查两册');
+    const receipt = await submit('依次查两册');
     expect(await done).toBe('run.completed');
     expect(JSON.stringify(actual)).toContain('依次查两册');
     expect(JSON.stringify(actual)).not.toContain('oneoneone');
     expect(JSON.stringify(actual)).toContain('twotwotwo');
     const tip = services.sessions.require('session').tipEntryId!;
-    const restored = services.threads.getContextHistory('session', tip);
+    const restored = services.threads.getContextHistory({ sessionId: 'session', threadId: 'main' }, tip);
     expect(faux.state.callCount).toBe(4);
     expect(summaryRequest).toContain('oneoneone');
     expect(summaryRequest).not.toContain('依次查两册');
     expect(summaryRequest).not.toContain('twotwotwo');
     expect(restored.summary?.extData.retainedInputEntryId).toBe(receipt.userEntryId);
-    expect(restored.entries.map((row) => row.role)).toEqual(['user', 'assistant', 'toolResult', 'assistant']);
-    expect(restored.entries[0]?.id).toBe(receipt.userEntryId);
+    const restoredEntries = [...restored.pages].flat();
+    expect(restoredEntries.map((row) => row.role)).toEqual(['user', 'assistant', 'toolResult', 'assistant']);
+    expect(restoredEntries[0]?.id).toBe(receipt.userEntryId);
   });
 
   it('cancels during summary preparation without adopting a checkpoint or leaking a request', async () => {
     smallBudget();
     opening('旧'.repeat(3300));
     events.subscribe('session', (event) => {
-      if (event.event === 'run.summarizing') narrative.stop('session', String(event.data.runId));
+      if (event.event === 'run.summarizing') narrative.stop(target, String(event.data.runId));
     });
     const done = terminal();
-    const { runId } = await narrative.submit('session', '上菜');
+    const { runId } = await submit('上菜');
     expect(await done).toBe('run.stopped');
-    expect(services.threads.getRun('session', runId)).toMatchObject({ stopReason: 'cancelled', usage: emptyUsage() });
-    expect(services.threads.getHistory('session').map((entry) => entry.type)).toEqual(['message', 'message']);
+    expect(services.threads.getRun({ sessionId: 'session', threadId: 'main' }, runId)).toMatchObject({
+      stopReason: 'cancelled',
+      usage: emptyUsage(),
+    });
+    expect(services.threads.getHistory({ sessionId: 'session', threadId: 'main' }).map((entry) => entry.type)).toEqual([
+      'message',
+      'message',
+    ]);
   });
 
   it('counts an in-flight summary request on cancellation and keeps the previous history', async () => {
@@ -934,23 +917,27 @@ describe('session narrative commands', () => {
     });
     faux.setResponses([
       async () => {
-        narrative.stop('session', runId);
+        narrative.stop(target, runId);
         await providerFinished;
         return fauxAssistantMessage('迟到的摘要');
       },
     ]);
     const done = terminal();
-    const { runId } = await narrative.submit('session', '上菜');
+    const { runId } = await submit('上菜');
     try {
       expect(await done).toBe('run.stopped');
     } finally {
       release();
     }
-    expect(services.threads.getRun('session', runId)).toMatchObject({
+    expect(services.threads.getRun({ sessionId: 'session', threadId: 'main' }, runId)).toMatchObject({
       stopReason: 'cancelled',
       usage: { complete: false },
     });
-    expect(services.threads.getHistory('session').some((entry) => entry.type === 'compaction')).toBe(false);
+    expect(
+      services.threads
+        .getHistory({ sessionId: 'session', threadId: 'main' })
+        .some((entry) => entry.type === 'compaction'),
+    ).toBe(false);
   });
 
   it('allows one overflow recovery without replaying input or the failed assistant response', async () => {
@@ -967,12 +954,12 @@ describe('session narrative commands', () => {
       },
     ]);
     const done = terminal();
-    const { runId } = await narrative.submit('session', '上菜');
+    const { runId } = await submit('上菜');
     expect(await done).toBe('run.completed');
     expect(retries).toBe(1);
     expect(faux.state.callCount).toBe(3);
-    expect(services.threads.getRun('session', runId)).toMatchObject({
-      usage: services.threads.recordedUsage('session'),
+    expect(services.threads.getRun({ sessionId: 'session', threadId: 'main' }, runId)).toMatchObject({
+      usage: services.threads.recordedUsage({ sessionId: 'session', threadId: 'main' }),
       messages: [{ content: '上菜' }, { content: '已上菜。' }],
     });
   });
@@ -982,7 +969,7 @@ describe('session narrative commands', () => {
     opening('旧'.repeat(3300));
     faux.setResponses([fauxAssistantMessage('首日开门。'), fauxAssistantMessage('菜'.repeat(2000))]);
     const first = terminal();
-    await narrative.submit('session', '掌柜开门');
+    await submit('掌柜开门');
     expect(await first).toBe('run.completed');
     let summaryInput: unknown;
     faux.setResponses([
@@ -993,22 +980,27 @@ describe('session narrative commands', () => {
       fauxAssistantMessage('请收好。'),
     ]);
     const second = terminal();
-    await narrative.submit('session', '结账');
+    await submit('结账');
     expect(await second).toBe('run.completed');
     expect(summaryInput).toEqual({
       previousSummary: '首日开门。',
       history: '[User]: 掌柜开门\n\n[Assistant]: ' + '菜'.repeat(2000),
     });
     const last = services.sessions.require('session').tipEntryId!;
-    const restored = services.threads.getContextHistory('session', last);
+    const restored = services.threads.getContextHistory({ sessionId: 'session', threadId: 'main' }, last);
     expect(restored.summary?.payload.summary).toBe('首日开门，客人用餐。');
-    expect(restored.entries.filter((entry) => entry.role === 'user')).toHaveLength(1);
+    expect([...restored.pages].flat().filter((entry) => entry.role === 'user')).toHaveLength(1);
   });
 
   it('restores a checkpoint inside a run only at and after publication', async () => {
-    const permit = services.cache.acquireRun({ sessionId: 'session', worldId: 'world', runId: 'long' });
+    const permit = services.cache.acquireRun({
+      threadId: 'main',
+      sessionId: 'session',
+      worldId: 'world',
+      runId: 'long',
+    });
     try {
-      const { userEntryId } = services.threads.createRun(permit, '起点', 'definition');
+      const { userEntryId } = services.threads.createRun(permit, '起点', 'definition', [], null);
       const native = fauxAssistantMessage('保留正文');
       services.threads.saveAssistant(permit, {
         id: 'retained',
@@ -1017,21 +1009,26 @@ describe('session narrative commands', () => {
         status: 'streaming',
       });
       services.threads.saveAssistant(permit, { id: 'retained', message: native, status: 'complete' });
-      services.threads.saveCompaction(permit, {
-        id: 'checkpoint',
-        parentId: 'retained',
-        text: '起点摘要',
-        firstKeptEntryId: 'retained',
-        tokensBefore: 800,
-      });
-      const before = services.threads.getContextHistory('session', 'retained');
+      services.threads.saveCompaction(
+        permit,
+        {
+          id: 'checkpoint',
+          parentId: 'retained',
+          text: '起点摘要',
+          firstKeptEntryId: 'retained',
+          tokensBefore: 800,
+          coveredThroughEntryId: userEntryId,
+        },
+        emptyUsage(),
+      );
+      const before = services.threads.getContextHistory({ sessionId: 'session', threadId: 'main' }, 'retained');
       expect(before.summary).toBeNull();
-      expect(before.entries.map((item) => item.id)).toEqual([userEntryId, 'retained']);
-      const after = services.threads.getContextHistory('session', 'checkpoint');
+      expect([...before.pages].flat().map((item) => item.id)).toEqual([userEntryId, 'retained']);
+      const after = services.threads.getContextHistory({ sessionId: 'session', threadId: 'main' }, 'checkpoint');
       expect(after.summary?.id).toBe('checkpoint');
-      expect(after.entries.map((item) => item.id)).toEqual(['retained']);
+      expect([...after.pages].flat().map((item) => item.id)).toEqual(['retained']);
       services.threads.settleRun(permit, null, { usage: emptyUsage() });
-      expect(services.threads.getRun('session', 'long').messages).toHaveLength(2);
+      expect(services.threads.getRun({ sessionId: 'session', threadId: 'main' }, 'long').messages).toHaveLength(2);
     } finally {
       services.cache.releaseRun(permit);
     }

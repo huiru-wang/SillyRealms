@@ -5,7 +5,7 @@ import {api,json} from '../../api.ts';
 import type {StageSessionConfig} from '@sillyrealms/sdk';
 import {isStageSessionConfig} from './runtime-config.ts';
 import type {Session} from './types.ts';
-export type SessionPatch={expectedModelConfigId?:string;onlyIfModelUnset?:true;title?:string|null;runtimeConfig?:Partial<Session['runtimeConfig']>};
+export type SessionPatch={expectedAgentId?:string;expectedModelConfigId?:string;onlyIfModelUnset?:true;title?:string|null;runtimeConfig?:Partial<Session['runtimeConfig']>};
 export async function updateSession(id:string,patch:SessionPatch,signal?:AbortSignal):Promise<Session>{
   return (await api<{item:Session}>('v1/sessions/'+encodeURIComponent(id),{method:'PATCH',body:json(patch),signal})).item;
 }

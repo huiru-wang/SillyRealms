@@ -88,7 +88,7 @@ describe('Server architecture boundaries', () => {
       expect(await boundaryMessages(file, `import { transaction } from '${file===flow?'../':''}../../infrastructure/database/transaction.js';`)).toContain('storage');
       expect(await boundaryMessages(file, "db.prepare('SELECT * FROM entries');")).toContain('sqlLayer');
     }
-    for (const table of ['entries', 'runs','run_data','threads', 'plugins', 'plugin_data']) {
+    for (const table of ['entries', 'runs','run_data','threads', 'plugins', 'plugin_data','agent_definitions']) {
       expect(await boundaryMessages(repo, `db.prepare('SELECT * FROM ${table}');`)).toContain('table');
     }
     for (const name of ['tags','threads','entries','runs','run_data']) {
@@ -96,6 +96,16 @@ describe('Server architecture boundaries', () => {
     }
     expect(await boundaryMessages('domains/threads/repository.ts', "db.prepare('SELECT * FROM sessions');")).toContain('table');
     expect(await boundaryMessages(repo, "db.prepare('SELECT * FROM tags');")).toEqual([]);
+  });
+
+  it('keeps the inference loop separate from SQL, session and thread writers', async () => {
+    const core = 'domains/agent/execute.ts';
+    expect(await boundaryMessages(core,"import { ThreadService } from '../threads/index.js';")).toContain('readonly');
+    expect(await boundaryMessages(core,"import { SessionService } from '../sessions/index.js';")).toContain('readonly');
+    expect(await boundaryMessages(core,"import { DefinitionRepository } from './repository.js';")).toContain('repository');
+    expect(await boundaryMessages(core,"db.prepare('SELECT * FROM agent_definitions');")).toContain('sqlLayer');
+    expect(await boundaryMessages('domains/agent/repository.ts',"db.prepare('SELECT * FROM agent_definitions');")).toEqual([]);
+    expect(await boundaryMessages('domains/agent/repository.ts',"db.prepare('SELECT * FROM runs');")).toContain('table');
   });
 
   it('isolates context from orchestration and events, including through public entries', async () => {
@@ -118,7 +128,7 @@ describe('Server architecture boundaries', () => {
     const model = "import type { Model } from '@earendil-works/pi-ai';";
     const compact = "import { compact } from '@earendil-works/pi-coding-agent';";
     for (const source of [agent, model, compact]) {
-      expect(await boundaryMessages('module/agent/execute.ts', source)).toEqual([]);
+      expect(await boundaryMessages('domains/agent/execute.ts', source)).toEqual([]);
       expect(await boundaryMessages(flow,source)).toEqual(source===compact ? ['sdk'] : []);
       for (const file of [routes, service, 'infrastructure/events/event-hub.ts']) {
         expect(await boundaryMessages(file, source)).toContain('sdk');

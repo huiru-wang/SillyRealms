@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import { AppError } from '../../../platform/errors.js';
 import type { PreparedWorldImport, World, WorldImportInput, WorldService } from '../service.js';
 
@@ -37,7 +36,6 @@ export async function publishNewWorld({ worlds }: ImportWorldServices, stage: Pr
       beforeCreate?.();
       return worlds.create({
         ...stage.content, id: stage.id,
-        defaultAgentId: z.string().trim().min(1).nullable().parse(stage.content.extensions?.defaultAgentId ?? null),
       }, stage.content.id);
     }, replaceOrphan);
     created = world;

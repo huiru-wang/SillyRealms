@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import {imageCountLimit, imageDefaultTimeoutMs, imageMaxTimeoutMs, imagePromptLimit} from '@sillyrealms/sdk/image-contract';
-import {id, stageBinding} from './caller.js';
+import {id, stageBinding} from '../../shared/stage-binding.js';
 
 export const imageSubmission = z.strictObject({
   sessionId: id, binding: stageBinding, modelConfigId: id,

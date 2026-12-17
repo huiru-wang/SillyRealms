@@ -171,3 +171,12 @@
 .modelOption svg{flex:none}
 .modelOption[aria-current=true]{color:var(--selection-fg);background:var(--selection-bg)}
 @media(hover:hover){.modelOption:hover,.depthReset:enabled:hover,.depthModel:enabled:hover{background:var(--surface-hover)}}
+.modelSelect{gap:var(--space-1);container-type:inline-size}
+.modelSelect>.modelChip{min-width:0}
+.modelChip svg{flex-shrink:0}
+@container (max-width:260px){
+  .modelSelect>.modelChip:first-child{flex:none}
+  .modelSelect>.modelChip:first-child span{display:none}
+  .modelChip small{max-width:5em;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+}
+@container (max-width:145px){.modelChip small{display:none}}

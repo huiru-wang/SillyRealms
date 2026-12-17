@@ -26,7 +26,7 @@ describe('V2 database lifecycle and constraints', () => {
 
   it('initializes the workspace tables without inserting business data', () => {
     const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
-    expect(tables.map(row => row.name)).toEqual(['api_model_configs', 'app_settings', 'entries', 'plugin_data', 'plugins', 'run_data', 'runs', 'sessions', 'tags', 'threads', 'world_tags', 'worlds']);
+    expect(tables.map(row => row.name)).toEqual(['agent_definitions','api_model_configs', 'app_settings', 'entries', 'plugin_data', 'plugins', 'run_data', 'runs', 'sessions', 'tags', 'threads', 'world_tags', 'worlds']);
     expect(db.prepare("SELECT sql FROM sqlite_schema WHERE name='worlds'").get()?.sql).toMatch(/spec_version\s+TEXT NOT NULL,/);
     expect(db.prepare("SELECT sql FROM sqlite_schema WHERE name='worlds'").get()?.sql).not.toMatch(/CHECK\s*\([^;]*?\bspec_version\b/i);
     expect(db.prepare('PRAGMA foreign_keys').get()?.foreign_keys).toBe(1);
@@ -43,7 +43,7 @@ describe('V2 database lifecycle and constraints', () => {
     expect(columns.map(column => column.name)).toEqual([
       'id', 'spec_version', 'publication_json', 'revision', 'name', 'presentation_json', 'cover',
       'characters_json', 'openings_json', 'lorebook_json', 'state_definition_json', 'ui_json',
-      'resources_json', 'update_source_id', 'extensions_json', 'default_agent_id', 'state', 'created_at', 'updated_at',
+      'resources_json', 'update_source_id', 'extensions_json', 'state', 'created_at', 'updated_at',
     ]);
     expect(columns.find(col => col.name === 'ui_json')).toMatchObject({type:'TEXT', notnull:0});
     const insert = db.prepare(`INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at,ui_json)
@@ -99,6 +99,28 @@ describe('V2 database lifecycle and constraints', () => {
     expect(() => openDatabase(path)).toThrow('SERVER_DATABASE_INCOMPATIBLE');
     expect(readFileSync(path)).toEqual(bytes);
     expect(readdirSync(join(path,'..'))).toEqual(['old.sqlite']);
+  });
+
+  it('rehearses an explicit v49 cutover in an isolated workspace without replacing distributions',()=>{
+    const root=mkdtempSync(join(tmpdir(),'sr-cutover-'));
+    directories.push(root);
+    const path=join(root,'database.sqlite');
+    const old=new DatabaseSync(path);
+    old.exec('PRAGMA application_id='+DATABASE_APPLICATION_ID+'; PRAGMA user_version=49; CREATE TABLE runs(id TEXT)');
+    old.close();
+    mkdirSync(join(root,'initial'));
+    writeFileSync(join(root,'initial','keep'),'distribution');
+    const files=[path,path+'-wal',path+'-shm'];
+    for(const sidecar of files.slice(1))writeFileSync(sidecar,'old');
+    expect(()=>openDatabase(path,root)).toThrow('SERVER_DATABASE_INCOMPATIBLE');
+    for(const file of files)rmSync(file);
+    const fresh=openDatabase(path,root);
+    try {
+      expect(fresh.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+      expect(fresh.prepare('PRAGMA user_version').get()?.user_version).toBe(50);
+      expect(fresh.prepare('SELECT * FROM sessions').all()).toEqual([]);
+      expect(readFileSync(join(root,'initial','keep'),'utf8')).toBe('distribution');
+    } finally {fresh.close();}
   });
 
   it('creates the active database beside bundled resources and untouched backups', () => {
@@ -164,12 +186,12 @@ describe('V2 database lifecycle and constraints', () => {
     seedSession();
     db.prepare("INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at) VALUES('w','0.8','{}','World','[]','[]','{}',1,1)").run();
     db.exec("INSERT INTO tags(id,type,name) VALUES(1,'world','adventure'); INSERT INTO world_tags VALUES('w',1,0)");
-    db.exec("INSERT INTO threads(id,created_at,updated_at) VALUES('s',1,1)");
-    db.prepare("INSERT INTO sessions(id,thread_id,world_id,runtime_config,user_character_id,state,created_at,updated_at) VALUES('s','s','w',?,'traveler','{}',1,1)").run(
+    db.prepare("INSERT INTO sessions(id,world_id,runtime_config,user_character_id,state,created_at,updated_at) VALUES('s','w',?,'traveler','{}',1,1)").run(
       JSON.stringify({ agent_id: 'p', api_model_config_id: 'm', thinking_level: null, font_size: 16 }));
+    db.exec("INSERT INTO threads(session_id,id,usage,created_at,updated_at) VALUES('s','s','{}',1,1)");
     expect(() => db.prepare("DELETE FROM worlds WHERE id='w'").run()).toThrow();
-    db.exec("INSERT INTO runs(id,thread_id,agent_id,status,created_at,finished_at) VALUES('run','s','p','completed',1,1)");
-    const insert = db.prepare("INSERT INTO entries(id,thread_id,run_id,seq,type,role,timestamp,payload,created_at,updated_at,status) VALUES(?,?,?,?,?,?,?,?,?,?,'complete')");
+    db.exec("INSERT INTO runs(id,session_id,thread_id,agent_id,status,created_at,finished_at) VALUES('run','s','s','p','completed',1,1)");
+    const insert = db.prepare("INSERT INTO entries(id,session_id,thread_id,run_id,seq,type,role,timestamp,payload,created_at,updated_at,status) VALUES(?,'s',?,?,?,?,?,?,?,?,?,'complete')");
     const user = JSON.stringify({message:{role:'user',timestamp:1,content:'hi'}});
     const assistant = JSON.stringify({message:{role:'assistant',timestamp:1,content:[{type:'toolCall',id:'a',name:'read_materials',arguments:{}}]}});
     expect(() => insert.run('e','missing','run',1,'message','user',1,user,1,1)).toThrow(/FOREIGN KEY/);
@@ -181,7 +203,7 @@ describe('V2 database lifecycle and constraints', () => {
     insert.run('e','s','run',1,'message','assistant',1,assistant,1,1);
     insert.run('user','s','run',2,'message','user',1,user,1,1);
     expect(() => insert.run('duplicate','s','run',3,'message','user',1,user,1,1)).toThrow(/UNIQUE/);
-    const internal = db.prepare("INSERT INTO entries(id,thread_id,run_id,seq,type,role,timestamp,payload,ext_data,created_at,updated_at) VALUES(?,'s','run',?,?,?,1,?,?,1,1)");
+    const internal = db.prepare("INSERT INTO entries(id,session_id,thread_id,run_id,seq,type,role,timestamp,payload,ext_data,created_at,updated_at) VALUES(?,'s','s','run',?,?,?,1,?,?,1,1)");
     const material = JSON.stringify({text:'Tower',details:[{kind:'lorebook',id:'tower'}]});
     for (const details of [[],[{}],[{kind:'character',id:'  '}],[{kind:'user',id:'tower'}]]) {
       expect(() => internal.run('m',3,'material',null,JSON.stringify({text:'Tower',details}),'{}')).toThrow();
@@ -200,16 +222,16 @@ describe('V2 database lifecycle and constraints', () => {
     expect(columns).toHaveLength(14);
     expect(columns.map(column=>column.name)).not.toContain('material_id');
     expect(db.prepare('PRAGMA index_list(entries)').all().filter(row=>row.origin==='c').map(row=>row.name).sort())
-      .toEqual(['idx_entries_parent','idx_entries_role','idx_entries_run','idx_entries_run_user','idx_entries_tool_result']);
+      .toEqual(['idx_entries_compaction','idx_entries_parent','idx_entries_role','idx_entries_run','idx_entries_run_user','idx_entries_tool_result']);
     expect(db.prepare('PRAGMA integrity_check').get()?.integrity_check).toBe('ok');
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     expect(db.prepare('PRAGMA table_xinfo(sessions)').all().map(c=>c.name)).not.toContain('reply_preset_ref');
     expect(() => insert.run('e2', 's', 'run', 1, 'compaction', null, 1, '{}', 1, 1)).toThrow();
     expect(db.prepare('PRAGMA table_info(entries)').all().map(column => column.name)).not.toContain('state');
-    db.prepare("INSERT INTO runs(id,thread_id,agent_id,status,created_at) VALUES('r','s','p','running',1)").run();
+    db.prepare("INSERT INTO runs(id,session_id,thread_id,agent_id,status,created_at) VALUES('r','s','s','p','running',1)").run();
     expect(() => db.prepare("UPDATE runs SET state='{}' WHERE id='r'").run()).toThrow();
     expect(db.prepare('PRAGMA table_info(runs)').all().map(c=>c.name)).not.toContain('state');
-    db.prepare("DELETE FROM threads WHERE id='s'").run();
+    db.prepare("DELETE FROM sessions WHERE id='s'").run();
     expect(db.prepare('SELECT id FROM entries').all()).toEqual([]);
     db.prepare("DELETE FROM worlds WHERE id='w'").run();
     expect(db.prepare('SELECT world_id FROM world_tags').all()).toEqual([]);

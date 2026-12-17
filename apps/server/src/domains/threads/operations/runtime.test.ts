@@ -1,6 +1,6 @@
 import { replayAssistant } from '../../../shared/transcript.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
+import { getCurrentTools, createModels, fauxProvider, fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -10,10 +10,11 @@ import { createApp } from '../../../app/create-app.js';
 import { EventHub, type SessionEvent } from '../../../infrastructure/events/event-hub.js';
 import { bindTransaction } from '../../../infrastructure/database/transaction.js';
 import { openDatabase } from '../../../infrastructure/database/connection.js';
-import { narrativeAgent, promptNode, worldPublication } from '../../../testing/fixtures.js';
+import { narrativeAgent, instruction, worldPublication } from '../../../testing/fixtures.js';
 import { memoryCredentials } from '../../../testing/credentials.js';
 import { fixtureOfficialId, testPluginDistribution } from '../../../testing/plugin-distribution.js';
 
+const main = { sessionId: 's', threadId: 'main' };
 async function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'sr-agent-'));
   const db = openDatabase(':memory:');
@@ -29,17 +30,14 @@ async function setup() {
     await services.credentials.set(credentialRef, 'fixture');
   }
   const story = narrativeAgent();
-  promptNode(story.nodes, 'main').content = 'Reader <%- user.name %>';
+  instruction(story.instructions, 'main').content = 'Reader <%- user.name %>';
   services.agents.register(story);
   services.agents.register({
     ...story,
     id: 'suggest',
     tools: [],
     contextProviders: [],
-    nodes: [
-      { id: 'history', type: 'context' },
-      { id: 'input', type: 'input' },
-    ],
+    instructions: [],
   });
   services.worlds.create({
     id: 'world',
@@ -82,7 +80,7 @@ async function setup() {
         sessionId: 's',
         binding,
         agentId: 'suggest',
-        context: services.threads.getContext('s'),
+
         input: 'Suggest a move.',
         options: { maxOutputTokens: 64 },
         ...overrides,
@@ -98,7 +96,7 @@ async function setup() {
     faux,
     request,
     binding,
-    submit: (text: string) => usecases.runtime.submit('s', text),
+    submit: (input: string) => usecases.runtime.start({ input }, main),
     close: async () => {
       await app.shutdown();
       db.close();
@@ -171,11 +169,11 @@ it('keeps concurrent invocations and their selected connections independent', as
 
 it('reports provider overflow without retries or changes to history', async () => {
   const { request, faux, services, events } = fixture;
-  const history = services.threads.getHistory('s');
+  const history = services.threads.getHistory({ sessionId: 's', threadId: 'main' });
   faux.setResponses([fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'context_length_exceeded' })]);
   expect((await (await request()).json()).errorCode).toBe('PROVIDER_CONTEXT_WINDOW_EXCEEDED');
   expect(faux.state.callCount).toBe(1);
-  expect(services.threads.getHistory('s')).toEqual(history);
+  expect(services.threads.getHistory({ sessionId: 's', threadId: 'main' })).toEqual(history);
   expect(events).toEqual([]);
 });
 
@@ -211,7 +209,7 @@ async function frames(response: Response) {
 }
 const plain = { agentId: 'suggest', modelConfigId: 'default', input: 'suggest' };
 
-it('uses the same live stream for all three paths, replays a pinned tool exchange once and never advances the source', async () => {
+it('uses the same live stream for all three paths, restores the current tool exchange once and never advances the source', async () => {
   const { services, db, faux, events } = fixture;
   services.worlds.update('world', {
     lorebook: {
@@ -234,29 +232,35 @@ it('uses the same live stream for all three paths, replays a pinned tool exchang
       return fauxAssistantMessage('Look up.');
     }),
   ]);
-  const first = await frames(await post('threads/s/runs', { input: 'Examine the door.' }, true));
+  const first = await frames(await post('sessions/s/threads/main/runs', { input: 'Examine the door.' }, true));
   expect(first[0]?.event).toBe('accepted');
   expect(first.filter((e) => e.event === 'run.tool').map((e) => e.data.tool.status)).toEqual(['running', 'success']);
   expect(first.at(-1)?.data.data.status).toBe('completed');
-  const context = (await (await fixture.app.request('/api/v1/threads/s/context')).json()).data;
-  expect(context).toEqual({ threadId: 's', runId: first[0]?.data.runId });
-  const check = () => db.prepare('SELECT * FROM runs WHERE thread_id=? ORDER BY seq').all('s');
+  expect((await fixture.app.request('/api/v1/threads/s/context')).ok).toBe(false);
+  const check = () => db.prepare('SELECT * FROM runs WHERE thread_id=? ORDER BY seq').all('main');
   expect(check()[1]!.context_checkpoint_json).not.toContain('A map hangs here.');
   expect(check()[1]!.context_checkpoint_json).not.toContain('Examine the door.');
-  await frames(await post('threads/s/runs', { input: 'Continue' }, true));
+  await frames(await post('sessions/s/threads/main/runs', { input: 'Continue' }, true));
   const before = {
     runs: check(),
-    entries: services.threads.getHistory('s'),
-    usage: services.threads.recordedUsage('s'),
+    entries: services.threads.getHistory({ sessionId: 's', threadId: 'main' }),
+    usage: services.threads.recordedUsage({ sessionId: 's', threadId: 'main' }),
     events: events.length,
   };
-  const body = { ...plain, input: 'Find the bridge.', context, binding: fixture.binding, sessionId: 's' };
+  const body = {
+    ...plain,
+    input: 'Find the bridge.',
+    threadId: 'main',
+    agentId: 'story',
+    binding: fixture.binding,
+    sessionId: 's',
+  };
   const changes = () => db.prepare('select total_changes() n').get()!.n;
   const written = changes();
   const temp = await frames(await post('agent/execute', body, true));
   expect(changes()).toBe(written);
   expect(temp.at(-1)).toMatchObject({ event: 'result', data: { data: { text: 'Look up.' } } });
-  const solo = await frames(await post('runs', body, true));
+  const solo = await frames(await post('agent/execute', body, true));
   for (const stream of [first, temp, solo]) {
     expect(stream.some((e) => e.event === 'run.delta' && e.data.status === 'streaming')).toBe(true);
     expect(stream.at(-2)?.event).toBe('run.usage');
@@ -274,41 +278,34 @@ it('uses the same live stream for all three paths, replays a pinned tool exchang
       'Reader Player',
     ])
       expect(row.split(needle)).toHaveLength(2);
-    expect(row).not.toMatch(/Next chapter|compass|toolsAdded/);
+    expect(row).toContain('Next chapter.');
     expect(JSON.parse(row).filter((m: { role: string }) => m.role === 'toolResult')).toHaveLength(1);
   }
   expect({
     runs: check(),
-    entries: services.threads.getHistory('s'),
-    usage: services.threads.recordedUsage('s'),
+    entries: services.threads.getHistory({ sessionId: 's', threadId: 'main' }),
+    usage: services.threads.recordedUsage({ sessionId: 's', threadId: 'main' }),
     events: events.length,
   }).toEqual(before);
-  const runId = solo[0]!.data.runId;
-  expect(db.prepare('SELECT id,thread_id FROM runs WHERE thread_id IS NULL').all()).toEqual([
-    { id: runId, thread_id: null },
-  ]);
-  expect(db.prepare('SELECT role FROM entries WHERE run_id=? ORDER BY seq').all(runId)).toEqual([
-    { role: 'user' },
-    { role: 'assistant' },
-  ]);
-  expect(db.prepare('SELECT * FROM run_data').all()).toEqual([]);
+  expect(db.prepare('SELECT id FROM runs WHERE thread_id IS NULL').all()).toEqual([]);
   expect(faux.state.callCount).toBe(5);
   expect(events.some((e) => e.event.includes('state_update'))).toBe(false);
-  expect((await fixture.app.request('/api/v1/threads/s/usage')).status).toBe(200);
+  expect((await fixture.app.request('/api/v1/sessions/s/threads/main/usage')).status).toBe(200);
   services.sessions.delete('s');
-  expect((await fixture.app.request('/api/v1/runs/' + runId)).status).toBe(200);
-  expect((await post('agent/execute', { ...plain, context })).ok).toBe(false);
+  expect(check()).toEqual([]);
+  expect((await post('agent/execute', body)).ok).toBe(false);
 });
 
 it('isolates three namespaces including null, conflict, deletion and cascading cleanup', async () => {
   const { services, db, binding } = fixture;
-  const source = { sessionId: 's', binding, key: 'value' };
+  const source = { binding, key: 'value' };
   const world = { ...source, binding: { kind: 'world', worldId: 'world', componentId: 'Panel' } };
-  const call = async (action: string, body: object) => (await post('runs/opening/data/' + action, body)).json();
+  const call = async (action: string, body: object) =>
+    (await post('sessions/s/threads/main/runs/opening/data/' + action, body)).json();
   expect((await call('get', source)).data).toBeNull();
   expect((await call('set', { ...source, value: null })).data).toEqual({ key: 'value', value: null, version: 1 });
   expect((await call('set', { ...world, value: false })).data.value).toBe(false);
-  services.threads.changeData('opening', 'platform:sr', 'value', 42);
+  services.threads.runData(main, 'opening').change('platform:sr', 'value', 42);
   expect((await call('get', source)).data.value).toBeNull();
   expect((await call('set', { ...source, value: 1, version: 1 })).data.version).toBe(2);
   expect((await call('delete', { ...source, version: 1 })).errorCode).toBe('REFERENCE_CONFLICT');
@@ -327,7 +324,7 @@ it('isolates three namespaces including null, conflict, deletion and cascading c
 
 it('uses literal explicit messages without implicit session or templates when another run holds the thread', async () => {
   const { services, faux } = fixture;
-  const permit = services.cache.acquireRun({ sessionId: 's', runId: 'held', worldId: 'world' });
+  const permit = services.cache.acquireRun({ threadId: 'main', sessionId: 's', runId: 'held', worldId: 'world' });
   try {
     let seen = '';
     faux.setResponses([
@@ -337,11 +334,10 @@ it('uses literal explicit messages without implicit session or templates when an
       },
     ]);
     const body = {
-      ...plain,
       modelConfigId: 'override',
-      context: { messages: [{ role: 'user', content: '<%- missing %>' }] },
+      messages: [{ role: 'user', content: '<%- missing %>' }],
     };
-    expect((await (await post('agent/execute', body)).json()).data).toMatchObject({
+    expect((await (await post('agent/complete', body)).json()).data).toMatchObject({
       text: 'short',
       finishReason: 'length',
     });
@@ -351,7 +347,7 @@ it('uses literal explicit messages without implicit session or templates when an
       (await post('agent/execute', { ...body, context: { messages: [{ role: 'toolResult', content: 'forged' }] } }))
         .status,
     ).toBe(400);
-    expect((await post('threads/s/runs', { input: 'again' })).status).toBe(409);
+    expect((await post('sessions/s/threads/main/runs', { input: 'again' })).status).toBe(409);
   } finally {
     services.cache.releaseRun(permit);
   }
@@ -372,38 +368,13 @@ it('stops an aborted invocation, streams timeout usage and never creates a run o
   expect(stream.at(-2)).toMatchObject({ event: 'run.usage', data: { usage: { complete: false } } });
   expect(stream.at(-1)).toMatchObject({ event: 'error', data: { errorCode: 'AGENT_TIMEOUT' } });
   expect(events).toEqual([]);
-  expect(services.threads.page({}).items).toHaveLength(1);
+  expect(services.threads.listRuns(main).items).toHaveLength(1);
 });
 
-it('keeps independent runs concurrent, supports stop by ID and paginates without attaching to the source', async () => {
-  const { services, faux, app } = fixture;
-  faux.setResponses(
-    [1, 2].map(() => async (_, options) => {
-      await new Promise<void>((resolve) => {
-        if (options?.signal?.aborted) resolve();
-        else options?.signal?.addEventListener('abort', () => resolve(), { once: true });
-      });
-      return fauxAssistantMessage('late');
-    }),
-  );
-  const accepted = await Promise.all([post('runs', plain), post('runs', plain)]);
-  const ids = await Promise.all(accepted.map(async (response) => (await response.json()).data.runId));
-  expect(new Set(ids).size).toBe(2);
-  const page = (await (await app.request('/api/v1/runs?limit=1')).json()).data;
-  expect(page.items).toHaveLength(1);
-  expect(page.nextCursor).toBeTruthy();
-  expect(
-    (await (await app.request('/api/v1/runs?limit=1&cursor=' + encodeURIComponent(page.nextCursor))).json()).data
-      .items[0].id,
-  ).not.toBe(page.items[0].id);
-  for (const id of ids) expect((await post('runs/' + id + '/stop', {})).status).toBe(200);
-  await fixture.usecases.runtime.shutdown();
-  for (const id of ids)
-    expect(services.threads.getRun(services.threads.locate(id).scopeId, id)).toMatchObject({
-      status: 'stopped',
-      threadId: null,
-    });
-  expect(services.threads.recordedUsage('s').totalTokens).toBe(0);
+it('rejects global creation, listing, details and stop', async () => {
+  expect((await post('runs', plain)).ok).toBe(false);
+  for (const url of ['runs', 'runs/opening']) expect((await fixture.app.request('/api/v1/' + url)).ok).toBe(false);
+  expect((await post('runs/opening/stop', {})).ok).toBe(false);
 });
 
 it('rejects retired entry points and keeps both state and defaults out of the run schema', async () => {
@@ -422,9 +393,9 @@ it('rejects retired entry points and keeps both state and defaults out of the ru
   ).toEqual([]);
 });
 
-it('runs unbound threads concurrently, holds stopping slots and saves no rejected window', async () => {
+it('runs session threads concurrently, holds stopping slots and saves no rejected window', async () => {
   const { services, faux, app } = fixture;
-  for (const id of ['alpha', 'beta']) services.threads.create(id);
+  for (const id of ['alpha', 'beta']) services.threads.create({ sessionId: 's', threadId: id });
   const releases: Array<() => void> = [];
   faux.setResponses(
     ['a', 'b'].map((answer) => async () => {
@@ -433,22 +404,22 @@ it('runs unbound threads concurrently, holds stopping slots and saves no rejecte
     }),
   );
   const receipts = await Promise.all(
-    ['alpha', 'beta'].map(async (id) => (await (await post('threads/' + id + '/runs', plain)).json()).data),
+    ['alpha', 'beta'].map(async (id) => (await (await post('sessions/s/threads/' + id + '/runs', plain)).json()).data),
   );
   await vi.waitFor(() => expect(releases.length).toBe(2));
   try {
-    expect((await post('threads/alpha/runs', plain)).status).toBe(409);
-    expect((await post('runs/' + receipts[0].runId + '/stop', {})).status).toBe(200);
-    expect(services.threads.getRun('alpha', receipts[0].runId).status).toBe('stopping');
-    expect((await post('threads/alpha/runs', plain)).status).toBe(409);
+    expect((await post('sessions/s/threads/alpha/runs', plain)).status).toBe(409);
+    expect((await post('sessions/s/threads/alpha/runs/' + receipts[0].runId + '/stop', {})).status).toBe(200);
+    expect(services.threads.getRun({ ...main, threadId: 'alpha' }, receipts[0].runId).status).toBe('stopping');
+    expect((await post('sessions/s/threads/alpha/runs', plain)).status).toBe(409);
   } finally {
     for (const release of releases) release();
   }
-  await vi.waitFor(() => expect(services.cache.hasActiveRun('beta')).toBe(false));
-  expect((await app.request('/api/v1/threads/beta/context')).status).toBe(200);
+  await vi.waitFor(() => expect(services.cache.hasActiveRun('s')).toBe(false));
+  expect((await app.request('/api/v1/sessions/s/threads/beta')).status).toBe(200);
   expect((await app.request('/api/v1/threads/alpha/context')).status).toBe(404);
   faux.setResponses([fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'context_length_exceeded' })]);
-  const stream = await frames(await post('threads/beta/runs', plain, true));
+  const stream = await frames(await post('sessions/s/threads/beta/runs', plain, true));
   const rejected = stream[0]?.data.runId;
   expect(stream.at(-1)?.data.data.status).toBe('stopped');
   expect(
@@ -456,24 +427,24 @@ it('runs unbound threads concurrently, holds stopping slots and saves no rejecte
       .prepare("SELECT json_extract(context_checkpoint_json,'$.window') AS w FROM runs WHERE id=?")
       .get(rejected)?.w,
   ).toBeNull();
-  expect(services.threads.getContext('beta').runId).toBe(receipts[1].runId);
+  expect(services.threads.getRun({ ...main, threadId: 'beta' }, receipts[1].runId).id).toBe(receipts[1].runId);
 });
 
 it('keeps reads bounded to the page and the two aggregate columns', () => {
   const { db, services } = fixture;
   const prepare = vi.spyOn(db, 'prepare');
   const sql = () => prepare.mock.calls.map(([statement]) => statement);
-  services.threads.listRuns('s', { limit: 1 });
+  services.threads.listRuns({ sessionId: 's', threadId: 'main' }, { limit: 1 });
   expect(sql().filter((row) => row.includes('FROM entries'))).toHaveLength(1);
   prepare.mockClear();
-  services.threads.listRuns('s', { beforeSeq: 1 });
+  services.threads.listRuns({ sessionId: 's', threadId: 'main' }, { beforeSeq: 1 });
   expect(sql().filter((row) => row.includes('FROM entries'))).toHaveLength(0);
   prepare.mockClear();
-  expect(services.threads.recordedUsage('s').totalTokens).toBe(0);
-  expect(sql()).toEqual(['SELECT usage FROM threads WHERE id=?']);
+  expect(services.threads.recordedUsage({ sessionId: 's', threadId: 'main' }).totalTokens).toBe(0);
+  expect(sql()).toEqual([expect.stringMatching(/SELECT usage FROM threads WHERE session_id=.*id=/)]);
 });
 
-it.each(['runs', 'threads/s/runs'])('cancels stored execution on a disconnected %s stream', async (path) => {
+it.each(['sessions/s/threads/main/runs'])('cancels stored execution on a disconnected %s stream', async (path) => {
   const { services, faux } = fixture;
   faux.setResponses([
     async (_, options) => {
@@ -492,9 +463,302 @@ it.each(['runs', 'threads/s/runs'])('cancels stored execution on a disconnected 
   await vi.waitFor(() => expect(faux.state.callCount).toBe(1));
   await reader.cancel();
   await vi.waitFor(() =>
-    expect(services.threads.getRun(services.threads.locate(id).scopeId, id)).toMatchObject({
+    expect(services.threads.getRun(main, id)).toMatchObject({
       status: 'stopped',
       stopReason: 'cancelled',
     }),
   );
+});
+
+async function api(path: string, method = 'GET', body?: unknown) {
+  const response = await fixture.app.request('/api/v1/' + path, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return { status: response.status, ...(await response.json()) };
+}
+
+it('keeps bound plugin tasks out of the public list and rejects obsolete filters', async () => {
+  const { agents } = fixture.services;
+  const task = { ...narrativeAgent(), id: 'internal' };
+  expect(agents.require('internal', [task])).toMatchObject({ id: 'internal' });
+  expect(() => agents.require('internal')).toThrow('INVALID_REQUEST');
+  for (const path of ['agent-definitions', 'agent-definitions/options']) {
+    expect((await api(path + '?source=plugin')).status).toBe(400);
+    expect((await api(path + '?search=edited')).status).toBe(400);
+    expect((await api(path + '?id=internal')).data.items).toEqual([]);
+  }
+  expect((await post('agent/execute', { ...plain, agentId: 'internal' })).status).toBe(400);
+});
+
+it('keeps defaults separate from current selection and protects revisions, current references and selection', async () => {
+  const { services, usecases } = fixture;
+  services.settings.ensure({ defaultApiModelConfigId: null });
+  const base = 'agent-definitions';
+  const copied = await api(base + '/items/story/copy', 'POST', {});
+  expect(copied).toMatchObject({
+    status: 201,
+    data: { updatedAt: expect.any(Number), revision: 1, editable: true, isDefault: false },
+  });
+  const definition = copied.data.definition;
+  const id = definition.id;
+  const url = base + '/items/' + id;
+  expect(id).not.toBe('story');
+  expect((await api(base + '/items/story', 'PUT', { definition: narrativeAgent(), expectedRevision: 1 })).success).toBe(
+    false,
+  );
+  expect((await api('app-settings', 'PATCH', { defaultAgentId: id })).data.item.defaultAgentId).toBe(id);
+  expect(services.sessions.require('s').runtimeConfig.agentId).toBe('story');
+  expect((await api(url, 'DELETE', { expectedRevision: 1 })).status).toBe(409);
+  const options = (await api(base + '/options?id=' + id)).data.items;
+  expect(options).toEqual([
+    { name: definition.name, id, updatedAt: expect.any(Number), editable: true, isDefault: true },
+  ]);
+  const page = (await api(base + '?limit=1')).data;
+  expect(page.hasMore).toBe(true);
+  expect((await api(base + '?limit=1&cursor=' + encodeURIComponent(page.nextCursor))).data.items[0].id).not.toBe(
+    page.items[0].id,
+  );
+  const create = () => usecases.createSession({ worldId: 'world', openingId: 'start', userCharacterId: 'p' }).item;
+  const a = create(),
+    b = create();
+  expect(a.runtimeConfig.agentId).toBe(id);
+  expect((await api(url)).data.referenceCount).toBe(2);
+  const edit = { definition: { ...definition, name: 'Edited' }, expectedRevision: 1 };
+  expect((await api(url, 'PUT', edit)).status).toBe(409);
+  expect((await api(url, 'PUT', { ...edit, expectedReferenceCount: 2 })).data.revision).toBe(2);
+  expect((await api(url, 'PUT', { ...edit, expectedReferenceCount: 2 })).status).toBe(409);
+  expect((await api(base + '/options?id=' + id)).data.items).toEqual([
+    { ...options[0], name: 'Edited', updatedAt: expect.any(Number) },
+  ]);
+  expect((await api('app-settings', 'PATCH', { defaultAgentId: 'story' })).success).toBe(true);
+  expect((await api(url, 'DELETE', { expectedRevision: 2 })).status).toBe(409);
+  services.sessions.delete(a.id);
+  services.sessions.delete(b.id);
+  expect((await api(url, 'DELETE', { expectedRevision: 1 })).status).toBe(409);
+  expect((await api(url, 'DELETE', { expectedRevision: 2 })).success).toBe(true);
+  expect((await api(url)).status).toBe(404);
+  expect((await api('app-settings', 'PATCH', { defaultAgentId: id })).success).toBe(false);
+});
+
+it('previews a draft with the main history without writing or invoking a model, even under a thread lock', async () => {
+  const { services, faux, db, events } = fixture;
+  const permit = services.threads.acquire({ ...main, worldId: 'world' });
+  const before = db.prepare('SELECT total_changes() changes').get();
+  const definition = { ...narrativeAgent(), instructions: [{ id: 'draft', content: 'Hello <%= user.name %>' }] };
+  try {
+    const res = await api('agent-definitions/preview', 'POST', { sessionId: 's', input: 'sample', definition });
+    expect(res).toMatchObject({ status: 200, data: { needsSummary: false } });
+    const { groups, toolTokens, totalTokens, inputLimit, remainingTokens } = res.data;
+    expect(groups.map((g: { name: string }) => g.name)).toEqual([
+      'instructions',
+      'summary',
+      'history',
+      'materials',
+      'input',
+    ]);
+    expect(JSON.stringify(groups[0])).toContain('Hello Player');
+    expect(JSON.stringify(groups[2])).toContain('locked door');
+    expect(JSON.stringify(groups[4])).toContain('sample');
+    expect(groups.reduce((sum: number, g: { tokens: number }) => sum + g.tokens, toolTokens)).toBe(totalTokens);
+    expect(remainingTokens).toBe(inputLimit - totalTokens);
+    expect(faux.state.callCount).toBe(0);
+    expect(events).toEqual([]);
+    expect(db.prepare('SELECT total_changes() changes').get()).toEqual(before);
+  } finally {
+    services.threads.release(permit);
+  }
+  for (const bad of [
+    { nodes: [] },
+    { source: { kind: 'builtin' } },
+    { context: { ...definition.context, enabled: true } },
+    { tools: ['unknown'] },
+  ]) {
+    expect((await api('agent-definitions', 'POST', { definition: { ...definition, ...bad } })).status).toBe(400);
+  }
+});
+
+it('does not look up conversation data on unbound execute or complete and rejects cross-entry control fields', async () => {
+  const { services, faux, db } = fixture;
+  const sql = vi.spyOn(db, 'prepare'),
+    lock = vi.spyOn(services.threads, 'acquire');
+  const history = vi.spyOn(services.threads, 'getContextHistory');
+  const direct = { sessionId: 's', messages: [{ role: 'user', content: '<%= user.name %>' }] };
+  faux.setResponses([fauxAssistantMessage('task'), fauxAssistantMessage('answer')]);
+  expect((await api('agent/execute', 'POST', { sessionId: 's', agentId: 'story', input: 'task' })).data.text).toBe(
+    'task',
+  );
+  expect((await api('agent/complete', 'POST', direct)).data.text).toBe('answer');
+  expect(lock).not.toHaveBeenCalled();
+  expect(history).not.toHaveBeenCalled();
+  expect(sql.mock.calls.map(([text]) => text).filter((q) => /\b(?:threads|runs|entries|run_data)\b/i.test(q))).toEqual(
+    [],
+  );
+  const forbidden = [{ definition: narrativeAgent() }, { source: 's' }, { context: {} }, { options: { messages: [] } }];
+  for (const [endpoint, body, extra] of [
+    ['agent/execute', plain, [{ messages: [] }, { threadId: 'main' }, { agentId: undefined }]],
+    [
+      'agent/complete',
+      direct,
+      [{ input: 'no' }, { agentId: 'story' }, { threadId: 'main' }, { messages: [{ role: 'tool', content: 'bad' }] }],
+    ],
+    ['sessions/s/threads/main/runs', { input: 'no' }, [{ messages: [] }, { agentId: '' }]],
+  ] as const) {
+    for (const bad of [...extra, ...forbidden])
+      expect((await post(endpoint, { ...body, ...bad })).status, endpoint + JSON.stringify(bad)).toBe(400);
+  }
+  expect(faux.state.callCount).toBe(2);
+  expect(services.threads.listRuns(main).items).toHaveLength(1);
+});
+
+it('A12 sends the same model input for an implicit run, explicit run and bound execute from identical opening histories', async () => {
+  const { services, faux, db } = fixture;
+  services.worlds.update('world', {
+    lorebook: {
+      entries: [{ id: 'key', title: 'Key', prompt: 'A hidden key', load: { mode: 'on_demand', description: 'Clue' } }],
+    },
+  });
+  services.sessions.create({
+    id: 'other',
+    worldId: 'world',
+    userCharacterId: 'p',
+    runtimeConfig: { apiModelConfigId: 'default', agentId: 'story' },
+  });
+  services.sessions.createOpening('other', 'second-opening', {
+    id: 'other-entry',
+    parentId: null,
+    timestamp: 1,
+    payload: { message: replayAssistant('There is a locked door.', 1) },
+  });
+  const requests: unknown[] = [];
+  const request = { input: 'Look at the lock', options: { maxOutputTokens: 64 } };
+  for (let i = 0; i < 3; i++) {
+    faux.setResponses([
+      (ctx, opts) => {
+        requests.push({
+          messages: ctx.messages.map(({ role, content }) => ({ role, content })),
+          tools: getCurrentTools(ctx.messages),
+          maxTokens: opts?.maxTokens,
+          temperature: opts?.temperature,
+          reasoning: opts?.reasoning,
+        });
+        return fauxAssistantMessage('answer');
+      },
+    ]);
+    const before = db.prepare('SELECT total_changes() n').get();
+    const stream = await frames(
+      await (i === 0
+        ? post('agent/execute', { ...request, ...main, agentId: 'story' }, true)
+        : post(
+            'sessions/' + (i === 1 ? 's' : 'other') + '/threads/main/runs',
+            { ...request, ...(i === 2 ? { agentId: 'story' } : {}) },
+            true,
+          )),
+    );
+    expect(stream.filter((f) => f.event === 'accepted')).toHaveLength(i === 0 ? 0 : 1);
+    expect(stream.at(-1)?.event).toBe('result');
+    if (i === 0) expect(db.prepare('SELECT total_changes() n').get()).toEqual(before);
+  }
+  expect(requests).toHaveLength(3);
+  expect(requests[0]).toMatchObject({ tools: [{ name: 'read_materials' }], maxTokens: 64 });
+  expect(requests[1]).toEqual(requests[0]);
+  expect(requests[2]).toEqual(requests[0]);
+});
+
+it('retains the definition used at admission when a personal preset is edited while the model is running', async () => {
+  const { services, faux } = fixture;
+  const definition = { ...narrativeAgent(), instructions: [{ id: 'first', content: 'before edit' }] };
+  const id = services.agents.create(definition);
+  services.sessions.update('s', { runtimeConfig: { agentId: id } });
+  const prompts: string[] = [];
+  faux.setResponses(
+    [0, 1].map(() => (ctx: { messages: unknown[] }) => {
+      prompts.push(JSON.stringify(ctx.messages));
+      return fauxAssistantMessage('ok');
+    }),
+  );
+  const response = await post('sessions/s/threads/main/runs', { input: 'first' }, true);
+  services.agents.update(id, { ...definition, id, instructions: [{ id: 'first', content: 'after edit' }] }, 1);
+  await frames(response);
+  await frames(await post('sessions/s/threads/main/runs', { input: 'second' }, true));
+  expect(prompts[0]).toContain('before edit');
+  expect(prompts[1]).toContain('after edit');
+  expect(prompts[1]).not.toContain('before edit');
+});
+
+it('merges read-only and editable presets by modification time before pagination, including identical timestamps', async () => {
+  const { services } = fixture;
+  const time = vi.spyOn(Date, 'now');
+  const definition = narrativeAgent();
+  const builtIn = (await api('agent-definitions/items/narrative')).data;
+  expect(builtIn.updatedAt).toBeGreaterThan(0);
+  const start = builtIn.updatedAt;
+  time.mockReturnValue(start - 1000);
+  const old = services.agents.create({ ...definition, name: 'old' });
+  time.mockReturnValue(start + 1000);
+  const same = [
+    services.agents.create({ ...definition, name: 'a' }),
+    services.agents.create({ ...definition, name: 'b' }),
+  ]
+    .sort()
+    .reverse();
+  async function all(path: string) {
+    const rows: { id: string; updatedAt: number }[] = [];
+    let cursor = '';
+    do {
+      const result = await api(path + '?limit=1' + cursor);
+      expect(result.status).toBe(200);
+      expect(result.data.items).toHaveLength(1);
+      const item = result.data.items[0];
+      expect(item).not.toHaveProperty('source');
+      expect(item).not.toHaveProperty('definition');
+      expect(rows.map((row) => row.id)).not.toContain(item.id);
+      rows.push(item);
+      cursor = result.data.nextCursor ? '&cursor=' + encodeURIComponent(result.data.nextCursor) : '';
+    } while (cursor);
+    return rows.map((row) => row.id);
+  }
+  const first = await all('agent-definitions');
+  expect(first.slice(0, 4)).toEqual([...same, 'narrative', old]);
+  expect(await all('agent-definitions/options')).toEqual(first);
+  time.mockReturnValue(start + 2000);
+  services.agents.update(old, { ...definition, id: old, name: 'renamed' }, 1);
+  expect((await all('agent-definitions/options')).slice(0, 4)).toEqual([old, ...same, 'narrative']);
+  expect((await api('agent-definitions/items/' + old)).data).not.toHaveProperty('source');
+});
+
+it('A38 streams a direct completion and reports timeout usage without acquiring a conversation', async () => {
+  const { faux, events, db, services } = fixture;
+  const direct = { sessionId: 's', messages: [{ role: 'user', content: 'literal' }] };
+  const before = db.prepare('SELECT total_changes() n').get();
+  const lookup = vi.spyOn(services.agents, 'require');
+  const lock = vi.spyOn(services.threads, 'acquire');
+  faux.setResponses([
+    fauxAssistantMessage('reply'),
+    async (_, options) => {
+      await new Promise<void>((resolve) => {
+        if (options?.signal?.aborted) resolve();
+        else options?.signal?.addEventListener('abort', () => resolve(), { once: true });
+      });
+      return fauxAssistantMessage('too late');
+    },
+  ]);
+  const success = await frames(await post('agent/complete', direct, true));
+  expect(
+    success
+      .filter((e) => e.event === 'run.delta')
+      .map((e) => e.data.messages[0].delta.content)
+      .join(''),
+  ).toBe('reply');
+  expect(success.filter((e) => e.event === 'run.usage')).toHaveLength(1);
+  expect(success.at(-1)).toMatchObject({ event: 'result', data: { data: { text: 'reply' } } });
+  const timeout = await frames(await post('agent/complete', { ...direct, timeoutMs: 75 }, true));
+  expect(timeout.at(-2)).toMatchObject({ event: 'run.usage', data: { usage: { complete: false } } });
+  expect(timeout.at(-1)).toMatchObject({ event: 'error', data: { errorCode: 'AGENT_TIMEOUT' } });
+  expect(faux.state.callCount).toBe(2);
+  expect(lookup).not.toHaveBeenCalled();
+  expect(lock).not.toHaveBeenCalled();
+  expect(events).toEqual([]);
+  expect(db.prepare('SELECT total_changes() n').get()).toEqual(before);
 });

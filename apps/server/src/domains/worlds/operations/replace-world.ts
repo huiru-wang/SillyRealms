@@ -9,7 +9,7 @@ type Dependencies = {
   cache: RuntimeCache;
   events: Pick<EventHub, 'publish'>;
 };
-type Replacement = Omit<WorldReplacementOptions, 'userCharacterIds' | 'agentIds' | 'permit'>;
+type Replacement = Omit<WorldReplacementOptions, 'userCharacterIds' | 'permit'>;
 
 /** Own the staged package until commit or compensation. Source-specific guards run under the write lock. */
 export async function replaceWorld(
@@ -26,8 +26,7 @@ export async function replaceWorld(
       const options = preflight(worlds.require(worldId));
       const bindings = sessions.listIdsByWorld(worldId).map(id => sessions.require(id));
       const userCharacterIds = bindings.map(session => session.userCharacterId);
-      const agentIds = bindings.map(session => session.runtimeConfig.agentId);
-      installed = await worlds.applyPreparedReplacement(stage, { ...options, userCharacterIds, agentIds, permit });
+      installed = await worlds.applyPreparedReplacement(stage, { ...options, userCharacterIds, permit });
       if (stage.content.id !== options.sourceId) cancelUpdates?.(worldId);
     } finally { cache.releaseWorldUpdate(permit); }
   } finally { await worlds.discardImport(stage); }

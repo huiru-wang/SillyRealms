@@ -1,3 +1,4 @@
+import { testPluginDistribution } from '../../testing/plugin-distribution.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,7 +14,7 @@ import { createUsecases } from '../../app/usecases.js';
 const post = (body: unknown): RequestInit => ({method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)});
 const setup = () => {
   const db = openDatabase(':memory:'), path = mkdtempSync(join(tmpdir(),'sr-tts-'));
-  const services = createServices(db, path, memoryCredentials()), events = new EventHub();
+  const services = createServices(db, path, memoryCredentials(),testPluginDistribution()), events = new EventHub();
   const usecases = createUsecases({services, transaction: bindTransaction(db), events});
   const app = createApp({services, events, usecases});
   return {db, services, usecases, events, app, async close() { await app.shutdown(); db.close(); rmSync(path, {recursive: true, force: true}); }};

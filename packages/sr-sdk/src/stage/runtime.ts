@@ -1,11 +1,8 @@
-import {stateAPI} from './component-api.ts';
+import { createBindings } from './capabilities.ts';
+import { stateAPI } from './component-api.ts';
 import type {
-  Accepted,
   Command,
-  ReadOptions,
-  Run,
   RunPage,
-  RunQuery,
   SessionView,
   SetDraftResult,
   StageEvent,
@@ -21,23 +18,32 @@ export class SessionRuntime {
   private controller?: AbortController;
   private retry?: ReturnType<typeof setTimeout>;
   private closed = false;
+  private submitting = false;
   connected = false;
   active: { runId: string } | null = null;
   status: SessionView['status'] = 'unknown';
   latestRunId: string | null = null;
   runtimeConfig: SessionView['runtimeConfig'] = null;
   draft = '';
-  prediction: {readonly text: string} | null = null;
+  prediction: { readonly text: string } | null = null;
   draftRevision = 0;
   draftGeneration = 0;
   stateRevision = 0;
   readonly command: Command;
+  readonly agent;
   readonly state: ReturnType<typeof stateAPI>;
-  private readonly readLatest:(signal:AbortSignal)=>Promise<RunPage>;
-  constructor(command: Command, readLatest = (signal:AbortSignal)=>command<RunPage>('runs.query',{limit:1},signal)) {
-    this.readLatest=readLatest;
-    this.state = stateAPI(command,()=>{this.stateRevision++;this.changed();});
+  private readonly readLatest: (signal: AbortSignal) => Promise<RunPage>;
+  constructor(
+    command: Command,
+    readLatest = (signal: AbortSignal) => command<RunPage>('runs.query', { limit: 1 }, signal),
+  ) {
+    this.readLatest = readLatest;
+    this.state = stateAPI(command, () => {
+      this.stateRevision++;
+      this.changed();
+    });
     this.command = command;
+    this.agent = createBindings(command).agent;
   }
   watch = (listener: () => void) => {
     this.observers.add(listener);
@@ -50,21 +56,86 @@ export class SessionRuntime {
     this.revision++;
     for (const listener of this.observers) listener();
   };
-  readonly runs = {
-    query: async (params: RunQuery = {}, options?: ReadOptions): Promise<RunPage> => {
-      const page = await this.command<RunPage>('runs.query', params, options?.signal);
-      return { ...page, items: [...page.items].reverse() };
-    },
-    get: (runId: string, options?: ReadOptions) => this.command<Run>('runs.get', { runId }, options?.signal),
-  };
+  session(command = this.command, scope?: string, lifetime?: () => AbortSignal | undefined): SessionView {
+    const runtime = this;
+    return {
+      get runtimeConfig() {
+        return runtime.runtimeConfig;
+      },
+      get status() {
+        return runtime.status;
+      },
+      get latestRunId() {
+        return runtime.latestRunId;
+      },
+      state:
+        command === this.command
+          ? this.state
+          : stateAPI(command, () => {
+              this.stateRevision++;
+              this.changed();
+            }),
+      events: {
+        subscribe: (types, listener) => {
+          const signal = lifetime?.();
+          signal?.throwIfAborted();
+          const off = this.events.subscribe(types, listener);
+          signal?.addEventListener('abort', off, { once: true });
+          return () => {
+            signal?.removeEventListener('abort', off);
+            off();
+          };
+        },
+      },
+      setDraft: (text) =>
+        lifetime?.()?.aborted ? Promise.resolve({ ok: false, reason: 'session_closed' }) : this.setDraft(text),
+      offerComposerPrediction: (text) => {
+        const signal = lifetime?.();
+        if (signal?.aborted) return () => {};
+        const withdraw = this.offerComposerPrediction(text);
+        signal?.addEventListener('abort', withdraw, { once: true });
+        return () => {
+          signal?.removeEventListener('abort', withdraw);
+          withdraw();
+        };
+      },
+      threads: {
+        create: (request, options) => command('threads.create', request, options?.signal),
+        list: (query = {}, options) => command('threads.list', query, options?.signal),
+        get: (id, options) => command('threads.get', { id }, options?.signal),
+        delete: (id, options) => command('threads.delete', { id }, options?.signal),
+      },
+      runs: {
+        query: async (params = {}, options) => {
+          const page = await command<RunPage>('runs.query', params, options?.signal);
+          return { ...page, items: [...page.items].reverse() };
+        },
+        get: (runId, options) => command('runs.get', { runId, threadId: options?.threadId }, options?.signal),
+      },
+      usage: (target = {}, options) => command('threads.usage', target, options?.signal),
+      stop: (request, options) => command('runs.stop', request, options?.signal),
+      runData: {
+        get: (request, options) => command('runData.get', { scope, request }, options?.signal),
+        set: (request, options) => command('runData.set', { scope, request }, options?.signal),
+        delete: (request, options) => command('runData.delete', { scope, request }, options?.signal),
+      },
+    };
+  }
   readonly events: SessionView['events'] = {
     subscribe: <K extends string>(types: readonly [K, ...K[]], listener: (event: StageEvent<K>) => void) => {
       if (this.closed || !types.length || types.some((type) => typeof type !== 'string' || !type.trim()))
         throw Error('INVALID_SUBSCRIPTION');
-      if (types.some(type => type.startsWith('plugin:') && type !== 'plugin:*' && !/^plugin:[a-z0-9][\w-]*\/[a-z0-9][\w-]*$/.test(type))) throw Error('INVALID_SUBSCRIPTION');
+      if (
+        types.some(
+          (type) =>
+            type.startsWith('plugin:') && type !== 'plugin:*' && !/^plugin:[a-z0-9][\w-]*\/[a-z0-9][\w-]*$/.test(type),
+        )
+      )
+        throw Error('INVALID_SUBSCRIPTION');
       const names = new Set<string>(types);
       const deliver = (event: WireEvent) => {
-        if (names.has(event.event) || (names.has('plugin:*') && event.event.startsWith('plugin:'))) listener(structuredClone(event) as StageEvent<K>);
+        if (names.has(event.event) || (names.has('plugin:*') && event.event.startsWith('plugin:')))
+          listener(structuredClone(event) as StageEvent<K>);
       };
       this.listeners.add(deliver);
       return () => {
@@ -99,10 +170,7 @@ export class SessionRuntime {
       const page = await this.readLatest(controller.signal);
       if (controller.signal.aborted || revision !== this.executionRevision || !this.connected) return;
       const run = page.items[0];
-      if (
-        page.activeRunId &&
-        (!run || run.id !== page.activeRunId || !['running', 'stopping'].includes(run.status))
-      )
+      if (page.activeRunId && (!run || run.id !== page.activeRunId || !['running', 'stopping'].includes(run.status)))
         throw Error('RUN_ID_MISMATCH');
       if (page.activeRunId || this.latestRunId !== (run?.id ?? null)) this.prediction = null;
       this.latestRunId = run?.id ?? null;
@@ -128,24 +196,25 @@ export class SessionRuntime {
   accept(event: WireEvent) {
     if (this.closed) return;
     const e = event as StageEvent;
-    switch (e.event) {
-      case 'run.created':
-        this.accepted(e.data.runId);
-        break;
-      case 'run.completed':
-      case 'run.stopped':
-        if (!this.active && this.status === 'unknown') {
-          void this.calibrate();
+    if (event.data.threadId === 'main')
+      switch (e.event) {
+        case 'run.created':
+          if (this.latestRunId !== e.data.runId) this.accepted(e.data.runId);
           break;
-        }
-        if (this.active?.runId === e.data.runId) {
-          this.active = null;
-          this.status = 'idle';
-          this.executionRevision++;
-          this.changed();
-        }
-        break;
-    }
+        case 'run.completed':
+        case 'run.stopped':
+          if (!this.active && this.status === 'unknown') {
+            void this.calibrate();
+            break;
+          }
+          if (this.active?.runId === e.data.runId) {
+            this.active = null;
+            this.status = 'idle';
+            this.executionRevision++;
+            this.changed();
+          }
+          break;
+      }
     for (const listener of this.listeners) {
       try {
         listener(event);
@@ -154,16 +223,21 @@ export class SessionRuntime {
       }
     }
   }
-  private submitting = false;
-  private async submit(method: string, input: object) {
+  async submitMain(input: string, onAccepted: () => void) {
     if (this.closed || this.submitting || this.status !== 'idle') throw Error('SESSION_NOT_IDLE');
-    this.submitting = true;
     const revision = this.executionRevision;
+    this.submitting = true;
     try {
-      const result = await this.command<Accepted>(method, input);
-      if (!this.closed && this.executionRevision === revision)
-        this.accepted(result.runId);
-      return result;
+      return await this.agent.run(
+        { input },
+        {
+          onAccepted: (runId) => {
+            if (this.closed) return;
+            if (this.executionRevision === revision) this.accepted(runId);
+            onAccepted();
+          },
+        },
+      );
     } catch (reason) {
       if (!this.closed && this.connected) void this.calibrate();
       throw reason;
@@ -171,7 +245,6 @@ export class SessionRuntime {
       this.submitting = false;
     }
   }
-  send = (text: string) => this.submit('session.send', { text });
   edit = (text: string) => {
     this.draft = text;
     this.draftRevision++;
@@ -179,8 +252,15 @@ export class SessionRuntime {
   };
   offerComposerPrediction = (text: string): (() => void) => {
     const value = typeof text === 'string' ? text.trim() : '';
-    if (this.closed || !this.connected || this.status !== 'idle' ||
-        !value || value.length > 100000 || value.startsWith('/') || /[\r\n\u2028\u2029]/u.test(value))
+    if (
+      this.closed ||
+      !this.connected ||
+      this.status !== 'idle' ||
+      !value ||
+      value.length > 100000 ||
+      value.startsWith('/') ||
+      /[\r\n\u2028\u2029]/u.test(value)
+    )
       return () => {};
     const offer = { text: value };
     this.prediction = offer;

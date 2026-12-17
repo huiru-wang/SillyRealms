@@ -2,61 +2,56 @@ import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { z } from 'zod';
 import { compileTemplate } from '../../infrastructure/template-runtime/compiler.mjs';
 import { AppError } from '../../platform/errors.js';
-import { narrativeContextStrategySchema } from '../../shared/context-strategy.js';
 import { register, resolveProviders, type ContextProvider, type ExecutionScope } from './providers.js';
 import { bindTool, type SRToolDefinition } from './tools.js';
 
-const id = z.string().trim().min(1).max(256);
-const node = { id, enabled: z.boolean().optional() };
-const promptNode = z.union([
-  z.strictObject({
-    ...node,
-    type: z.literal('template'),
-    role: z.enum(['system', 'user', 'assistant']),
-    content: z.string(),
-  }),
-  z.strictObject({ ...node, type: z.enum(['context', 'summary', 'history', 'messages', 'input']) }),
-]);
+const id = z
+  .string()
+  .min(1)
+  .max(256)
+  .refine((value) => value.trim() === value);
+const instruction = z.strictObject({
+  id,
+  name: z.string().optional(),
+  enabled: z.boolean().optional(),
+  content: z.string(),
+});
 const ids = z.array(id).refine((values) => new Set(values).size === values.length, 'Duplicate ID');
 const schema = z
   .strictObject({
     id,
     name: id,
-    nodes: z.array(promptNode),
+    instructions: z.array(instruction),
     contextProviders: ids,
     tools: ids,
-    contextStrategy: narrativeContextStrategySchema.extend({ summaryPrompt: z.string().default('') }),
+    context: z.strictObject({
+      maxContextTokens: z.number().int().positive().safe(),
+      maxOutputTokens: z.number().int().positive().safe(),
+      summaryPrompt: z.string().optional(),
+    }),
   })
-  .superRefine(({ nodes, contextStrategy }, ctx) => {
-    const slots = nodes.flatMap((n) => (n.enabled === false || n.type === 'template' ? [] : [n.type]));
-    const issue = (message: string) => ctx.addIssue({ code: 'custom', message });
-    if (new Set(nodes.map((n) => n.id)).size !== nodes.length) issue('Duplicate node ID');
-    if (!slots.includes('input') || new Set(slots).size !== slots.length)
-      issue('Include input once and avoid duplicate slots');
-    if (slots.includes('context') && slots.length !== 2) issue('Context and individual slots are mutually exclusive');
-    if (
-      contextStrategy.strategy === 'rolling_summary' &&
-      (!contextStrategy.summaryPrompt.trim() || !(slots.includes('summary') || slots.includes('context')))
-    )
-      issue('Rolling summary needs a prompt and an insertion point');
-    for (const n of nodes) {
-      if (n.type !== 'template') continue;
+  .superRefine(({ instructions }, ctx) => {
+    const seen = new Set<string>();
+    instructions.forEach((item, i) => {
+      if (seen.has(item.id))
+        ctx.addIssue({ code: 'custom', path: ['instructions', i, 'id'], message: 'Duplicate instruction ID' });
+      seen.add(item.id);
       try {
-        compileTemplate(n.content);
+        compileTemplate(item.content);
       } catch (error) {
-        issue(n.id + ': ' + String(error));
+        ctx.addIssue({ code: 'custom', path: ['instructions', i, 'content'], message: item.id + ': ' + String(error) });
       }
-    }
+    });
   });
 export type AgentDefinition = z.output<typeof schema>;
-export type PromptNode = z.output<typeof promptNode>;
+export type Instruction = z.output<typeof instruction>;
 
 export function parseAgent(value: unknown, expectedId?: string): AgentDefinition {
   const result = schema.safeParse(value);
   if (!result.success || (expectedId && expectedId !== result.data.id))
     throw new AppError('INVALID_REQUEST', 'Invalid AgentDefinition: ' + (result.error?.message ?? expectedId));
   const definition = result.data;
-  for (const node of definition.nodes) Object.freeze(node);
+  for (const node of definition.instructions) Object.freeze(node);
   for (const value of Object.values(definition)) Object.freeze(value);
   return Object.freeze(definition);
 }
@@ -94,6 +89,13 @@ export class AgentRegistry {
     const definition = this.validate(...contributions).get(agentId);
     if (!definition) throw new AppError('INVALID_REQUEST', 'Unavailable agent: ' + agentId);
     return definition;
+  }
+
+  get providerDescriptions() {
+    return [...this.#providers.values()].map(({ id, variables = [] }) => ({ id, variables }));
+  }
+  get toolIds() {
+    return [...this.#tools.keys()];
   }
 
   registerProvider(provider: ContextProvider) {

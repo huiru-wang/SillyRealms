@@ -1,80 +1,85 @@
-import type { AgentRequest, AgentControls, AgentContext, RunControls, RunResult, RunDataKey, RunDataRow, TextResult } from '../agent-contract.ts';
-import type {TtsControls,TtsDescription,TtsInput,TtsResult} from '../tts-contract.ts';
-import type {ImageInput, ImageControls, ImageResult} from '../image-contract.ts';
-import type {Command, ReadOptions, Run, Value} from '../stage-contract.ts';
+import { validateAgentRequest, type SRAgent, type RunControls } from '../agent-contract.ts';
+import type { TtsControls, TtsDescription, TtsInput, TtsResult } from '../tts-contract.ts';
+import type { ImageInput, ImageControls, ImageResult } from '../image-contract.ts';
+import type { Command } from '../stage-contract.ts';
 
-export type ModelTask = 'text-generation' | 'image-text-to-text' | 'text-to-image' | 'image-text-to-image' | 'text-to-speech';
+export type ModelTask =
+  | 'text-generation'
+  | 'image-text-to-text'
+  | 'text-to-image'
+  | 'image-text-to-image'
+  | 'text-to-speech';
 export type ModelConnection = {
-  id: string; name: string; providerId: string; modelId: string; taskTags: string[];
+  id: string;
+  name: string;
+  providerId: string;
+  modelId: string;
+  taskTags: string[];
 };
-export type ModelConnectionPage = {items: ModelConnection[]; hasMore: boolean; nextCursor: string | null};
+export type ModelConnectionPage = { items: ModelConnection[]; hasMore: boolean; nextCursor: string | null };
 
 export interface SRCapabilities {
-  agent: { execute(request: AgentRequest, controls?: AgentControls): Promise<TextResult> };
-  thread: {
-    getContext(options?: ReadOptions): Promise<AgentContext>;
-    run(request: Omit<AgentRequest, 'context'>, controls?: RunControls): Promise<RunResult>;
-  };
-  runs: {
-    start(request: AgentRequest, controls?: RunControls): Promise<RunResult>;
-    get(runId: string, options?: ReadOptions): Promise<Run & {text: string}>;
-    stop(runId: string, options?: ReadOptions): Promise<void>;
-  };
-  runData: {
-    get(key: RunDataKey, options?: ReadOptions): Promise<RunDataRow | null>;
-    set(input: RunDataKey & {value: Value; version?: number}, options?: ReadOptions): Promise<RunDataRow>;
-    delete(input: RunDataKey & {version?: number}, options?: ReadOptions): Promise<{deleted: boolean}>;
-  };
   tts(request: TtsInput, controls?: TtsControls): Promise<TtsResult>;
   generateImages(input: ImageInput, controls?: ImageControls): Promise<ImageResult>;
-  models: {
-    describe(query: {modelConfigId: string; operation: 'tts'; signal?: AbortSignal}): Promise<TtsDescription>;
-    list(query?: {task?: ModelTask; limit?: number; cursor?: string; signal?: AbortSignal}): Promise<ModelConnectionPage>;
-  };
 }
+export interface SRModels {
+  describe(query: { modelConfigId: string; operation: 'tts'; signal?: AbortSignal }): Promise<TtsDescription>;
+  list(query?: {
+    task?: ModelTask;
+    limit?: number;
+    cursor?: string;
+    signal?: AbortSignal;
+  }): Promise<ModelConnectionPage>;
+}
+export type Bindings = {
+  agent: SRAgent;
+  capabilities: SRCapabilities;
+  models: SRModels;
+  command: Command;
+  lifetime: () => AbortSignal | undefined;
+};
 
-export function createCapabilities(read: Command, scope?: string, invocation?: {signal:AbortSignal},
-  componentLifetime?: () => AbortSignal): SRCapabilities {
-  function call<T>(method: string, request: object, {signal, timeoutMs, onAccepted, onEvent}: RunControls = {}) {
-    if (!scope) return Promise.reject(Error('API_NOT_ALLOWED'));
-    const lifetime = invocation?.signal ?? componentLifetime?.();
-    const active = lifetime && signal ? AbortSignal.any([lifetime, signal]) : lifetime ?? signal;
-    active?.throwIfAborted();
-    return read<T>(method, {scope, request, timeoutMs}, active, onAccepted, onEvent);
+export function createBindings(
+  read: Command,
+  scope?: string,
+  invocation?: { signal: AbortSignal },
+  componentLifetime?: () => AbortSignal,
+): Bindings {
+  const currentSignal = () => invocation?.signal ?? componentLifetime?.();
+  const command: Command = (method, input, signal, onAccepted, onEvent) => {
+    const lifetime = currentSignal();
+    const active = lifetime && signal ? AbortSignal.any([lifetime, signal]) : (lifetime ?? signal);
+    if (active?.aborted) return Promise.reject(active.reason);
+    return read(method, input, active, onAccepted, onEvent);
+  };
+  async function call<T>(
+    method: string,
+    request: object,
+    { signal, timeoutMs, onAccepted, onEvent }: RunControls = {},
+  ) {
+    if (method.startsWith('agent.')) validateAgentRequest(method, request);
+    if (!scope && method !== 'agent.run') return Promise.reject(Error('API_NOT_ALLOWED'));
+    return command<T>(method, { scope, request, timeoutMs }, signal, onAccepted, onEvent);
   }
   return {
-    agent: { execute: (request, controls) => call('agent.execute', request, controls) },
-    thread: {
-      getContext: options => call('thread.getContext', {}, options),
-      run: (request, controls) => call('thread.run', request, controls),
+    command,
+    lifetime: currentSignal,
+    agent: {
+      run: (request, controls) => call('agent.run', request, controls),
+      execute: (request, controls) => call('agent.execute', request, controls),
+      complete: (request, controls) => call('agent.complete', request, controls),
     },
-    runs: {
-      start: (request, controls) => call('runs.start', request, controls),
-      get: (runId, options) => call('runs.read', {runId}, options),
-      stop: (runId, options) => call('runs.stop', {runId}, options),
-    },
-    runData: {
-      get: (key, options) => call('runData.get', key, options),
-      set: (input, options) => call('runData.set', input, options),
-      delete: (input, options) => call('runData.delete', input, options),
-    },
-    tts(request, controls = {}) {
-      return call<TtsResult>('capabilities.tts', request, controls);
-    },
-    generateImages(request, controls = {}) {
-      return call<ImageResult>('capabilities.generateImages', request, controls);
+    capabilities: {
+      tts(request, controls = {}) {
+        return call<TtsResult>('capabilities.tts', request, controls);
+      },
+      generateImages(request, controls = {}) {
+        return call<ImageResult>('capabilities.generateImages', request, controls);
+      },
     },
     models: {
-      describe({modelConfigId,operation,signal}:{modelConfigId:string; operation:'tts'; signal?:AbortSignal}) {
-        const lifetime = invocation?.signal;
-        return read<TtsDescription>('models.describe',{modelConfigId,operation},
-          lifetime && signal ? AbortSignal.any([lifetime,signal]) : lifetime ?? signal);
-      },
-      list({signal, ...query}: {task?: ModelTask; limit?: number; cursor?: string; signal?: AbortSignal} = {}) {
-        invocation?.signal.throwIfAborted();
-        const lifetime = invocation?.signal;
-        return read<ModelConnectionPage>('models.list', query, lifetime && signal ? AbortSignal.any([lifetime,signal]) : lifetime ?? signal);
-      },
+      describe: ({ signal, ...params }) => command('models.describe', params, signal),
+      list: ({ signal, ...query } = {}) => command('models.list', query, signal),
     },
   };
 }

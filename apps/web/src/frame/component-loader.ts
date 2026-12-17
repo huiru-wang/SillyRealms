@@ -1,3 +1,5 @@
+import {useBoundSession} from '../../../../packages/sr-sdk/src/stage/context';
+import type {SessionRuntime} from '../../../../packages/sr-sdk/src/stage/runtime';
 import {boundPlugin} from '../../../../packages/sr-sdk/src/stage/component-api';
 import {useBoundAssets} from '../../../../packages/sr-sdk/src/stage/asset-write';
 import {bindCommandHook, type CommandDirectory} from '../../../../packages/sr-sdk/src/stage/commands';
@@ -7,14 +9,14 @@ import * as JSXRuntime from 'react/jsx-runtime';
 import * as SDK from '@sillyrealms/sdk';
 import type {CompiledComponents} from '@sillyrealms/ui-compiler';
 import {createModuleLoader} from '../../../../packages/sr-ui-compiler/src/loader';
-import {createCapabilities} from '../../../../packages/sr-sdk/src/stage/capabilities';
+import {createBindings} from '../../../../packages/sr-sdk/src/stage/capabilities';
 import type {Command} from '../../../../packages/sr-sdk/src/stage-contract';
 import {UIState,useBoundState} from '../../../../packages/sr-sdk/src/stage/ui-state';
 
 function useComponentCapabilities(command:Command, scope?:string) {
   const binding = React.useMemo(() => {
     const life = {controller:new AbortController()};
-    return {life, capabilities:createCapabilities(command,scope,undefined,() => life.controller.signal)};
+    return {life, capabilities:createBindings(command,scope,undefined,() => life.controller.signal)};
   }, [command,scope]);
   React.useLayoutEffect(() => {
     if (binding.life.controller.signal.aborted) binding.life.controller = new AbortController();
@@ -24,7 +26,7 @@ function useComponentCapabilities(command:Command, scope?:string) {
 }
 
 export function componentLoader(modules:CompiledComponents,command:Command,store:(owner:string)=>UIState,
-  importedPlugin?:(id:string)=>unknown, scopes:Record<string,string> = {}, session?:{worldId:string; commands:CommandDirectory}) {
+  importedPlugin?:(id:string)=>unknown, scopes:Record<string,string> = {}, session?:{worldId:string; commands:CommandDirectory;runtime:SessionRuntime}) {
   return createModuleLoader(
       modules.code,
       modules.errors,
@@ -44,9 +46,17 @@ export function componentLoader(modules:CompiledComponents,command:Command,store
           const view = plugin && scopes[id] ? boundPlugin(command, scopes[id]) : undefined;
           const useSRCommand = session ? bindCommandHook(session.commands,
             plugin ? {kind:'plugin',id:plugin} : {kind:'world',id:session.worldId},
-            (_commandId, signal) => createCapabilities(command,scopes[id],{signal})
+            (_commandId, signal) => {
+              const {command:bound,lifetime,...methods} = createBindings(command,scopes[id],{signal});
+              return {...methods,session:session.runtime.session(bound,scopes[id],lifetime)};
+            }
           ) : SDK.useSRCommand;
-          return {...sdk as typeof SDK, useSRPlugin: view ? () => view : SDK.useSRPlugin, useSRCapabilities: () => useComponentCapabilities(command,scopes[id]), useSRAssets: () => useBoundAssets(command, scopes[id]), useSRCommand};
+          return {...sdk as typeof SDK, useSRPlugin: view ? () => view : SDK.useSRPlugin,
+            useSRCapabilities: () => useComponentCapabilities(command,scopes[id]).capabilities,
+            useSRAgent: () => useComponentCapabilities(command,scopes[id]).agent,
+            useSRModels: () => useComponentCapabilities(command,scopes[id]).models,
+            useSRSession: () => useBoundSession(useComponentCapabilities(command,scopes[id]),scopes[id]),
+            useSRAssets: () => useBoundAssets(command, scopes[id]), useSRCommand};
         },
         sdkForPlugin(pluginId) {
           const state = store(pluginId);

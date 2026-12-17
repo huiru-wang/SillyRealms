@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { SRToolDefinition } from '../../../module/agent/index.js';
+import type { SRToolDefinition } from '../../agent/index.js';
 import { materialRefSchema, toolLabel, type MaterialRef } from '../../../shared/transcript.js';
 import type { MaterialListing } from '../materials.js';
 import type { SRToolContext } from './context.js';

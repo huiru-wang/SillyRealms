@@ -96,7 +96,7 @@ describe('Server over HTTP', () => {
     running.services.settings.update({ defaultApiModelConfigId: model.id });
     const world = running.services.worlds.create({
       name: 'Persistent world', specVersion: '0.8', publication: worldPublication(), characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
-      openings: [{ id: 'start', name: 'Start', content: 'Begin' }], tags: ['test'], defaultAgentId: 'narrative',
+      openings: [{ id: 'start', name: 'Start', content: 'Begin' }], tags: ['test'],
     });
     const session = running.services.sessions.create({
       worldId: world.id, runtimeConfig: { agentId: 'narrative', apiModelConfigId: model.id }, userCharacterId: 'traveler',
@@ -112,12 +112,12 @@ describe('Server over HTTP', () => {
     expect(() => running.services.sessions.get(session.id)).toThrow();
 
     const reopened = await launch({ dataRoot, databasePath });
-    expect(reopened.services.threads.getHistory(session.id).map(item => item.id)).toEqual([entry.id]);
+    expect(reopened.services.threads.getHistory({sessionId:session.id,threadId:'main'}).map(item => item.id)).toEqual([entry.id]);
     expect(reopened.services.state.getSession(session.id)).toEqual({ gold: 12 });
     expect(reopened.services.worlds.get(world.id)?.tags).toEqual(['test']);
     expect(reopened.services.settings.get().defaultApiModelConfigId).toBe(model.id);
     expect(reopened.services.sessions.require(session.id).runtimeConfig.agentId).toBe('narrative');
-    expect(reopened.services.worlds.require(world.id).defaultAgentId).toBe('narrative');
+    expect(reopened.services.worlds.require(world.id)).not.toHaveProperty('defaultAgentId');
     const restored = await connect(reopened.url, session.id);
     reopened.events.publish(session.id, { event: 'after.restart', data: {} });
     expect(await restored.readFrame()).toContain('after.restart');
@@ -266,17 +266,17 @@ it('settles interrupted runs before listening and leaves completed recovery unch
   const first = await launch({dataRoot,databasePath},['live','stopping']);
   for (const sessionId of ['live','stopping']) {
     const {threads,sessions,cache} = first.services, runId = sessionId+'-run';
-    const permit = cache.acquireRun({sessionId,worldId:sessions.require(sessionId).worldId,runId});
-    threads.beginRun(sessionId,runId,{id:sessionId+'-user',parentId:null,timestamp:1,
-      payload:{message:{role:'user',content:'go',timestamp:1}}},permit);
+    const permit = cache.acquireRun({threadId:'main',sessionId,worldId:sessions.require(sessionId).worldId,runId});
+    threads.beginRun(permit,sessions.require(sessionId).runtimeConfig.agentId,{id:sessionId+'-user',parentId:null,timestamp:1,
+      payload:{message:{role:'user',content:'go',timestamp:1}}});
     threads.saveAssistant(permit, { id: runId+'-msg', parentId: sessionId+'-user',
       message: replayAssistant('Prefix', 2), status:'streaming' });
-    if (sessionId==='stopping') threads.markStopping(sessionId,runId);
+    if (sessionId==='stopping') threads.markStopping({sessionId:sessionId,threadId:'main'},runId);
     // Leave the durable state exactly as it would be after a process exit.
   }
   await first.close();
   const second = await launch({dataRoot,databasePath});
-  const read = (server:RunningServer) => ['live','stopping'].map(id => server.services.threads.getRun(id,id+'-run'));
+  const read = (server:RunningServer) => ['live','stopping'].map(id => server.services.threads.getRun({sessionId:id,threadId:'main'},id+'-run'));
   const recovered = read(second);
   expect(recovered.map(run => run.stopReason)).toEqual(['server_shutdown','cancelled']);
   for (const run of recovered) expect(run).toMatchObject({status:'stopped',messages:[{role:'user',status:'complete'},{role:'assistant',status:'partial',content:'Prefix'}],usage:{complete:false,totalTokens:0}});

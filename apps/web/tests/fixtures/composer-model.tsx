@@ -44,6 +44,13 @@ async function run() {
     let data;
     if (url.pathname.endsWith('/app-settings')) {
       data = {item:{defaultApiModelConfigId:defaultId, locale:'zh-CN',  coverMosaicDensity:24}};
+    } else if(url.pathname.endsWith('/agent-definitions/options')) {
+      if(url.search!=='?limit=100')throw Error('Unexpected preset options parameters');
+      data={items:[
+        {id:'dialogue',name:'Tales',isDefault:false,editable:true,updatedAt:30},
+        {id:'narrative',name:'Story',isDefault:true,editable:false,updatedAt:20},
+        {id:'poetry',name:'Poetry',isDefault:false,editable:true,updatedAt:10},
+      ],hasMore:false,nextCursor:null};
     } else if (url.pathname.endsWith('/options/text')) {
       const second = url.searchParams.has('cursor');
       if (second) await lastPage;
@@ -58,7 +65,9 @@ async function run() {
         return Response.json({success:false,errorCode:'SESSION_WRITE_LOCKED',errorMessage:'Busy',data:null},{status:409});
       }
       binding=patch.runtimeConfig!.apiModelConfigId??binding;
-      data = {item:session(binding,patch.runtimeConfig!.thinkingLevel)};
+      const item=session(binding,patch.runtimeConfig!.thinkingLevel);
+      item.runtimeConfig.agentId=patch.runtimeConfig!.agentId??'narrative';
+      data = {item};
     } else if(url.pathname.includes('/api-model-configs/')){
       const id=url.pathname.split('/').at(-1);
       data={item:{id,name:id==='saved'?savedName:id,thinkingLevels:id==='saved'?['off','medium','high']:['off']}};
@@ -71,7 +80,7 @@ async function run() {
     return Response.json({success:true, errorCode:null, errorMessage:'', data});
   };
 
-  const trigger=()=>document.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+  const trigger=()=>document.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]:last-of-type')!;
   const slider=()=>document.querySelector<HTMLInputElement>('input[type="range"]')!;
   const click=async(el:HTMLElement)=>{await act(async()=>el.click());};
   async function waitFor(check: () => boolean, description: string) {
@@ -148,6 +157,26 @@ async function run() {
   await waitFor(()=>patches.length===4&&trigger().textContent==='latest','manual model selection');
   await waitFor(()=>!document.querySelector('[role="dialog"]'),'closed single-level picker');
   if(patches[3].onlyIfModelUnset)throw Error('Manual selection was conditional');
+  const presets=document.querySelector<HTMLButtonElement>('button[aria-label^="预设"]')!;
+  if(!presets || presets.title!=='Story' || getComputedStyle(presets.querySelector('span')!).display!=='none')throw Error('Narrow preset trigger lacks a label or icon-only mode');
+  await click(presets);
+  const choices=()=>document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button[aria-current]');
+  if(document.querySelector('[role="dialog"] input,[role="dialog"] [role="group"]') ||
+    [...choices()].map(b=>b.textContent).join(',')!=='Tales,Story,Poetry')throw Error('Expected a flat list in descending update order');
+  if(document.activeElement!==choices()[1]||!choices()[1].querySelector('svg[aria-label="默认"]') ||
+    choices()[1].getAttribute('aria-current')!=='true')throw Error('Selected preset must be focused and marked');
+  await act(async()=>{choices()[1].dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));});
+  if(document.activeElement!==choices()[2])throw Error('Arrow key did not reach the next preset');
+  slowPatch=new Promise(resolve=>{finishPatch=resolve;});
+  await click(choices()[2]);
+  await waitFor(()=>!modelAvailable && trigger().disabled && presets.disabled,'saving preset');
+  if(JSON.stringify(patches[4])!==JSON.stringify({expectedAgentId:'narrative',runtimeConfig:{agentId:'poetry'}}))throw Error('Preset change overwrote unrelated settings');
+  await act(async()=>{finishPatch();});
+  slowPatch=undefined;
+  await waitFor(()=>modelAvailable&&!presets.disabled,'preset saved');
+  await click(presets);
+  if(choices()[2].getAttribute('aria-current')!=='true'||document.activeElement!==choices()[2]||
+      !choices()[1].querySelector('svg[aria-label="默认"]'))throw Error('Current and default marks diverged');
   await enter(null);
   await waitFor(()=>patches.length===1&&trigger().textContent==='default','auto selection');
   if(!patches[0].onlyIfModelUnset)throw Error('Auto selection must preserve concurrent changes');

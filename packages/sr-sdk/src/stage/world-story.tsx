@@ -386,6 +386,7 @@ function Messages() {
     const off = events.subscribe(
       ['run.created', 'run.delta', 'run.completed', 'run.stopped', 'run.tool'],
       (e) => {
+        if (e.data.threadId !== 'main') return;
         if (e.event === 'run.delta' || e.event === 'run.tool') {
           if (buffered) buffered.push(e);
           else applyUpdate(e);

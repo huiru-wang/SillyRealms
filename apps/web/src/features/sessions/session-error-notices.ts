@@ -21,7 +21,7 @@ export function sessionStopNotices(notify: NotifyError) {
   };
 }
 
-const sessionActions = new Set(['session.send', 'composer.stop']);
+const sessionActions = new Set(['agent.run', 'runs.stop']);
 
 export function notifySessionCommandError(method: unknown, code: string, notify: NotifyError) {
   if (typeof method !== 'string' || !sessionActions.has(method)) return;

@@ -53,7 +53,7 @@ async function check() {
   assert(document.querySelector('[data-run="earlier"]') && Math.abs(anchor.getBoundingClientRect().top - top) < 2,
     'prepending earlier turns moved the reading anchor');
   items[0] = {...historical, id:'live', status:'stopped', stopReason:'cancelled', messages:[{...user,id:'u2'}]};
-  await act(async () => runtime.accept({event:'run.stopped',data:{runId:'live'}}));
+  await act(async () => runtime.accept({event:'run.stopped',data:{threadId:'main',runId:'live'}}));
   assert(live === document.querySelector('[data-run="live"]') && buttons(live)[0].disabled, 'terminal turn remounted or empty reply copy enabled');
   assert(buttons(live).length === 1 && !reads.length, 'unexpected state action or request');
   let copied = '';

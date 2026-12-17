@@ -6,7 +6,7 @@ import type { RuntimeConfig } from '../../platform/http/runtime-config.js';
 type SessionDetailDependencies = {
   sessions: Pick<SessionReader, 'require'>;
   worlds: Pick<WorldService, 'require' | 'contentKey'>;
-  cache: Pick<RuntimeCache, 'assertWorldRead'>;
+  cache: Pick<RuntimeCache, 'assertWorldRead'|'hasActiveRun'>;
 };
 
 export function createSessionDetailQuery(
@@ -17,7 +17,7 @@ export function createSessionDetailQuery(
     const session = sessions.require(sessionId);
     if (requestOrigin !== undefined) cache.assertWorldRead(session.worldId);
     const world = worlds.require(session.worldId);
-    const item = { ...projectSession(session, world), runtimeConfig: session.runtimeConfig };
+    const item = {busy:cache.hasActiveRun(sessionId), ...projectSession(session, world), runtimeConfig: session.runtimeConfig };
     if (requestOrigin === undefined) return { item };
     return {
       item,

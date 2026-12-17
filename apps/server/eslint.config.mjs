@@ -10,6 +10,7 @@ const tables = {
   settings: ['app_settings'],
   worlds: ['worlds', 'world_tags', 'tags'],
   sessions: ['sessions'],
+  agent: ['agent_definitions'],
   threads: ['threads','runs','entries','run_data'],
   state: [],
 };
@@ -22,11 +23,12 @@ const isRoutes = path => /^(?:domains|module)\/[^/]+\/routes\.ts$/.test(path);
 const isHttp = path => path.startsWith('platform/http/') || isRoutes(path) || path === 'domains/threads/run-query.ts';
 // Named public contracts that a service may consume without acquiring a writer.
 // Readers are structural interfaces with compile-time negative tests in testing/reader-contracts.
-const pureExports = new Set(['worlds:narrativeResourceVariables']);
-const readerTypes = new Set(['models:ModelReader', 'models:ModelThinkingReader', 'settings:SettingsReader',
+const pureExports = new Set(['models:providerErrorCode','models:hasInputUsageReport','models:normalizeUsage','agent:parseAgent','worlds:narrativeResourceVariables']);
+const readerTypes = new Set(['agent:AgentReader','agent:ExecutionStats','agent:RunUsage','models:ModelReader', 'models:ModelThinkingReader', 'settings:SettingsReader',
   'threads:RunMessage','threads:RunUsage','threads:RunOptions','threads:ThreadLifecycle', 'threads:MessageInput','threads:LoadedMaterial','threads:SessionEntry','sessions:SessionReader', 'worlds:WorldReader', 'worlds:World', 'worlds:WorldCard', 'sessions:Session']);
-const contextValues = new Set(['worlds:narrativeResourceVariables', 'models:supportsMidConversationSystemMessages']);
+const contextValues = new Set(['agent:bindTool','agent:emptyUsage','agent:measuredStream','agent:summarize','agent:toPiMessage','worlds:narrativeResourceVariables', 'models:supportsMidConversationSystemMessages']);
 const contextTypes = new Set([
+  'threads:Checkpoint','threads:SessionEntry','agent:AgentDefinition','agent:AgentRegistry','agent:ToolDisplays','agent:ExecutionStats','agent:SRToolDefinition',
   'models:ChatModel', 'models:ModelConfig', 'models:ModelService',
   'threads:ThreadHistoryReader', 'sessions:LoadedMaterial', 'sessions:Session', 'sessions:SessionEntry', 'sessions:SessionService',
   'settings:SettingsReader', 'state:StateService', 'state:StateViews', 'worlds:World', 'worlds:WorldCard', 'worlds:WorldService',
@@ -82,9 +84,9 @@ const boundaries = {
     const isDatabase = localPath.startsWith('infrastructure/database/');
     const isInfrastructure = localPath.startsWith('infrastructure/');
     const threadExecution = localPath.startsWith('domains/threads/operations/');
-    const isContextTool = localPath.startsWith('domains/context/tools/');
-    const agentRuntime = localPath.startsWith('module/agent/');
-    const readsPiModels = agentRuntime || threadExecution || owner === 'models' || localPath === 'app/usecases.ts'
+    const contextBudget = ['domains/context/build-messages.ts','domains/context/input-budget.ts'].includes(localPath);
+    const agentRuntime = owner === 'agent';
+    const readsPiModels = (isTest && (isContext || owner === "sessions")) || agentRuntime || threadExecution || owner === 'models' || localPath === 'app/usecases.ts'
       || localPath === 'domains/capabilities/stage-plugin.test.ts';
     const isServer = localPath === 'app/server.ts';
     const privateImports = new Set();
@@ -95,8 +97,8 @@ const boundaries = {
       const names = explicitTypes ?? node.specifiers?.map(importedName) ?? [];
       const transcriptTypes = typesOnly && ['domains/threads/repository.ts', 'domains/context/stages/render/index.ts'].includes(localPath);
       if ((!readsPiModels && !transcriptTypes && /^@earendil-works\/pi-ai(?:\/|$)/.test(source))
-        || (!agentRuntime && /^@earendil-works\/pi-coding-agent(?:\/|$)/.test(source))
-        || (!threadExecution && !agentRuntime && !(isContextTool && typesOnly) && /^@earendil-works\/pi-agent-core(?:\/|$)/.test(source))) {
+        || (!agentRuntime && !contextBudget && /^@earendil-works\/pi-coding-agent(?:\/|$)/.test(source))
+        || (!threadExecution && !agentRuntime && !(isContext && typesOnly) && /^@earendil-works\/pi-agent-core(?:\/|$)/.test(source))) {
         context.report({ node, messageId: 'sdk' });
         return;
       }
@@ -156,11 +158,7 @@ const boundaries = {
         context.report({ node, messageId });
         return;
       }
-      const usesAgentRuntime = target.startsWith('module/agent/') && (threadExecution ||
-        (owner === 'threads' && target==='module/agent/usage.ts') ||
-        (isContextTool && target==='module/agent/index.ts') ||
-        (target==='module/agent/definitions.ts' && (typesOnly || localPath==='domains/plugins/package.ts')));
-      if (!isTest && ((target.startsWith('module/') && !usesAgentRuntime && (owner || isShared || isPlatform || isInfrastructure)) ||
+      if (!isTest && ((target.startsWith('module/') && (owner || isShared || isPlatform || isInfrastructure)) ||
           (localPath.startsWith('module/') && composition(target)))) {
         context.report({ node, messageId: 'reverse' });
         return;

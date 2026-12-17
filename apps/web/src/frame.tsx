@@ -9,7 +9,7 @@ import type {Command} from '../../../packages/sr-sdk/src/stage-contract';
 import {offerFramePort} from './frame/isolated-frame-channel';
 import {isFrameRoot, type FrameRoot} from './frame/frame-contract';
 import {CapabilitiesContext} from '../../../packages/sr-sdk/src/stage/context';
-import {createCapabilities} from '../../../packages/sr-sdk/src/stage/capabilities';
+import {createBindings} from '../../../packages/sr-sdk/src/stage/capabilities';
 import {FrameReady} from './frame/FrameReady';
 import {FrameStartup} from './frame-startup';
 import {StageBridge, stageHostOrigin, FrameLocale} from './stage-frame-protocol';
@@ -34,9 +34,9 @@ offerFramePort(host, location.hash.slice(1), channel => {
   const locale = new FrameLocale(applyLocale);
   const command: Command = <T,>(method: string, data: object, signal?: AbortSignal, onAccepted?: Parameters<Command>[3], onEvent?: Parameters<Command>[4]) => {
     const result = bridge.command<T>(method, data, signal, onAccepted, onEvent);
-    return method === 'agent.execute' || method === 'thread.run' || method === 'runs.start' || method === 'capabilities.tts' || method === 'capabilities.generateImages' || method === 'assets.write' ? result : startup.track(result);
+    return method === 'agent.execute' || method === 'agent.run' || method === 'agent.complete' || method === 'capabilities.tts' || method === 'capabilities.generateImages' || method === 'assets.write' ? result : startup.track(result);
   };
-  const capabilities = createCapabilities(command);
+  const capabilities = createBindings(command);
   const fail = (reason: unknown) => channel.postMessage({type:'root-error', error:reason instanceof Error ? reason.message : String(reason)});
   const root = createRoot(element, {onUncaughtError:fail});
   let initialized = false;

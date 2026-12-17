@@ -3,6 +3,7 @@ import type { Json, StateScope } from '@sillyrealms/sdk/state-validation';
 import type { NarrativeStopReason } from './turn-outcome.js';
 
 type RunEventFields = {
+  threadId: string;
   sessionId: string;
   runId: string;
   timestamp: number;
@@ -24,6 +25,8 @@ type SettledRun = RunEventFields & {
 };
 
 export type AppEventData = {
+  'thread.created': {sessionId:string; threadId:string};
+  'thread.deleted': {sessionId:string; threadId:string};
   'plugins.catalog.updated': Record<string, never>;
   'world.updated': {
     sessionId: string;
@@ -37,7 +40,7 @@ export type AppEventData = {
     sessionId: string;
     tipEntryId: string;
     timestamp: number;
-    opening: { runId: string; message: CompletedMessage<'assistant'> };
+    opening: { threadId: 'main'; runId: string; message: CompletedMessage<'assistant'> };
   };
   'session.configuration.updated': { sessionId: string };
   'run.created': RunEventFields & {

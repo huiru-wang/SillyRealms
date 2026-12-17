@@ -1,7 +1,7 @@
 import type { ToolView } from './tool-contract.js';
 import type {ImageEventData, ImageStages} from './image-contract.ts';
 import type {TtsEventData,TtsStages} from './tts-contract.ts';
-import type { AgentEvent, AgentThinkingLevel } from './agent-contract.ts';
+import type { AgentEvent, AgentThinkingLevel, RunDataKey, RunDataRow } from './agent-contract.ts';
 
 export type Value = null | boolean | number | string | Value[] | { [k: string]: Value };
 export type Scope = 'global' | 'session';
@@ -57,10 +57,13 @@ export type RunUsage = {
   complete: boolean;
 };
 export type BudgetFailure = {
+  phase: 'initial' | 'continuation'; excessTokens: number;
   kind: 'fixed' | 'boundary' | 'summary'; estimatedInput: number; inputLimit: number; fixedTokens: number;
   nodes: { name: string; tokens: number }[];
 };
 export type Run = {
+  threadId: string;
+  agentId: string;
   budgetFailure?: BudgetFailure;
   id: string;
   createdAt: number;
@@ -72,7 +75,7 @@ export type Run = {
   | { status: 'completed'; stopReason: null; finishedAt: number }
   | { status: 'stopped'; stopReason: StopReason; finishedAt: number }
 );
-export type RunQuery = { limit?: 1 | 2 | 3 | 4 | 5; cursor?: string };
+export type RunQuery = { threadId?: string; limit?: 1 | 2 | 3 | 4 | 5; cursor?: string };
 export type RunPage = {
   items: readonly Run[];
   hasMore: boolean;
@@ -104,18 +107,37 @@ export type StageSessionConfig = {
   readonly fontSize: number;
 };
 
+export type ThreadRef = {id: string};
+export type ThreadTarget = {threadId?: string};
+export type ThreadUsage = RunUsage & {
+  latestContext?: {inputTokens:number|null; maxContextTokens:number; maxOutputTokens:number} | null;
+  budgetFailure?: BudgetFailure;
+};
 export type SessionView = {
+  readonly state: ReturnType<typeof import('./stage/component-api.ts').stateAPI>;
+  readonly threads: {
+    create(input: ThreadRef, options?: ReadOptions): Promise<ThreadRef>;
+    list(query?: {cursor?: string; limit?: number}, options?: ReadOptions): Promise<{items: ThreadRef[]; nextCursor: string|null}>;
+    get(id:string, options?:ReadOptions): Promise<ThreadRef>;
+    delete(id:string, options?:ReadOptions): Promise<{deleted:true}>;
+  };
+  usage(input?: ThreadTarget, options?: ReadOptions): Promise<ThreadUsage>;
+  stop(input: ThreadTarget & {runId:string}, options?: ReadOptions): Promise<void>;
+  readonly runData: {
+    get(key: RunDataKey, options?: ReadOptions): Promise<RunDataRow | null>;
+    set(input: RunDataKey & {value: Value; version?: number}, options?: ReadOptions): Promise<RunDataRow>;
+    delete(input: RunDataKey & {version?: number}, options?: ReadOptions): Promise<{deleted: boolean}>;
+  };
   /** Latest saved selection for this session. Unavailable while disconnected or awaiting a fresh read. */
   readonly runtimeConfig: StageSessionConfig | null;
   readonly status: SessionStatus;
   readonly latestRunId: string | null;
-  send(text: string): Promise<Accepted>;
   setDraft(text: string): Promise<SetDraftResult>;
   /** Offer a prediction for this turn. It reappears on an empty draft until withdrawn or replaced. */
   offerComposerPrediction(text: string): () => void;
   readonly runs: {
     query(params?: RunQuery, options?: ReadOptions): Promise<RunPage>;
-    get(runId: string, options?: ReadOptions): Promise<Run>;
+    get(runId: string, options?: ReadOptions & ThreadTarget): Promise<Run>;
   };
   readonly events: {
     subscribe<K extends string>(types: readonly [K, ...K[]], listener: (event: StageEvent<K>) => void): () => void;
@@ -123,6 +145,7 @@ export type SessionView = {
 };
 
 type Execution = {
+  threadId: string;
   runId: string;
   sessionId: string;
   provider: string | null;
@@ -135,13 +158,15 @@ type Output = {
   delta: { content: string; reasoning_content?: string };
   snapshot?: { content: string; reasoning_content?: string };
 };
-type SourceMessage = { sessionId: string; runId: string; messageId: string };
+type SourceMessage = { threadId:string; sessionId: string; runId: string; messageId: string };
 export type SessionEventData = {
+  'thread.created': {sessionId:string; threadId:string};
+  'thread.deleted': {sessionId:string; threadId:string};
   'session.created': {
     sessionId: string;
     tipEntryId: string;
     timestamp: number;
-    opening: { runId: string; message: Message };
+    opening: { threadId: 'main'; runId: string; message: Message };
   };
   'session.configuration.updated': { sessionId: string };
   'world.updated': { sessionId: string; worldId: string; version: string; revision: number; timestamp: number };
@@ -171,6 +196,8 @@ export type StageEvent<K extends string = keyof SessionEventData> = K extends ke
 
 export type WireEvent = { event: string; data: Record<string, unknown> };
 export type Accepted = {
+  sessionId: string;
+  threadId: string;
   runId: string;
   userEntryId: string;
   userMessage: Extract<Message, { role: 'user' }>;

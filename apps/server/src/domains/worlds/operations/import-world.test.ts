@@ -61,19 +61,12 @@ describe('import world use case', () => {
     expect(services.worlds.require(world.id).characters[0]).toMatchObject({ prompt: prompt });
   });
 
-  it('keeps an inline definition and recommended ID scoped to its world', async () => {
-    const agent = narrativeAgent();
-    const card = worldCardFixture();
-    Object.assign(card.data, { extensions: { agents: [agent], defaultAgentId: agent.id } });
-    const world = await importWorld({ format: 'json', bytes: json(card) });
-    expect(world.defaultAgentId).toBe(agent.id);
-    expect(services.agents.require(agent.id, world.extensions?.agents)).toEqual(agent);
-    expect(() => services.agents.require(agent.id)).toThrow('Unavailable agent');
-    for (const agents of [[], [agent, agent], [{ ...agent, nodes: [] }]]) {
-      Object.assign(card.data, { extensions: { agents, defaultAgentId: agent.id } });
-      await expect(importWorld({ format: 'json', bytes: json(card) }, 'invalid-card')).rejects.toThrow();
+  it('rejects world-supplied definitions and recommendations without partial imports',async()=>{
+    for(const extensions of [{agents:[narrativeAgent()]},{defaultAgentId:'narrative'}]){
+      const card=worldCardFixture();
+      Object.assign(card.data,{extensions});
+      await expect(importWorld({format:'json',bytes:json(card)},'invalid-card')).rejects.toThrow();
       expect(services.worlds.exists('invalid-card')).toBe(false);
-      expect(services.worlds.require(world.id)).toEqual(world);
     }
   });
 
@@ -84,7 +77,7 @@ describe('import world use case', () => {
     services.settings.update({ defaultApiModelConfigId: model.id });
     const bytes = Buffer.from(JSON.stringify(worldCardFixture(), null, 2) + '\n');
     const world = await importWorld({ format: 'json', bytes });
-    expect(world).toMatchObject({ name: '雾港', tags: ['冒险'], state: { coins: 3 }, defaultAgentId: null });
+    expect(world).toMatchObject({ name: '雾港', tags: ['冒险'], state: { coins: 3 } });
     expect(world).not.toHaveProperty('defaultApiModelConfigId');
     expect(await services.worlds.readOriginal(world.id)).toEqual({ format: 'json', bytes });
     expect(await names('staging')).toEqual([]);

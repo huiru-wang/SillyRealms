@@ -1,3 +1,4 @@
+import {createAgent,emptyUsage} from '../../agent/index.js';
 import { replayAssistant } from '../../../shared/transcript.js';
 import { seedMessage } from '../../../testing/run-fixtures.js';
 import type { Presentation } from '@sillyrealms/sdk/presentation';
@@ -45,15 +46,17 @@ describe('create a ready session', () => {
     expect(usecases.createSession(request).item.runtimeConfig.apiModelConfigId).toBe('zzz');
   });
 
-  it('binds the world recommendation once and allows an explicit choice at creation', () => {
+  it('binds the global default once and allows an explicit choice at creation', () => {
     const definition = { ...services.agents.require('narrative'), id: 'local-story' };
-    services.worlds.update('world', { extensions: { agents: [definition] }, defaultAgentId: definition.id });
+    services.agents.register(definition);
+    services.settings.ensure({defaultApiModelConfigId:null});
+    services.settings.update({defaultAgentId:definition.id});
     const created = usecases.createSession({ ...input, runtimeConfig: {} });
     expect(created.item.runtimeConfig.agentId).toBe('local-story');
-    expect(services.threads.getRun(created.item.id, created.opening.runId).agentId).toBe('local-story');
+    expect(services.threads.getRun({sessionId:created.item.id,threadId:'main'}, created.opening.runId).agentId).toBe('local-story');
     const explicit = usecases.createSession({ ...input, id: 'second' });
     expect(explicit.item.runtimeConfig.agentId).toBe('narrative');
-    services.worlds.update('world', { defaultAgentId: 'narrative' });
+    services.settings.update({defaultAgentId:'narrative'});
     expect(services.sessions.require(created.item.id).runtimeConfig.agentId).toBe('local-story');
   });
 
@@ -86,20 +89,20 @@ describe('create a ready session', () => {
     const foreign = vi.fn(); events.subscribe('other', foreign);
     const result = create(input);
     expect(result.item).toMatchObject({ id: 'session', title: '夜归', tipEntryId: result.opening.message.id, state: { visits: 0 } });
-    expect(services.threads.getEntry('session', result.opening.message.id)!).toMatchObject({ threadId: 'session', seq: 1, parentId: null, type: 'message', role: 'assistant',
+    expect(services.threads.getEntry({sessionId:'session',threadId:'main'}, result.opening.message.id)!).toMatchObject({sessionId:'session',threadId:'main',seq: 1, parentId: null, type: 'message', role: 'assistant',
       payload: { message: replayAssistant('掌柜，欢迎回来。掌柜！',result.opening.message.timestamp) },
       status: 'complete', extData: {} });
     expect(result.item.runtimeConfig.openingId).toBe('start');
     expect(db.prepare('SELECT count(*) AS n FROM run_data').get()?.n).toBe(0);
     expect(services.worlds.require('world')).toEqual(globalBefore);
-    expect(services.threads.getRun('session', result.opening.runId)).not.toHaveProperty('capabilities');
+    expect(services.threads.getRun({sessionId:'session',threadId:'main'}, result.opening.runId)).not.toHaveProperty('capabilities');
     expect(order).toEqual(['commit', 'event']);
     expect(received).toEqual([{ event: 'session.created', data: { sessionId: 'session', tipEntryId: result.opening.message.id, timestamp: result.opening.message.timestamp, opening: result.opening } }]);
     expect(foreign).not.toHaveBeenCalled();
-    expect(services.threads.getEntry('session', result.opening.message.id)!.extData).not.toHaveProperty('origin');
-    expect(services.threads.getEntry('session', result.opening.message.id)!).not.toHaveProperty('kind');
-    expect(services.threads.listRuns('session').items.find(item => item.id === result.opening.runId)!).toMatchObject({ status: 'completed', finishedAt: result.opening.message.timestamp, messages: [result.opening.message] });
-    expect(services.threads.recordedUsage('session').totalTokens).toBe(0);
+    expect(services.threads.getEntry({sessionId:'session',threadId:'main'}, result.opening.message.id)!.extData).not.toHaveProperty('origin');
+    expect(services.threads.getEntry({sessionId:'session',threadId:'main'}, result.opening.message.id)!).not.toHaveProperty('kind');
+    expect(services.threads.listRuns({sessionId:'session',threadId:'main'}).items.find(item => item.id === result.opening.runId)!).toMatchObject({ status: 'completed', finishedAt: result.opening.message.timestamp, messages: [result.opening.message] });
+    expect(services.threads.recordedUsage({sessionId:'session',threadId:'main'}).totalTokens).toBe(0);
   });
 
   it.each(['markdown', 'component'] as const)('keeps %s opening presentation out of the initial assistant message', type => {
@@ -132,7 +135,7 @@ describe('create a ready session', () => {
     expect(result.item.title).toBeNull();
     expect(result.item.state).toEqual({});
     expect(db.prepare('SELECT count(*) AS n FROM run_data').get()?.n).toBe(0);
-    expect(services.threads.getRun('session', result.opening.runId)).not.toHaveProperty('capabilities');
+    expect(services.threads.getRun({sessionId:'session',threadId:'main'}, result.opening.runId)).not.toHaveProperty('capabilities');
   });
 
   it.each([
@@ -181,6 +184,19 @@ describe('create a ready session', () => {
     expect(services.sessions.get('session')).toBeNull();
   });
 
+  it.each(['INSERT ON sessions','INSERT ON threads','INSERT ON runs','INSERT ON entries','UPDATE OF tip_entry_id ON threads'])(
+    'rolls back every opening write and notification when %s fails', statement => {
+      const publish=vi.spyOn(events,'publish');
+      db.exec(`CREATE TEMP TRIGGER reject_opening BEFORE ${statement} BEGIN SELECT RAISE(ABORT,'opening failed'); END`);
+      expect(()=>usecases.createSession(input)).toThrow('opening failed');
+      for(const table of ['sessions','threads','runs','entries','run_data']){
+        expect(db.prepare('SELECT count(*) AS count FROM '+table).get()?.count).toBe(0);
+      }
+      expect(services.state.requireGlobal('world')).toEqual({day:9});
+      expect(publish).not.toHaveBeenCalled();
+    },
+  );
+
   it('rolls back both the session and first entry if saving its outcome fails', () => {
     const publish = vi.spyOn(events, 'publish');
     const persist = services.sessions.createOpening.bind(services.sessions);
@@ -196,7 +212,7 @@ describe('create a ready session', () => {
     const publish = vi.spyOn(events, 'publish');
     const result = usecases.createSession(input);
     expect(() => usecases.createSession(input)).toThrow();
-    expect(services.threads.getHistory('session')).toEqual([services.threads.getEntry('session', result.opening.message.id)!]);
+    expect(services.threads.getHistory({sessionId:'session',threadId:'main'})).toEqual([services.threads.getEntry({sessionId:'session',threadId:'main'}, result.opening.message.id)!]);
     expect(publish).toHaveBeenCalledTimes(1);
   });
 
@@ -205,10 +221,10 @@ describe('create a ready session', () => {
     for (let index = 0; index < 5; index++) seedMessage(services, 'session', {
       runId: 'run-' + index, type: 'message', role: 'assistant', payload: { message: { role: 'assistant', content: 'Body', timestamp: 1 } },
     }, db);
-    const first = services.threads.listRuns('session');
+    const first = services.threads.listRuns({sessionId:'session',threadId:'main'});
     expect(first.items).toHaveLength(5);
     expect(first.items.every(item => item.status === 'completed' && !('kind' in item))).toBe(true);
-    const last = services.threads.listRuns('session', { beforeSeq: first.nextSeq! });
+    const last = services.threads.listRuns({sessionId:'session',threadId:'main'}, { beforeSeq: first.nextSeq! });
     expect(last.items).toHaveLength(1);
     expect(last.items[0]).toMatchObject({ id: result.opening.runId, status: 'completed' });
     expect(last.hasMore).toBe(false);
@@ -216,13 +232,14 @@ describe('create a ready session', () => {
 
   it('uses the saved first message and session state in the first user turn', async () => {
     const result = usecases.createSession(input);
-    const user = seedMessage(services, 'session', { runId: 'next', type: 'message', role: 'user', payload: { message: { role: 'user', content: '进门', timestamp: 1 } } }, db);
-    const sessionContext = usecases.context.getSessionContext('session');
-    expect(sessionContext.throughEntryId).toBe(user.id);
-    const messages = await usecases.context.buildSessionMessages('session', { input: { entryId: user.id } });
+    const signal=new AbortController().signal;
+    const prepared=await usecases.context.prepareTurn({session:result.item,threadId:'main',throughEntryId:result.item.tipEntryId,
+      input:'进门',definition:services.agents.require('narrative'),signal});
+    const agent=createAgent(services.registry,services.catalog.requireChat('openai','gpt-4o'),async()=>'test');
+    const {messages}=await usecases.context.buildMessages(prepared,{agent,signal,stats:{usage:emptyUsage()}});
     expect(messages.filter(message => message.role === 'assistant'))
       .toEqual([replayAssistant('掌柜，欢迎回来。掌柜！',result.opening.message.timestamp)]);
-    expect(messages.at(-1)?.content).toBe('进门');
+    expect(messages.at(-1)).toMatchObject({role:'user',content:'进门'});
     expect(JSON.stringify(messages)).not.toContain('Change with the story.');
     expect(services.state.getViews({ worldId: 'world', sessionId: 'session' }))
       .toEqual({ global: { day: 9 }, session: { visits: 0 } });

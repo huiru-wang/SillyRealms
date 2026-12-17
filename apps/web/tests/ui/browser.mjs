@@ -65,8 +65,8 @@ try{
   for(const width of [320,375,820,1280]){
    await call('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:width<=760});
    let anchor;
-   for(const kind of ['worlds','models','plugins','settings']){
-    await call('Page.navigate',{url:origin+'/'+kind+(mode==='dark'?'?sidebar=collapsed':'')});await until('!!document.querySelector("[data-page-header] h1")');
+   for(const kind of ['worlds','models','presets','plugins','settings']){
+    await call('Page.navigate',{url:origin+'/'+kind+(mode==='dark'?'?sidebar=collapsed':'')});await until('location.pathname==='+JSON.stringify('/'+kind)+' && !!document.querySelector("[data-page-header] h1")');
     await evaluate(`import('/src/styles/theme.ts').then(m=>m.setTheme(m.builtinTheme('${mode}')))`);await pause(100);
     const geometry=await evaluate(`(()=>{const title=document.querySelector('[data-page-header] h1'),r=title.getBoundingClientRect(),style=getComputedStyle(title);return {x:r.x,y:r.y,size:style.fontSize,line:style.lineHeight,overflow:document.documentElement.scrollWidth>innerWidth,buttons:[...document.querySelectorAll('.sr-page-actions .sr-button')].map(b=>({height:b.getBoundingClientRect().height,bottom:b.getBoundingClientRect().bottom,right:b.getBoundingClientRect().right,compact:b.dataset.size==='compact'||b.classList.contains('sr-icon-button')}))}})()`);
     if(mode==='dark'||width<=760)await checkTitleToggle('[data-page-header] h1');
@@ -76,6 +76,13 @@ try{
     assert(Math.abs(geometry.x-anchor.x)<1&&Math.abs(geometry.y-anchor.y)<1&&geometry.size===anchor.size&&geometry.line===anchor.line,'Title anchor mismatch: '+kind+' '+width+' '+JSON.stringify({anchor,geometry}));
     assert(geometry.buttons.every(b=>Math.abs(b.height-(b.compact?32:36))<1&&b.right<=width),'Header action geometry: '+kind+' '+width);
     if(width===375||width===1280)await shot(kind+'-main-'+mode+'-'+width);
+    if(kind==='presets'){
+      await until('!!document.querySelector("[data-preset-workspace] .sr-workspace-item")');
+      await evaluate('document.querySelector("[data-preset-workspace] .sr-workspace-item").click()');
+      await until('!!document.querySelector("[data-preset-workspace] fieldset input[readonly]")');
+      assert(await evaluate('document.querySelector("[data-preset-workspace] fieldset").getBoundingClientRect().width>0'), 'Missing preset details');
+      if(width===375||width===1280)await shot('presets-details-'+mode+'-'+width);
+    }
    }
   }
  }
@@ -110,7 +117,7 @@ try{
  await call('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowDown',code:'ArrowDown'});await until('!!document.querySelector("[role=listbox]")');
  await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});await until('!document.querySelector("[role=listbox]")');
  assert(await evaluate('document.activeElement.matches("[role=combobox]")'),'Select lost focus');
- await call('Page.navigate',{url:origin+'/models'});await until('!!document.querySelector("[data-page-header] button")');
+ await call('Page.navigate',{url:origin+'/models'});await until('location.pathname==="/models" && !!document.querySelector("[data-page-header] button")');
  await evaluate(`document.querySelector('[data-page-header] button').focus()`);await click('添加模型');await until('!!document.querySelector("[role=dialog]")');await shot('model-dialog');
  await checkSelectField('[role=dialog] [data-select-root] > button');
  assert(await evaluate(`document.querySelector('[role=dialog]').contains(document.activeElement)`),'Dialog has no focused child');
@@ -187,7 +194,7 @@ try{
   await until(sidebarCloser+' && !'+sessionTitleOpener);
   {
    const trigger="document.querySelector('.host-usage-toggle')";
-   assert(await evaluate("document.querySelectorAll('.host-usage-toggle').length===1 && "+trigger+".textContent.trim()==='用量'"),
+   assert(await evaluate("document.querySelectorAll('.host-usage-toggle').length===1 && "+trigger+".textContent.trim()==='主线用量'"),
      'Expected only the token usage control');
    const point=async element=>evaluate(`(()=>{const r=(${element}).getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
    await call('Input.dispatchMouseEvent',{type:'mouseMoved',...await point(trigger)});
@@ -208,7 +215,7 @@ try{
   await call('Emulation.setTouchEmulationEnabled',{enabled:true});
   assert(await evaluate("![...document.querySelectorAll('.host-usage-toggle')].some(b=>b.textContent.trim()==='上下文激活条目')"),'Retired activation control');
   {
-   const label='用量';
+   const label='主线用量';
    const button=`[...document.querySelectorAll('.host-usage-toggle')].find(b=>b.textContent.trim()===${JSON.stringify(label)})`;
    for(const expanded of [true,false]){
     const point=await evaluate(`(()=>{const r=${button}.querySelector('svg').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
@@ -232,6 +239,6 @@ try{
   }
  }
  assert(errors.length===0,'Browser exceptions: '+errors.join('\n'));
- console.log('PASS: four main headers in both themes at 320/375/820/1280; file-backed scheme choices, menu/Select/dialog keyboard focus; opening toolbar; both responsive detail layouts and shared drawer; preview and available session stage theme bridges.');console.log('Screenshots: '+out);
+ console.log('PASS: five main headers in both themes at 320/375/820/1280; file-backed scheme choices, menu/Select/dialog keyboard focus; opening toolbar; both responsive detail layouts and shared drawer; preview and available session stage theme bridges.');console.log('Screenshots: '+out);
 }catch(error){await shot('failure').catch(()=>{});console.error(error);console.log('Screenshots: '+out);process.exitCode=1;}
 finally{ws?.close();chrome.kill('SIGTERM');await pause(400);await rm(join(dir,'chrome'),{recursive:true,force:true});}

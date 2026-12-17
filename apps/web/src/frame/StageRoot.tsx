@@ -44,7 +44,7 @@ export function stageRoot(payload: StageRender, connected: boolean, initial: Fra
     return state;
   }
   const commands = new CommandDirectory();
-  const loader = (modules:StageRender['modules'], scopes?:Record<string,string>) => componentLoader(modules,r.command,store,importedPlugin,scopes,{worldId:payload.world.id,commands});
+  const loader = (modules:StageRender['modules'], scopes?:Record<string,string>) => componentLoader(modules,r.command,store,importedPlugin,scopes,{worldId:payload.world.id,commands,runtime:r});
   // Static imports retain component identity while the package behind them is replaced.
   const imports = new Map<string, React.ComponentType<Record<string,unknown>>>();
   function importedPlugin(id:string) {

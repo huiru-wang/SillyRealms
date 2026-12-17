@@ -2,25 +2,24 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { agentMaxTimeoutMs, agentDefaultTimeoutMs } from '@sillyrealms/sdk/agent-contract';
 import { assertAccepting, type RequireSessionAccess } from '../../platform/http/admission.js';
-import { encodeCursor } from '../../platform/http/pagination.js';
+import { encodeCursor, decodeCursor } from '../../platform/http/pagination.js';
 import { readJson, success } from '../../platform/http/response.js';
 import { AppError, ERRORS } from '../../platform/errors.js';
-import { stageBinding, id } from '../capabilities/index.js';
-import type { SessionService } from '../sessions/index.js';
-import type { ModelReader } from '../models/index.js';
+import { stageBinding, id } from '../../shared/stage-binding.js';
+import type { EventHub } from '../../infrastructure/events/event-hub.js';
+import type { ThreadRef } from './types.js';
+import { identifier } from './schema.js';
 import { runQuery } from './run-query.js';
-import type { Runtime, Invocation, Observer } from './operations/runs.js';
+import type { Runtime, Observer } from './operations/runs.js';
 import type { ThreadService } from './service.js';
 
 const input = z
   .string()
   .max(100_000)
   .refine((text) => !!text.trim());
-const common = {
-  input,
-  binding: stageBinding.optional(),
+const modelRequest = {
   modelConfigId: id.optional(),
-  timeoutMs: z.number().int().positive().max(agentMaxTimeoutMs).optional(),
+  timeoutMs: z.number().int().positive().max(agentMaxTimeoutMs).default(agentDefaultTimeoutMs),
   options: z
     .strictObject({
       maxOutputTokens: z.number().int().positive().optional(),
@@ -29,61 +28,74 @@ const common = {
     })
     .optional(),
 };
-const conversation = z.strictObject({ ...common, agentId: id.optional() });
+const common = { ...modelRequest, binding: stageBinding.optional() };
+const conversation = z.strictObject({ ...common, input, agentId: id.optional() });
 const invocation = z.strictObject({
   ...common,
+  input,
   sessionId: id.optional(),
+  threadId: identifier.optional(),
   agentId: id,
-  context: z
-    .union([
-      z.strictObject({ threadId: id, runId: id }),
-      z.strictObject({
-        messages: z.array(z.strictObject({ role: z.enum(['user', 'assistant']), content: input })),
-      }),
-    ])
-    .optional(),
 });
-const key = z.strictObject({ sessionId: id.optional(), binding: stageBinding, key: z.string().min(1) });
+const completion = z.strictObject({
+  ...modelRequest,
+  sessionId: id.optional(),
+  messages: z
+    .array(
+      z.strictObject({
+        role: z.enum(['system', 'assistant', 'user']),
+        content: z.string(),
+      }),
+    )
+    .min(1),
+});
+const key = z.strictObject({ binding: stageBinding, key: identifier });
 const mutation = key.extend({ version: z.number().int().nonnegative().optional() });
 const assignment = mutation.extend({ value: z.json() });
+const listQuery = z.strictObject({
+  limit: z
+    .string()
+    .regex(/^[1-9][0-9]*$/)
+    .transform(Number)
+    .pipe(z.number().max(100))
+    .optional(),
+  cursor: z.string().optional(),
+});
+const listPosition = z.strictObject({ id: identifier, createdAt: z.number().int().nonnegative() });
+
+function targetOf(c: Context): ThreadRef {
+  const segment = identifier.parse(c.req.param('threadId'));
+  const threadId = segment.startsWith('~') ? segment.slice(1) : segment;
+  if (segment.startsWith('~') && !(threadId === '.' || threadId === '..' || threadId.startsWith('~')))
+    throw new AppError('INVALID_REQUEST');
+  return { sessionId: identifier.parse(c.req.param('sessionId')), threadId };
+}
 
 export function createRuntimeRoutes(
   runtime: Runtime,
-  {
-    threads,
-    sessions,
-    models,
-  }: {
-    threads: ThreadService;
-    sessions: SessionService;
-    models: ModelReader;
-  },
+  { threads }: { threads: ThreadService },
   access: RequireSessionAccess,
   shutdown: AbortSignal,
-  restricted: boolean,
+  events: EventHub,
 ) {
   const routes = new Hono();
-  async function requireThread(threadId: string, raw: Request) {
-    if (restricted || sessions.exists(threadId)) await access(threadId, raw);
-    else if (!threads.exists(threadId)) throw new AppError('SESSION_NOT_FOUND');
-    assertAccepting(shutdown);
-  }
-  async function locate(runId: string, raw: Request, requested?: string) {
-    const run = threads.locate(runId);
-    const owner = run.threadId;
-    if (requested && owner && requested !== owner) throw new AppError('RUN_NOT_FOUND');
-    if (owner) await requireThread(owner, raw);
-    assertAccepting(shutdown);
-    return run.scopeId;
-  }
-  function respond(c: Context, request: Invocation, temporary: boolean, threadId?: string) {
+  const root = '/sessions/:sessionId/threads';
+  const path = root + '/:threadId';
+  type Request =
+    | { kind: 'run'; request: z.infer<typeof conversation>; target: ThreadRef }
+    | { kind: 'execute'; request: z.infer<typeof invocation> }
+    | { kind: 'complete'; request: z.infer<typeof completion> };
+
+  function respond(c: Context, call: Request) {
     const abort = new AbortController();
     const signal = AbortSignal.any([shutdown, c.req.raw.signal, abort.signal]);
-    if (!c.req.header('Accept')?.includes('text/event-stream')) {
-      return temporary
-        ? runtime.execute(request, signal).then((result) => success(c, result))
-        : runtime.start(request, threadId).then((receipt) => success(c, receipt, 202));
-    }
+    const invoke = (observe?: Observer) => {
+      if (call.kind === 'run') return runtime.start(call.request, call.target, observe, signal);
+      if (call.kind === 'execute') return runtime.execute(call.request, signal, observe);
+      return runtime.complete(call.request, signal, observe);
+    };
+    if (!c.req.header('Accept')?.includes('text/event-stream'))
+      return invoke().then((data) => success(c, data, call.kind === 'run' ? 202 : 200));
     const encoder = new TextEncoder();
     let closed = false;
     const body = new ReadableStream<Uint8Array>({
@@ -107,7 +119,9 @@ export function createRuntimeRoutes(
           send('error', {
             success: false,
             errorCode: code,
-            errorMessage: ERRORS[code].message,
+            errorMessage:
+              ERRORS[code].message +
+              (reason instanceof AppError && reason.detail && ERRORS[code].status < 500 ? '：' + reason.detail : ''),
             data: null,
             ...(reason instanceof AppError && 'usage' in reason ? { usage: reason.usage } : {}),
           });
@@ -117,10 +131,11 @@ export function createRuntimeRoutes(
           if (closed) return;
           if (event === 'accepted') runId = (data as { runId: string }).runId;
           if (event === 'storage.error') return error(new AppError('STORAGE_UNAVAILABLE'));
-          if (runId && (event === 'run.completed' || event === 'run.stopped')) {
-            const view = threads.getRun(threadId ?? '@run:' + runId, runId);
+          if (call.kind === 'run' && runId && (event === 'run.completed' || event === 'run.stopped')) {
+            const view = threads.getRun(call.target, runId);
             return result({
               runId,
+              threadId: call.target.threadId,
               status: view.status,
               usage: view.usage,
               stopReason: view.stopReason,
@@ -129,8 +144,9 @@ export function createRuntimeRoutes(
           }
           send(event, data);
         };
-        if (temporary) void runtime.execute(request, signal, observe).then(result, error);
-        else void runtime.start(request, threadId, observe, signal).catch(error);
+        void invoke(observe).then((data) => {
+          if (call.kind !== 'run') result(data);
+        }, error);
       },
       cancel() {
         closed = true;
@@ -142,124 +158,108 @@ export function createRuntimeRoutes(
     });
   }
 
-  routes.post('/threads/:id/runs', async (c) => {
-    const threadId = c.req.param('id');
+  routes.use(root + '/*', async (c, next) => {
+    await access(identifier.parse(c.req.param('sessionId')), c.req.raw);
+    assertAccepting(shutdown);
+    await next();
+  });
+
+  routes.post(root, async (c) => {
+    const sessionId = c.req.param('sessionId');
+    const { id: threadId } = z.strictObject({ id: identifier }).parse(await readJson(c));
+    assertAccepting(shutdown);
+    const item = threads.create({ sessionId, threadId });
+    events.publish(sessionId, { event: 'thread.created', data: { sessionId, threadId } });
+    return success(c, item, 201);
+  });
+  routes.get(root, (c) => {
+    const sessionId = c.req.param('sessionId');
+    const { limit = 20, cursor } = listQuery.parse(c.req.query());
+    const scope = 'threads:' + sessionId;
+    const { items, next } = threads.list(
+      sessionId,
+      limit,
+      cursor === undefined ? undefined : listPosition.parse(decodeCursor(cursor, scope)),
+    );
+    return success(c, { items, nextCursor: next ? encodeCursor(scope, next) : null });
+  });
+  routes.get(path, (c) => success(c, threads.require(targetOf(c))));
+  routes.delete(path, (c) => {
+    const target = targetOf(c);
+    const deleted = threads.delete(target);
+    events.publish(target.sessionId, { event: 'thread.deleted', data: target });
+    return success(c, deleted);
+  });
+  routes.post(path + '/runs', async (c) => {
+    const target = targetOf(c);
     const request = conversation.parse(await readJson(c));
-    await requireThread(threadId, c.req.raw);
-    return respond(c, request, false, threadId);
+    assertAccepting(shutdown);
+    threads.assertAvailable(target);
+    return respond(c, { kind: 'run', target, request });
   });
-  routes.get('/threads/:id/context', async (c) => {
-    const threadId = c.req.param('id');
-    await requireThread(threadId, c.req.raw);
-    c.header('Cache-Control', 'no-store');
-    return success(c, threads.getContext(threadId));
-  });
-  routes.get('/threads/:id/runs', async (c) => {
-    const threadId = c.req.param('id');
-    await requireThread(threadId, c.req.raw);
-    const { nextSeq, ...page } = threads.listRuns(threadId, runQuery(threadId, c.req.query()));
+  routes.get(path + '/runs', (c) => {
+    const target = targetOf(c);
+    const scope = JSON.stringify([target.sessionId, target.threadId]);
+    const { nextSeq, ...page } = threads.listRuns(target, runQuery(scope, c.req.query()));
     return success(c, {
       ...page,
-      nextCursor: nextSeq === null ? null : encodeCursor('runs:' + threadId, { beforeSeq: nextSeq }),
+      nextCursor: nextSeq === null ? null : encodeCursor('runs:' + scope, { beforeSeq: nextSeq }),
     });
   });
-  routes.get('/threads/:id/runs/:runId', async (c) => {
-    const threadId = c.req.param('id');
-    await requireThread(threadId, c.req.raw);
-    return success(c, threads.getRun(threadId, c.req.param('runId')));
+  routes.get(path + '/runs/:runId', (c) => success(c, threads.getRun(targetOf(c), c.req.param('runId')!)));
+  routes.post(path + '/runs/:runId/stop', async (c) => {
+    if (c.req.raw.body) z.strictObject({}).parse(await readJson(c));
+    const target = targetOf(c),
+      runId = c.req.param('runId')!;
+    threads.requireRun(target, runId);
+    return success(c, runtime.stop(target, runId));
   });
-  routes.get('/threads/:id/usage', async (c) => {
-    const threadId = c.req.param('id');
-    await requireThread(threadId, c.req.raw);
-    const latest = threads.latestMain(threadId);
-    const modelId = sessions.get(threadId)?.runtimeConfig.apiModelConfigId;
-    const selected = modelId ? models.get(modelId) : null;
-    const latestContext = latest
+  routes.get(path + '/usage', (c) => {
+    const target = targetOf(c);
+    const usage = threads.recordedUsage(target);
+    const diagnostics = threads.diagnostics(target);
+    const latestContext = diagnostics
       ? {
-          inputTokens: latest.inputTokens,
-          cacheReadTokens: latest.cacheReadTokens,
-          contextWindowTokens: latest.contextWindowTokens,
-          maxContextTokens: latest.effectiveInputLimit,
-          modelId: latest.modelId,
-          contextComposition: latest.contextComposition,
-          stale:
-            !selected ||
-            selected.modelId !== latest.modelId ||
-            selected.providerId !== latest.provider ||
-            latest.apiModelConfigId !== modelId,
+          inputTokens: diagnostics.inputTokens,
+          maxContextTokens: diagnostics.maxContextTokens,
+          maxOutputTokens: diagnostics.maxOutputTokens,
         }
       : null;
-    return success(c, {
-      ...threads.recordedUsage(threadId),
-      latestContext,
-      budgetFailure: threads.budgetFailure(threadId),
-    });
+    return success(c, { ...usage, latestContext, budgetFailure: diagnostics?.budgetFailure ?? undefined });
   });
-  for (const path of ['/agent/execute', '/runs'] as const)
-    routes.post(path, async (c) => {
-      const request = invocation.parse(await readJson(c));
-      if (request.sessionId) await access(request.sessionId, c.req.raw);
-      const ref = request.context;
-      if (ref && 'threadId' in ref) {
-        if (request.sessionId && ref.threadId !== request.sessionId) throw new AppError('CONTEXT_UNAVAILABLE');
-        await requireThread(ref.threadId, c.req.raw);
-      }
-      assertAccepting(shutdown);
-      if (path === '/runs') return respond(c, request, false);
-      return respond(c, { ...request, timeoutMs: request.timeoutMs ?? agentDefaultTimeoutMs }, true);
-    });
-  routes.get('/runs', async (c) => {
-    const allowed = restricted ? ([] as string[]) : undefined;
-    if (allowed)
-      for (const id of sessions.listIds()) {
-        try {
-          await access(id, c.req.raw);
-          allowed.push(id);
-        } catch (error) {
-          if (!(error instanceof AppError && error.code === 'SESSION_NOT_FOUND')) throw error;
-        }
-      }
-    const { items, nextSeq } = threads.page(runQuery('all', c.req.query()), allowed);
-    return success(c, {
-      items,
-      nextCursor: nextSeq === null ? null : encodeCursor('runs:all', { beforeSeq: nextSeq }),
-      hasMore: nextSeq !== null,
-    });
+  routes.post('/agent/execute', async (c) => {
+    const request = invocation.parse(await readJson(c));
+    if (request.sessionId) await access(request.sessionId, c.req.raw);
+    if (request.threadId) {
+      if (!request.sessionId) throw new AppError('INVALID_REQUEST');
+      threads.assertAvailable({ sessionId: request.sessionId, threadId: request.threadId });
+    }
+    assertAccepting(shutdown);
+    return respond(c, { kind: 'execute', request });
   });
-  routes.get('/runs/:runId', async (c) => {
-    const id = c.req.param('runId'),
-      scope = await locate(id, c.req.raw, c.req.query('sessionId'));
-    const run = threads.getRun(scope, id);
-    return success(c, {
-      ...run,
-      runId: id,
-      text: [...run.messages].reverse().find((m) => m.role === 'assistant')?.content ?? '',
-    });
-  });
-  routes.post('/runs/:runId/stop', async (c) => {
-    const id = c.req.param('runId'),
-      scope = await locate(id, c.req.raw, c.req.query('sessionId'));
-    return success(c, runtime.stop(scope, id));
+  routes.post('/agent/complete', async (c) => {
+    const request = completion.parse(await readJson(c));
+    if (request.sessionId) await access(request.sessionId, c.req.raw);
+    assertAccepting(shutdown);
+    return respond(c, { kind: 'complete', request });
   });
   for (const action of ['get', 'set', 'delete'] as const)
-    routes.post('/runs/:runId/data/' + action, async (c) => {
+    routes.post(path + '/runs/:runId/data/' + action, async (c) => {
+      const target = targetOf(c);
       const runId = c.req.param('runId')!;
       const body = await readJson(c);
-      const command = (action === 'get' ? key : action === 'set' ? assignment : mutation).parse(body);
-      await locate(runId, c.req.raw, command.sessionId);
-      const caller = runtime.caller(command.sessionId ?? threads.locate(runId).threadId ?? undefined, command.binding);
+      const command =
+        action === 'set'
+          ? assignment.parse(body)
+          : action === 'get'
+            ? { ...key.parse(body), version: undefined, value: undefined }
+            : { ...mutation.parse(body), value: undefined };
+      assertAccepting(shutdown);
+      const data = threads.runData(target, runId);
+      const caller = runtime.caller(target.sessionId, command.binding);
       const namespace = caller.kind + ':' + caller.ownerId;
-      if (action === 'get') return success(c, threads.data(runId, namespace, command.key));
-      return success(
-        c,
-        threads.changeData(
-          runId,
-          namespace,
-          command.key,
-          action === 'set' ? assignment.parse(body).value : undefined,
-          'version' in command ? Number(command.version) : undefined,
-        ),
-      );
+      if (action === 'get') return success(c, data.get(namespace, command.key));
+      return success(c, data.change(namespace, command.key, command.value, command.version));
     });
   return routes;
 }

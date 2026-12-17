@@ -4,6 +4,7 @@ import {flushSync} from 'react-dom';
 import {componentLoader,componentStores} from '../../src/frame/component-loader';
 import {ComponentScopes} from '../../src/stage-host/component-scopes';
 import {sessionOperations} from '../../src/stage-host/commands';
+import {SessionRuntime} from '../../../../packages/sr-sdk/src/stage/runtime';
 import {CommandDirectory} from '../../../../packages/sr-sdk/src/stage/commands';
 import {SRAssetProvider} from '../../../../packages/sr-sdk/src/asset-context';
 import {loadStageWorld} from '../../src/features/worlds/stage-world';
@@ -13,9 +14,9 @@ async function run() {
   const life=new AbortController(), commands=new CommandDirectory();
   const scopes=new ComponentScopes('harbor',life.signal);
   const source=(plugin:boolean) => `
-    const {useSRAssetUrl,useSRCapabilities,useSRCommand,useSRPlugin}=require('@sillyrealms/sdk');
+    const {useSRAssetUrl,useSRCapabilities,useSRModels,useSRCommand,useSRPlugin}=require('@sillyrealms/sdk');
     exports.default=function Reader({runId}) {
-      const capabilities=useSRCapabilities();
+      const capabilities=useSRCapabilities(), models=useSRModels();
       const [path,setPath]=React.useState(null);
       ${plugin ? `const {data}=useSRPlugin();
       React.useEffect(()=>{
@@ -26,17 +27,17 @@ async function run() {
         return ()=>{active=false};
       },[runId]);` : ''}
       const src=useSRAssetUrl(path);
-      async function draw(caps) {
+      async function draw(caps, models) {
         const references=path ? [{role:'reference',assetPath:path}] : [];
-        const page=await caps.models.list({task:path?'image-text-to-image':'text-to-image'});
+        const page=await models.list({task:path?'image-text-to-image':'text-to-image'});
         const reply=await caps.generateImages({modelConfigId:page.items[0].id,prompt:runId,references});
         const selected=reply.result.images[1];
         ${plugin ? "await data.set({scope:'illustration',scopeId:'session',key:runId,value:selected});" : ''}
         setPath(selected);
       }
-      useSRCommand({id:'draw',title:'Draw',execute:call=>draw(call.capabilities)});
+      useSRCommand({id:'draw',title:'Draw',execute:call=>draw(call.capabilities,call.models)});
       return React.createElement('section',null,
-        React.createElement('button',{onClick:()=>draw(capabilities)},runId),
+        React.createElement('button',{onClick:()=>draw(capabilities,models)},runId),
         src && React.createElement('img',{src}));
     };`;
   const world=await loadStageWorld({id:'harbor',contentKey:'v1',version:'1.0.0',specVersion:'0.8',
@@ -58,7 +59,7 @@ async function run() {
     return new Promise(resolve=>calls.push({data:JSON.parse(String(options?.body)),finish:resolve,signal:options!.signal!}));
   },scopes);
   const load=componentLoader(modules,(method,input,signal)=>ops.dispatch(method,input,signal??life.signal),
-    componentStores(),undefined,scopes.bind(modules),{worldId:'harbor',commands});
+    componentStores(),undefined,scopes.bind(modules),{worldId:'harbor',commands,runtime:new SessionRuntime((method,input,signal)=>ops.dispatch(method,input,signal??life.signal))});
   const WorldReader=load(world.world.ui!.stage_slots![0]!.component), PluginReader=load(id);
   const view=document.createElement('div'), frame=createRoot(view);
   flushSync(()=>frame.render(<SRAssetProvider baseUrl={world.assetBaseUrl}>

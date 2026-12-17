@@ -46,6 +46,7 @@ function SessionScreen({ id }: { id: string }) {
     [deployment, setDeployment] = useState<Deployment>();
   const sources = useRef<Awaited<ReturnType<typeof loadStageRender>>['sources']>(undefined);
   const [content, setContent] = useState<Awaited<ReturnType<typeof loadStageRender>>>();
+  const [executing,setExecuting] = useState(false);
   const [stageReady, setStageReady] = useState(false);
   const [attempt, retry] = useState(0),
     [revision, refresh] = useState(0),
@@ -58,7 +59,7 @@ function SessionScreen({ id }: { id: string }) {
   useEffect(() => {
     const stream = new SessionChannel(id);
     const reportStop = sessionStopNotices(notify);
-    stream.subscribe(reportStop);
+    stream.subscribe(e=>{if(e.data.threadId==='main') reportStop(e);});
     let execution: string | null = null;
     let calibration: AbortController | undefined;
     function alignToolbar() {
@@ -91,6 +92,8 @@ function SessionScreen({ id }: { id: string }) {
       }
     });
     stream.subscribe((e) => {
+      if (['run.created','run.completed','run.stopped'].includes(e.event)) void sessionDetails.refresh();
+      if (e.event.startsWith('run.') && e.data.threadId !== 'main') return;
       if (e.event === 'world.updated') refresh(n => n + 1);
       if (e.event === 'session.configuration.updated') void sessionDetails.refresh();
       if (['run.created', 'run.completed', 'run.stopped', 'run.summarizing', 'run.summarized'].includes(e.event))
@@ -199,7 +202,11 @@ function SessionScreen({ id }: { id: string }) {
           <StageHost
             key={content.key + ':' + attempt}
             session={session}
-            modelDisabled={label !== 'connected'}
+            modelDisabled={label !== 'connected' || session.busy || executing}
+            onBusy={busy=>{
+              setExecuting(busy);
+              if (!busy && session.busy) void details.refresh();
+            }}
             onSessionSaved={item => {
               details.saved(item);
               countUsage(n => n+1);
@@ -218,7 +225,7 @@ function SessionScreen({ id }: { id: string }) {
       {settingsSession && (
         <SessionConfiguration
           session={settingsSession}
-          disabled={label === 'generating' || label === 'summarizing'}
+          disabled={executing || !!session?.busy || label === 'generating' || label === 'summarizing'}
           onClose={() => setSettingsSession(null)}
           onSaved={(s) => {
             details?.saved(s);

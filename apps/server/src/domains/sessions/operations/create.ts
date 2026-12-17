@@ -19,11 +19,12 @@ const inputSchema = createSessionSchema.omit({ state: true }).extend({
 export type CreateSessionInput = z.input<typeof inputSchema>;
 export type SessionCreatedEvent = {
   event: 'session.created';
-  data: { sessionId: string; tipEntryId: string; timestamp: number; opening: { runId: string; message: RunMessage } };
+  data: { sessionId: string; tipEntryId: string; timestamp: number; opening: {threadId:'main'; runId: string; message: RunMessage } };
 };
 
 /** One local transaction: ready session, initialized state and its first saved message. */
-export function createSessionUsecase({ worlds, sessions, state, models, settings, transaction, events }: {
+export function createSessionUsecase({ agents, worlds, sessions, state, models, settings, transaction, events }: {
+  agents:{defaultId():string};
   worlds: Pick<WorldService, 'require' | 'requireOpening'>;
   sessions: Pick<SessionService, 'create' | 'require' | 'createOpening'>;
   models: Pick<ModelService, 'initialTextModelId'>;
@@ -51,7 +52,7 @@ export function createSessionUsecase({ worlds, sessions, state, models, settings
       }
       const apiModelConfigId = value.runtimeConfig.apiModelConfigId
         ?? models.initialTextModelId(settings.getOptional()?.defaultApiModelConfigId ?? null);
-      const agentId = value.runtimeConfig.agentId ?? world.defaultAgentId ?? 'narrative';
+      const agentId = value.runtimeConfig.agentId ?? agents.defaultId();
       const session = sessions.create({
         id: value.id, worldId: world.id, userCharacterId: value.userCharacterId,
         runtimeConfig: { ...value.runtimeConfig, apiModelConfigId, agentId, openingId: opening.id },
@@ -64,7 +65,7 @@ export function createSessionUsecase({ worlds, sessions, state, models, settings
         id: randomUUID(), parentId: null, timestamp,
         payload: { message: replayAssistant(content, timestamp) },
       });
-      return { item: sessions.require(session.id), opening: { runId, message } };
+      return { item: sessions.require(session.id), opening: { threadId: 'main' as const, runId, message } };
     });
     const event: SessionCreatedEvent = { event: 'session.created', data: {
       sessionId: result.item.id, tipEntryId: result.opening.message.id, timestamp: result.opening.message.timestamp,

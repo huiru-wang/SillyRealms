@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { bindTool } from '../../../module/agent/index.js';
+import { bindTool } from '../../agent/index.js';
 import { readMaterialsDefinition } from './read-materials.js';
 import type { SRToolContext } from './context.js';
 

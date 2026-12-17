@@ -1,8 +1,8 @@
 
 export const ENTRIES_SQL = `CREATE TABLE entries (
   id TEXT PRIMARY KEY NOT NULL,
-  thread_id TEXT REFERENCES threads(id) ON DELETE CASCADE,
-  scope_id TEXT GENERATED ALWAYS AS (coalesce(thread_id,'@run:'||run_id)) VIRTUAL,
+  session_id TEXT NOT NULL,
+  thread_id TEXT NOT NULL,
   parent_id TEXT,
   run_id TEXT NOT NULL,
   seq INTEGER NOT NULL,
@@ -14,8 +14,10 @@ export const ENTRIES_SQL = `CREATE TABLE entries (
   status TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  FOREIGN KEY(scope_id,run_id) REFERENCES runs(scope_id,id) ON DELETE CASCADE,
-  UNIQUE(scope_id,seq), UNIQUE(run_id,seq),
+  UNIQUE(session_id,thread_id,id),
+  UNIQUE(session_id,thread_id,seq),
+  FOREIGN KEY(session_id,thread_id,run_id) REFERENCES runs(session_id,thread_id,id) ON DELETE CASCADE,
+  FOREIGN KEY(session_id,thread_id,parent_id) REFERENCES entries(session_id,thread_id,id) DEFERRABLE INITIALLY DEFERRED,
   CHECK (COALESCE(
     (type='material' AND role IS NULL AND status IS NULL
       AND json_type(payload,'$.text')='text'
@@ -47,20 +49,21 @@ export const ENTRIES_SQL = `CREATE TABLE entries (
 );`;
 
 export const ENTRY_INDEXES_SQL = `CREATE UNIQUE INDEX idx_entries_tool_result ON entries(
-  run_id,
+  session_id, thread_id, run_id,
   json_extract(ext_data,'$.tool.assistantEntryId'),
   json_extract(payload,'$.message.toolCallId')
 ) WHERE type='message' AND role='toolResult';
-CREATE INDEX idx_entries_parent ON entries(scope_id, parent_id);
-CREATE UNIQUE INDEX idx_entries_run_user ON entries(run_id) WHERE type='message' AND role='user';
-CREATE INDEX idx_entries_run ON entries(scope_id, run_id, seq);
-CREATE INDEX idx_entries_role ON entries(scope_id, role, seq);`;
+CREATE INDEX idx_entries_parent ON entries(session_id,thread_id, parent_id);
+CREATE UNIQUE INDEX idx_entries_run_user ON entries(session_id,thread_id,run_id) WHERE type='message' AND role='user';
+CREATE INDEX idx_entries_run ON entries(session_id,thread_id, run_id, seq);
+CREATE INDEX idx_entries_compaction ON entries(session_id,thread_id,seq DESC) WHERE type='compaction';
+CREATE INDEX idx_entries_role ON entries(session_id,thread_id, role, seq);`;
 
 export const RUNS_SQL = `CREATE TABLE runs (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   id TEXT NOT NULL UNIQUE,
-  thread_id TEXT REFERENCES threads(id) ON DELETE CASCADE,
-  scope_id TEXT GENERATED ALWAYS AS (coalesce(thread_id,'@run:'||id)) VIRTUAL,
+  session_id TEXT NOT NULL,
+  thread_id TEXT NOT NULL,
   agent_id TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('running','stopping','completed','stopped')),
   stop_reason TEXT,
@@ -69,14 +72,17 @@ export const RUNS_SQL = `CREATE TABLE runs (
     CHECK(json_valid(usage) AND json_type(usage)='object'),
   created_at INTEGER NOT NULL,
   finished_at INTEGER,
+  UNIQUE(session_id,thread_id,id),
+  FOREIGN KEY(session_id,thread_id) REFERENCES threads(session_id,id) ON DELETE CASCADE,
   CHECK ((status IN ('running','stopping') AND finished_at IS NULL AND stop_reason IS NULL)
       OR (status = 'completed' AND finished_at IS NOT NULL AND stop_reason IS NULL)
       OR (status = 'stopped' AND finished_at IS NOT NULL AND stop_reason IS NOT NULL))
 );
-CREATE INDEX idx_runs_thread_page ON runs(thread_id, seq DESC);
-CREATE UNIQUE INDEX idx_runs_thread_active ON runs(thread_id)
-  WHERE thread_id IS NOT NULL AND status IN ('running','stopping');
-CREATE UNIQUE INDEX idx_runs_scope_id ON runs(scope_id, id);
+CREATE INDEX idx_runs_thread_page ON runs(session_id,thread_id, seq DESC);
+CREATE UNIQUE INDEX idx_runs_thread_active ON runs(session_id,thread_id)
+  WHERE status IN ('running','stopping');
+CREATE INDEX idx_runs_checkpoint ON runs(session_id,thread_id,seq DESC) WHERE context_checkpoint_json IS NOT NULL;
+CREATE INDEX idx_runs_settled ON runs(session_id,thread_id,seq DESC) WHERE status IN ('completed','stopped');
 
 CREATE TABLE run_data (
   run_id      TEXT NOT NULL,
@@ -113,7 +119,6 @@ export const WORLDS_SQL = `CREATE TABLE worlds (
     resources_json              TEXT CHECK(resources_json IS NULL OR (json_valid(resources_json) AND json_type(resources_json) = 'array')),
     update_source_id            TEXT,
     extensions_json             TEXT CHECK(extensions_json IS NULL OR json_valid(extensions_json)),
-    default_agent_id            TEXT,
     state                       TEXT NOT NULL CHECK(json_valid(state) AND json_type(state) = 'object'),
     created_at                  INTEGER NOT NULL,
     updated_at                  INTEGER NOT NULL
@@ -154,16 +159,29 @@ ${WORLDS_SQL};
 ${TAGS_SQL}
 
 CREATE TABLE threads (
-    id TEXT PRIMARY KEY NOT NULL CHECK(id NOT LIKE '@run:%'),
-    tip_entry_id TEXT,
-    usage TEXT NOT NULL DEFAULT '{"inputTokens":0,"outputTokens":0,"totalTokens":0,"cacheReadTokens":0,"cacheWriteTokens":0,"complete":true}'
-    CHECK(json_valid(usage) AND json_type(usage)='object'),
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
+  session_id   TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  id           TEXT NOT NULL CHECK(length(id) > 0 AND id = trim(id)),
+  tip_entry_id TEXT,
+  usage        TEXT NOT NULL CHECK(json_valid(usage) AND json_type(usage) = 'object'),
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL,
+  PRIMARY KEY(session_id, id),
+  FOREIGN KEY(session_id, id, tip_entry_id)
+    REFERENCES entries(session_id, thread_id, id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX idx_threads_page ON threads(session_id, created_at DESC, id DESC);
+
+CREATE TABLE agent_definitions (
+  id         TEXT PRIMARY KEY NOT NULL CHECK(length(id) > 0),
+  document   TEXT NOT NULL CHECK(json_valid(document) AND json_type(document) = 'object'),
+  revision   INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
 );
 
+CREATE INDEX idx_agent_definitions_updated ON agent_definitions(updated_at DESC,id DESC);
+
 CREATE TABLE sessions (
-    thread_id TEXT NOT NULL UNIQUE REFERENCES threads(id) ON DELETE CASCADE CHECK(thread_id=id),
     id                  TEXT PRIMARY KEY NOT NULL,
     world_id            TEXT NOT NULL REFERENCES worlds(id) ON DELETE RESTRICT,
     runtime_config      TEXT NOT NULL CHECK(json_valid(runtime_config) AND json_type(runtime_config) = 'object'),
@@ -183,6 +201,7 @@ CREATE TABLE app_settings (
     locale                      TEXT NOT NULL DEFAULT 'zh-CN' CHECK(locale IN ('zh-CN','en','ja')),
     cover_mosaic_density        INTEGER NOT NULL DEFAULT 24 CHECK(typeof(cover_mosaic_density) = 'integer' AND cover_mosaic_density BETWEEN 8 AND 64),
     id                          INTEGER PRIMARY KEY CHECK(id = 1),
+    default_agent_id            TEXT,
     default_api_model_config_id TEXT REFERENCES api_model_configs(id) ON DELETE RESTRICT,
     created_at                  INTEGER NOT NULL,
     updated_at                  INTEGER NOT NULL
@@ -191,6 +210,7 @@ CREATE TABLE app_settings (
 CREATE INDEX idx_worlds_updated ON worlds(updated_at, id);
 CREATE INDEX idx_sessions_world_updated ON sessions(world_id, updated_at, id);
 CREATE INDEX idx_sessions_updated ON sessions(updated_at, id);
+CREATE INDEX idx_sessions_agent ON sessions(json_extract(runtime_config,'$.agent_id'));
 CREATE INDEX idx_session_model ON sessions(model_ref);
 ${ENTRY_INDEXES_SQL}
 

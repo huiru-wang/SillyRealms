@@ -1,3 +1,4 @@
+import {PresetLibraryPage} from '../features/presets/PresetLibraryPage';
 import {Component, type ReactNode} from 'react';
 import {ErrorNotice} from './ui';
 import {NotificationProvider} from '../components/ui/Notifications';
@@ -27,6 +28,7 @@ export default function App(){
       <Route path="/worlds" element={<WorldLibraryPage/>}/><Route path="/worlds/:worldId" element={<WorldDetailPage/>}/>
       <Route path="/sessions" element={<Navigate to="/worlds" replace/>}/>
       <Route path="/sessions/:sessionId" element={<SessionPage/>}/>
+      <Route path="/presets" element={<PresetLibraryPage/>}/>
       <Route path="/models/:modelId?" element={<ModelsPage/>}/>
       <Route path="/providers" element={<Navigate to="/models" replace/>}/>
       <Route path="/plugins/:publisher?/:name?" element={<PluginsPage/>}/>

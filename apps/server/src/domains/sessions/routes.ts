@@ -131,6 +131,7 @@ export function createSessionRoutes({ events, sessions, worlds, createSession, a
   routes.get('/:id/events', async c => {
     const id = c.req.param('id');
     await access(id, c.req.raw);
+    if(Object.keys(c.req.query()).length)throw new AppError('INVALID_REQUEST');
     // Hono dispatches HEAD through GET; creating a stream here would leave a discarded subscription.
     if (c.req.raw.method === 'HEAD') return new Response(null, {
       headers: {

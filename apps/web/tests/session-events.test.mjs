@@ -41,7 +41,7 @@ test('host and a late frame share calibration until a new Run event',async t=>{
     assert.equal(await channel.calibrate(),await first);
     const received=Promise.withResolvers();
     channel.subscribe(received.resolve);
-    stream.enqueue(new TextEncoder().encode('event: run.created\ndata: {}\n\n'));
+    stream.enqueue(new TextEncoder().encode('event: run.created\ndata: {"threadId":"main"}\n\n'));
     await received.promise;
     assert.equal((await channel.calibrate()).tipEntryId,'2');
     assert.equal(reads,2);
@@ -105,4 +105,45 @@ test('one session detail reader handles late responses, configuration changes, f
   assert.deepEqual(details.current,snapshot('c',2));
   details.close();
   assert.equal(details.current,null);
+});
+
+test('one channel forwards all conversations while main state, calibration, and component lifetimes stay independent',async t=>{
+  const {SessionRuntime}=await import('../../../packages/sr-sdk/src/stage/runtime.ts');
+  const channel=new SessionChannel('s'),controller=new AbortController();
+  const calls=[],seen=[],runtime=new SessionRuntime(async()=>({items:[]}));
+  let stream;
+  t.mock.method(globalThis,'fetch',async path=>{
+    calls.push(path);
+    if(path.endsWith('/events'))return new Response(new ReadableStream({start(c){stream=c;}}),
+      {headers:{'content-type':'text/event-stream'}});
+    return Response.json({success:true,errorCode:null,errorMessage:'',data:{items:[]}});
+  });
+  const ready=Promise.withResolvers();
+  channel.watch(()=>ready.resolve());
+  channel.subscribe(event=>runtime.accept(event));
+  const opened=channel.open();
+  try {
+    await ready.promise;
+    await channel.calibrate();
+    runtime.connection(true);
+    await new Promise(setImmediate);
+    const view=runtime.session(runtime.command,'card',()=>controller.signal);
+    view.events.subscribe(['run.created','run.completed'],event=>seen.push(event.data));
+    const send=async(event,threadId,runId)=>{
+      stream.enqueue(new TextEncoder().encode('event: '+event+'\ndata: '+JSON.stringify({threadId,runId})+'\n\n'));
+      await new Promise(setImmediate);
+    };
+    await send('run.created','chat','a');
+    assert.equal(runtime.status,'idle');
+    await channel.calibrate();
+    await send('run.created','main','b');
+    await send('run.completed','chat','a');
+    assert.equal(runtime.status,'generating');
+    assert.equal(runtime.latestRunId,'b');
+    controller.abort();
+    await send('run.completed','main','b');
+    assert.equal(runtime.status,'idle');
+    assert.deepEqual(seen,[{threadId:'chat',runId:'a'},{threadId:'main',runId:'b'},{threadId:'chat',runId:'a'}]);
+    assert.deepEqual(calls,['/api/v1/sessions/s/events','/api/v1/sessions/s/threads/main/runs?limit=1']);
+  }finally{runtime.close();channel.close();stream?.close();await opened;}
 });

@@ -1,7 +1,7 @@
 import {i18n} from '../src/i18n/instance.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cacheHitRate,contextRatio,contextSegments,contextSummary,cumulativeSegments} from '../src/features/sessions/usage.ts';
+import {cacheHitRate,contextRatio,contextSummary,cumulativeSegments} from '../src/features/sessions/usage.ts';
 
 const knownUsage={inputTokens:100,outputTokens:30,totalTokens:130,cacheReadTokens:40,cacheWriteTokens:10};
 test('cumulative segments separate cached input without counting it twice',()=>{
@@ -18,18 +18,9 @@ test('cache rate uses measured input and distinguishes a cache miss from unknown
   assert.equal(cacheHitRate({inputTokens:null,cacheReadTokens:null}),null);
   assert.equal(cacheHitRate(null),null);
 });
-test('context composition uses only recorded bytes and never derives categories from token usage',()=>{
-  assert.deepEqual(contextSegments(undefined),[]);
-  assert.deepEqual(contextSegments(null),[]);
-  assert.deepEqual(contextSegments({systemBytes:0,summaryBytes:0,historyBytes:0}),[]);
-  const segments=contextSegments({systemBytes:20,summaryBytes:30,historyBytes:50});
-  assert.deepEqual(segments.map(({key,ratio})=>({key,ratio})),[
-    {key:'system',ratio:.2},{key:'summary',ratio:.3},{key:'history',ratio:.5},
-  ]);
-});
 test('context usage compares the measured input with the model context limit and handles missing measurements',()=>{
   assert.equal(contextSummary(null),'暂无');
-  const context={inputTokens:8000,contextWindowTokens:1000000,maxContextTokens:64000,modelId:'m',stale:false};
+  const context={inputTokens:8000,maxContextTokens:64000,maxOutputTokens:512};
   assert.equal(contextRatio(context),.125);
   assert.equal(contextSummary(context),'8,000 / 6.4万 · 12.5%');
   assert.equal(contextSummary({...context,inputTokens:null}),'用量未知 / 6.4万');
@@ -39,7 +30,7 @@ test('context usage compares the measured input with the model context limit and
 });
 
 test('usage display follows the active language without changing recorded measurements',async()=>{
-  const context={inputTokens:8000,maxContextTokens:64000,modelId:'m',stale:false};
+  const context={inputTokens:8000,maxContextTokens:64000,maxOutputTokens:512};
   const before=structuredClone(knownUsage);
   await i18n.changeLanguage('en');
   try{
@@ -53,7 +44,6 @@ test('usage display follows the active language without changing recorded measur
     assert.equal(contextSummary({...context,inputTokens:null}),'使用量不明 / 6.4万');
     assert.equal(contextSummary(null),'なし');
     assert.deepEqual(cumulativeSegments(knownUsage).map(item=>item.label),['入力','キャッシュ読み取り','キャッシュ書き込み','出力']);
-    assert.deepEqual(contextSegments({systemBytes:20,summaryBytes:30,historyBytes:50}).map(item=>item.label),['システム','要約','履歴']);
     assert.deepEqual(knownUsage,before);
   }finally{await i18n.changeLanguage('zh-CN');}
   assert.equal(contextSummary(context),'8,000 / 6.4万 · 12.5%');

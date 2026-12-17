@@ -159,6 +159,11 @@ export function PlatformComposer({ runtime: r, channel, buttons, commands }: { r
       focusOnExpand.current = false;
     }
   }, [expanded]);
+  function reportFailure(reason:unknown) {
+    // StageBridge attaches a string code to host rejections. The host reports send/stop failures.
+    if (reason instanceof Error && 'code' in reason && reason.code === reason.message) return;
+    report(localCommandNotices.get(reason instanceof Error ? reason.message : '') ?? 'stage:bridge.sendFailed');
+  }
   async function act(fn: () => Promise<unknown>) {
     if (lock.current) return;
     lock.current = true;
@@ -166,9 +171,7 @@ export function PlatformComposer({ runtime: r, channel, buttons, commands }: { r
     try {
       await fn();
     } catch (reason) {
-      // StageBridge attaches a string code to host rejections. The host reports send/stop failures.
-      if (reason instanceof Error && 'code' in reason && reason.code === reason.message) return;
-      report(localCommandNotices.get(reason instanceof Error ? reason.message : '') ?? 'stage:bridge.sendFailed');
+      reportFailure(reason);
     } finally {
       lock.current = false;
       setPending(false);
@@ -187,12 +190,11 @@ export function PlatformComposer({ runtime: r, channel, buttons, commands }: { r
     if (!modelReady.current) { report('errors:codes.NARRATIVE_MODEL_NOT_CONFIGURED'); return; }
     if (attempt.current || r.status !== 'idle' || !text.trim() || text.length > 100000) return;
     void act(async () => {
-      await r.send(text.startsWith('//') ? text.slice(1) : text);
-      clearSubmittedDraft();
+      await r.submitMain(text.startsWith('//') ? text.slice(1) : text,clearSubmittedDraft);
     });
   }
   function stop() {
-    return r.active ? r.command('composer.stop', r.active) : Promise.resolve();
+    return r.active ? r.session().stop(r.active) : Promise.resolve();
   }
   const toggleIcon = (
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -249,8 +251,8 @@ export function PlatformComposer({ runtime: r, channel, buttons, commands }: { r
 
             <button type="button" className={styles.send}
               aria-label={t(r.active ? 'sessions:stopGeneration' : 'sessions:sendMessage')}
-              disabled={commandMode && !r.active ? slash.running || !!voice || draft.length > 100000 : pending || (!r.active && (!!voice || !modelAvailable || r.status !== 'idle' || !draft.trim() || draft.length > 100000))}
-              onClick={() => r.active ? void act(stop) : submit(r.draft)}>
+              disabled={commandMode && !r.active ? slash.running || !!voice || draft.length > 100000 : !r.active && (pending || (!!voice || !modelAvailable || r.status !== 'idle' || !draft.trim() || draft.length > 100000))}
+              onClick={() => r.active ? void stop().catch(reportFailure) : submit(r.draft)}>
               {r.active ? <Square size={16} aria-hidden="true"/> : <ArrowRight size={19} aria-hidden="true"/>}
             </button>
           </>

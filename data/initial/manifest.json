@@ -21,13 +21,7 @@
       "file": "cream-wild-pixel-classic.zip"
     }
   ],
-  "plugins": [
-    {
-      "id": "sillyrealms/action-suggestions",
-      "file": "action-suggestions-1.4.1.zip",
-      "version": "1.4.1"
-    }
-  ],
+  "plugins": [],
   "agents": [
     {
       "id": "narrative",

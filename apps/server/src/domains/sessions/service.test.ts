@@ -1,4 +1,4 @@
-import {addUsage,emptyUsage} from '../../module/agent/usage.js';
+import {addUsage,emptyUsage} from '../agent/index.js';
 import { replayAssistant } from '../../shared/transcript.js';
 import { seedMessage } from '../../testing/run-fixtures.js';
 import { worldPublication } from '../../testing/fixtures.js';
@@ -86,7 +86,7 @@ describe('session records and references', () => {
     seedMessage(services, 'a', { id:'entry', runId:'opening', type:'message', role:'assistant', payload:{message:{role:'assistant',content:'Hello',timestamp:1}} }, db);
     await expect(services.worlds.delete('world')).rejects.toThrow();
     expect(sessions.delete('a')).toBe(true);
-    expect(services.threads.getEntry('a', 'entry')).toBeNull();
+    expect(services.threads.getEntry({sessionId:'a',threadId:'main'}, 'entry')).toBeNull();
     expect(sessions.delete('a')).toBe(false);
   });
 });
@@ -97,9 +97,9 @@ describe('run metrics, integrity and settlement', () => {
     id, parentId, timestamp:1, payload:{message:role==='assistant'?replayAssistant(id,1):{role,content:id,timestamp:1}},
   });
   function begin(runId: string) {
-    const permit = services.cache.acquireRun({sessionId:'session',worldId:'world',runId});
+    const permit = services.cache.acquireRun({threadId:'main',sessionId:'session',worldId:'world',runId});
     const assistantId = runId+'-a', user = body(runId+'-u','user',sessions.require('session').tipEntryId);
-    services.threads.beginRun('session',runId,user,permit);
+    services.threads.beginRun(permit, sessions.require('session').runtimeConfig.agentId, user);
     return {permit,assistantId,user};
   }
   const main = {usage:emptyUsage()};
@@ -109,9 +109,9 @@ describe('run metrics, integrity and settlement', () => {
     const {permit}=begin('next');
     services.threads.settleRun(permit,null,main);
     services.cache.releaseRun(permit);
-    for (const item of services.threads.listRuns('session').items) {
+    for (const item of services.threads.listRuns({sessionId:'session',threadId:'main'}).items) {
       expect(item).not.toHaveProperty('hasRunState');
-      expect(services.threads.getRun('session',item.id)).not.toHaveProperty('state');
+      expect(services.threads.getRun({sessionId:'session',threadId:'main'},item.id)).not.toHaveProperty('state');
     }
     expect(db.prepare('SELECT * FROM run_data').all()).toEqual([]);
   });
@@ -124,11 +124,11 @@ describe('run metrics, integrity and settlement', () => {
       db.prepare("UPDATE entries SET payload=? WHERE id='intro'").run(JSON.stringify({message:{...replayAssistant('intro',1),content}}));
     }
     saveNative();
-    const before = services.threads.getRun('session','opening').messages[0]!;
+    const before = services.threads.getRun({sessionId:'session',threadId:'main'},'opening').messages[0]!;
     expect(before).not.toHaveProperty('reasoning_content');
     content.push({type:'thinking',thinking:'公开',thinkingSignature:'opaque'});
     saveNative();
-    expect(services.threads.listRuns('session').items[0]!.messages[0]).toEqual({...before,reasoning_content:'公开'});
+    expect(services.threads.listRuns({sessionId:'session',threadId:'main'}).items[0]!.messages[0]).toEqual({...before,reasoning_content:'公开'});
   });
   it('checks both permit and execution identity, rolls back invalid messages and metrics, and releases without orphaning entries', () => {
     create();
@@ -137,13 +137,13 @@ describe('run metrics, integrity and settlement', () => {
     expect(() => services.threads.saveAssistant({...permit},answer)).toThrow('SESSION_WRITE_LOCKED');
     expect(() => services.threads.saveAssistant(permit,{...answer,parentId:null})).toThrow('TIP_CONFLICT');
     expect(() => services.threads.settleRun(permit,null,{usage:{...emptyUsage(),totalTokens:-1}})).toThrow();
-    expect(services.threads.getHistory('session').map(e=>e.id)).toEqual([user.id]);
-    expect(services.threads.getRun('session','r')).toMatchObject({status:'running',usage:emptyUsage()});
+    expect(services.threads.getHistory({sessionId:'session',threadId:'main'}).map(e=>e.id)).toEqual([user.id]);
+    expect(services.threads.getRun({sessionId:'session',threadId:'main'},'r')).toMatchObject({status:'running',usage:emptyUsage()});
     const injected = {...answer,extData:{output:{forged:true}}};
     services.threads.saveAssistant(permit,{...injected,status:'complete'});
     services.threads.settleRun(permit,null,main);
     services.cache.releaseRun(permit);
-    expect(services.threads.getEntry('session',assistantId)).toMatchObject({extData:{},status:'complete',seq:2});
+    expect(services.threads.getEntry({sessionId:'session',threadId:'main'},assistantId)).toMatchObject({extData:{},status:'complete',seq:2});
     const next = begin('r2');
     services.threads.settleRun(next.permit,'cancelled',main);
     expect(() => services.threads.settleRun(next.permit,'cancelled',main)).toThrow('RUN_NOT_FOUND');
@@ -175,13 +175,13 @@ describe('run metrics, integrity and settlement', () => {
     expect(sessions.require('session').tipEntryId).toBe(first.id);
     services.cache.releaseRun(permit);
     services.threads.recoverInterruptedRuns();
-    const after = services.threads.getHistory('session');
+    const after = services.threads.getHistory({sessionId:'session',threadId:'main'});
     expect(after).toHaveLength(4);
     expect(after[3]).toMatchObject({parentId:first.id,role:'toolResult',payload:{message:{toolCallId:'b',details:[],isError:true}},
       extData:{tool:{source:'interruption',status:'interrupted'}}});
-    expect(services.threads.getRun('session','r').tools.map(t=>t.status)).toEqual(['success','interrupted']);
+    expect(services.threads.getRun({sessionId:'session',threadId:'main'},'r').tools.map(t=>t.status)).toEqual(['success','interrupted']);
     services.threads.recoverInterruptedRuns();
-    expect(services.threads.getHistory('session')).toEqual(after);
+    expect(services.threads.getHistory({sessionId:'session',threadId:'main'})).toEqual(after);
     expect(sessions.require('session').tipEntryId).toBe(after[3]?.id);
   });
 
@@ -195,17 +195,18 @@ describe('run metrics, integrity and settlement', () => {
     const sum=[30,10,20,5].map(usage).reduce(addUsage);
     services.threads.progress(second.permit,sum);
     expect(()=>services.threads.settleRun(second.permit,null,{usage:sum},()=>{throw Error('rollback');})).toThrow('rollback');
-    expect(services.threads.getRun('session','two').status).toBe('running');
-    expect(services.threads.recordedUsage('session')).toEqual(usage(100));
+    expect(services.threads.getRun({sessionId:'session',threadId:'main'},'two').status).toBe('running');
+    expect(services.threads.recordedUsage({sessionId:'session',threadId:'main'})).toEqual(usage(100));
     services.threads.settleRun(second.permit,null,{usage:sum});
     expect(()=>services.threads.settleRun(second.permit,null,{usage:sum})).toThrow();
     services.cache.releaseRun(second.permit);
-    expect(services.threads.recordedUsage('session')).toEqual(usage(165));
+    expect(services.threads.recordedUsage({sessionId:'session',threadId:'main'})).toEqual(usage(165));
     const third=begin('three');
     services.threads.progress(third.permit,usage(12));
     services.cache.releaseRun(third.permit);
+    expect(()=>services.sessions.delete('session')).toThrow('SESSION_WRITE_LOCKED');
     services.threads.recoverInterruptedRuns();
     services.threads.recoverInterruptedRuns();
-    expect(services.threads.recordedUsage('session')).toEqual({...usage(177),complete:false});
+    expect(services.threads.recordedUsage({sessionId:'session',threadId:'main'})).toEqual({...usage(177),complete:false});
   });
 });

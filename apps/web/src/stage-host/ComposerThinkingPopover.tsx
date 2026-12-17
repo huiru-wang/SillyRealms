@@ -47,7 +47,7 @@ export function ComposerThinkingPopover({choices,selected,name,levels,level,disa
   for(const item of choices){if(seen.has(item.name))duplicateNames.add(item.name);seen.add(item.name);}
   function closeAndFocus(){close();trigger.current?.focus({preventScroll:true});}
   return <>
-    <button ref={trigger} className={styles.modelChip} type="button" disabled={disabled} title={name}
+    <button ref={trigger} className={styles.modelChip} type="button" disabled={disabled||saving} title={name}
       aria-haspopup="dialog" aria-controls={page?popupId:undefined} aria-expanded={!!page}
       aria-label={[t('sessions:apiModel'),name,showDepth?levelName(level):''].filter(Boolean).join(' · ')}
       onClick={()=>page?close():setView(showDepth?'depth':'models')}>

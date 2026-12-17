@@ -106,6 +106,9 @@ const characters = z.array(character).superRefine(unique)
 const extensions = z.custom<Record<string, unknown>>(
   value => value !== null && typeof value === 'object' && !Array.isArray(value), 'Expected extension object',
 ).superRefine((value, ctx) => {
+  for (const key of ['agents','defaultAgentId']) {
+    if (value && Object.hasOwn(value,key)) ctx.addIssue({code:'custom',path:[key],message:'World cards cannot declare presets'});
+  }
   if (value !== null && typeof value === 'object' && !Array.isArray(value) &&
     Object.hasOwn(value, 'cover_mosaic_enabled') && typeof value.cover_mosaic_enabled !== 'boolean') {
     ctx.addIssue({ code: 'custom', path: ['cover_mosaic_enabled'], message: 'Expected boolean' });

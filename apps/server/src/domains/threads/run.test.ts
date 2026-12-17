@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../../infrastructure/database/connection.js';
-import { decodeUsage, emptyUsage } from '../../module/agent/usage.js';
+import { decodeUsage, emptyUsage } from '../agent/index.js';
 
-describe('v49 run storage', () => {
+describe('v50 run storage', () => {
   it('uses only validated aggregate counters', () => {
     expect(decodeUsage(JSON.stringify(emptyUsage()))).toEqual(emptyUsage());
     expect(() => decodeUsage(JSON.stringify({ ...emptyUsage(), totalTokens: -1 }))).toThrow();
@@ -13,12 +13,13 @@ describe('v49 run storage', () => {
     const db = openDatabase(':memory:');
     try {
       expect(db.prepare('PRAGMA foreign_key_list(runs)').all()).toMatchObject([
+        { table: 'threads', from: 'session_id', on_delete: 'CASCADE' },
         { table: 'threads', from: 'thread_id', on_delete: 'CASCADE' },
       ]);
       expect(db.prepare('PRAGMA foreign_key_list(entries)').all()).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ table: 'runs', from: 'run_id', to: 'id' }),
-          expect.objectContaining({ table: 'runs', from: 'scope_id', to: 'scope_id' }),
+          expect.objectContaining({ table: 'runs', from: 'session_id', to: 'session_id' }),
         ]),
       );
       expect(
@@ -28,9 +29,12 @@ describe('v49 run storage', () => {
           .map((row) => row.name),
       ).not.toContain('metrics_json');
       const plans = [
-        ["SELECT * FROM runs WHERE thread_id='s' AND seq<123 ORDER BY seq DESC LIMIT 6", 'idx_runs_thread_page'],
         [
-          "SELECT * FROM entries WHERE scope_id='s' AND type='message' AND run_id IN ('r1','r2') ORDER BY run_id,seq",
+          "SELECT * FROM runs WHERE session_id='s' AND thread_id='main' AND seq<123 ORDER BY seq DESC LIMIT 6",
+          'idx_runs_thread_page',
+        ],
+        [
+          "SELECT * FROM entries WHERE session_id='s' AND thread_id='main' AND type='message' AND run_id IN ('r1','r2') ORDER BY run_id,seq",
           'idx_entries_run',
         ],
       ] as const;

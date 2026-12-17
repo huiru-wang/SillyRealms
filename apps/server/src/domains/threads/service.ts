@@ -1,22 +1,15 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { RuntimeCache, RunWritePermit } from '../../infrastructure/cache/index.js';
+import type { RuntimeCache, ExecutionPermit, RunWritePermit } from '../../infrastructure/cache/index.js';
 import { AppError } from '../../platform/errors.js';
 import { ThreadRepository } from './repository.js';
 import { identifier } from './schema.js';
 import { narrativeStopReasonSchema } from '../../shared/turn-outcome.js';
-import type { LoadedMaterial, SessionEntry, NarrativeStopReason } from './types.js';
-import type { ExecutionStats, RunUsage } from '../../module/agent/usage.js';
+import type { LoadedMaterial, SessionEntry, ThreadRef, NarrativeStopReason } from './types.js';
+import type { UsageReport, RunUsage } from '../../shared/usage.js';
 import type { Checkpoint } from './run.js';
 import type { JsonValue } from '../../platform/json.js';
 import { projectTranscript, publicMessage } from './transcript.js';
-import {
-  runOptionsSchema,
-  type decodeRun,
-  type MessageInput,
-  type RunOptions,
-  type SummaryInput,
-  type CompactionInput,
-} from './run.js';
+import { runOptionsSchema, type decodeRun, type MessageInput, type RunOptions, type CompactionInput } from './run.js';
 
 function projectRun(run: ReturnType<typeof decodeRun>, entries: SessionEntry[]) {
   const { messages, tools } = projectTranscript(entries);
@@ -46,55 +39,105 @@ export class ThreadService {
     this.#repository = new ThreadRepository(db);
   }
 
-  create(id: string) {
-    this.#repository.create(identifier.parse(id));
+  createMain(sessionId: string) {
+    this.#repository.create({ sessionId, threadId: 'main' });
   }
-  delete(id: string) {
-    this.cache.assertSessionWrite(id);
-    this.#repository.delete(id);
+  create(target: ThreadRef) {
+    if (target.threadId === 'main') throw new AppError('INVALID_REQUEST');
+    identifier.parse(target.threadId);
+    this.#repository.create(target);
+    return { id: target.threadId };
   }
-  exists(id: string) {
-    return this.#repository.exists(id);
+  list(sessionId: string, limit: number, before?: { createdAt: number; id: string }) {
+    return this.#repository.list(sessionId, limit, before);
   }
-  tip(id: string) {
-    return this.#repository.tip(id);
+  delete(target: ThreadRef) {
+    if (target.threadId === 'main') throw new AppError('INVALID_REQUEST');
+    if (this.cache.hasExecution(target)) throw new AppError('RUN_ALREADY_ACTIVE');
+    this.#repository.delete(target);
+    return { deleted: true };
   }
-  #assertRunWrite(id: string, runId: string, permit: RunWritePermit) {
-    this.cache.assertSessionWrite(id, permit, permit.worldId);
-    if (permit.runId !== runId) throw new AppError('SESSION_WRITE_LOCKED');
+  exists(target: ThreadRef) {
+    return this.#repository.exists(target);
   }
-
-  getEntry(sessionId: string, entryId: string): SessionEntry | null {
-    return this.#repository.getEntry(identifier.parse(sessionId), identifier.parse(entryId));
+  require(target: ThreadRef) {
+    if (!this.exists(target))
+      throw new AppError(target.threadId === 'main' ? 'INVALID_NARRATIVE_HISTORY' : 'THREAD_NOT_FOUND');
+    return { id: target.threadId };
   }
-
+  mainTips(sessionIds: string[]) {
+    return this.#repository.mainTips(sessionIds);
+  }
+  tip(target: ThreadRef) {
+    return this.#repository.tip(target);
+  }
+  hasUnsettledRun(sessionId: string) {
+    return this.#repository.hasUnsettledRun(sessionId);
+  }
+  assertAvailable(target: ThreadRef) {
+    this.require(target);
+    if (this.cache.hasExecution(target) || this.#repository.activeId(target)) throw new AppError('RUN_ALREADY_ACTIVE');
+  }
+  acquire<T extends ExecutionPermit>(owner: T): Readonly<T> {
+    this.assertAvailable(owner);
+    return this.cache.acquireRun(owner);
+  }
+  release(permit: ExecutionPermit) {
+    this.cache.releaseRun(permit);
+  }
+  #assertRunWrite(permit: RunWritePermit) {
+    this.cache.assertSessionWrite(permit.sessionId, permit, permit.worldId);
+    if (!permit.runId) throw new AppError('SESSION_WRITE_LOCKED');
+  }
+  getEntry(target: ThreadRef, entryId: string) {
+    return this.#repository.getEntry(target, identifier.parse(entryId));
+  }
   createOpening(sessionId: string, runId: string, entry: MessageInput, agentId: string) {
     this.cache.assertSessionWrite(sessionId);
-    return publicMessage(this.#repository.createRun(sessionId, runId, entry, 'assistant', agentId));
+    return publicMessage(
+      this.#repository.createRun({ sessionId, threadId: 'main' }, runId, entry, 'assistant', agentId).message,
+    );
   }
-
-  createRun(permit: RunWritePermit, text: string, agentId: string) {
-    const { sessionId, runId } = permit;
-    this.#assertRunWrite(sessionId, runId, permit);
+  createRun(
+    permit: RunWritePermit,
+    text: string,
+    agentId: string,
+    materials: readonly LoadedMaterial[],
+    expectedTip: string | null,
+  ) {
+    this.#assertRunWrite(permit);
     if (!text.trim() || text.length > 100_000) throw new AppError('INVALID_REQUEST');
-    const entry = this.#repository.createPlayerRun(sessionId, runId, text, agentId);
-    return { runId, userEntryId: entry.id, tipEntryId: entry.id, userMessage: publicMessage(entry) };
+    const { runId, sessionId, threadId } = permit;
+    const { message, materialIds } = this.#repository.createPlayerRun(
+      permit,
+      runId,
+      text,
+      agentId,
+      materials,
+      expectedTip,
+    );
+    return {
+      runId,
+      threadId,
+      sessionId,
+      userEntryId: message.id,
+      tipEntryId: message.id,
+      userMessage: publicMessage(message),
+      materialIds,
+    };
   }
-
-  beginRun(sessionId: string, runId: string, user: MessageInput, permit: RunWritePermit) {
-    this.#assertRunWrite(sessionId, runId, permit);
-    return this.#repository.createRun(sessionId, runId, user, 'user', 'narrative');
+  beginRun(permit: RunWritePermit, agentId: string, user: MessageInput) {
+    this.#assertRunWrite(permit);
+    return this.#repository.createRun(permit, permit.runId, user, 'user', identifier.parse(agentId)).message;
   }
-
-  appendSummary(sessionId: string, input: SummaryInput, permit?: RunWritePermit) {
-    if (permit) this.#assertRunWrite(sessionId, input.runId, permit);
-    else this.cache.assertSessionWrite(sessionId);
-    return this.#repository.appendSummary(sessionId, input);
+  appendSummary(target: ThreadRef, input: CompactionInput) {
+    this.cache.assertSessionWrite(target.sessionId);
+    return this.#repository.appendSummary(target, input);
   }
 
   saveAssistant(permit: RunWritePermit, value: Parameters<ThreadRepository['saveAssistant']>[2]) {
-    this.#assertRunWrite(permit.sessionId, permit.runId, permit);
-    return this.#repository.saveAssistant(permit.sessionId, permit.runId, value);
+    this.#assertRunWrite(permit);
+    return this.#repository.saveAssistant(permit, permit.runId, value);
   }
 
   appendToolResult(
@@ -102,24 +145,19 @@ export class ThreadService {
     message: Parameters<ThreadRepository['appendToolResult']>[2],
     meta: Parameters<ThreadRepository['appendToolResult']>[3],
   ) {
-    this.#assertRunWrite(permit.sessionId, permit.runId, permit);
-    return this.#repository.appendToolResult(permit.sessionId, permit.runId, message, meta);
+    this.#assertRunWrite(permit);
+    return this.#repository.appendToolResult(permit, permit.runId, message, meta);
   }
 
-  appendMaterials(permit: RunWritePermit, materials: readonly LoadedMaterial[]) {
-    this.#assertRunWrite(permit.sessionId, permit.runId, permit);
-    return this.#repository.appendMaterials(permit.sessionId, permit.runId, materials);
+  saveCompaction(permit: RunWritePermit, input: Omit<CompactionInput, 'runId'>, usage: RunUsage) {
+    this.#assertRunWrite(permit);
+    return this.#repository.appendSummary(permit, { ...input, runId: permit.runId }, usage);
   }
 
-  saveCompaction(permit: RunWritePermit, input: Omit<CompactionInput, 'runId'>) {
-    this.#assertRunWrite(permit.sessionId, permit.runId, permit);
-    return this.#repository.appendSummary(permit.sessionId, { ...input, runId: permit.runId });
-  }
-
-  settleRun(permit: RunWritePermit, reason: NarrativeStopReason | null, stats: ExecutionStats, onCommit?: () => void) {
-    this.#assertRunWrite(permit.sessionId, permit.runId, permit);
+  settleRun(permit: RunWritePermit, reason: NarrativeStopReason | null, stats: UsageReport, onCommit?: () => void) {
+    this.#assertRunWrite(permit);
     return this.#repository.finishRun(
-      permit.sessionId,
+      permit,
       permit.runId,
       narrativeStopReasonSchema.nullable().parse(reason),
       stats,
@@ -127,74 +165,62 @@ export class ThreadService {
     );
   }
 
-  markStopping(sessionId: string, runId: string) {
-    this.#repository.markStopping(sessionId, runId);
+  markStopping(target: ThreadRef, runId: string) {
+    this.#repository.markStopping(target, runId);
   }
 
   recoverInterruptedRuns() {
     this.#repository.recoverInterruptedRuns();
   }
 
-  listRuns(sessionId: string, options: RunOptions = {}) {
-    const { selected, entries, ...page } = this.#repository.readRuns(
-      identifier.parse(sessionId),
-      runOptionsSchema.parse(options),
-    );
+  listRuns(target: ThreadRef, options: RunOptions = {}) {
+    const { selected, entries, ...page } = this.#repository.readRuns(target, runOptionsSchema.parse(options));
     const byRun = new Map<string, SessionEntry[]>(selected.map((run) => [run.id, []]));
     for (const entry of entries) byRun.get(entry.runId)!.push(entry);
     return { ...page, items: selected.map((run) => projectRun(run, byRun.get(run.id)!)) };
   }
 
-  getRun(sessionId: string, id: string) {
-    const { run, entries } = this.#repository.readRun(sessionId, identifier.parse(id));
+  getRun(target: ThreadRef, id: string) {
+    const { run, entries } = this.#repository.readRun(target, identifier.parse(id));
     return projectRun(run, entries);
   }
 
-  recordedUsage(id: string) {
-    return this.#repository.usage(id);
+  recordedUsage(target: ThreadRef) {
+    return this.#repository.usage(target);
   }
-  latestMain(id: string) {
-    return this.#repository.latestMain(id);
+  diagnostics(target: ThreadRef) {
+    return this.#repository.diagnostics(target);
   }
-  budgetFailure(id: string) {
-    return this.#repository.budgetFailure(id);
-  }
-  getContext(id: string) {
-    return this.#repository.latestCompleted(id);
-  }
-  source(id: string, runId: string) {
-    return this.#repository.source(id, runId);
-  }
-  range(id: string, from: string, through: string) {
-    return this.#repository.range(id, from, through);
-  }
-  locate(runId: string) {
-    return this.#repository.locate(runId);
-  }
-  page(options: RunOptions, allowed?: string[]) {
-    const limit = options.limit ?? 5;
-    const rows = this.#repository.page(options.beforeSeq ?? Number.MAX_SAFE_INTEGER, limit + 1, allowed);
-    return { items: rows.slice(0, limit), nextSeq: rows.length > limit ? rows[limit - 1]!.seq : null };
+  requireRun(target: ThreadRef, runId: string) {
+    return this.#repository.requireRun(target, runId);
   }
   progress(permit: RunWritePermit, usage: RunUsage, checkpoint?: Checkpoint) {
-    this.#assertRunWrite(permit.sessionId, permit.runId, permit);
-    this.#repository.progress(permit.sessionId, permit.runId, usage, checkpoint);
+    this.#assertRunWrite(permit);
+    this.#repository.progress(permit, permit.runId, usage, checkpoint);
   }
-  getContextHistory(id: string, tip: string, strategyKey?: string) {
-    return this.#repository.contextHistory(id, tip, strategyKey);
+  previewTip(target: ThreadRef) {
+    this.require(target);
+    return this.#repository.previewTip(target);
   }
-  getHistory(id: string) {
-    const tip = this.tip(id);
-    return tip ? this.#repository.contextEntries(id, tip) : [];
+
+  getContextHistory(target: ThreadRef, tip: string) {
+    return this.#repository.contextHistory(target, tip);
   }
-  data(runId: string, namespace: string, key: string) {
-    return this.#repository.data(runId, identifier.parse(namespace), identifier.parse(key));
+  getHistory(target: ThreadRef) {
+    const tip = this.tip(target);
+    return tip ? this.#repository.historyEntries(target, tip) : [];
   }
-  changeData(runId: string, namespace: string, key: string, value: JsonValue | undefined, version?: number) {
-    return this.#repository.changeData(runId, identifier.parse(namespace), identifier.parse(key), value, version);
+  runData(target: ThreadRef, runId: string) {
+    this.requireRun(target, runId);
+    return {
+      get: (namespace: string, key: string) =>
+        this.#repository.data(runId, identifier.parse(namespace), identifier.parse(key)),
+      change: (namespace: string, key: string, value: JsonValue | undefined, version?: number) =>
+        this.#repository.changeData(runId, identifier.parse(namespace), identifier.parse(key), value, version),
+    };
   }
 }
 export type ThreadLifecycle = Pick<
   ThreadService,
-  'create' | 'delete' | 'tip' | 'createOpening'
+  'createMain' | 'mainTips' | 'tip' | 'createOpening' | 'hasUnsettledRun'
 >;

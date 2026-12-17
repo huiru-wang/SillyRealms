@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import {ttsDefaultTimeoutMs,ttsMaxTimeoutMs,ttsTextLimit} from '@sillyrealms/sdk/tts-contract';
-import {id,stageBinding} from './caller.js';
+import {id,stageBinding} from '../../shared/stage-binding.js';
 
 export const ttsSubmission = z.strictObject({
   sessionId:id, binding:stageBinding, modelConfigId:id,

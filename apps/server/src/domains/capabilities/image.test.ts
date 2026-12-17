@@ -86,7 +86,7 @@ function url(path:string) {
 const source = (assetPath:string) => ({role:'source',assetPath});
 
 it('publishes ordered batches for both owners, reuses paths and keeps them readable after restart',async () => {
-  const history = services.threads.getHistory('s');
+  const history = services.threads.getHistory({sessionId:'s',threadId:'main'});
   const paths:string[] = [];
   for (const binding of [world,plugin()]) {
     const response = await submit({binding, directory:'portraits',options:{count:2,size:{width:1024,height:1024}},
@@ -104,7 +104,7 @@ it('publishes ordered batches for both owners, reuses paths and keeps them reada
     paths.push(...result.images);
   }
   expect((await submit({references:[source(paths.at(-1)!)]})).ok).toBe(true);
-  expect(services.threads.getHistory('s')).toEqual(history);
+  expect(services.threads.getHistory({sessionId:'s',threadId:'main'})).toEqual(history);
   const archive = await usecases.exportWorld(worldId);
   const files = await unzipBytes(new Uint8Array(await new Response(archive.body).arrayBuffer()));
   expect(files[paths[0]!.slice('sr-asset://'.length)]?.toString('base64')).toBe(png);

@@ -7,42 +7,25 @@
   "tools": [
     "read_materials"
   ],
-  "nodes": [
+  "instructions": [
     {
       "id": "main",
-      "type": "template",
-      "role": "system",
       "content": "Narrate the next turn of this world's story. The user plays \"<%- user.name %>\" (characterId: <%- user.id %>)"
     },
     {
       "id": "characterInfo",
-      "type": "template",
-      "role": "system",
       "content": "Character profiles describe a character’s identity, personality, and relationships. A <material kind=\"character\"> block provides dynamically loaded character lore. Use the opening, current scene state, and events so far to determine whether a character is present or a relationship has already formed.\n\n<%- yaml(characters.map(({ name, id, prompt }) => ({ name, id, prompt }))) %>"
     },
     {
       "id": "worldInfo",
-      "type": "template",
-      "role": "system",
       "content": "Worldbook entries describe the setting, its rules, and the people and places within it. A <material kind=\"lorebook\"> block provides dynamically loaded world lore. Apply each rule when its stated conditions are met. A roster identifies people who exist in the world; use the current scene to determine who is present.\n\n<%- lorebook.entries.map(e => e.prompt.trim().replace(/[\\r\\n\\u2028\\u2029]+/g, ' ')).filter(Boolean).join('\\n') %>"
     },
     {
       "id": "worldResources",
-      "type": "template",
-      "role": "system",
       "content": "<%- resources.filter(group => group.items.length).map(group => [\n  '【' + group.type + '】',\n  group.prompt,\n  ...group.items.map(item => '- ' + item.id + '：' + item.prompt)\n].filter(Boolean).join('\\n')).join('\\n\\n') %>"
-    },
-    {
-      "type": "context",
-      "id": "context"
-    },
-    {
-      "type": "input",
-      "id": "input"
     }
   ],
-  "contextStrategy": {
-    "strategy": "rolling_summary",
+  "context": {
     "maxContextTokens": 65536,
     "maxOutputTokens": 8192,
     "summaryPrompt": "请将以下聊天历史整理成一份供后续故事续写使用的摘要。\n\n如果历史开头包含已有摘要，请将它与后续对话合并，输出一份完整的新摘要。\n\n摘要要求：\n- 按事件顺序概括重要进展，合并重复信息，省略无关细节。\n- 保留主要人物、人物关系及其重要变化。\n- 保留明确发生的时间、地点、物品和其他关键状态变化；同一信息发生变化时，以最新事实为准。\n- 保留重要约定、当前目标、未解决的冲突和线索。\n- 区分已经发生的事实与计划、猜测、承诺，不把尚未发生的事情写成结果。\n- 不补造信息，不继续故事，不生成行动建议。\n- 使用与聊天历史一致的语言，保持准确、简洁。\n\n只输出摘要正文。"

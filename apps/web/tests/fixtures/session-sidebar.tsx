@@ -30,6 +30,7 @@ async function run(){
       return Response.json({success:false,errorCode:'INVALID_INPUT',errorMessage:'Rejected',data:null},{status:400});
     const page=(item:unknown)=>({items:[item],hasMore:false,nextCursor:null});
     const data=path==='/api/v1/app-settings'?{item:{locale:'zh-CN'}}:
+      path.startsWith('/api/v1/agent-definitions/options')?page({id:'narrative',name:'Story',isDefault:true,editable:false,updatedAt:1}):
       path.startsWith('/api/v1/sessions/groups/')?page({worldId:'world',worldName:'World',sessionCount:1,
         sessions:[{id:'existing',title:'Existing',updatedAt:1}]}):{item:{id:'created'}};
     return Response.json({success:true,errorCode:null,errorMessage:'',data});

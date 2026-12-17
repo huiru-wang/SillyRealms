@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from '@earendil-works/pi-ai';
+import { getCurrentTools, createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from '@earendil-works/pi-ai';
 import type { AgentMessage } from '@earendil-works/pi-agent-core';
 import { createAgent } from './index.js';
 import { execute } from './execute.js';
@@ -14,10 +14,10 @@ it('executes a tool continuation with only an in-memory model, definition and to
   const release = registry.register({
     id: 'notes',
     name: 'Read notes',
-    nodes: [{ id: 'task', type: 'input' }],
+    instructions: [],
     tools: ['lookup'],
     contextProviders: [],
-    contextStrategy: { strategy: 'sliding_window', maxContextTokens: 4000, maxOutputTokens: 300 },
+    context: { maxContextTokens: 4000, maxOutputTokens: 300 },
   });
   const lookup = vi.fn(async () => ({ content: [{ type: 'text' as const, text: 'North' }], details: 'direction' }));
   const detach = registry.registerTool<object, string, object>(
@@ -36,10 +36,15 @@ it('executes a tool continuation with only an in-memory model, definition and to
   const definition = registry.require('notes');
   const agent = createAgent(models, provider.getModel(), async () => 'test');
   agent.state.tools = registry.bindTools(definition, {});
+  const tools: string[][] = [];
   let continuation = '';
   provider.setResponses([
-    fauxAssistantMessage(fauxToolCall('lookup', {}), { stopReason: 'toolUse' }),
     (ctx) => {
+      tools.push(getCurrentTools(ctx.messages).map((tool) => tool.name));
+      return fauxAssistantMessage(fauxToolCall('lookup', {}), { stopReason: 'toolUse' });
+    },
+    (ctx) => {
+      tools.push(getCurrentTools(ctx.messages).map((tool) => tool.name));
       continuation = JSON.stringify(ctx.messages);
       return fauxAssistantMessage('Go north.');
     },
@@ -49,14 +54,15 @@ it('executes a tool continuation with only an in-memory model, definition and to
     agent,
     messages: [message],
     entries: new Map([[message, 'input']]),
-    userEntryId: 'input',
-    sources: new Map([[message, 'input']]),
+    budget: { input: 4000, output: 300 },
+    composition: () => ({ systemBytes: 0, historyBytes: 0, summaryBytes: 0 }),
+    prepareNext: async (batch) => [message, ...batch],
     modelConfigId: 'test',
     signal: new AbortController().signal,
     stats: { usage: emptyUsage() },
-    policy: definition.contextStrategy,
   });
   expect(result.text).toBe('Go north.');
+  expect(tools).toEqual([['lookup'], ['lookup']]);
   expect(result.usage.complete).toBe(true);
   expect(result.usage.totalTokens).toBeGreaterThan(0);
   expect(lookup).toHaveBeenCalledOnce();

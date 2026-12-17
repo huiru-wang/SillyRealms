@@ -2,15 +2,14 @@ import {randomUUID} from 'node:crypto';
 import {parseAssetPath,validatePackagePath} from '@sillyrealms/sdk/assets';
 import type {TtsStages,TtsStopReason} from '@sillyrealms/sdk/tts-contract';
 import type {ImageStages} from '@sillyrealms/sdk/image-contract';
-import type {PluginService} from '../plugins/index.js';
 import type {WorldService} from '../worlds/index.js';
 import type {SessionService} from '../sessions/index.js';
 import type {EventHub} from '../../infrastructure/events/event-hub.js';
 import {AppError} from '../../platform/errors.js';
-import {resolveStageCaller, type StageBinding} from './caller.js';
+import type {ResolveStageCaller, StageBinding} from '../../shared/stage-binding.js';
 
 export type MediaDependencies = {
-  worlds:Pick<WorldService,'captureAssetOwner'>; plugins:Pick<PluginService,'requireStagePlugin'>;
+  worlds:Pick<WorldService,'captureAssetOwner'>; resolveStageCaller:ResolveStageCaller;
   sessions:Pick<SessionService,'require'>; events:Pick<EventHub,'publish'>;
 };
 export type ReferenceReader = {
@@ -65,16 +64,16 @@ type MediaStages = {image: ImageStages; tts: TtsStages};
 
 export function mediaInvocation<Op extends keyof MediaStages>(
   operation:Op, {sessionId,binding,directory = 'generated'}:{sessionId:string; binding:StageBinding; directory?:string},
-  signal:AbortSignal, {worlds,plugins,sessions,events}:MediaDependencies,
+  signal:AbortSignal, {worlds,resolveStageCaller,sessions,events}:MediaDependencies,
 ) {
   const {worldId} = sessions.require(sessionId);
-  const caller = resolveStageCaller(binding,worldId,plugins);
+  const caller = resolveStageCaller(binding,worldId);
   const owner = {kind:caller.kind,id:caller.ownerId};
   const worldCheck = caller.kind === 'world' ? worlds.captureAssetOwner(worldId) : undefined;
   const check = () => {
     if (signal.aborted) throw interruption(signal,operation);
     if (sessions.require(sessionId).worldId !== worldId) throw new AppError('WORLD_REVISION_CONFLICT');
-    resolveStageCaller(binding,worldId,plugins);
+    resolveStageCaller(binding,worldId);
     worldCheck?.();
   };
   const invocationId = randomUUID();

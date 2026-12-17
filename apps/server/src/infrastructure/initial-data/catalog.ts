@@ -28,7 +28,7 @@ export type InitialData = {
   basicThemeColors?: BasicColors;
   plugins?: InitialPlugin[];
   themes?: (Entry & { readBytes: () => Promise<Uint8Array> })[];
-  agents: (Entry & { document: unknown })[];
+  agents: (Entry & { document: unknown; updatedAt?:number })[];
   worlds: InitialWorld[];
 };
 
@@ -81,7 +81,7 @@ export function loadInitialData(root = bundledRoot): InitialData {
         ...entry, readBytes: async () => readFile(checkedFile(join(root, 'plugins'), entry.file)),
       })),
       agents: loadEntries('agents', manifest.agents, (entry, path) => ({
-        ...entry, document: JSON.parse(readFileSync(path, 'utf8')) as unknown,
+        ...entry, updatedAt:Math.trunc(lstatSync(path).mtimeMs), document: JSON.parse(readFileSync(path, 'utf8')) as unknown,
       })),
       worlds: loadEntries('worlds', manifest.worlds, entry => ({
         ...entry, readBytes: async () => readFile(checkedFile(join(root, 'worlds'), entry.file)),

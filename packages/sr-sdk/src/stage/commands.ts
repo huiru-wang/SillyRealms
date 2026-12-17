@@ -1,10 +1,12 @@
 import {useContext, useLayoutEffect, useRef} from 'react';
 import {ErrorReporterContext} from '../error-notification';
 import type {AppLocale} from '../locale';
-import type {SRCapabilities} from './capabilities';
+import type {Bindings} from './capabilities';
+import type {SessionView} from '../stage-contract';
+type CommandBindings = Omit<Bindings,'command'|'lifetime'> & {session: SessionView | null};
 
 export type CommandText = string | {default: string; translations?: Partial<Record<AppLocale,string>>};
-export type CommandCall = {rawArgs: string; signal: AbortSignal; capabilities: SRCapabilities};
+export type CommandCall = CommandBindings & {rawArgs: string; signal: AbortSignal};
 export type SessionCommand = {
   id: string; title: CommandText; description?: CommandText; placeholder?: CommandText; color?: string;
   /** @deprecated Use placeholder for the command argument hint. */
@@ -13,7 +15,7 @@ export type SessionCommand = {
   execute(call: CommandCall): void | Promise<void>;
 };
 export type CommandOwner = {kind: 'system' | 'world' | 'plugin'; id: string};
-type BindCapabilities = (id:string, signal:AbortSignal) => CommandCall['capabilities'];
+type BindCapabilities = (id:string, signal:AbortSignal) => CommandBindings;
 export function commandText(value: CommandText | undefined, locale: string) {
   if (!value || typeof value === 'string') return value?.trim() ?? '';
   return value.translations?.[locale as AppLocale]?.trim() || value.default.trim();
@@ -66,7 +68,7 @@ export class CommandDirectory {
       });
       await Promise.race([cancelled, Promise.resolve().then(() => {
         signal.throwIfAborted();
-        return entry.definition.execute({rawArgs,signal,capabilities:entry.bind(entry.definition.id,signal)});
+        return entry.definition.execute({rawArgs,signal,...entry.bind(entry.definition.id,signal)});
       })]);
     } finally {
       controller.abort();

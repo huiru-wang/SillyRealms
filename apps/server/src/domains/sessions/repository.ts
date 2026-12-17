@@ -55,7 +55,7 @@ function decodeSession(row: Record<string, unknown>): SessionRow {
 
 const sessionColumns = 'id,world_id,runtime_config,user_character_id,title,state,created_at,updated_at';
 
-/** Module-private persistence for sessions, runs and entries. */
+/** Module-private persistence for sessions. */
 export class SessionRepository {
   readonly #db: DatabaseSync;
 
@@ -68,6 +68,13 @@ export class SessionRepository {
   }
   usesModel(id: string): boolean {
     return !!this.#db.prepare('SELECT 1 FROM sessions WHERE model_ref=? LIMIT 1').get(id);
+  }
+
+  countByAgentId(id: string) {
+    return Number(
+      this.#db.prepare("SELECT count(*) AS n FROM sessions WHERE json_extract(runtime_config,'$.agent_id')=?").get(id)
+        ?.n,
+    );
   }
 
   exists(id: string): boolean {
@@ -84,15 +91,14 @@ export class SessionRepository {
     const now = Date.now();
     this.#db
       .prepare(
-        'INSERT INTO sessions(id,world_id,runtime_config,user_character_id,thread_id,title,state,created_at,updated_at) ' +
-          'VALUES(?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO sessions(id,world_id,runtime_config,user_character_id,title,state,created_at,updated_at) ' +
+          'VALUES(?,?,?,?,?,?,?,?)',
       )
       .run(
         value.id,
         value.worldId,
         encodeConfig(value.runtimeConfig),
         value.userCharacterId,
-        value.id,
         value.title ?? null,
         state,
         now,
@@ -183,6 +189,8 @@ export class SessionRepository {
   update(id: string, patch: UpdateSessionInput): SessionRow {
     return transaction(this.#db, () => {
       const current = this.#requireSession(id);
+      if (patch.expectedAgentId !== undefined && patch.expectedAgentId !== current.runtime_config.agentId)
+        throw new AppError('REFERENCE_CONFLICT');
       if (
         patch.expectedModelConfigId !== undefined &&
         current.runtime_config.apiModelConfigId !== patch.expectedModelConfigId

@@ -24,6 +24,7 @@ type Props = {
   prepare: (signal: AbortSignal, refresh: boolean) => Promise<FrameRoot>;
   calibrate?: () => Promise<unknown>;
   onConnect?: (port: MessagePort, signal: AbortSignal, scopes: ComponentScopes, initial: FrameRoot) => void;
+  onBusy?: (busy:boolean)=>void;
   onCommandError?: (method: unknown, code: string) => void;
   onReadyChange?: (ready: boolean) => void;
   onFailure?: (error: string) => void;
@@ -94,7 +95,7 @@ export function ComponentFrame(props: Props) {
       port = channel;
       frame.current?.addEventListener(PREVIEW_FOCUS_EVENT,focus,{signal});
       const dispatch = frameCommands(channel,signal,sessionId ?? null,worldId ?? null,
-        latest.current.onCommandError, latest.current.calibrate, scopes);
+        latest.current.onCommandError, latest.current.calibrate, scopes, busy=>latest.current.onBusy?.(busy));
       channel.onmessage = ({data}) => {
         if (!initialized || !data || signal.aborted || dialog.receive(data)) return;
         if (data.type === 'mounted') {

@@ -17,7 +17,7 @@ async function test() {
     exports.default = function Panel() {
       useSRCommand({id:'suggest', title:{default:'测试命令',translations:{en:'Test command'}},
         description:'命令说明',placeholder:{default:'参数',translations:{en:'Optional instructions'}},
-        execute:({rawArgs,capabilities}) => capabilities.agent.execute({agentId:'suggest',input:rawArgs,options:{maxOutputTokens:64}})});
+        execute:({rawArgs,agent}) => agent.execute({agentId:'suggest',input:rawArgs===''?'default suggestions':rawArgs,options:{maxOutputTokens:64}})});
       return null;
     };`}, instances:{'test/commands':'test-install'}, pluginOwners:{[moduleId]:'test/commands'},
     extensions:[{id:'panel',owner:'test/commands',component:'Panel',module:moduleId,slot:'story.after'}]};
@@ -29,7 +29,7 @@ async function test() {
       calls.push(data);await next?.(signal!);
       return {text:'done',finishReason:'stop'};
     }
-    if (method==='session.send') { sends.push(data.text);return {runId:'new-run'}; }
+    if (method==='agent.run') { sends.push(data.request.input);return {runId:'new-run'}; }
     throw Error(method);
   }
   const world=`
@@ -108,7 +108,7 @@ async function test() {
   await act(async()=>release());next=undefined;
   check(value()==='next draft'&&calls[0].request.input==='快进$&{{args}}','raw arguments and draft preservation');
   check(calls[0].request.agentId==='suggest'&&calls[0].scope==='component-token','bound command');
-  await input('/Test command');await submit();check(calls.at(-1).request.input==='','no arguments');
+  await input('/Test command');await submit();check(calls.at(-1).request.input==='default suggestions','no arguments');
   next=()=>new Promise(resolve=>{release=resolve;});
   await input('/suggest');await submit();
   await input('/suggest retry');const started=calls.length;await submit();

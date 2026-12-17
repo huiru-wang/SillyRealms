@@ -1,20 +1,11 @@
-import type { BudgetFailure } from '../../../../../packages/sr-sdk/src/stage-contract.ts';
+import type { ThreadUsage } from '../../../../../packages/sr-sdk/src/stage-contract.ts';
 import {i18n} from '../../i18n/instance.ts';
 export type TokenTotals = {
   inputTokens: number; outputTokens: number; totalTokens: number;
   cacheReadTokens: number; cacheWriteTokens: number;
 };
-export type ContextComposition = { systemBytes: number; summaryBytes: number; historyBytes: number };
-export type LatestContext = {
-  cacheReadTokens: number | null;
-  inputTokens: number | null; maxContextTokens: number | null; modelId: string;
-  stale: boolean; contextComposition?: ContextComposition | null;
-};
-export type RecordedUsage = TokenTotals & {
-  budgetFailure?: BudgetFailure;
-  complete: boolean;
-  latestContext?: LatestContext | null;
-};
+export type LatestContext = NonNullable<ThreadUsage['latestContext']>;
+export type RecordedUsage = ThreadUsage;
 export type UsageSegment = { key: string; label: string; value: number; color: string; ratio: number };
 
 export const compactTokens = (value: number) => new Intl.NumberFormat(i18n.resolvedLanguage, {
@@ -35,15 +26,7 @@ export function cumulativeSegments(usage: TokenTotals): UsageSegment[] {
     { key: 'output', label: i18n.t("sessions:output"), value: usage.outputTokens, color: 'var(--usage-output)' },
   ]);
 }
-export function contextSegments(composition?: ContextComposition | null): UsageSegment[] {
-  if (!composition) return [];
-  return segments([
-    { key: 'system', label: i18n.t("sessions:system"), value: composition.systemBytes, color: 'var(--usage-system)' },
-    { key: 'summary', label: i18n.t("sessions:summary"), value: composition.summaryBytes, color: 'var(--usage-summary)' },
-    { key: 'history', label: i18n.t("sessions:history"), value: composition.historyBytes, color: 'var(--usage-history)' },
-  ]);
-}
-export function cacheHitRate(usage?: Pick<LatestContext, 'inputTokens' | 'cacheReadTokens'> | null): number | null {
+export function cacheHitRate(usage?: Pick<TokenTotals,'inputTokens'|'cacheReadTokens'> | null): number | null {
   if (usage?.inputTokens == null || usage.inputTokens <= 0 || usage.cacheReadTokens == null) return null;
   return usage.cacheReadTokens / usage.inputTokens;
 }

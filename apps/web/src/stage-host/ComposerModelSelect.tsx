@@ -1,3 +1,4 @@
+import {PresetSelect} from '../features/presets/PresetSelect';
 import {useEffect, useEffectEvent, useLayoutEffect, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useManagement} from '../app/ManagementData';
@@ -94,6 +95,8 @@ export function ComposerModelSelect({port, ready, session, onSaved, disabled}: {
   const current=choices.find(item=>item.id===selected);
   const name=current?.name??detail.value?.item.name??t(models.loading||filling?'common:loading':choices.length?'sessions:chooseModel':'sessions:noTextModels');
   return <div className={styles.modelSelect} style={{left:rect.x,top:rect.y,width:rect.width,height:rect.height}}>
+    <PresetSelect composer value={session.runtimeConfig.agentId} disabled={disabled||saving||filling}
+      onChange={agentId=>void save({expectedAgentId:session.runtimeConfig.agentId,runtimeConfig:{agentId}})}/>
     <ComposerThinkingPopover choices={choices} selected={selected} name={name}
       levels={detail.value?.item.thinkingLevels??[]} level={session.runtimeConfig.thinkingLevel??null}
       disabled={disabled||filling||models.loading||(!choices.length&&!models.error&&!detail.error)} saving={saving}

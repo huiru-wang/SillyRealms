@@ -19,9 +19,11 @@ const valueSchema = z.object({
   proxyUrl: proxyUrlSchema,
   locale: z.enum(SUPPORTED_LOCALES),
   coverMosaicDensity: z.number().int().min(8).max(64),
+  defaultAgentId: z.string().min(1).refine(id=>id===id.trim()).nullable(),
   defaultApiModelConfigId: z.string().trim().min(1).nullable(),
 }).strict();
 const defaultsSchema = valueSchema.extend({
+  defaultAgentId: valueSchema.shape.defaultAgentId.default(null),
   proxyUrl: proxyUrlSchema.default(null),
   locale: valueSchema.shape.locale.default(DEFAULT_LOCALE),
   coverMosaicDensity: valueSchema.shape.coverMosaicDensity.default(24),
@@ -34,6 +36,7 @@ function toAppSettings(record: StoredAppSettings): AppSettings {
     proxyUrl: record.proxy_url,
     locale: record.locale,
     coverMosaicDensity: record.cover_mosaic_density,
+    defaultAgentId: record.default_agent_id,
     defaultApiModelConfigId: record.default_api_model_config_id,
     createdAt: record.created_at,
     updatedAt: record.updated_at,
@@ -42,9 +45,9 @@ function toAppSettings(record: StoredAppSettings): AppSettings {
 
 export class SettingsService {
   readonly #repository: SettingsRepository;
-  readonly #services: { models: ModelReader };
+  readonly #services: { models: ModelReader; requireAgent:(id:string)=>unknown };
 
-  constructor(db: DatabaseSync, services: { models: ModelReader }) {
+  constructor(db: DatabaseSync, services: { models: ModelReader; requireAgent:(id:string)=>unknown }) {
     this.#services = services;
     this.#repository = new SettingsRepository(db);
   }
@@ -71,8 +74,10 @@ export class SettingsService {
     const current = this.get();
     const locale = patch.locale ?? current.locale;
     const coverMosaicDensity = patch.coverMosaicDensity ?? current.coverMosaicDensity;
+    const defaultAgentId=patch.defaultAgentId===undefined ? current.defaultAgentId:patch.defaultAgentId;
+    if(patch.defaultAgentId) this.#services.requireAgent(patch.defaultAgentId);
     const modelId = patch.defaultApiModelConfigId === undefined ? current.defaultApiModelConfigId : patch.defaultApiModelConfigId;
     if (modelId !== null) this.#services.models.require(modelId, 'text-generation');
-    return toAppSettings(this.#repository.update({ proxyUrl: patch.proxyUrl === undefined ? current.proxyUrl : patch.proxyUrl, locale, coverMosaicDensity, defaultApiModelConfigId: modelId }));
+    return toAppSettings(this.#repository.update({ defaultAgentId, proxyUrl: patch.proxyUrl === undefined ? current.proxyUrl : patch.proxyUrl, locale, coverMosaicDensity, defaultApiModelConfigId: modelId }));
   }
 }

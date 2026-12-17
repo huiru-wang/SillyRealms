@@ -1,4 +1,4 @@
-import { emptyUsage } from '../../module/agent/usage.js';
+import { emptyUsage } from '../agent/index.js';
 import { createMaterialReader } from '../context/index.js';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,7 +12,7 @@ import { loadInitialData } from '../../infrastructure/initial-data/catalog.js';
 import { createUsecases } from '../../app/usecases.js';
 import { createServices, type Services } from '../../app/services.js';
 import { memoryCredentials } from '../../testing/credentials.js';
-import { promptNode, narrativeAgent, worldPublication } from '../../testing/fixtures.js';
+import { instruction, narrativeAgent, worldPublication } from '../../testing/fixtures.js';
 import { unzipBytes, worldCardFixture, zipBytes } from '../../testing/world-archive.js';
 import { createImportWorld, createInstallInitialWorld } from '../worlds/index.js';
 import { createInitialize } from './index.js';
@@ -49,7 +49,7 @@ describe('application initialization', () => {
     expect(first).not.toHaveProperty('defaultPresetId');
     expect(first.defaultApiModelConfigId).toBeNull();
     const builtin = services.agents.require('narrative');
-    expect(builtin.nodes.length).toBeGreaterThan(0);
+    expect(builtin.instructions.length).toBeGreaterThan(0);
     clock.mockReturnValue(2000);
     expect(await initialize()).toEqual(first);
     expect(services.agents.require('narrative')).toBe(builtin);
@@ -84,7 +84,7 @@ describe('application initialization', () => {
 
   it('rejects invalid or mismatched definitions before exposing any built-in', () => {
     const invalid = narrativeAgent();
-    promptNode(invalid.nodes, 'main').content = '<% if ( %>';
+    instruction(invalid.instructions, 'main').content = '<% if ( %>';
     const data = loadInitialData();
     data.agents[0]!.document = { ...invalid, id: 'narrative' };
     expect(() => createServices(database, dataRoot, memoryCredentials(), data)).toThrow('Invalid AgentDefinition');
@@ -125,7 +125,7 @@ describe('application initialization', () => {
     expect(services.settings.getOptional()).toBeNull();
     expect(database.prepare("SELECT name FROM sqlite_master WHERE name='presets'").get()).toBeUndefined();
     expect((await initialize()).defaultApiModelConfigId).toBeNull();
-    expect(services.agents.require('narrative').nodes.length).toBeGreaterThan(0);
+    expect(services.agents.require('narrative').instructions.length).toBeGreaterThan(0);
   });
 
   it('rolls back a failed repair without changing pre-existing settings or custom data', async () => {
@@ -157,8 +157,8 @@ describe('application initialization', () => {
     });
     expect(world).toMatchObject({
       name: '小饭馆', tags: ['古风日常', '市井', '美食'], state: {}, cover: 'sr-asset://assets/cover.png',
-      defaultAgentId: null,
     });
+    expect(world).not.toHaveProperty('defaultAgentId');
     expect(services.sessions.list()).toEqual([]);
     expect(services.models.list()).toEqual([]);
     const original = await services.worlds.readOriginal(world.id);
@@ -212,44 +212,71 @@ describe('application initialization', () => {
       runtimeConfig: { agentId: 'narrative', apiModelConfigId: model.id } });
     expect(session.opening.message.content).toBe(services.worlds.requireOpening(world.id, 'morning-service').content);
     const { context } = usecases;
-    const prepare = (entryId?: string) => context.prepareSessionMessages(session.item.id,
-      { input: entryId ? { entryId } : undefined });
+    const prepare = (entryId?: string, definition = services.agents.require('narrative')) =>
+      context.prepareTurn({
+        session: session.item,
+        definition,
+        threadId: 'main',
+        throughEntryId: session.opening.message.id,
+        input: entryId ? '有人听说过龙左剑吗？' : '',
+        signal: new AbortController().signal,
+      });
     const narrative = await prepare();
-    const prompt = narrative.rows.map(row => row.message.content).join('\n');
-    expect(narrative.diagnostics.nodes.some(node => node.id === 'messageState')).toBe(false);
+    const prompt = narrative.instructions.map((i) => i.text).join('\n');
+    expect(narrative.instructions.some((node) => node.id === 'messageState')).toBe(false);
     expect(definition ?? {}).not.toHaveProperty('run');
     expect(prompt).not.toMatch(/GLOBAL_ONLY_MARKER|SESSION_ONLY_MARKER/);
     function resourceMessages(prepared: typeof narrative) {
-      const node = prepared.diagnostics.nodes.find(node => node.id === 'worldResources')!;
-      return node.messageIndexes.map(index => String(prepared.rows[index]!.message.content));
+      return prepared.instructions.filter((i) => i.id === 'worldResources' && i.text).map((i) => i.text);
     }
-    expect(narrative.diagnostics.lore.find(item => item.id === 'daily-life')).toMatchObject({matched:true});
+    expect(narrative.history?.summary).toBeNull();
+    expect(narrative.environment.data.lorebook).toMatchObject({
+      entries: expect.arrayContaining([expect.objectContaining({ id: 'daily-life' })]),
+    });
+    expect([...narrative.history!.pages].flat().at(-1)).toMatchObject({
+      id: session.opening.message.id,
+      role: 'assistant',
+    });
     expect(narrative).not.toHaveProperty('residentMaterials');
-    expect(narrative.rows.at(-1)?.message.role).toBe('assistant');
-    const permit = services.cache.acquireRun({sessionId:session.item.id,worldId:world.id,runId:'inn-turn'});
+    expect(session.opening.message.role).toBe('assistant');
+    const permit = services.cache.acquireRun({
+      threadId: 'main',
+      sessionId: session.item.id,
+      worldId: world.id,
+      runId: 'inn-turn',
+    });
     try {
-      services.threads.beginRun(session.item.id,'inn-turn',{
-        id:'inn-question',parentId:session.opening.message.id,timestamp:1,
-        payload:{message:{role:'user',content:'有人听说过龙左剑吗？',timestamp:1}},
-      },permit);
+      services.threads.beginRun(
+        permit,
+        session.item.runtimeConfig.agentId,
+        {
+          id: 'inn-question',
+          parentId: session.opening.message.id,
+          timestamp: 1,
+          payload: { message: { role: 'user', content: '有人听说过龙左剑吗？', timestamp: 1 } },
+        },
+      );
       const turn = await prepare('inn-question');
-      const reader = createMaterialReader(turn.snapshot, turn.environment);
+      const reader = createMaterialReader({ world }, turn.environment);
       expect(turn.loadedMaterials).toEqual([]);
-      expect(turn.rows.at(-1)?.message.content).toBe('有人听说过龙左剑吗？');
-      expect(turn.rows.map(row => row.message.content).join('\n')).toMatch(/随口一提.*先调用 read_materials.*再写正文/);
+      expect(turn.input).toBe('有人听说过龙左剑吗？');
+      expect(turn.instructions.map((row) => row.text).join('\n')).toMatch(/随口一提.*先调用 read_materials.*再写正文/);
       expect(reader.catalog).toMatchObject([
-        {id:'li-niaoer', description:expect.stringMatching(/提到.*李鸟儿.*「鸟儿」.*查阅/)},
-        {id:'sealed-past', description:expect.stringMatching(/提到.*龙左剑.*武帝城.*查阅/)},
+        { id: 'li-niaoer', description: expect.stringMatching(/提到.*李鸟儿.*「鸟儿」.*查阅/) },
+        { id: 'sealed-past', description: expect.stringMatching(/提到.*龙左剑.*武帝城.*查阅/) },
       ]);
-      expect(turn.rows.map(row => row.message.content).join('\n')).not.toMatch(/东海武帝城头|基调_外刚内柔/);
-      expect(reader.catalog.map(({id, kind}) => [id, kind])).toEqual([
-        ['li-niaoer', 'character'], ['sealed-past', 'lorebook'],
+      expect(turn.instructions.map((row) => row.text).join('\n')).not.toMatch(/东海武帝城头|基调_外刚内柔/);
+      expect(reader.catalog.map(({ id, kind }) => [id, kind])).toEqual([
+        ['li-niaoer', 'character'],
+        ['sealed-past', 'lorebook'],
       ]);
-      const [character, lorebook] = await reader.read(['li-niaoer','sealed-past']);
+      const [character, lorebook] = await reader.read(['li-niaoer', 'sealed-past']);
       expect(character?.material?.text).toContain('基调_外刚内柔');
       expect(lorebook?.material?.text).toContain('东海武帝城头');
-      services.threads.settleRun(permit,'cancelled',{usage:emptyUsage()});
-    } finally { services.cache.releaseRun(permit); }
+      services.threads.settleRun(permit, 'cancelled', { usage: emptyUsage() });
+    } finally {
+      services.cache.releaseRun(permit);
+    }
     const [directory] = resourceMessages(narrative);
     expect(world.resources!.map(group => [group.type, group.items.length])).toEqual([['人物立绘', 18], ['场景背景', 5]]);
     for (const item of world.resources![0]!.items) {
@@ -278,8 +305,8 @@ describe('application initialization', () => {
     const withResources = await prepare();
     const [catalogue] = resourceMessages(withResources);
     expect(catalogue).toBe('【background】\n- hall：正午的饭馆\n- night：入夜的饭馆\n\n【ambience】\n环境音\n- bell：门铃');
-    promptNode(standard.nodes,'worldResources').enabled = false;
-    const disabled = await context.prepareSessionMessages(session.item.id, { definition: standard });
+    instruction(standard.instructions,'worldResources').enabled = false;
+    const disabled = await prepare(undefined,standard);
     expect(resourceMessages(disabled)).toEqual([]);
 
   });

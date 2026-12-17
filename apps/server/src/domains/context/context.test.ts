@@ -1,6 +1,8 @@
+import { createModels, fauxProvider, fauxToolCall, fauxAssistantMessage } from '@earendil-works/pi-ai';
+import { createAgent, emptyUsage, execute, type ExecutionStats } from '../agent/index.js';
 import { seedMessage } from '../../testing/run-fixtures.js';
-import { promptNode, worldPublication } from '../../testing/fixtures.js';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { instruction, worldPublication } from '../../testing/fixtures.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,170 +17,433 @@ beforeEach(() => {
   db = openDatabase(':memory:');
   dataRoot = mkdtempSync(join(tmpdir(), 'sr-narrative-context-'));
   services = createServices(db, dataRoot);
-  services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'ref' });
+  services.models.create({
+    id: 'model',
+    name: 'Model',
+    providerId: 'provider',
+    modelId: 'model',
+    credentialRef: 'ref',
+  });
   services.agents.register({ ...narrativeAgent(), id: 'agent' });
   services.worlds.create({
-    id: 'world', specVersion: '0.8', publication: worldPublication(), name: 'World',
+    id: 'world',
+    specVersion: '0.8',
+    publication: worldPublication(),
+    name: 'World',
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, prompt: 'Traveler prompt' }],
-    openings: [{ id: 'start', name: 'Start', content: 'Opening stays unused' }], state: { day: 2 },
+    openings: [{ id: 'start', name: 'Start', content: 'Opening stays unused' }],
+    state: { day: 2 },
   });
   services.sessions.create({
-    id: 'session', worldId: 'world', runtimeConfig: { agentId: 'agent', apiModelConfigId: 'model' },
-    userCharacterId: 'traveler', state: { reputation: 3 },
+    id: 'session',
+    worldId: 'world',
+    runtimeConfig: { agentId: 'agent', apiModelConfigId: 'model' },
+    userCharacterId: 'traveler',
+    state: { reputation: 3 },
   });
 });
-afterEach(() => { db.close(); rmSync(dataRoot, { recursive: true, force: true }); });
+afterEach(() => {
+  db.close();
+  rmSync(dataRoot, { recursive: true, force: true });
+});
 
 function append(id: string, role: 'user' | 'assistant', content: string) {
-  return seedMessage(services, 'session', {
-    id, runId: role === 'assistant' && services.threads.getHistory('session').at(-1)?.role === 'user'
-      ? services.threads.getHistory('session').at(-1)!.runId : 'run-' + id, type: 'message', role,
-    payload: { message: { role, content, timestamp: 100 } },
-  }, db);
+  return seedMessage(
+    services,
+    'session',
+    {
+      id,
+      runId:
+        role === 'assistant' &&
+        services.threads.getHistory({ sessionId: 'session', threadId: 'main' }).at(-1)?.role === 'user'
+          ? services.threads.getHistory({ sessionId: 'session', threadId: 'main' }).at(-1)!.runId
+          : 'run-' + id,
+      type: 'message',
+      role,
+      payload: { message: { role, content, timestamp: 100 } },
+    },
+    db,
+  );
 }
 
 function template(content: string) {
   const definition = narrativeAgent();
-  promptNode(definition.nodes, 'main').content = content;
+  instruction(definition.instructions, 'main').content = content;
   return definition;
 }
+function invocation() {
+  const session = services.sessions.configuration('session');
+  const models = createModels(),
+    provider = fauxProvider();
+  models.setProvider(provider.provider);
+  const agent = createAgent(models, provider.getModel(), async () => 'test');
+  const stats: ExecutionStats = { usage: emptyUsage() };
+  const signal = new AbortController().signal;
+  const context = createContextService(services);
+  const build = { agent, stats, signal };
+  const prepare = (
+    definition = narrativeAgent(),
+    input = '继续',
+    throughEntryId = services.sessions.require('session').tipEntryId,
+  ) => context.prepareTurn({ definition, input, session, signal, throughEntryId, threadId: 'main' });
+  return { session, provider, agent, context, build, prepare };
+}
 
-function service() { return createContextService(services); }
-
-describe('session context', () => {
-  it('expands history with its native roles and keeps custom nodes at their original positions', async () => {
-    const agent = narrativeAgent();
-    promptNode(agent.nodes, 'main').content = 'Main';
-    agent.nodes.splice(agent.nodes.findIndex(node => node.type === 'context'), 0, {
-      id: 'before', type: 'template', role: 'system', enabled: true, content: 'Before',
-    });
-    agent.nodes.push({ id: 'custom', type: 'template', role: 'assistant', enabled: true, content: 'A custom example' });
-    append('u0', 'user', 'Past input');
-    append('a0', 'assistant', 'Past answer');
-    append('current', 'user', 'Current input');
-    append('later', 'assistant', 'Later answer');
-    const context = service();
-    const compiled = await context.prepareSessionMessages('session', { input: { entryId: 'current' }, definition: agent });
-    const messages = compiled.rows.map(row => row.message);
-    expect(messages.map(item => [item.role, item.content])).toEqual([
-      ['system', 'Main'], ['system', 'Before'], ['user', 'Past input'], ['assistant', [{type:'text',text:'Past answer'}]],
-      ['user', 'Current input'], ['assistant', 'A custom example'],
+describe('structured context', () => {
+  it('renders independent instructions before immutable history and exactly one literal current input', async () => {
+    append('u', 'user', '继续');
+    append('a', 'assistant', '掌柜点头。');
+    const { context, prepare, build } = invocation();
+    const definition = template('输入：<%- user.input %>');
+    definition.instructions.push({ id: 'second', content: 'Before' });
+    const prepared = await prepare(definition);
+    append('later', 'user', 'stale');
+    const result = await context.buildMessages(prepared, build);
+    expect(result.messages).toMatchObject([
+      { role: 'system', content: '输入：继续' },
+      { role: 'system', content: 'Before' },
+      { role: 'user', content: '继续' },
+      { role: 'assistant', content: [{ type: 'text', text: '掌柜点头。' }] },
+      { role: 'user', content: '继续' },
     ]);
-    expect(messages.filter(item => item.content === 'Current input')).toHaveLength(1);
-    expect(compiled.diagnostics.nodes.find(node => node.id === 'context')).toMatchObject({
-      kind: 'context', included: true, messageIndexes: [2, 3],
-    });
-    expect(compiled.diagnostics.nodes.find(node => node.id === 'custom')).toMatchObject({ name: 'custom', messageIndexes: [5] });
-    expect(compiled.diagnostics.nodes.some(node => node.id === 'worldState')).toBe(false);
-    expect(compiled.diagnostics.messageCount).toBe(messages.length);
-    expect(JSON.stringify(compiled.diagnostics)).not.toMatch(/Past input|Past answer|A custom example|Current input/);
+    expect(JSON.stringify(result.checkpoint())).not.toMatch(/继续|掌柜|Before/);
+    expect(services.sessions.require('session').tipEntryId).toBe('later');
   });
 
-  it.each([['en', 'English'], ['ja', '日本語']] as const)('freezes %s and renders only author EJS', async (locale, language) => {
+  it.each([
+    ['en', 'English'],
+    ['ja', '日本語'],
+  ] as const)('freezes %s and renders only author EJS', async (locale, language) => {
     services.settings.ensure({ locale, defaultApiModelConfigId: null });
-    const context = service();
-    const snapshot = context.getSessionContext('session');
-    services.settings.update({ locale: 'zh-CN' });
+    const { context, prepare, build } = invocation();
     const text = '<%- user.name %>';
-    const messages = await context.buildSessionMessages(snapshot,
-      { definition: template('<%- system.language %> <%- user.name %> <%- user.input %>'), input: { text } });
-    expect(messages.map(message => message.content)).toEqual([language + ' Traveler ' + text, text]);
+    const prepared = await prepare(template('<%- system.language %> <%- user.name %> <%- user.input %>'), text);
+    services.settings.update({ locale: 'zh-CN' });
+    const { messages } = await context.buildMessages(prepared, build);
+    expect(messages).toMatchObject([{ content: language + ' Traveler ' + text }, { content: text }]);
     expect(services.sessions.require('session').tipEntryId).toBeNull();
   });
 
-  it('rebuilds the same snapshot with an independently selected agent', async () => {
-    const context = service();
+  it('builds from an alternate registered definition without changing the active preset', async () => {
     append('u', 'user', 'question');
     append('a', 'assistant', 'answer');
-    const snapshot = context.getSessionContext('session');
-    const agent = narrativeAgent('Alternate');
-    promptNode(agent.nodes, 'main').content = 'Alternate <%- user.input %>';
-    services.agents.register({ ...agent, id: 'alternate' });
-    const messages = await context.buildSessionMessages(snapshot, { definition: services.agents.require('alternate') });
-    expect(messages.map(message => message.content)).toEqual(['Alternate ', 'question', [{type:'text',text:'answer'}]]);
-    await expect(context.buildSessionMessages(snapshot, { input: { entryId: 'u' } })).rejects.toMatchObject({ code: 'INVALID_NARRATIVE_HISTORY' });
+    const { context, prepare, build } = invocation();
+    services.agents.register({ ...template('Alternate <%- user.input %>'), id: 'alternate' });
+    const { messages } = await context.buildMessages(await prepare(services.agents.require('alternate'), 'New'), build);
+    expect(messages).toMatchObject([
+      { content: 'Alternate New' },
+      { content: 'question' },
+      { content: [{ text: 'answer' }] },
+      { content: 'New' },
+    ]);
     expect(services.sessions.require('session').runtimeConfig.agentId).toBe('agent');
   });
 
-  it('keeps the keyword scan independent of retained history and counts rendered UTF-8 bytes', async () => {
-    services.worlds.update('world', { lorebook: { entries: [{ id: 'port', title: '港口',
-      prompt: '渔船🙂', load: { mode: 'on_mention', keywords: ['码头'] } }] } });
+  it('uses independent recent keyword matching and places dynamic material before current input', async () => {
+    services.worlds.update('world', {
+      lorebook: {
+        entries: [{ id: 'port', title: '港口', prompt: '渔船🙂', load: { mode: 'on_mention', keywords: ['码头'] } }],
+      },
+    });
     append('past', 'assistant', '码头');
-    append('user', 'user', '继续');
-    const context = service();
-    const snapshot = context.getSessionContext('session');
-    const prepared = await context.prepareSessionMessages({ ...snapshot, historyEntries: snapshot.historyEntries.slice(-1),
-      summary: '昨日抵达', summaryEntryId: 'summary' }, { input: { entryId: 'user' } });
-    expect(prepared.rows.map(row => row.source)).toEqual(['summary', 'input', 'material']);
-    expect(prepared.loadedMaterials.map(item => item.id)).toEqual(['port']);
-    expect(prepared.rows.at(-1)?.material).toEqual({ kind: 'lorebook', id: 'port' });
-    expect(Object.values(prepared.composition).reduce((sum, size) => sum + size, 0)).toBe(
-      prepared.rows.reduce((sum, row) => sum + Buffer.byteLength(String(row.message.content)) + 16, 0));
+    const { context, prepare, build } = invocation();
+    const prepared = await prepare();
+    const result = await context.buildMessages(prepared, build);
+    expect(prepared.loadedMaterials.map((item) => item.id)).toEqual(['port']);
+    expect(result.messages).toMatchObject([
+      { role: 'assistant' },
+      { content: expect.stringContaining('渔船🙂') },
+      { content: '继续' },
+    ]);
+    expect(result.composition().systemBytes).toBeGreaterThan(Buffer.byteLength('渔船🙂'));
   });
 
-  it('resolves literal input against the latest history without deduplicating text or writing it', async () => {
-    const context = service();
-    append('u', 'user', '继续');
-    append('a', 'assistant', '掌柜点头。');
-    const options = { definition: template('输入：<%- user.input %>'), input: { text: '继续' } };
-    const messages = await context.buildSessionMessages('session', options);
-    expect(messages.map(message => message.content)).toEqual(['输入：继续', '继续', [{type:'text',text:'掌柜点头。'}], '继续']);
-    expect(services.sessions.require('session').tipEntryId).toBe('a');
-    const atUser = await context.buildSessionMessages('session', { ...options, input: { entryId: 'u' } });
-    expect(atUser.map(message => message.content)).toEqual(['输入：继续', '继续']);
-    await expect(context.buildSessionMessages('session', { input: { entryId: 'a' } }))
-      .rejects.toMatchObject({ code: 'INVALID_NARRATIVE_HISTORY' });
-  });
-
-  it('uses the turn environment for matched and on-demand material bodies', async () => {
+  it('skips all history reads without a binding and still loads current world materials and tools', async () => {
     const prompt = '<%- characters[0].name %> / <%- user.input %> / <%- yaml(resources).trim() %>';
-    services.worlds.update('world', { lorebook: { entries: [
-      { id: 'matched', title: 'Matched', load: { mode: 'on_mention', keywords: ['Traveler'] }, prompt },
-      { id: 'lookup', title: 'Lookup', load: { mode: 'on_demand', description: 'Read me' }, prompt },
-    ] } });
-    const context = service(), snapshot = context.getSessionContext('session');
-    const input = await context.renderTemplate(snapshot, '<%- user.name %>');
-    const turn = await context.prepareSessionMessages(snapshot, {input: {text: input}});
-    expect(turn.loadedMaterials[0]?.text).toContain('Traveler / Traveler / []');
-    const reader = createMaterialReader(snapshot, turn.environment);
+    services.worlds.update('world', {
+      lorebook: {
+        entries: [
+          { id: 'matched', title: 'Matched', load: { mode: 'on_mention', keywords: ['Traveler'] }, prompt },
+          { id: 'lookup', title: 'Lookup', load: { mode: 'on_demand', description: 'Read me' }, prompt },
+        ],
+      },
+    });
+    const { context, session, build } = invocation();
+    const history = vi.spyOn(services.threads, 'getContextHistory');
+    const prepared = await context.prepareTurn({
+      definition: narrativeAgent(),
+      input: 'Traveler',
+      session,
+      signal: build.signal,
+    });
+    const { messages } = await context.buildMessages(prepared, build);
+    expect(messages).toHaveLength(2);
+    expect(prepared.loadedMaterials[0]?.text).toContain('Traveler / Traveler / []');
+    const reader = createMaterialReader({ world: services.worlds.require('world') }, prepared.environment);
     expect((await reader.read(['lookup']))[0]?.material?.text).toContain('Traveler / Traveler / []');
+    expect(prepared.tools.map((tool) => tool.name)).toEqual(['read_materials']);
+    expect(history).not.toHaveBeenCalled();
   });
 
-  it('treats explicit messages and input as data and renders only receiving templates', async () => {
-    const text = '<% const n = 2; %><%- n %>';
-    const result = await service().prepareMessages(template('<%- user.input %>'), text,
-      [{source:'history', message:{role:'user', content:text, timestamp:0}}], undefined, 'session');
-    expect(result.rows.map(row => row.message.content)).toEqual([text, text, text]);
-    expect(result.rows.map(row => row.source)).toEqual(['system','history','input']);
-  });
-
-  it('positions each native slot independently and rejects unplaceable caller context', async () => {
-    const context = service();
-    const definition = narrativeAgent();
-    definition.contextProviders = [];
-    definition.nodes = [
-      { type: 'summary', id: 'note' },
-      { type: 'template', id: 'instruction', role: 'system', content: 'Review.' },
-      { type: 'history', id: 'thread' },
-      { type: 'input', id: 'task' },
+  it('isolates local declarations, preserves order in partial preview and resolves providers once', async () => {
+    const { context, prepare, build } = invocation();
+    const resolve = vi.fn(() => ({ note: { text: 'data' } }));
+    services.agents.registerProvider({ id: 'notes', resolve });
+    const definition = template('<% const n=1 %><%- n %> <%- note.text %>');
+    definition.instructions = [
+      definition.instructions[0]!,
+      { id: 'two', content: '<% const n=2 %><%- n %> <%- Object.isFrozen(note) %>' },
+      { id: 'off', enabled: false, content: '<%- notDefined %>' },
     ];
-    const rows = [
-      { source: 'summary' as const, message: { role: 'system' as const, content: 'Past', timestamp: 1 } },
-      { source: 'history' as const, message: { role: 'assistant' as const, content: 'Now', timestamp: 2 } },
-    ];
-    const prepared = await context.prepareMessages(definition, 'Next', rows, undefined, undefined, undefined, 'thread');
-    expect(prepared.rows.map(row => row.message.content)).toEqual(['Past', 'Review.', 'Now', 'Next']);
-    await expect(context.prepareMessages(definition, 'Next', rows)).rejects.toThrow('Provided context has no insertion point');
-    definition.nodes.splice(2, 0, {type:'messages',id:'additional'});
-    const borrowed = await context.prepareMessages(definition, 'Next', rows);
-    expect(borrowed.rows.map(row => row.message.content)).toEqual(['Review.', 'Past', 'Now', 'Next']);
+    definition.contextProviders = ['notes'];
+    definition.tools = [];
+    const prepared = await prepare(definition);
+    const { messages } = await context.buildMessages(prepared, build);
+    const preview = await context.renderInstructions({
+      definition,
+      variables: prepared.environment,
+      instructionIds: ['two', 'off', 'main'],
+    });
+    expect(preview).toEqual([
+      { id: 'main', text: '1 data' },
+      { id: 'two', text: '2 true' },
+    ]);
+    expect(messages.slice(0, 2)).toEqual(preview.map(({ text }) => ({ role: 'system', content: text, timestamp: 0 })));
+    expect(resolve).toHaveBeenCalledOnce();
+    definition.instructions[1]!.content = '<%- n %>';
+    await expect(prepare(definition)).rejects.toMatchObject({ code: 'INVALID_NARRATIVE_TEMPLATE' });
   });
 
-  it('rejects invalid template references and cancelled preparation without a write', async () => {
-    const context = service(), snapshot = context.getSessionContext('session');
-    await expect(context.buildSessionMessages(snapshot, { definition: template('<%- state.update.message %>') }))
-      .rejects.toMatchObject({ code: 'INVALID_NARRATIVE_TEMPLATE' });
-    await expect(context.buildSessionMessages(snapshot, { signal: AbortSignal.abort() })).rejects.toThrow();
+  it('rejects invalid references and cancelled preparation without writing', async () => {
+    const { context, prepare, session } = invocation();
+    await expect(prepare(template('<%- state.update.message %>'))).rejects.toMatchObject({
+      code: 'INVALID_NARRATIVE_TEMPLATE',
+    });
+    await expect(
+      context.prepareTurn({ definition: narrativeAgent(), session, input: 'x', signal: AbortSignal.abort() }),
+    ).rejects.toThrow();
     expect(services.sessions.require('session').tipEntryId).toBeNull();
   });
+
+  it('charges summaries in memory without writing and previews a limit without model calls', async () => {
+    append('old', 'assistant', 'notes '.repeat(800));
+    const { context, prepare, build, agent, provider } = invocation();
+    const definition = template('Stay in role');
+    definition.context.maxContextTokens = 700;
+    const snapshot = await prepare(definition);
+    const preview = await context.preview(snapshot, build);
+    expect(preview.needsSummary).toBe(true);
+    expect(provider.state.callCount).toBe(0);
+    const before = db.prepare('SELECT total_changes() AS changes').get();
+    provider.setResponses([fauxAssistantMessage('brief'), fauxAssistantMessage('reply')]);
+    const result = await context.buildMessages(await prepare(definition), build);
+    expect(result.messages).toMatchObject([
+      { role: 'system' },
+      { role: 'compactionSummary', summary: 'brief' },
+      { content: '继续' },
+    ]);
+    expect(result.checkpoint().compactionId).toBeTruthy();
+    const tokens = build.stats.usage.totalTokens;
+    expect(tokens).toBeGreaterThan(0);
+    const answer = await execute({ ...result, ...build, agent, modelConfigId: 'model' });
+    expect(answer.usage.totalTokens).toBeGreaterThan(tokens);
+    expect(db.prepare('SELECT total_changes() AS changes').get()).toEqual(before);
+  });
+});
+
+it('rejects unavailable tools and stops a stalled Provider during preparation', async () => {
+  const { context, prepare, session } = invocation();
+  const definition = template('Hello');
+  definition.tools = ['missing-tool'];
+  await expect(prepare(definition)).rejects.toThrow('Unavailable tool');
+  definition.tools = [];
+  definition.contextProviders = ['stalled'];
+  const abort = new AbortController();
+  services.agents.registerProvider({ id: 'stalled', resolve: () => new Promise(() => {}) });
+  const result = context.prepareTurn({ session, definition, input: 'hi', signal: abort.signal });
+  abort.abort();
+  await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+  expect(services.sessions.require('session').tipEntryId).toBeNull();
+});
+
+it('diagnoses the exact fixed-cost excess without sending fixed instructions or input to a model', async () => {
+  const { context, prepare, build, provider } = invocation();
+  const definition = template('private rule '.repeat(220));
+  definition.context.maxContextTokens = 120;
+  const prepared = await prepare(definition, 'private input');
+  await expect(context.buildMessages(prepared, build)).rejects.toMatchObject({ code: 'CONTEXT_BUDGET_EXCEEDED' });
+  const failure = build.stats.budgetFailure!;
+  expect(failure.phase).toBe('initial');
+  expect(failure.excessTokens).toBe(failure.nodes.reduce((sum, node) => sum + node.tokens, 0) - 120);
+  expect(JSON.stringify(failure)).not.toContain('private');
+  expect(provider.state.callCount).toBe(0);
+});
+
+function seedSummary() {
+  const opening = append('past', 'assistant', 'already summarized');
+  services.threads.appendSummary(
+    { sessionId: 'session', threadId: 'main' },
+    {
+      id: 'prior',
+      runId: opening.runId,
+      parentId: opening.id,
+      text: 'saved facts',
+      tokensBefore: 120,
+      firstKeptEntryId: null,
+      coveredThroughEntryId: opening.id,
+    },
+  );
+}
+
+it('A24 refreshes variables, model limits and instructions without invalidating a committed summary', async () => {
+  seedSummary();
+  append('question', 'user', 'a'.repeat(2200));
+  let label = 'first';
+  const resolve = vi.fn(() => ({ note: label }));
+  services.agents.registerProvider({ id: 'notes', resolve });
+  const definition = template('old <%- note %>');
+  definition.contextProviders = ['notes'];
+  definition.tools = [];
+  const { prepare, context, build, provider } = invocation();
+  const first = await context.buildMessages(await prepare(definition), build);
+  expect(first.checkpoint().compactionId).toBe('prior');
+  expect(first.messages[0]).toMatchObject({ content: 'old first' });
+  label = 'second';
+  definition.instructions[0]!.content = 'updated <%- note %>';
+  build.agent.state.model = { ...build.agent.state.model, maxTokens: 256 };
+  definition.context.maxContextTokens = 500;
+  definition.context.summaryPrompt = 'new prompt';
+  let prompt = '',
+    previous = '';
+  provider.setResponses([
+    (ctx) => {
+      prompt = String(ctx.messages[0]?.content);
+      previous = JSON.parse(String(ctx.messages[1]?.content)).previousSummary;
+      return fauxAssistantMessage('latest summary');
+    },
+  ]);
+  const next = await context.buildMessages(await prepare(definition), build);
+  expect(next.budget).toEqual({ input: 500, output: 256 });
+  expect(prompt).toBe('new prompt');
+  expect(previous).toBe('saved facts');
+  expect(next.messages).toMatchObject([
+    { content: 'updated second' },
+    { summary: 'latest summary' },
+    { content: '继续' },
+  ]);
+  expect(resolve).toHaveBeenCalledTimes(2);
+  expect(provider.state.callCount).toBe(1);
+  expect(services.threads.getContextHistory({ sessionId: 'session', threadId: 'main' }, 'question').summary?.id).toBe(
+    'prior',
+  );
+});
+
+it('A29 runs a registered Provider and Tool through the same instruction and tool loop and detaches both', async () => {
+  const { prepare, context, build, agent, provider } = invocation();
+  const releaseProvider = services.agents.registerProvider({ id: 'map', resolve: () => ({ town: 'Riverbend' }) });
+  const releaseTool = services.agents.registerTool<object, string, object>(
+    {
+      name: 'bearing',
+      description: 'Directions',
+      label: 'Directions',
+      parameters: { type: 'object', properties: {} },
+      execute: async () => ({ content: [{ type: 'text', text: 'North' }], details: 'bearing' }),
+      errorDetails: () => '',
+      validateResult() {},
+      display: () => ({ label: 'Directions', summary: 'North' }),
+    },
+    () => ({}),
+  );
+  const definition = template('Travel to <%- town %>');
+  definition.tools = ['bearing'];
+  definition.contextProviders = ['map'];
+  const prepared = await prepare(definition);
+  agent.state.tools = prepared.tools;
+  const built = await context.buildMessages(prepared, build);
+  let last: unknown;
+  provider.setResponses([
+    fauxAssistantMessage(fauxToolCall('bearing', {}), { stopReason: 'toolUse' }),
+    (ctx) => {
+      last = ctx.messages;
+      return fauxAssistantMessage('Take the northern road.');
+    },
+  ]);
+  const output = await execute({ ...built, ...build, modelConfigId: 'model' });
+  expect(output.usage.totalTokens).toBeGreaterThan(0);
+  expect(JSON.stringify(last)).toContain('Travel to Riverbend');
+  expect(JSON.stringify(last)).toContain('North');
+  releaseTool();
+  await expect(prepare(definition)).rejects.toThrow('Unavailable tool');
+  releaseProvider();
+  await expect(prepare(definition)).rejects.toThrow('Unavailable provider');
+});
+
+it('A30 keeps a structural summary, history, material, input and tool suffix across reordered and empty instructions', async () => {
+  seedSummary();
+  append('user', 'user', 'station');
+  append('reply', 'assistant', 'look around');
+  services.worlds.update('world', {
+    lorebook: {
+      entries: [
+        { id: 'port', title: 'Station', load: { mode: 'on_mention', keywords: ['station'] }, prompt: 'platform' },
+      ],
+    },
+  });
+  const { prepare, context, build } = invocation();
+  const one = { id: 'one', content: 'station' },
+    two = { id: 'two', content: 'second' };
+  const batch = [
+    fauxAssistantMessage(fauxToolCall('look', {}, { id: 'x' }), { stopReason: 'toolUse' }),
+    {
+      role: 'toolResult' as const,
+      toolCallId: 'x',
+      toolName: 'look',
+      isError: false,
+      timestamp: 1,
+      content: [{ type: 'text' as const, text: 'found' }],
+    },
+  ];
+  for (const instructions of [[], [one, two], [two, one, { ...one, id: 'copy' }], [one, { ...two, enabled: false }]]) {
+    const definition = { ...narrativeAgent(), instructions };
+    const built = await context.buildMessages(await prepare(definition, 'station'), build);
+    const expected = [
+      ...instructions
+        .filter((i) => !('enabled' in i && i.enabled === false))
+        .map((i) => ({ role: 'system', content: i.content })),
+      { role: 'compactionSummary', summary: 'saved facts' },
+      { role: 'user', content: 'station' },
+      { role: 'assistant', content: [{ text: 'look around' }] },
+      { role: 'user', content: expect.stringContaining('platform') },
+      { role: 'user', content: 'station' },
+    ];
+    expect(built.messages).toMatchObject(expected);
+    batch.forEach((item, i) => built.entries.set(item, 'entry-' + i));
+    expect(await built.prepareNext(batch, false)).toMatchObject([...expected, ...batch]);
+  }
+});
+
+it('A33 accepts an exact fit and reports protected tool costs on continuation without truncating a batch', async () => {
+  const { prepare, context, build, provider } = invocation();
+  const definition = template('A'.repeat(640));
+  definition.context.maxContextTokens = 169;
+  const built = await context.buildMessages(await prepare(definition, 'x'), build);
+  expect(built.messages.at(-1)).toMatchObject({ role: 'user', content: 'x' });
+  const batch = [
+    fauxAssistantMessage(fauxToolCall('lookup', {}, { id: 't' }), { stopReason: 'toolUse' }),
+    {
+      role: 'toolResult' as const,
+      toolCallId: 't',
+      toolName: 'lookup',
+      isError: false,
+      timestamp: 1,
+      content: [{ type: 'text' as const, text: 'B'.repeat(600) }],
+    },
+  ];
+  batch.forEach((item, i) => built.entries.set(item, 'e' + i));
+  await expect(built.prepareNext(batch, false)).rejects.toMatchObject({ code: 'CONTEXT_BUDGET_EXCEEDED' });
+  const failure = build.stats.budgetFailure!;
+  expect(failure.phase).toBe('continuation');
+  expect(failure.excessTokens).toBe(failure.nodes.find((item) => item.name === 'requiredTools')?.tokens);
+  expect(failure.excessTokens).toBeGreaterThan(150);
+  expect(provider.state.callCount).toBe(0);
 });

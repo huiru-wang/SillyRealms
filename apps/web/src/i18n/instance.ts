@@ -1,3 +1,4 @@
+import {presetsZh,presetsEn,presetsJa} from './locales/presets.ts';
 import {createInstance, type i18n as I18n} from 'i18next';
 import {initReactI18next} from 'react-i18next';
 import {DEFAULT_LOCALE, SUPPORTED_LOCALES, isAppLocale, type AppLocale} from '@sillyrealms/sdk/locale';
@@ -9,9 +10,9 @@ import {managementZh, managementEn, managementJa} from './locales/management.ts'
 import {stageZh, stageEn, stageJa} from './locales/stage.ts';
 
 export const resources = {
-  'zh-CN': {common: commonZh, sessions: sessionsZh, settings: settingsZh, errors: errorsZh, ...managementZh, stage: stageZh},
-  en: {common: commonEn, sessions: sessionsEn, settings: settingsEn, errors: errorsEn, ...managementEn, stage: stageEn},
-  ja: {common: commonJa, sessions: sessionsJa, settings: settingsJa, errors: errorsJa, ...managementJa, stage: stageJa},
+  'zh-CN': {presets: presetsZh, common: commonZh, sessions: sessionsZh, settings: settingsZh, errors: errorsZh, ...managementZh, stage: stageZh},
+  en: {presets: presetsEn, common: commonEn, sessions: sessionsEn, settings: settingsEn, errors: errorsEn, ...managementEn, stage: stageEn},
+  ja: {presets: presetsJa, common: commonJa, sessions: sessionsJa, settings: settingsJa, errors: errorsJa, ...managementJa, stage: stageJa},
 };
 
 /** Each document owns an instance; frames receive their language from the trusted Host. */

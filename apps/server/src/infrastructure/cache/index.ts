@@ -1,32 +1,41 @@
 import { AppError } from '../../platform/errors.js';
 
 /** Identity-based capabilities remain inside the server process. */
-export type RunWritePermit = Readonly<{ sessionId: string; worldId: string; runId: string }>;
+export type ExecutionPermit = Readonly<{ sessionId: string; threadId: string; worldId: string }>;
+export type RunWritePermit = ExecutionPermit & Readonly<{ runId: string }>;
+function key(target: Pick<ExecutionPermit, 'sessionId' | 'threadId'>) {
+  return JSON.stringify([target.sessionId, target.threadId]);
+}
 export type WorldUpdatePermit = Readonly<{ worldId: string }>;
 
 /** Application-wide, single-process admission. No persisted or distributed locks. */
 export class RuntimeCache {
-  readonly #runs = new Map<string, RunWritePermit>();
+  readonly #runs = new Map<string, ExecutionPermit>();
   readonly #worldUpdates = new Map<string, WorldUpdatePermit>();
   readonly #worldReadEpochs = new Map<string, number>();
 
-  hasActiveRun(sessionId: string) { return this.#runs.has(sessionId); }
+  hasActiveRun(sessionId: string) {
+    return [...this.#runs.values()].some((p) => p.sessionId === sessionId);
+  }
 
-  acquireRun(owner: RunWritePermit): RunWritePermit {
+  hasExecution(target: Pick<ExecutionPermit, 'sessionId' | 'threadId'>) {
+    return this.#runs.has(key(target));
+  }
+
+  acquireRun<T extends ExecutionPermit>(owner: T): Readonly<T> {
     this.assertWorldWrite(owner.worldId);
-    if (this.#runs.has(owner.sessionId)) throw new AppError('RUN_ALREADY_ACTIVE');
+    if (this.hasExecution(owner)) throw new AppError('RUN_ALREADY_ACTIVE');
     const permit = Object.freeze({ ...owner });
-    this.#runs.set(owner.sessionId, permit);
+    this.#runs.set(key(owner), permit);
     return permit;
   }
 
-  releaseRun(permit: RunWritePermit): void {
-    if (this.#runs.get(permit.sessionId) === permit) this.#runs.delete(permit.sessionId);
+  releaseRun(permit: ExecutionPermit): void {
+    if (this.#runs.get(key(permit)) === permit) this.#runs.delete(key(permit));
   }
 
   assertWorldUpdateAvailable(worldId: string): void {
-    if (this.#worldUpdates.has(worldId)
-      || [...this.#runs.values()].some(run => run.worldId === worldId)) {
+    if (this.#worldUpdates.has(worldId) || [...this.#runs.values()].some((run) => run.worldId === worldId)) {
       throw new AppError('WORLD_UPDATE_BUSY');
     }
   }
@@ -79,9 +88,16 @@ export class RuntimeCache {
     }
   }
 
-  #assertWrite(sessionId: string, permit: RunWritePermit | undefined, code: 'SESSION_WRITE_LOCKED' | 'STATE_WRITE_LOCKED'): void {
-    const owner = this.#runs.get(sessionId);
-    if (permit === undefined ? owner !== undefined : owner !== permit || permit.sessionId !== sessionId) {
+  #assertWrite(
+    sessionId: string,
+    permit: RunWritePermit | undefined,
+    code: 'SESSION_WRITE_LOCKED' | 'STATE_WRITE_LOCKED',
+  ): void {
+    if (
+      permit === undefined
+        ? this.hasActiveRun(sessionId)
+        : this.#runs.get(key(permit)) !== permit || permit.sessionId !== sessionId
+    ) {
       throw new AppError(code);
     }
   }

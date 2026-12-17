@@ -256,7 +256,7 @@ describe('world routes', () => {
   });
 
   it('projects component and Markdown presentations without runtime state', async () => {
-    const { agentId } = configuration();
+    configuration();
     const presentation = { type: 'component' as const, component: 'intro' };
     const definition = worldCardFixture().data.state;
     const world = services.worlds.create({
@@ -265,13 +265,13 @@ describe('world routes', () => {
         presentation: { type: 'markdown', text: 'Public role introduction' } }],
       openings: [{ ...content().openings[0], presentation }],
       stateDefinition: definition, state: { coins: 7 },
-      defaultAgentId: agentId,
+
       ui: { components: [{ id: 'intro', path: 'sr-asset://components/intro.tsx' }], stage_main: 'intro' },
       extensions: { custom_key: 1 },
     });
     const response = await data<{ item: WorldDetail }>(await app.request(base + '/' + world.id));
     expect(response).toMatchObject({ item: {
-      id: world.id, specVersion: '0.8', publication: worldPublication(), revision: 1, defaultAgentId: agentId,
+      id: world.id, specVersion: '0.8', publication: worldPublication(), revision: 1,
       presentation, stateDefinition: definition, ui: world.ui,
       characters: [{ ...content().characters[0], prompt: 'Only model facts', presentation: { type: 'markdown', text: 'Public role introduction' } }],
       openings: [{ ...content().openings[0], presentation }], extensions: { custom_key: 1 },
@@ -287,8 +287,9 @@ describe('world routes', () => {
     const plain = await data<{ item: WorldDetail }>(await app.request(base + '/' + world.id));
     expect(plain.item.presentation).toEqual({ type: 'markdown', text: 'A public introduction' });
     expect(plain.item).not.toHaveProperty('description');
-    const cleared = await data<{ item: WorldDetail }>(await jsonRequest('/' + world.id, 'PATCH', { expectedRevision: 2, defaultAgentId: null }));
-    expect(cleared.item.defaultAgentId).toBeNull();
+    await failure(await jsonRequest('/' + world.id, 'PATCH', { expectedRevision: 2, defaultAgentId: null }),'INVALID_REQUEST',400);
+    const cleared=plain;
+    expect(cleared.item).not.toHaveProperty('defaultAgentId');
     expect(cleared.item).not.toHaveProperty('defaultApiModelConfigId');
   });
 
@@ -330,7 +331,7 @@ describe('world routes', () => {
     });
     await failure(await app.request(base + '/' + world.id + '?deleteSessions=false', { method: 'DELETE' }), 'WORLD_HAS_SESSIONS', 409);
     expect(services.sessions.get(session.id)).not.toBeNull();
-    expect(services.threads.getEntry(session.id, entry.id)).not.toBeNull();
+    expect(services.threads.getEntry({sessionId:session.id,threadId:'main'}, entry.id)).not.toBeNull();
     expect(services.worlds.require(world.id).tags).toEqual(['bound']);
     expect(await readFile(join(paths.source, 'original.json'), 'utf8')).toBe('original-world-one');
     expect(await readFile(join(paths.package, 'resource.txt'), 'utf8')).toBe('package-world-one');
@@ -367,11 +368,11 @@ describe('world routes', () => {
     expect(db.prepare('SELECT id FROM runs ORDER BY id').all()).toEqual([{id:retained.entry.runId}]);
     for (const { session, entry } of linked) {
       expect(services.sessions.get(session.id)).toBeNull();
-      expect(services.threads.getEntry(session.id, entry.id)).toBeNull();
+      expect(services.threads.getEntry({sessionId:session.id,threadId:'main'}, entry.id)).toBeNull();
     }
     expect(services.worlds.require(other.id).tags).toEqual(['keep']);
     expect(services.sessions.get(retained.session.id)).not.toBeNull();
-    expect(services.threads.getEntry(retained.session.id, retained.entry.id)).not.toBeNull();
+    expect(services.threads.getEntry({sessionId:retained.session.id,threadId:'main'}, retained.entry.id)).not.toBeNull();
     expect(services.agents.require(config.agentId)).not.toBeNull();
     expect(services.models.get(config.apiModelConfigId)).not.toBeNull();
     await expect(readdir(paths.root)).rejects.toMatchObject({ code: 'ENOENT' });
@@ -383,11 +384,11 @@ describe('world routes', () => {
     const paths = await resources(world.id);
     const config = configuration();
     const linked = ['a-idle', 'z-running'].map(id => sessionWithEntry(world.id, id, config));
-    const permit = services.cache.acquireRun({ sessionId: 'z-running', worldId: world.id, runId: 'running' });
+    const permit = services.cache.acquireRun({threadId:'main', sessionId: 'z-running', worldId: world.id, runId: 'running' });
     await failure(await app.request(base + '/' + world.id + '?deleteSessions=true', { method: 'DELETE' }), 'SESSION_WRITE_LOCKED', 409);
     for (const { session, entry } of linked) {
       expect(services.sessions.get(session.id)).not.toBeNull();
-      expect(services.threads.getEntry(session.id, entry.id)).not.toBeNull();
+      expect(services.threads.getEntry({sessionId:session.id,threadId:'main'}, entry.id)).not.toBeNull();
     }
     expect(services.worlds.require(world.id).tags).toEqual(['bound']);
     expect(await readFile(join(paths.package, 'resource.txt'), 'utf8')).toBe('package-world-one');
@@ -403,7 +404,7 @@ describe('world routes', () => {
     await failure(await app.request(base + '/' + world.id + '?deleteSessions=true', { method: 'DELETE' }), 'INTERNAL_ERROR', 500);
     expect(services.worlds.get(world.id)).not.toBeNull();
     expect(services.sessions.get(session.id)).not.toBeNull();
-    expect(services.threads.getEntry(session.id, entry.id)).not.toBeNull();
+    expect(services.threads.getEntry({sessionId:session.id,threadId:'main'}, entry.id)).not.toBeNull();
     expect(await readFile(join(paths.package, 'resource.txt'), 'utf8')).toBe('package-world-one');
   });
 
@@ -428,7 +429,7 @@ describe('world routes', () => {
     expect(access.mock.calls.map(([id]) => id)).toEqual(['a-allowed', 'z-denied']);
     for (const { session, entry } of linked) {
       expect(services.sessions.get(session.id)).not.toBeNull();
-      expect(services.threads.getEntry(session.id, entry.id)).not.toBeNull();
+      expect(services.threads.getEntry({sessionId:session.id,threadId:'main'}, entry.id)).not.toBeNull();
     }
     expect(services.worlds.get(world.id)).not.toBeNull();
     expect(await readFile(join(paths.package, 'resource.txt'), 'utf8')).toBe('package-world-one');
@@ -447,8 +448,8 @@ describe('world routes', () => {
     await failure(await guarded.request(base + '/' + world.id + '?deleteSessions=true', { method: 'DELETE' }), 'WORLD_HAS_SESSIONS', 409);
     expect(services.worlds.get(world.id)).not.toBeNull();
     expect(services.sessions.listIdsByWorld(world.id)).toEqual(['new', 'old']);
-    expect(services.threads.getEntry('old', 'old-entry')).not.toBeNull();
-    expect(services.threads.getEntry('new', 'new-entry')).not.toBeNull();
+    expect(services.threads.getEntry({sessionId:'old',threadId:'main'}, 'old-entry')).not.toBeNull();
+    expect(services.threads.getEntry({sessionId:'new',threadId:'main'}, 'new-entry')).not.toBeNull();
   });
 
   it('retries file cleanup after the database row was deleted on the first attempt', async () => {
@@ -459,7 +460,7 @@ describe('world routes', () => {
     await failure(await app.request(base + '/' + world.id + '?deleteSessions=true', { method: 'DELETE' }), 'WORLD_FILES_DELETE_FAILED', 500);
     expect(services.worlds.get(world.id)).toBeNull();
     expect(services.sessions.get(session.id)).toBeNull();
-    expect(services.threads.getEntry(session.id, entry.id)).toBeNull();
+    expect(services.threads.getEntry({sessionId:session.id,threadId:'main'}, entry.id)).toBeNull();
     expect(await readFile(join(paths.source, 'original.json'), 'utf8')).toBe('original-world-one');
     expect(await data(await app.request(base + '/' + world.id, { method: 'DELETE' }))).toEqual({ id: world.id });
     await expect(readdir(paths.root)).rejects.toMatchObject({ code: 'ENOENT' });

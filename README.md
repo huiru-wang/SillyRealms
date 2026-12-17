@@ -2,7 +2,7 @@
 
 **当前运行契约**　[Agent Runtime](docs/runtime/server-narrative.md) · [Agent 定义](docs/runtime/agent-definitions.md) · [舞台 SDK](docs/sdk/02-session.md) · [世界卡与插件](docs/reference/world-card.md)
 
-**数据库变更**　V1 已切换到 SQLite v49。已有工作区请保留原目录，启动前将 `SERVER_DATA_ROOT` 设为独立的空目录。当前版本拒绝打开旧库，不迁移或重置数据。
+**数据库变更**　V1 已切换到 SQLite v50。已有工作区请保留原目录，启动前将 `SERVER_DATA_ROOT` 设为独立的空目录。当前版本拒绝打开旧库，不迁移或重置数据。
 
 **版本导航**　以下使用说明对应仓库根的 V1。旧版教程与演示链接指向存档。V2 已提供独立的 [Web 与 Agent Server](v2/README.md)，参阅[目标架构](docs/README.md)、[逐阶段方案](plan/sillyrealms-v2/README.md)和[独立工程验收](plan/sillyrealms-v2/00-workspace.md)。
 
@@ -89,7 +89,7 @@ pnpm dev
 
 创作主要通过**文件或 Agent 制作 → 导入试玩 → 修改迭代**进行。世界详情展示作者内容，尚未提供完整的可视化世界卡编辑器。作品通过 SDK 主动管理状态。本版已移除自动状态更新及 Run 级状态。
 
-插件和世界卡均可提供 Agent 定义。查阅[V1 运行契约](docs/runtime/server-narrative.md)，或阅读 [plan](plan/) 中各方案的状态说明。
+预设来自内置定义、个人预设和插件。世界卡提供角色、开局、资料和变量。当前发行清单暂时移除了旧版行动建议插件，保留原 ZIP 待适配。查阅[V1 运行契约](docs/runtime/server-narrative.md)，或阅读 [plan](plan/) 中各方案的状态说明。
 
 ## 参与 SR
 

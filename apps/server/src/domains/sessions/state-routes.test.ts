@@ -358,7 +358,7 @@ describe('session HTTP operations', () => {
     const entry = seedMessage(services, 'one', entryInput('root'), db);
     expect((await request('POST', '/sessions/one/entries', entryInput('child'))).status).toBe(404);
     expect((await request('PATCH', '/sessions/one/entries/root', { payload: entryInput('edited').payload })).status).toBe(404);
-    expect(services.threads.getHistory('one')).toEqual([entry]);
+    expect(services.threads.getHistory({sessionId:'one',threadId:'main'})).toEqual([entry]);
     for (const path of ['/sessions/one/entries', '/sessions/one/entries/root', '/sessions/one/runs/run']) {
       expect((await request('GET', path)).status).toBe(404);
     }
@@ -388,7 +388,7 @@ describe('session HTTP operations', () => {
     ];
     for (const [method, path, body] of checks) await failure(await request(method, path, body), 'SESSION_NOT_FOUND', 404);
     expect(services.sessions.get('blocked')!.title).toBeNull();
-    expect(services.threads.getHistory('blocked')).toHaveLength(1);
+    expect(services.threads.getHistory({sessionId:'blocked',threadId:'main'})).toHaveLength(1);
     expect(services.state.getSession('blocked')).toEqual({});
   });
 
@@ -556,7 +556,7 @@ describe('field state HTTP operations', () => {
   });
 
   it('accepts queries under the run lock and rejects even empty updates', async () => {
-    const permit = services.cache.acquireRun({ worldId: 'world', sessionId: 'one', runId: 'held' });
+    const permit = services.cache.acquireRun({threadId:'main', worldId: 'world', sessionId: 'one', runId: 'held' });
     try {
       const target = { scope: 'session', sessionId: 'one' };
       expect(await data(await request('POST', '/state/query', { ...target, paths: ['coins'] }))).toEqual([{ path: 'coins', value: 1 }]);
@@ -600,7 +600,7 @@ describe('field state HTTP operations', () => {
 });
 
 describe('thread run API', () => {
-  const base = '/api/v1/threads/one/runs';
+  const base = '/api/v1/sessions/one/threads/main/runs';
   const post = (body: unknown) => ({method:'POST', headers:{'content-type':'application/json'},body:JSON.stringify(body)});
   it('pages by stable run key, scopes cursors and rejects removed mutation contracts', async () => {
     const application = createApp({events, services, usecases});
@@ -612,7 +612,7 @@ describe('thread run API', () => {
     expect(Object.keys(first).sort()).toEqual(['activeRunId','hasMore','items','nextCursor','tipEntryId']);
     expect(first).toMatchObject({activeRunId:null,hasMore:true,tipEntryId:'c',items:[{id:'r-c'}]});
     expect(first.items[0]).toEqual(await page('/r-c'));
-    expect(await data(await application.request('/api/v1/runs/r-c'))).toEqual({...first.items[0],runId:'r-c',text:''});
+    await failure(await application.request('/api/v1/runs/r-c'),'NOT_FOUND',404);
     expect(Object.keys(first.items[0]).sort()).toEqual(['agentId','createdAt','finishedAt','id','messages','status','stopReason','threadId','tools','usage']);
     expect(first.items[0].tools).toEqual([]);
     const cursor = encodeURIComponent(first.nextCursor);
@@ -635,9 +635,9 @@ describe('thread run API', () => {
       'cursor='+Buffer.from(JSON.stringify({version:1,scope:'narrative:one',position:{beforeSeq:2}})).toString('base64url')]) {
       await failure(await application.request(base+'?'+query),'INVALID_REQUEST',400);
     }
-    const before = services.threads.getHistory('one'), publish = vi.spyOn(events, 'publish');
+    const before = services.threads.getHistory({sessionId:'one',threadId:'main'}), publish = vi.spyOn(events, 'publish');
     expect((await application.request('/api/v1/sessions/one/narrative/runs/regenerate',post({}))).status).toBe(404);
-    expect(services.threads.getHistory('one')).toEqual(before);
+    expect(services.threads.getHistory({sessionId:'one',threadId:'main'})).toEqual(before);
     expect(publish).not.toHaveBeenCalled();
     await application.shutdown();
   });

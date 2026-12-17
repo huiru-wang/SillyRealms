@@ -10,7 +10,7 @@ import { createUsecases } from '../../app/usecases.js';
 import { openDatabase } from '../../infrastructure/database/connection.js';
 import { bindTransaction } from '../../infrastructure/database/transaction.js';
 import { EventHub } from '../../infrastructure/events/event-hub.js';
-import { promptAgent } from '../../module/agent/index.js';
+import { promptAgent } from '../agent/index.js';
 import { memoryCredentials } from '../../testing/credentials.js';
 import { ModelProxy, resolveModelProxy } from './transport.js';
 

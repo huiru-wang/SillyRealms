@@ -101,7 +101,12 @@ const entrySchema = z.union([
     role: z.null(),
     status: z.null(),
     payload: z.strictObject({ summary: z.string().refine((s) => !!s.trim()) }),
-    extData: z.record(z.string(), z.unknown()),
+    extData: z.strictObject({
+      coveredThroughEntryId: identifier,
+      firstKeptEntryId: identifier.nullable(),
+      retainedInputEntryId: identifier.optional(),
+      tokensBefore: z.number().int().nonnegative(),
+    }),
   }),
 ]);
 export type EntryKind = z.infer<typeof entrySchema>;

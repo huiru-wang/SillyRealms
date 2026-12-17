@@ -1,7 +1,7 @@
 import type { ToolView } from '@sillyrealms/sdk/tool-contract';
 import { AppError } from '../../../platform/errors.js';
 import { invalidCallIds, toolLabel, publicThinking, visibleText } from '../../../shared/transcript.js';
-import type { ToolDisplays } from '../../../module/agent/definitions.js';
+import type { ToolDisplays } from '../../agent/index.js';
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent, AgentMessage } from '@earendil-works/pi-agent-core';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
@@ -14,11 +14,11 @@ import type { ThreadService } from '../service.js';
 type ProgressName = 'run.delta' | 'run.tool' | 'run.summarizing' | 'run.summarized';
 export type PublishProgress = <K extends ProgressName>(
   event: K,
-  data: Omit<AppEventData[K], 'sessionId' | 'runId' | 'provider' | 'model' | 'timestamp'>,
+  data: Omit<AppEventData[K], 'sessionId' | 'threadId' | 'runId' | 'provider' | 'model' | 'timestamp'>,
 ) => void;
 
 export function recordRun(
-  sessions: ThreadService,
+  threads: ThreadService,
   permit: RunWritePermit | undefined,
   entries: Map<AgentMessage, string>,
   publish: PublishProgress,
@@ -35,7 +35,7 @@ export function recordRun(
     const reasoningOffset = output?.reasoning.length ?? 0;
     const delta = { content: text, ...(reasoning && { reasoning_content: reasoning }) };
     output ??= { id: randomUUID(), text: '', reasoning: '' };
-    if (permit) sessions.saveAssistant(permit, { id: output.id, message, status: 'streaming' });
+    if (permit) threads.saveAssistant(permit, { id: output.id, message, status: 'streaming' });
     output.text += text;
     output.reasoning += reasoning;
     publishedOutput = true;
@@ -68,7 +68,7 @@ export function recordRun(
     if (!output && !message.content.length) return;
     const id = output?.id ?? randomUUID();
     if (permit)
-      sessions.saveAssistant(permit, {
+      threads.saveAssistant(permit, {
         id,
         message,
         status,
@@ -100,7 +100,7 @@ export function recordRun(
     if (invalid) throw new AppError('MODEL_OUTPUT_INVALID');
     if (calls.length) {
       const tools: ToolView[] = permit
-        ? sessions.getRun(permit.sessionId, permit.runId).tools
+        ? threads.getRun(permit, permit.runId).tools
         : calls.map((call, order) => ({
             assistantEntryId: id,
             assistantSeq: entries.size,
@@ -151,9 +151,7 @@ export function recordRun(
         if (message.role === 'toolResult') {
           const { view, meta } = pending(message.toolCallId);
           if (!meta) throw new AppError('INVALID_NARRATIVE_HISTORY');
-          const saved = permit
-            ? sessions.appendToolResult(permit, message, meta)
-            : { id: randomUUID(), inserted: true };
+          const saved = permit ? threads.appendToolResult(permit, message, meta) : { id: randomUUID(), inserted: true };
           entries.set(message, saved.id);
           batch.delete(message.toolCallId);
           if (saved.inserted) publish('run.tool', { tool: finishedTool(view, saved.id, meta) });

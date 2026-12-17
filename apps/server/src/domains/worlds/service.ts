@@ -5,7 +5,6 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { JsonObject, JsonValue } from '../../infrastructure/database/connection.js';
 import type { RuntimeCache, WorldUpdatePermit } from '../../infrastructure/cache/index.js';
 import { AppError } from '../../platform/errors.js';
-import type { AgentRegistry } from '../../module/agent/definitions.js';
 import { assertWorldId, exportFilename, WORLD_JSON_LIMIT, WORLD_ZIP_LIMIT, WorldFileStore, type OriginalFormat, type PackageFile, type ImportFileStage, type WorldDownload, type WorldOriginal, type WorldPaths, type ReleaseIndexSnapshot } from './files.js';
 import type { AssetPayload } from '../../platform/asset-file-write.js';
 import { cardToWorld, worldToCard } from './parser.js';
@@ -34,7 +33,6 @@ export type WorldReplacementOptions = {
   updateUrl?: string;
   manualMatch?: 'id' | 'name';
   userCharacterIds: readonly string[];
-  agentIds: readonly string[];
   permit: WorldUpdatePermit;
   guard?: (snapshot: ReleaseIndexSnapshot | null) => void;
 };
@@ -51,8 +49,8 @@ export type { WorldCard } from './validation.js';
 export { inspectWorldSource, prepareWorldSourcePackage } from './authoring.js';
 export type { WorldSourceInspection, PreparedWorldSourcePackage } from './authoring.js';
 
-type WorldDependencies = { agents: AgentRegistry; cache: RuntimeCache };
-const nullableTextFields = ['cover', 'defaultAgentId'] as const;
+type WorldDependencies = { cache: RuntimeCache };
+const nullableTextFields = ['cover'] as const;
 
 function nonblank(value: unknown, field: string): string {
   if (typeof value !== 'string' || !value.trim()) throw new AppError('INVALID_WORLD_FIELD', field);
@@ -77,7 +75,7 @@ function normalizeContent(input: WorldContent): WorldContent {
     const value = input[field];
     if (value === null) continue;
     if (typeof value !== 'string') throw new AppError('INVALID_WORLD_FIELD', field);
-    content[field] = field === 'defaultAgentId' ? nonblank(value, field) : value;
+    content[field] = value;
   }
   content.publication = validateWorldPublication(content.publication);
   if (content.specVersion !== WORLD_CARD_VERSION) throw new AppError('INVALID_WORLD_CARD', 'Unsupported world card format');
@@ -99,7 +97,6 @@ function initialContent(input: CreateWorld): WorldContent {
     stateDefinition: input.stateDefinition ?? null,
     ui: input.ui ?? null,
     extensions: input.extensions ?? null,
-    defaultAgentId: input.defaultAgentId ?? null,
   };
 }
 
@@ -120,7 +117,6 @@ function toWorld(row: WorldRow): World {
     resources: row.resources_json,
     characters: row.characters_json, openings: row.openings_json, lorebook: row.lorebook_json,
     stateDefinition: row.state_definition_json, ui: row.ui_json, extensions: row.extensions_json,
-    defaultAgentId: row.default_agent_id,
     state: row.state, tags: row.tags, createdAt: row.created_at, updatedAt: row.updated_at,
   };
 }
@@ -131,7 +127,6 @@ function toContentRow(content: WorldContent): WorldContentRow {
     resources_json: content.resources,
     characters_json: content.characters, openings_json: content.openings, lorebook_json: content.lorebook,
     state_definition_json: content.stateDefinition, ui_json: content.ui, extensions_json: content.extensions,
-    default_agent_id: content.defaultAgentId,
   };
 }
 
@@ -237,16 +232,13 @@ export class WorldService {
     const value = z.object({
       name: z.string().trim().min(1).optional(), tags: z.array(z.string().trim().min(1)).optional(),
       coverMosaicEnabled: z.boolean().optional(),
-      defaultAgentId: z.string().trim().min(1).nullable().optional(),
       expectedRevision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     }).strict().refine(value => Object.keys(value).length > 1, '更新不能为空').parse(input);
     const current = this.require(id);
     if (current.revision !== value.expectedRevision) throw new AppError('WORLD_REVISION_CONFLICT');
-    this.checkReferences({ ...current, ...value });
     const patch = {
       ...(value.name !== undefined ? { name: value.name } : {}),
       ...(value.coverMosaicEnabled !== undefined ? { extensions_json: withCoverMosaic(current.extensions, value.coverMosaicEnabled) } : {}),
-      ...(value.defaultAgentId !== undefined ? { default_agent_id: value.defaultAgentId } : {}),
     };
     const row = this.#repository.updateManagement(id, patch, value.tags === undefined ? undefined : tagsFrom(value.tags), value.expectedRevision);
     if (!row) throw new AppError('WORLD_REVISION_CONFLICT');
@@ -273,7 +265,6 @@ export class WorldService {
     content.ui = data.ui ?? null;
     content.characters = data.characters;
     content.resources = data.resources ?? null;
-    this.checkReferences(content);
     const created = toWorld(this.#repository.create(id, toContentRow(content), tags, input.state === undefined ? {} : input.state, content.publication.update_url && sourceId !== id ? sourceId : undefined));
     this.#installedContentKeys.set(id, randomUUID());
     return created;
@@ -296,7 +287,6 @@ export class WorldService {
     const { data } = worldToCard({ ...next, id, tags: tags ?? current.tags });
     next.ui = data.ui ?? null;
     next.resources = data.resources ?? null;
-    this.checkReferences(next);
     const updated = toWorld(this.#repository.update(id, toContentRow(next), tags));
     if (patch.ui !== undefined) this.#installedContentKeys.set(id, randomUUID());
     return updated;
@@ -479,7 +469,6 @@ export class WorldService {
     if (files.published) throw new AppError('INVALID_REQUEST', '替换必须使用独立暂存包');
     const incoming = normalizeContent(initialContent(stage.content));
     incoming.ui = worldToCard({ ...incoming, id: stage.content.id, tags: stage.content.tags ?? [] }).data.ui ?? null;
-    const available = this.#dependencies.agents.validate(incoming.extensions?.agents);
     const changesSource = options.manualMatch !== undefined && stage.content.id !== options.sourceId;
     const current = (snapshot: ReleaseIndexSnapshot | null): World => {
       this.#dependencies.cache.assertWorldWrite(stage.id, options.permit);
@@ -487,9 +476,6 @@ export class WorldService {
       if (world.revision !== options.expectedRevision) throw new AppError('WORLD_REVISION_CONFLICT');
       if ((world.updateSourceId ?? world.id) !== options.sourceId ||
         world.publication.update_url !== options.updateUrl) throw new AppError('WORLD_UPDATE_SOURCE_CHANGED');
-      for (const id of [world.defaultAgentId, ...options.agentIds]) {
-        if (id && !available.has(id)) throw new AppError('WORLD_UPDATE_INCOMPATIBLE', '会话 Agent 不可用：' + id);
-      }
       const expectedId = options.manualMatch ? world.id : options.sourceId;
       assertWorldReplacementCompatible({ ...world, id: expectedId }, { ...incoming, id: stage.content.id }, options.userCharacterIds, options.manualMatch);
       if (!options.manualMatch && world.publication.release.version === incoming.publication.release.version) {
@@ -512,7 +498,6 @@ export class WorldService {
         const content: WorldContent = {
           ...incoming,
           name: world.name,
-          defaultAgentId: world.defaultAgentId,
           extensions: withCoverMosaic(incoming.extensions, world.coverMosaicEnabled),
           publication,
         };
@@ -593,10 +578,5 @@ export class WorldService {
       await download.body.cancel().catch(() => {});
       throw error;
     }
-  }
-
-  private checkReferences(content: WorldContent): void {
-    const available = this.#dependencies.agents.validate(content.extensions?.agents);
-    if (content.defaultAgentId !== null && !available.has(content.defaultAgentId)) throw new AppError('INVALID_REQUEST', 'Unavailable agent: ' + content.defaultAgentId);
   }
 }

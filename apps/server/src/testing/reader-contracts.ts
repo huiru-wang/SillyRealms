@@ -1,5 +1,5 @@
 import type { ModelReader, ModelThinkingReader } from '../domains/models/index.js';
-import type { AgentRegistry } from '../module/agent/definitions.js';
+import type { AgentRegistry } from '../domains/agent/index.js';
 import type { SessionReader } from '../domains/sessions/index.js';
 import type { WorldReader } from '../domains/worlds/index.js';
 

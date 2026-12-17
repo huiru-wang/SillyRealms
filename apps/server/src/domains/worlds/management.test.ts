@@ -69,11 +69,12 @@ describe('world management functions',()=>{
  });
  it('retains presentation content while clearing defaults and rejects missing references atomically',()=>{
   const agent=narrativeAgent(); services.agents.register(agent);
-  const world=services.worlds.create({...content(),defaultAgentId:agent.id,presentation:{type:'markdown',text:'Public introduction'}});
-  expect(()=>services.worlds.updateManagement(world.id,{name:'lost',tags:['lost'],defaultAgentId:'missing',expectedRevision:1})).toThrow('INVALID_REQUEST');
+  const world=services.worlds.create({...content(),presentation:{type:'markdown',text:'Public introduction'}});
+  // @ts-expect-error retired field must also be rejected at runtime
+  expect(()=>services.worlds.updateManagement(world.id,{name:'lost',tags:['lost'],defaultAgentId:'missing',expectedRevision:1})).toThrow(/defaultAgentId/);
   expect(services.worlds.require(world.id)).toMatchObject({name:world.name,tags:world.tags,revision:1});
-  const updated=services.worlds.updateManagement(world.id,{defaultAgentId:null,expectedRevision:1});
-  expect(updated.presentation).toEqual({type:'markdown',text:'Public introduction'});expect(updated.defaultAgentId).toBeNull();
+  const updated=services.worlds.updateManagement(world.id,{coverMosaicEnabled:true,expectedRevision:1});
+  expect(updated.presentation).toEqual({type:'markdown',text:'Public introduction'});expect(updated).not.toHaveProperty('defaultAgentId');
  });
  it('validates new definitions before persistence',()=>{
   expect(()=>services.worlds.create({...content(),characters:[]})).toThrow('INVALID_WORLD_CARD');

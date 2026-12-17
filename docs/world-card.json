@@ -18,7 +18,7 @@
       "homepage": "https://creator.example.org/my-world/",
       "update_url": "https://cdn.example.org/worlds/my-world/releases.json"
     },
-    "name": "我的世界",
+    "name": "雾港",
     "presentation": {
       "type": "markdown",
       "text": "带着一封旧信抵达雾港，寻找守灯人。"
@@ -35,6 +35,28 @@
         "user_selectable": true
       }
     ],
+    "lorebook": {
+      "entries": [
+        {
+          "id": "port-rules",
+          "title": "港口规矩",
+          "prompt": "雾港每晚六点点灯。船只须在钟声响过三遍后方可离港。",
+          "load": { "mode": "always" }
+        },
+        {
+          "id": "letter-seal",
+          "title": "旧信的封印",
+          "prompt": "旧信的蓝蜡封上压着一枚缺了角的灯塔印。",
+          "load": { "mode": "on_mention", "keywords": ["旧信", "蜡封"], "order": 1 }
+        },
+        {
+          "id": "watch-log",
+          "title": "值班记录",
+          "prompt": "昨夜值班的是老林，他已将灯塔钥匙交给码头的摆渡人。",
+          "load": { "mode": "on_demand", "description": "玩家核对昨夜的守灯人或寻找灯塔钥匙时读取。" }
+        }
+      ]
+    },
     "state": {
       "global": [
         { "id": "showHints", "type": "boolean", "value": true, "description": "作品界面是否显示提示" }

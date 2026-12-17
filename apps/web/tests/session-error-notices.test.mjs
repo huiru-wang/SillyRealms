@@ -53,10 +53,10 @@ test('unknown narrative stop reasons use localized fallbacks', () => {
 test('bound user commands report localized rejections and background operations stay quiet', () => {
   const notices = [];
   const report = (method, code) => notifySessionCommandError(method, code, notice => notices.push(notice.error));
-  report('session.send', 'SESSION_WRITE_LOCKED');
+  report('agent.run', 'SESSION_WRITE_LOCKED');
   report('composer.regenerate', 'INVALID_REGENERATION_TARGET');
-  report('composer.stop', 'RUN_NOT_FOUND');
-  report('composer.stop', 'unrecognized diagnostic');
+  report('runs.stop', 'RUN_NOT_FOUND');
+  report('runs.stop', 'unrecognized diagnostic');
   for (const method of ['runs.query', 'state.query', 'state.update', 'runs.get', 'future.method']) {
     report(method, 'SERVER_UNAVAILABLE');
   }

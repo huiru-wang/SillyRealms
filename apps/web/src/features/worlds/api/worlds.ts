@@ -40,7 +40,7 @@ export type WorldDetail=WorldVersionSummary & {id:string;contentKey:string;revis
  resources:ResourceGroup[]|null;
  lorebook:{entries:LoreEntry[]}|null;stateDefinition:StateSchema|null;
  ui:WorldUI|null;extensions:unknown;
- defaultAgentId:string|null;createdAt:number;updatedAt:number};
+ createdAt:number;updatedAt:number};
 export type WorldPatch=Partial<Pick<WorldDetail,'name'|'tags'|'coverMosaicEnabled'>>;
 export type Session={id:string;worldId:string;title:string|null;updatedAt:number;cover:string|null};
 

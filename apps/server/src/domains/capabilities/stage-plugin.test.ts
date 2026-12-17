@@ -49,7 +49,7 @@ test('a stage plugin initializes in the inn, executes without main events and su
     await services.credentials.set(credentialRef,'fixture');
     const {item}=workspace.usecases.createSession({worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper',
       runtimeConfig:{apiModelConfigId:'faux',agentId:'narrative'}});
-    const before=services.threads.getHistory(item.id);
+    const before=services.threads.getHistory({sessionId:item.id,threadId:'main'});
     const observed:SessionEvent[]=[];
     events.subscribe(item.id,e=>observed.push(e));
     const input = '为<%- user.name %>提供四个选项';
@@ -61,19 +61,19 @@ test('a stage plugin initializes in the inn, executes without main events and su
     },fauxAssistantMessage('客人走进了饭馆。')]);
     const post=(path:string,body:object)=>app.request('/api/v1/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const request = {sessionId:item.id,binding:{kind:'plugin',packageId:id,instance:plugin.instance,
-      componentId:'Panel'},agentId:'narrative',input,context:services.threads.getContext(item.id),options:{maxOutputTokens:512}};
+      componentId:'Panel'},agentId:'narrative',input,threadId:'main',options:{maxOutputTokens:512}};
     const response=await post('agent/execute',request);
     const result=await response.json();
     assert.equal(response.status,200,JSON.stringify(result));
     assert.equal(promptSeen,input);
     assert.deepEqual(JSON.parse(result.data.text),suggestions);
-    assert.deepEqual(services.threads.getHistory(item.id),before);
+    assert.deepEqual(services.threads.getHistory({sessionId:item.id,threadId:'main'}),before);
     assert.deepEqual(observed,[]);
     const completed=new Promise<SessionEvent>(resolve=>events.subscribe(item.id,e=>{if(e.event==='run.completed'||e.event==='run.stopped')resolve(e);}));
-    assert.equal((await post('threads/'+item.id+'/runs',{input:'请客人进门。'})).status,202);
+    assert.equal((await post('sessions/'+item.id+'/threads/main/runs',{input:'请客人进门。'})).status,202);
     const terminal=await completed;
     assert.equal(terminal.event,'run.completed',JSON.stringify(terminal));
-    assert.ok(JSON.stringify(services.threads.getHistory(item.id)).includes('请客人进门。'));
+    assert.ok(JSON.stringify(services.threads.getHistory({sessionId:item.id,threadId:'main'})).includes('请客人进门。'));
     services.plugins.enable(id,false);
     const disabled = await post('agent/execute',request);
     assert.equal(disabled.status,409);

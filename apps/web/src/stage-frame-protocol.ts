@@ -6,8 +6,8 @@ import type { Command } from '../../../packages/sr-sdk/src/stage-contract.js';
 
 const capabilityDeadlines = new Map<string, [number, number]>([
   ['agent.execute', [agentDefaultTimeoutMs, agentMaxTimeoutMs]],
-  ['thread.run', [agentDefaultTimeoutMs, agentMaxTimeoutMs]],
-  ['runs.start', [agentDefaultTimeoutMs, agentMaxTimeoutMs]],
+  ['agent.run', [agentDefaultTimeoutMs, agentMaxTimeoutMs]],
+  ['agent.complete', [agentDefaultTimeoutMs, agentMaxTimeoutMs]],
   ['capabilities.tts', [ttsDefaultTimeoutMs, ttsMaxTimeoutMs]],
   ['capabilities.generateImages', [imageDefaultTimeoutMs, imageMaxTimeoutMs]],
 ]);

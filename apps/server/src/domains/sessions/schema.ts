@@ -29,6 +29,7 @@ export const createSessionSchema = z.object({
   title: z.string().nullable().optional(), state: jsonObject.optional(),
 }).strict();
 export const updateSessionSchema = z.object({
+  expectedAgentId:identifier.optional(),
   expectedModelConfigId: identifier.optional(),
   onlyIfModelUnset: z.literal(true).optional(),
   runtimeConfig: runtimeConfigSchema.omit({openingId:true}).partial().optional(),
