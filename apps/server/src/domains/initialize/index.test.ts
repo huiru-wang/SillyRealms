@@ -248,7 +248,7 @@ describe('application initialization', () => {
     const world = services.worlds.require('sr-world-xiaofanguan');
     expect(services.worlds.list().map(item => item.id).sort()).toEqual(['sr-world-driving-lesson', 'sr-world-xiaofanguan']);
     expect(services.worlds.require('sr-world-driving-lesson')).toMatchObject({
-      name: '教妹妹开车', publication: { release: { version: '1.0.3' } },
+      name: '教妹妹开车', publication: { release: { version: '1.1.0' } },
       state: { voiceDefaults: { enabled: false, modelConfigId: '', voiceId: '' } },
     });
     expect(world).toMatchObject({
