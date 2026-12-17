@@ -7,12 +7,9 @@ import {randomId} from '../../random-id';
 import {useRef,useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {Button} from '../../components/ui/Button';
-import {SelectField} from '../../components/ui/SelectField';
 import {Modal} from '../../components/ui/Modal';
 import {api,ApiError,json} from '../../api';
-import {ErrorNotice,Loading} from '../../app/ui';
 import {useManagement} from '../../app/ManagementData';
-import {usePresetStore} from '../presets/PresetStore';
 import type {WorldDetail as WorldChoice} from '../worlds/api/worlds';
 import type {Session} from './types';
 import {initialSessionSelection,openingCharacters} from './creation';
@@ -21,20 +18,18 @@ import worldStyles from '../worlds/WorldDetailPage.module.css';
 export function CreateSessionDialog({onClose,world,worldContext}:{onClose:()=>void;world:WorldChoice;worldContext:{characterId:string;openingId:string;openingName:string}}){
   useTranslation();
  const notify=useNotify();
- const navigate=useNavigate(),{refreshSessions}=useManagement(),presets=usePresetStore();
+ const navigate=useNavigate(),{refreshSessions}=useManagement();
  const {opening,character}=initialSessionSelection(world,worldContext.characterId,worldContext.openingId);
- const [preset,setPreset]=useState(world.defaultPresetId??'');
  const title=worldContext.openingName,worldId=world.id;
  const [busy,setBusy]=useState(false),pending=useRef(false);
  const creationRequest=useRef<{key:string;id:string}|null>(null);
  const selectedOpening=world.openings.find(item=>item.id===opening);
  const selectedRole=openingCharacters(world.characters,selectedOpening).find(role=>role.id===character);
  const lockedPairUnavailable=!selectedRole;
- const selectedPreset=presets.presets.find(item=>item.id===preset);
- const valid=!!selectedOpening&&!!selectedRole&&!!selectedPreset;
+ const valid=!!selectedOpening&&!!selectedRole;
  const submit=async()=>{
   if(!valid||pending.current)return;pending.current=true;setBusy(true);
-  const input={worldId,openingId:opening,userCharacterId:character,runtimeConfig:{narrativePresetId:preset},...(title.trim()?{title:title.trim()}: {})};
+  const input={worldId,openingId:opening,userCharacterId:character,...(title.trim()?{title:title.trim()}: {})};
   const key=JSON.stringify(input);
   if(creationRequest.current?.key!==key)creationRequest.current={key,id:randomId()};
   const body={...input,id:creationRequest.current.id};
@@ -44,7 +39,7 @@ export function CreateSessionDialog({onClose,world,worldContext}:{onClose:()=>vo
    catch(reason){
     if(!(reason instanceof ApiError)||!['SERVER_UNAVAILABLE','INVALID_RESPONSE','RESOURCE_CONFLICT'].includes(reason.errorCode))throw reason;
     const recovered=await readSession(body.id).catch(()=>null);
-    if(!recovered||recovered.item.worldId!==body.worldId||recovered.item.userCharacterId!==body.userCharacterId||recovered.item.runtimeConfig.narrativePresetId!==preset||!recovered.item.tipEntryId)throw reason;
+    if(!recovered||recovered.item.worldId!==body.worldId||recovered.item.userCharacterId!==body.userCharacterId||recovered.item.runtimeConfig.openingId!==body.openingId||!recovered.item.tipEntryId)throw reason;
     result=recovered;
    }
    refreshSessions();onClose();navigate('/sessions/'+encodeURIComponent(result.item.id));
@@ -56,10 +51,5 @@ export function CreateSessionDialog({onClose,world,worldContext}:{onClose:()=>vo
    <div><dt>{i18n.t("sessions:currentOpening")}</dt><dd>{worldContext.openingName}</dd></div>
    <div><dt>{i18n.t("sessions:playAs")}</dt><dd><span className={worldStyles.startAvatar} aria-hidden="true"><WorldAssetImage worldId={worldId} source={selectedRole?.avatar}/></span><span>{selectedRole?.name??"—"}</span></dd></div>
   </dl><p role={lockedPairUnavailable?"alert":undefined}>{i18n.t(lockedPairUnavailable?"sessions:reselectOpeningRole":"sessions:openingConfirmation")}</p>
-    <div className="editor-form">
-   <SelectField label={i18n.t('sessions:narrativePreset')} value={preset} disabled={busy} onChange={e=>setPreset(e.target.value)}><option value="">{i18n.t("sessions:choosePreset")}</option>{presets.presets.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</SelectField>
-  </div>
-  {presets.loading&&<Loading/>}
-  {presets.error&&<ErrorNotice message={presets.error} onRetry={presets.reload}/>}
  </Modal>;
 }

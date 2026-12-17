@@ -25,7 +25,7 @@ async function run() {
   const root=createRoot(document.getElementById('root')!);
   const theme={id:'controls',version:1 as const,baseMode:'light' as const,name:'Controls'};
   // Scene targets are exercised through their actual routes and the command editor.
-  const scenes:ThemeTarget[]=['world-card','world-content','session-row','session-toolbar','preset-section',
+  const scenes:ThemeTarget[]=['world-card','world-content','session-row','session-toolbar',
     'composer','composer-editor','composer-placeholder','composer-button','command-menu','command-option'];
   const controls=(Object.keys(themeTargets) as ThemeTarget[]).filter(name=>!scenes.includes(name));
   const sheet=controls.map(name=>'.'+themeClass(name)+'{box-shadow:1px 2px 3px #123456}').join('\n');

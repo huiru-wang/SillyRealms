@@ -9,14 +9,13 @@ import { bindTransaction } from '../../infrastructure/database/transaction.js';
 import { createUsecases } from '../../app/usecases.js';
 import { EventHub } from '../../infrastructure/events/event-hub.js';
 import { createServices, type Services } from '../../app/services.js';
-import { narrativePreset } from '../../testing/fixtures.js';
 
 let db: DatabaseSync, services: Services, app: ReturnType<typeof createApp>, dataRoot: string;
 beforeEach(() => {
   db = openDatabase(':memory:');
   dataRoot = mkdtempSync(join(tmpdir(), 'sr-config-http-'));
   services = createServices(db, dataRoot);
-  services.settings.ensure({ defaultPresetId: null, defaultApiModelConfigId: null });
+  services.settings.ensure({ defaultApiModelConfigId: null });
   const events = new EventHub();
   app = createApp({ events, services, usecases: createUsecases({ services, transaction: bindTransaction(db), events }) });
 });
@@ -54,29 +53,28 @@ describe('application settings HTTP operations', () => {
     expect(initial.status).toBe(200);
     expect(await initial.json()).toMatchObject({
       success: true, errorCode: null, errorMessage: '',
-      data: { item: { id: 1, locale: 'zh-CN', coverMosaicDensity: 24, defaultPresetId: null, defaultApiModelConfigId: null } },
+      data: { item: { id: 1, locale: 'zh-CN', coverMosaicDensity: 24, defaultApiModelConfigId: null } },
     });
-    services.presets.create({ ...narrativePreset(), id: 'story' });
     services.models.create({
       id: 'model', name: 'Local', providerId: 'provider', modelId: 'model', credentialRef: 'vault:model',
     });
-    const saved = await app.request(base, write('PATCH', { defaultPresetId: 'story', defaultApiModelConfigId: 'model' }));
+    const saved = await app.request(base, write('PATCH', { defaultApiModelConfigId: 'model' }));
     expect(saved.status).toBe(200);
     const previous = (await saved.json()).data.item;
-    expect(previous).toMatchObject({ defaultPresetId: 'story', defaultApiModelConfigId: 'model' });
+    expect(previous).toMatchObject({ defaultApiModelConfigId: 'model' });
 
     await expectFailure(await app.request(base, write('PATCH', {
-      defaultPresetId: null, defaultApiModelConfigId: 'missing',
+      defaultApiModelConfigId: 'missing',
     })), 404, 'MODEL_CONFIG_NOT_FOUND');
-    await expectFailure(await app.request(base, write('PATCH', { defaultPresetId: 'missing' })), 404, 'PRESET_NOT_FOUND');
+    await expectFailure(await app.request(base, write('PATCH', { defaultPresetId: 'missing' })), 400, 'INVALID_REQUEST');
     expect((await (await app.request(base)).json()).data.item).toEqual(previous);
-    await expectFailure(await app.request('/api/v1/presets/story', { method: 'DELETE' }), 409, 'REFERENCE_CONFLICT');
+    expect((await app.request('/api/v1/presets/story')).status).toBe(404);
     await expectFailure(await app.request('/api/v1/api-model-configs/model', { method: 'DELETE' }), 409);
 
-    const cleared = await app.request(base, write('PATCH', { defaultPresetId: null, defaultApiModelConfigId: null }));
+    const cleared = await app.request(base, write('PATCH', { defaultApiModelConfigId: null }));
     expect(cleared.status).toBe(200);
-    expect((await cleared.json()).data.item).toMatchObject({ defaultPresetId: null, defaultApiModelConfigId: null });
-    expect((await app.request('/api/v1/presets/story', { method: 'DELETE' })).status).toBe(200);
+    expect((await cleared.json()).data.item).toMatchObject({ defaultApiModelConfigId: null });
+    expect((await app.request('/api/v1/presets/story', { method: 'DELETE' })).status).toBe(404);
     expect((await app.request('/api/v1/api-model-configs/model', { method: 'DELETE' })).status).toBe(200);
   });
 
@@ -85,7 +83,7 @@ describe('application settings HTTP operations', () => {
       const saved = await app.request(base, write('PATCH', { locale }));
       expect(saved.status).toBe(200);
       expect((await saved.json()).data.item)
-        .toMatchObject({ locale, defaultPresetId: null, defaultApiModelConfigId: null });
+        .toMatchObject({ locale, defaultApiModelConfigId: null });
       expect((await (await app.request(base)).json()).data.item.locale).toBe(locale);
     }
   });
@@ -96,7 +94,7 @@ describe('application settings HTTP operations', () => {
       const saved = await app.request(base, write('PATCH', { coverMosaicDensity }));
       expect(saved.status).toBe(200);
       expect((await saved.json()).data.item).toMatchObject({
-        coverMosaicDensity, locale: 'ja', defaultPresetId: null, defaultApiModelConfigId: null,
+        coverMosaicDensity, locale: 'ja', defaultApiModelConfigId: null,
       });
       expect((await (await app.request(base)).json()).data.item.coverMosaicDensity).toBe(coverMosaicDensity);
     }

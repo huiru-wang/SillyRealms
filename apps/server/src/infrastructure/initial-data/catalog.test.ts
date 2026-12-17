@@ -5,8 +5,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { loadInitialData } from './catalog.js';
 
 const manifest = {
-  defaultPresetId: 'template',
-  presets: [{ id: 'template', file: '标准.json' }],
+  agents: [{ id: 'template', file: '标准.json' }],
   worlds: [{ id: 'inn', file: '小饭馆.zip' }],
 };
 let root: string;
@@ -16,26 +15,26 @@ function writeManifest(value: unknown) {
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'sr-catalog-'));
-  for (const directory of ['presets', 'worlds']) mkdirSync(join(root, directory));
+  for (const directory of ['agents', 'worlds']) mkdirSync(join(root, directory));
   writeManifest(manifest);
-  writeFileSync(join(root, 'presets', '标准.json'), '{"name":"test"}');
+  writeFileSync(join(root, 'agents', '标准.json'), '{"name":"test"}');
   writeFileSync(join(root, 'worlds', '小饭馆.zip'), 'world');
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 it('loads registered entries in order and reads world bytes on demand', async () => {
-  writeManifest({ ...manifest, presets: [...manifest.presets, { id: 'extra', file: 'another.json' }] });
-  writeFileSync(join(root, 'presets', 'another.json'), '{}');
-  writeFileSync(join(root, 'presets', 'unlisted.json'), 'invalid');
+  writeManifest({ ...manifest, agents: [...manifest.agents, { id: 'extra', file: 'another.json' }] });
+  writeFileSync(join(root, 'agents', 'another.json'), '{}');
+  writeFileSync(join(root, 'agents', 'unlisted.json'), 'invalid');
   const catalog = loadInitialData(root);
-  expect(catalog.presets.map(p => p.id)).toEqual(['template', 'extra']);
-  expect(catalog.presets[0]!.document).toEqual({ name: 'test' });
+  expect(catalog.agents.map(p => p.id)).toEqual(['template', 'extra']);
+  expect(catalog.agents[0]!.document).toEqual({ name: 'test' });
   writeFileSync(join(root, 'worlds', '小饭馆.zip'), 'new content');
   expect(await catalog.worlds[0]!.readBytes()).toEqual(Buffer.from('new content'));
 });
 
 it.each([
-  { ...manifest, presets: [...manifest.presets, ...manifest.presets] },
+  { ...manifest, agents: [...manifest.agents, ...manifest.agents] },
   { ...manifest, worlds: [...manifest.worlds, ...manifest.worlds] },
   { ...manifest, defaultPresetId: 'unknown' },
   { ...manifest, worlds: [{ id: '../invalid', file: '小饭馆.zip' }] },
@@ -46,9 +45,9 @@ it.each([
   expect(() => loadInitialData(root)).toThrow('INITIAL_DATA_ERROR');
 });
 
-it('reports invalid preset JSON with its source and stable ID', () => {
-  writeFileSync(join(root, 'presets', '标准.json'), '{');
-  expect(() => loadInitialData(root)).toThrow('presets/标准.json (template)');
+it('reports invalid Agent JSON with its source and stable ID', () => {
+  writeFileSync(join(root, 'agents', '标准.json'), '{');
+  expect(() => loadInitialData(root)).toThrow('agents/标准.json (template)');
 });
 
 it('rejects linked release files and category directories', async () => {
@@ -59,6 +58,6 @@ it('rejects linked release files and category directories', async () => {
   await expect(catalog.worlds[0]!.readBytes()).rejects.toThrow('expected a regular file');
   expect(() => loadInitialData(root)).toThrow('expected a regular file');
   rmSync(join(root, 'worlds'), { recursive: true });
-  symlinkSync(join(root, 'presets'), join(root, 'worlds'));
+  symlinkSync(join(root, 'agents'), join(root, 'worlds'));
   expect(() => loadInitialData(root)).toThrow('expected a directory');
 });

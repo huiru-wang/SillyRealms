@@ -11,15 +11,14 @@ import type { WorldService } from '../../worlds/index.js';
 type Dependencies = {
   cache: RuntimeCache;
   worlds: Pick<WorldService, 'require' | 'setState'>;
-  sessions: Pick<SessionService, 'setState' | 'latestRunId' | 'setRunState' | 'listIdsByWorld' | 'require'>;
-  state: Pick<StateService, 'requireGlobal' | 'requireSession' | 'requireRun' | 'selectPaths' | 'prepareObjectPatch' | 'prepareRunPatch' | 'describeChange'>;
+  sessions: Pick<SessionService, 'setState' | 'listIdsByWorld' | 'require'>;
+  state: Pick<StateService, 'requireGlobal' | 'requireSession' | 'selectPaths' | 'prepareObjectPatch' | 'describeChange'>;
   transaction: TransactionRunner;
   events: EventHub;
 };
 export type StateTarget =
   | { scope: 'global'; worldId: string }
-  | { scope: 'session'; sessionId: string }
-  | { scope: 'run'; sessionId: string; runId?: string };
+  | { scope: 'session'; sessionId: string };
 
 type StateScope = StateTarget['scope'];
 
@@ -42,19 +41,11 @@ function writeFailure(scope: StateScope, path: string, error: unknown): StateWri
 }
 
 export function createStateUsecase({ worlds, sessions, state, transaction, events, cache }: Dependencies) {
-  type Owner = Exclude<StateTarget, { scope: 'run' }> | { scope: 'run'; sessionId: string; runId: string };
-  function resolveOwner(target: StateTarget): Owner {
-    if (target.scope !== 'run') return target;
-    const runId = target.runId ?? sessions.latestRunId(target.sessionId);
-    if (runId === undefined) throw new AppError('RUN_NOT_FOUND');
-    return { ...target, runId };
-  }
-
-  function snapshot(target: Owner) {
+  function snapshot(target: StateTarget) {
     switch (target.scope) {
       case 'global': return state.requireGlobal(target.worldId);
       case 'session': return state.requireSession(target.sessionId);
-      case 'run': return state.requireRun(target.sessionId, target.runId);
+      default: throw new AppError('INVALID_REQUEST');
     }
   }
 
@@ -63,7 +54,7 @@ export function createStateUsecase({ worlds, sessions, state, transaction, event
     else cache.assertStateWrite(target.sessionId, undefined, sessions.require(target.sessionId).worldId);
   }
 
-  function writeField(target: Owner, update: StateUpdate) {
+  function writeField(target: StateTarget, update: StateUpdate) {
     const { scope } = target;
     if (scope === 'global') {
       const world = worlds.require(target.worldId);
@@ -75,35 +66,25 @@ export function createStateUsecase({ worlds, sessions, state, transaction, event
 
     const session = sessions.require(target.sessionId);
     const definition = worlds.require(session.worldId).stateDefinition;
-    if (scope === 'session') {
-      const patch = state.prepareObjectPatch(scope, session.state, definition, update);
-      if (!patch.changed) return null;
-      const saved = sessions.setState(session.id, patch.snapshot);
-      return state.describeChange(scope, session.state, saved, update.path);
-    }
-
-    const inherited = state.requireRun(session.id, target.runId);
-    const patch = state.prepareRunPatch(inherited, definition, update);
+    const patch = state.prepareObjectPatch(scope, session.state, definition, update);
     if (!patch.changed) return null;
-    sessions.setRunState(session.id, target.runId, patch.snapshot);
-    if (sessions.latestRunId(session.id) !== target.runId) return null;
-    return { event: 'state.changed' as const, data: { scope, path: update.path, value: structuredClone(update.value) } };
+    const saved = sessions.setState(session.id, patch.snapshot);
+    return state.describeChange(scope, session.state, saved, update.path);
   }
 
   return {
     query(target: StateTarget, paths?: readonly string[]): StateQueryRow[] {
-      return state.selectPaths(snapshot(resolveOwner(target)), paths);
+      return state.selectPaths(snapshot(target), paths);
     },
     update(target: StateTarget, updates: readonly StateUpdate[]): StateWriteResult[] {
       assertWrite(target);
-      const owner = resolveOwner(target);
-      snapshot(owner); // Even an empty batch must address an existing target.
+      snapshot(target); // Even an empty batch must address an existing target.
       return updates.map(update => {
         let committed;
         try {
           committed = transaction(() => {
             assertWrite(target);
-            const event = writeField(owner, update);
+            const event = writeField(target, update);
             if (!event) return null;
             const sessionIds = target.scope === 'global' ? sessions.listIdsByWorld(target.worldId) : [target.sessionId];
             return { event, sessionIds };

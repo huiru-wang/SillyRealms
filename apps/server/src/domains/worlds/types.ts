@@ -27,8 +27,8 @@ export type WorldContent = {
   lorebook: JsonValue | null;
   stateDefinition: JsonValue | null;
   ui: WorldUI | null;
-  extensions: JsonValue | null;
-  defaultPresetId: string | null;
+  extensions: JsonObject | null;
+  defaultAgentId: string | null;
 };
 
 export type CreateWorld = Pick<WorldContent, 'specVersion' | 'publication' | 'name' | 'characters' | 'openings'>
@@ -48,11 +48,11 @@ export type World = WorldContent & {
 export type WorldTag = { name: string; worldCount: number };
 export type WorldSummary = Pick<World, 'id' | 'updateSourceId' | 'name' | 'publication' | 'cover' | 'coverMosaicEnabled' | 'tags' | 'createdAt' | 'updatedAt'>;
 export type WorldDetail = Omit<World, 'state'>;
-export type WorldManagementPatch = Partial<Pick<World, 'name' | 'tags' | 'coverMosaicEnabled' | 'defaultPresetId'>> & { expectedRevision: number };
+export type WorldManagementPatch = Partial<Pick<World, 'name' | 'tags' | 'coverMosaicEnabled' | 'defaultAgentId'>> & { expectedRevision: number };
 export type WorldListOptions = { q?: string; tag?: string | string[]; limit?: number; offset?: number; before?: { createdAt: number; id: string } };
 export type WorldPage = { items: WorldSummary[]; hasMore: boolean };
 
 export const worldContentFields = [
   'specVersion', 'publication', 'name', 'presentation', 'cover', 'characters', 'openings',
-  'lorebook', 'resources', 'stateDefinition', 'ui', 'extensions', 'defaultPresetId',
+  'lorebook', 'resources', 'stateDefinition', 'ui', 'extensions', 'defaultAgentId',
 ] as const;

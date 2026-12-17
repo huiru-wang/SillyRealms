@@ -7,7 +7,7 @@ import {restoreDialogFocus} from './focus';
 
 export type MenuItem={id?:string;label:string;icon?:ReactNode;disabled?:boolean;checked?:boolean;danger?:boolean;separatorBefore?:boolean;onSelect?:()=>void;href?:string};
 
-export function Menu({label,items,triggerContent,context,disabled=false}:{label:string;items:MenuItem[];context?:'preset'|'world'|'node'|'session';triggerContent?:ReactNode;disabled?:boolean}){
+export function Menu({label,items,triggerContent,context,disabled=false}:{label:string;items:MenuItem[];context?:'world'|'node'|'session';triggerContent?:ReactNode;disabled?:boolean}){
  const trigger=useRef<HTMLButtonElement>(null),panel=useRef<HTMLDivElement>(null);
  const id=useId();
  const [open,setOpen]=useState(false);

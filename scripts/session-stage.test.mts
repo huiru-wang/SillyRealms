@@ -11,11 +11,12 @@ import { openDatabase } from '../apps/server/src/infrastructure/database/connect
 import { bindTransaction } from '../apps/server/src/infrastructure/database/transaction.ts';
 import { EventHub } from '../apps/server/src/infrastructure/events/event-hub.ts';
 import { memoryCredentials } from '../apps/server/src/testing/credentials.ts';
-import { narrativePreset } from '../apps/server/src/testing/fixtures.ts';
+import { ComponentScopes } from '../apps/web/src/stage-host/component-scopes.ts';
+import { createCapabilities } from '../packages/sr-sdk/src/stage/capabilities.ts';
 import { sessionOperations } from '../apps/web/src/stage-host/commands.ts';
 import { readSessionEvents } from '../apps/web/src/transport/session-events.ts';
 import { stageTestProvider } from '../apps/server/src/module/agent/testing/stage-provider.ts';
-import type { StageEvent } from '../packages/sr-sdk/src/stage-contract.ts';
+import type { StageEvent, WireEvent } from '../packages/sr-sdk/src/stage-contract.ts';
 import { SessionRuntime } from '../packages/sr-sdk/src/stage/runtime.ts';
 
 test(
@@ -27,7 +28,7 @@ test(
     const literalBlocks = '<state_update>{"path":"收支账","value":0}</state_update>'
       + '<action_suggestions>["继续"]</action_suggestions>'
       + '<vn version="1"><narration>门开了。</narration></vn>';
-    const { models, calls } = stageTestProvider(literalBlocks);
+    const { models, calls, prompts } = stageTestProvider(literalBlocks);
     const services = createServices(db, root, memoryCredentials(), undefined, models), events = new EventHub();
     const usecases = createUsecases({ services, transaction: bindTransaction(db), events });
     const stream = new AbortController();
@@ -41,7 +42,6 @@ test(
       ] } });
       assert.equal(services.worlds.require(worldId).ui?.stage_main, undefined);
       assert.deepEqual(services.worlds.require(worldId).ui?.stage_slots?.map(item=>item.slot), ['header','sidebar']);
-      services.presets.create({ ...narrativePreset(), id: 'test-preset' });
       const ref = services.credentials.referenceFor('test-model');
       await services.credentials.set(ref, 'test-only');
       services.models.create({
@@ -52,12 +52,19 @@ test(
         credentialRef: ref,
       });
       const app = createApp({ services, usecases, events });
-      async function request(path: string, options: RequestInit = {}) {
+      async function request(path: string, options: RequestInit = {}, onEvent?: (event: WireEvent) => void) {
         const response = await app.request('/api/' + path, {
           ...options,
-          headers: { 'content-type': 'application/json' },
+          headers: { 'content-type': 'application/json', ...(onEvent && { accept: 'text/event-stream' }) },
         });
-        const result = await response.json();
+        let result;
+        if (onEvent) {
+          assert.match(response.headers.get('content-type') ?? '', /^text\/event-stream/);
+          await readSessionEvents(response.body!, frame => {
+            if (frame.event === 'result' || frame.event === 'error') result = frame.data;
+            else onEvent(frame);
+          });
+        } else result = await response.json();
         assert.equal(result.success, true, JSON.stringify(result));
         return result.data;
       }
@@ -69,7 +76,7 @@ test(
           worldId,
           openingId: 'morning-service',
           userCharacterId: 'keeper',
-          runtimeConfig: { narrativePresetId: 'test-preset', apiModelConfigId: 'test-model' },
+          runtimeConfig: { agentId: 'narrative', apiModelConfigId: 'test-model' },
         }),
       });
       const detail = await request('v1/sessions/'+item.id+'?include=stage');
@@ -89,9 +96,11 @@ test(
       });
       assert.ok(!Object.hasOwn(configured, "capabilities"));
       const stored = await request('v1/sessions/' + item.id);
-      assert.equal(stored.item.runtimeConfig.narrativePreset.id, 'test-preset');
-      assert.deepEqual(stored.item.runtimeConfig, {...configured.runtimeConfig, narrativePreset: detail.item.runtimeConfig.narrativePreset});
-      const ops = sessionOperations(item.id, worldId, request);
+      assert.equal(stored.item.runtimeConfig.agentId, 'narrative');
+      assert.deepEqual(stored.item.runtimeConfig, configured.runtimeConfig);
+      assert.equal(stored.item.runtimeConfig.openingId,'morning-service');
+      const scopes = new ComponentScopes(worldId, stream.signal);
+      const ops = sessionOperations(item.id, worldId, request, scopes);
       const runtime = new SessionRuntime(
         (method, data, signal) => ops.dispatch(method, data, signal ?? stream.signal),
       );
@@ -109,8 +118,11 @@ test(
         runtime.connection(true);
         await calibrated;
         assert.equal(runtime.latestRunId, opening.runId);
-        const openingBalance = await runtime.state.query({ scope: 'run' }, ['收支账']);
-        assert.equal(typeof openingBalance[0].value, 'number');
+        const assertNoRunState = () => {
+          assert.equal(db.prepare('SELECT count(*) AS n FROM run_data').get()?.n,0);
+          assert.equal(db.prepare("SELECT count(*) AS n FROM pragma_table_info('runs') WHERE name='state'").get()?.n,0);
+        };
+        assertNoRunState();
         const tools: StageEvent<'run.tool'>['data']['tool'][] = [];
         runtime.events.subscribe(['run.tool'], event => tools.push(event.data.tool));
         const visible: string[] = [];
@@ -142,10 +154,7 @@ test(
         assert.equal(run.stopReason, 'output_limit_reached');
         assert.equal(run.messages.at(-1)?.status, 'partial');
         assert.equal(runtime.draft, '保留草稿');
-        const historical = { scope: 'run' as const, runId: opening.runId };
-        const balance = Number(openingBalance[0].value) + 1;
-        assert.equal((await runtime.state.update(historical, [{ path: '收支账', value: balance }]))[0].success, true);
-        assert.deepEqual(await runtime.state.query({ scope: 'run' }, ['收支账']), openingBalance);
+        assertNoRunState();
         services.models.create({id:'second-model',name:'Second',providerId:'test', modelId:'second-story',credentialRef:ref});
         await request('v1/sessions/' + item.id, {method:'PATCH',
           body:JSON.stringify({runtimeConfig:{apiModelConfigId:'second-model'}})});
@@ -170,18 +179,59 @@ test(
         assert.equal(tools[0].toolCallId, tools[1].toolCallId);
         assert.deepEqual(completed.data.savedMessageIds, current.messages.map(m => m.id));
         assert.deepEqual(calls, ['story', 'second-story', 'second-story']);
-        assert.deepEqual(await runtime.state.query({ scope: 'run' }, ['收支账']), openingBalance);
+        assertNoRunState();
         assert.equal(current.stopReason, null);
         assert.ok(visible.join('').includes(literalBlocks));
         assert.equal(current.messages.at(-1)?.content, '门后传来脚步声' + literalBlocks);
         assert.equal(current.messages.at(-1)?.status, 'complete');
+
+        const pluginId = 'sillyrealms/action-suggestions';
+        const plugin = catalog.plugins.find(p => p.packageId === pluginId);
+        assert.ok(plugin);
+        const components = ['ActionSuggestions', 'ComposerPredictions'];
+        const scopesByComponent = scopes.bind({
+          code:Object.fromEntries(components.map(id => [id, plugin.items.find(entry => entry.id === id).component])),
+          errors:{},
+          pluginOwners:Object.fromEntries(components.map(id => [id,pluginId])),
+          instances:{[pluginId]:plugin.instance},
+        });
+        const counts = () => db.prepare('SELECT (SELECT COUNT(*) FROM runs) AS runs, (SELECT COUNT(*) FROM entries) AS entries').get();
+        const before = counts();
+        const usage = services.threads.recordedUsage(item.id);
+        for (const [index,id] of components.entries()) {
+          const capabilities = createCapabilities(
+            (method,data,signal,accepted,event) => ops.dispatch(method,data,signal ?? stream.signal,accepted,event),
+            scopesByComponent[id],
+          );
+          const context = await capabilities.thread.getContext();
+          assert.deepEqual(context, {threadId:item.id,runId:current.id});
+          const input = index ? '请预测下一句。' : '请给四条建议。';
+          const phases: string[] = [];
+          const result = await capabilities.agent.execute({agentId:'action-suggestions',input,context}, {
+            onEvent(event) { phases.push(event.event); },
+          });
+          assert.ok(phases.includes('run.delta'));
+          assert.ok(phases.includes('run.usage'));
+          assert.equal(result.finishReason,'stop');
+          assert.equal(result.text,index ? '我给客人倒杯茶。' : '["招呼客人","端菜","切葱","擦桌"]');
+          const prompt = prompts.at(-1)!;
+          assert.equal(prompt.split('<action_suggestions>').length-1,1);
+          assert.ok(prompt.includes('The player character is 掌柜的.'));
+          assert.ok(prompt.includes(input));
+          assert.deepEqual(counts(),before);
+          assert.deepEqual(services.threads.recordedUsage(item.id),usage);
+          assertNoRunState();
+        }
+        assert.equal(calls.length,5);
+        assert.equal(runtime.latestRunId,current.id);
+        assert.equal(runtime.draft,'保留草稿');
       } finally {
         runtime.close();
         stream.abort();
         await reading;
       }
     } finally {
-      await usecases.narrative.shutdown();
+      await usecases.runtime.shutdown();
       db.close();
       rmSync(root, { recursive: true, force: true });
     }

@@ -48,7 +48,7 @@ test('host and a late frame share calibration until a new Run event',async t=>{
   } finally { channel.close();stream?.close();await closed; }
 });
 
-test('one session detail reader handles late responses, preset revisions, failures and reconnects', async t => {
+test('one session detail reader handles late responses, configuration changes, failures and reconnects', async t => {
   const {SessionDetails} = await import('../src/features/sessions/session-details.ts');
   const pending=[];
   t.mock.method(globalThis,'fetch',async (path,init)=>{
@@ -57,8 +57,7 @@ test('one session detail reader handles late responses, preset revisions, failur
     return response.promise;
   });
   const snapshot=(id,revision=1)=>({
-    narrativePresetId:id,apiModelConfigId:'model',thinkingLevel:null,fontSize:16,
-    narrativePreset:{id,source:'test/reader',type:'narrative',name:'Story',description:null,revision},
+    agentId:id,openingId:'opening',apiModelConfigId:'model',thinkingLevel:null,fontSize:15+revision,
   });
   const stage={
     world:{id:'w',specVersion:'0.8',contentKey:'k',ui:null},
@@ -91,12 +90,12 @@ test('one session detail reader handles late responses, preset revisions, failur
   await read(snapshot('b',2));
   assert.equal(details.current,previous);
   await read(snapshot('b',3));
-  assert.equal(details.current.narrativePreset.revision,3);
-  await read({...snapshot('b',4),narrativePresetId:'wrong'});
+  assert.equal(details.current.fontSize,18);
+  await read({...snapshot('b',4),agentId:'   '});
   assert.equal(details.current,null);
   assert.match(errors.at(-1),/INVALID_RESPONSE/);
   await read(snapshot('c'));
-  assert.equal(details.current.narrativePresetId,'c');
+  assert.equal(details.current.agentId,'c');
   details.connection(false);
   assert.equal(details.current,null);
   details.connection(true);

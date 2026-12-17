@@ -7,8 +7,6 @@ test('import shows both versions and only posts confirmation after the user choo
 }, async () => {
   await runBrowserFixture(fileURLToPath(new URL('fixtures/plugin-overwrite.tsx', import.meta.url)), {
     plugins: [{name:'omit-unmounted-settings-frame', setup(build) {
-      build.onResolve({filter:/presets\/PresetStore$/}, () => ({path:'store',namespace:'fixture'}));
-      build.onLoad({filter:/^store$/,namespace:'fixture'}, () => ({contents:'export const usePresetStore = () => ({refreshImported() {}})'}));
       build.onResolve({filter:/^\.\/setting-host$/}, () => ({path:'settings',namespace:'fixture'}));
       build.onLoad({filter:/.*/,namespace:'fixture'}, () => ({contents:'export const PluginSetting = () => null'}));
     }}],

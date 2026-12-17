@@ -1,10 +1,10 @@
 // Exercise the public rules in the running host and its already mounted stage.
 // Only the temporary browser profile changes. Nothing is submitted to the server.
-export async function checkThemeScenes({origin,world,preset,session,call,evaluate,until,shot}) {
+export async function checkThemeScenes({origin,world,model,session,call,evaluate,until,shot}) {
   const css = [
     'body{--composer-material:solid;--radius-composer:7px}',
-    '.sr-world-card,.sr-preset-section,.sr-session-toolbar,.sr-world-content{border-radius:3px}',
-    '[data-preset-list] .sr-workspace-item[aria-current="page"]{border-radius:5px}',
+    '.sr-world-card,.sr-input,.sr-session-toolbar,.sr-world-content{border-radius:3px}',
+    '[data-model-list] .sr-workspace-item[aria-current="page"]{border-radius:5px}',
     '[data-world-viewport] .sr-button[data-variant="tab"][aria-current="page"]{color:#987654}',
     '.sr-session-row[data-active="true"]{background-color:#235689}',
     '.sr-composer{background-color:rgba(255,255,255,.2)}',
@@ -56,33 +56,40 @@ export async function checkThemeScenes({origin,world,preset,session,call,evaluat
     await until('getComputedStyle('+node('[data-world-section]:not([aria-current=page])')+').color!=="rgb(152, 118, 84)"');
     await shot('theme-world-'+width);
 
-    await go('/presets/'+encodeURIComponent(preset.id),'.sr-preset-section');
-    const input = node('.sr-preset-section input');
+    await go('/models/'+encodeURIComponent(model.id),'[data-model-workspace]');
+    await theme(css);
+    if (width===1280) await expectStyle('[data-model-list] .sr-workspace-item[aria-current=page]','borderRadius','5px');
+    await go('/settings','input[type=url]:enabled');
+    const input = node('input[type=url]');
     const original = await evaluate(input+'.value');
     const write = value => evaluate('(()=>{const el='+input+';Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,'+JSON.stringify(value)+');el.dispatchEvent(new Event("input",{bubbles:true}))})()');
-    await write(original+' draft');
+    await write(original+'draft');
     await theme(css);
-    await expectStyle('.sr-preset-section','borderRadius','3px');
-    if (width===1280) await expectStyle('[data-preset-list] .sr-workspace-item[aria-current=page]','borderRadius','5px');
+    await expectStyle('input[type=url]','borderRadius','3px');
     await theme(css.replaceAll('3px','6px'));
-    await expectStyle('.sr-preset-section','borderRadius','6px');
-    await until(input+'.value==='+JSON.stringify(original+' draft'));
-    await shot('theme-preset-'+width);
+    await expectStyle('input[type=url]','borderRadius','6px');
+    await until(input+'.value==='+JSON.stringify(original+'draft'));
+    await shot('theme-settings-'+width);
     await write(original);
     await theme('');
     for (const mode of ['light','dark']) {
-      await evaluate(`import('/src/styles/theme.ts').then(m=>m.applyTheme(m.builtinTheme('${mode}')))`);
+      const changeMode = () => evaluate(`import('/src/styles/theme.ts').then(m=>m.applyTheme(m.builtinTheme('${mode}')))`);
       if (width===1280) {
+        await go('/models/'+encodeURIComponent(model.id),'[data-model-list] .sr-workspace-item[aria-current=page]');
+        await changeMode();
         await hoverCurrent('aside nav a[aria-current=page]');
-        const current='[data-preset-list] .sr-workspace-item[aria-current=page]';
+        const current='[data-model-list] .sr-workspace-item[aria-current=page]';
         await hoverCurrent(current);
         await until('getComputedStyle('+node(current)+').boxShadow.includes("inset")');
       }
-      const field='.sr-preset-section input.sr-input';
+      await go('/settings','input[type=url]:enabled');
+      await changeMode();
+      const field='input[type=url]';
       await evaluate(node(field)+'.focus()');
-      await tab();
-      await until('document.activeElement!=='+node(field));
+      // The proxy field is last when Save is disabled. Stay inside the page.
       await tab(true);
+      await until('document.activeElement!=='+node(field));
+      await tab();
       await until(node(field)+'.matches(":focus-visible")');
       await expectStyle(field,'outlineWidth','2px');
       await expectStyle(field,'outlineStyle','solid');

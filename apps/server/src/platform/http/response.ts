@@ -11,18 +11,18 @@ export function success<T>(c: Context, data: T, status: 200 | 201 | 202 = 200): 
   return c.json(body, status);
 }
 
-export function failure(c: Context, code: ErrorCode, detail?: string): Response {
+export function failure(c: Context, code: ErrorCode, detail?: string, usage?:unknown): Response {
   const { message, status } = ERRORS[code];
   const body: FailureResponse = {
     success: false, errorCode: code,
     errorMessage: detail && status < 500 ? message + '：' + detail : message,
     data: null,
   };
-  return c.json(body, status);
+  return c.json(usage ? {...body,usage}:body,status);
 }
 
 export function errorHandler(error: Error, c: Context): Response {
-  if (error instanceof AppError) return failure(c, error.code, error.detail);
+  if (error instanceof AppError) return failure(c, error.code, error.detail, 'usage' in error ? error.usage : undefined);
   if (error instanceof ZodError) {
     const detail = error.issues.slice(0, 8).map(issue =>
       (issue.path.length ? issue.path.map(String).join('.') + ': ' : '') + issue.message).join('；');

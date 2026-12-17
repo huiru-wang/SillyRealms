@@ -34,7 +34,6 @@ export type {
   SessionStatus,
   SessionView,
   StageSessionConfig,
-  NarrativePresetInfo,
   SetDraftResult,
   StageEvent,
   StopReason,
@@ -48,7 +47,7 @@ export const SR = Object.freeze({ ComposerButton, WorldStory, ErrorNotification,
 
 export type {ModelConnection, ModelConnectionPage, ModelTask} from './capabilities';
 
-export type { AgentRequest, AgentControls, AgentCaller, TextResult } from '../agent-contract.ts';
+export type { AgentRequest, AgentEvent, AgentControls, AgentContext, RunControls, RunResult, RunDataKey, RunDataRow, TextResult } from '../agent-contract.ts';
 
 export {useSRCommand} from './commands';
 export type {SessionCommand, CommandCall, CommandText} from './commands';

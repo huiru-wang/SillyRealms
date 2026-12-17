@@ -24,10 +24,10 @@ afterEach(async () => { await env.close(); });
 
 it('rejects session speech configuration on both create and edit', async () => {
   const {services,usecases,app} = env;
-  const {defaultPresetId} = await usecases.initialize();
+  await usecases.initialize();
   const {id} = services.models.create({name:'Story',providerId:'test',modelId:'story',credentialRef:'unused'});
   const input = {worldId:'sr-world-xiaofanguan', openingId:'morning-service', userCharacterId:'keeper',
-    runtimeConfig:{narrativePresetId:defaultPresetId!,apiModelConfigId:id}};
+    runtimeConfig:{agentId:'narrative',apiModelConfigId:id}};
   const session = usecases.createSession(input).item;
   const old = {tts:null};
   expect((await app.request('/api/v1/sessions',post({...input,runtimeConfig:{...input.runtimeConfig,...old}}))).status).toBe(400);
@@ -37,12 +37,12 @@ it('rejects session speech configuration on both create and edit', async () => {
 
 it('persists per-session depth, restores legacy defaults and rejects a stale model binding', async () => {
   const {services,usecases,app,db,events} = env;
-  const {defaultPresetId} = await usecases.initialize();
+  await usecases.initialize();
   const chat = services.registry.getModels().find(m=>services.catalog.thinkingLevels(m.provider,m.id).includes('high'))!;
   const config = {name:'Narrator',providerId:chat.provider,modelId:chat.id,credentialRef:'unused'};
   const first = services.models.create(config), second = services.models.create(config);
   const initial = {worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper',
-    runtimeConfig:{narrativePresetId:defaultPresetId!,apiModelConfigId:first.id}};
+    runtimeConfig:{agentId:'narrative',apiModelConfigId:first.id}};
   const session = usecases.createSession(initial).item, other = usecases.createSession(initial).item;
   const url = '/api/v1/sessions/'+session.id;
   const edit = (value:unknown) => app.request(url,{...post(value),method:'PATCH'});

@@ -8,7 +8,7 @@ import { AppError, ERRORS } from '../../platform/errors.js';
 import type { PluginUsecases } from './operations/index.js';
 import { MAX_PLUGIN_ZIP, type PluginService } from './service.js';
 
-export function createPluginRoutes(plugins: PluginService, usecases: PluginUsecases, access: RequireSessionAccess, catalogChanged?: (presetIds?: string[]) => void) {
+export function createPluginRoutes(plugins: PluginService, usecases: PluginUsecases, access: RequireSessionAccess, catalogChanged?: () => void) {
   const routes = new Hono();
   const path = '/:publisher/:name';
   const toggle = z.object({ enabled: z.boolean() }).strict();
@@ -28,22 +28,14 @@ export function createPluginRoutes(plugins: PluginService, usecases: PluginUseca
       throw new AppError('INVALID_REQUEST', '请选择一个插件 ZIP 文件');
     if (file.size > MAX_PLUGIN_ZIP) throw new AppError('PAYLOAD_TOO_LARGE');
     const tokens = form.getAll('confirmation');
-    const selections = form.getAll('selectedPresetIds');
-    if (tokens.length > 1 || tokens.length !== selections.length) throw new AppError('INVALID_REQUEST');
-    let confirmation;
-    if (tokens.length) {
-      const token = z.string().regex(/^[0-9a-f]{64}$/).parse(tokens[0]);
-      let selection: unknown;
-      try { selection = JSON.parse(z.string().parse(selections[0])); }
-      catch { throw new AppError('INVALID_REQUEST'); }
-      confirmation = {token, selectedPresetIds: z.array(z.string().min(1)).parse(selection)};
-    }
+    if (tokens.length > 1 || [...form.keys()].some(key => !['file', 'confirmation'].includes(key))) throw new AppError('INVALID_REQUEST');
+    const confirmation = tokens.length ? { token: z.string().regex(/^[0-9a-f]{64}$/).parse(tokens[0]) } : undefined;
     const result = await usecases.install(new Uint8Array(await file.arrayBuffer()), confirmation);
     if (result.kind === 'confirmation') {
       const errorCode = 'PLUGIN_INSTALL_CONFIRMATION';
       return c.json({success:false, errorCode, errorMessage:ERRORS[errorCode].message, data:result.preview}, 409);
     }
-    catalogChanged?.(result.importedPresetIds);
+    catalogChanged?.();
     return success(c, {item:result.item}, result.kind === 'installed' ? 201 : 200);
   });
   routes.post(path + '/retry', async (c) => {

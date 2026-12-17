@@ -27,7 +27,7 @@ export function assertWorldReplacementCompatible(
   const selectableCharacterIds = new Set(validateCharacters(next.characters).filter(character => character.user_selectable === true).map(character => character.id));
   for (const id of userCharacterIds) if (!selectableCharacterIds.has(id)) fail('会话玩家角色不可用：' + id);
   const before = stateSchema(current.stateDefinition), after = stateSchema(next.stateDefinition);
-  const scopes: StateScope[] = userCharacterIds.length ? ['global', 'session', 'run'] : ['global'];
+  const scopes: StateScope[] = userCharacterIds.length ? ['global', 'session'] : ['global'];
   for (const scope of scopes) {
     const left = new Map(before[scope]?.map(d => [d.id, d])), right = new Map(after[scope]?.map(d => [d.id, d]));
     for (const key of new Set([...left.keys(), ...right.keys()])) {

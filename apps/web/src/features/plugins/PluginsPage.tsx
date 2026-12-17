@@ -15,7 +15,6 @@ import { useResource } from '../../data';
 import { api, ApiError } from '../../api';
 import { pluginDisplayText, type PluginItem } from './catalog';
 import { currentLocale } from '../../i18n/instance';
-import { usePresetStore } from '../presets/PresetStore';
 import { PluginSetting } from './setting-host';
 import styles from './Plugins.module.css';
 
@@ -24,18 +23,16 @@ type Preview = {
   incomingVersion: string;
   exists: boolean;
   currentVersion: string | null;
-  presets: {id: string; exists: boolean}[];
   token: string;
 };
-type ImportDialog = {file: File; details: Preview; selected: Set<string>};
+type ImportDialog = {file: File; details: Preview};
 
 function isPreview(value: unknown): value is Preview {
   if (!value || typeof value !== 'object') return false;
   const fields = value as Record<string, unknown>;
   return ['publisher','incomingVersion','token'].every(key => typeof fields[key] === 'string')
     && (fields.currentVersion === null || typeof fields.currentVersion === 'string')
-    && typeof fields.exists === 'boolean' && Array.isArray(fields.presets)
-    && fields.presets.every(preset => typeof preset?.id === 'string' && typeof preset.exists === 'boolean');
+    && typeof fields.exists === 'boolean';
 }
 
 function PluginStatus({ plugin }: { plugin: PluginItem }) {
@@ -75,7 +72,6 @@ export function PluginsPage() {
   const { t } = useTranslation('common');
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<ImportDialog>();
-  const {refreshImported} = usePresetStore();
   const [installRevision, setInstallRevision] = useState(0);
   const [installing, setInstalling] = useState(false);
   const { publisher, name } = useParams();
@@ -119,21 +115,17 @@ export function PluginsPage() {
       body.set('file', file);
       if (confirmation) {
         body.set('confirmation', confirmation.details.token);
-        body.set('selectedPresetIds', JSON.stringify([...confirmation.selected]));
       }
       const {item} = await api<{item: PluginItem}>('v1/plugins/install', {method: 'POST', body});
       const others = (catalog.value?.items ?? []).filter(plugin => plugin.id !== item.id);
       catalog.replace({items: [...others, item].sort((a, b) => a.id.localeCompare(b.id))});
-      if (confirmation) refreshImported([...confirmation.selected]);
       setDialog(undefined);
       setInstallRevision(n => n+1);
       navigate('/plugins/' + item.id);
     } catch (error) {
       if (error instanceof ApiError && error.errorCode === 'PLUGIN_INSTALL_CONFIRMATION' && isPreview(error.data)) {
         const details = error.data;
-        const ids = details.presets.map(preset => preset.id);
-        const selected = new Set(ids.filter(id => !confirmation || confirmation.selected.has(id)));
-        setDialog({file, details, selected});
+        setDialog({file, details});
       } else {
         notify({error});
         catalog.reload();
@@ -206,18 +198,6 @@ export function PluginsPage() {
           <dt>{t('pluginCurrentVersion')}</dt><dd>{dialog.details.currentVersion ?? t('pluginUnknownVersion')}</dd>
         </>}
       </dl>
-      {dialog.details.presets.map(({id, exists}) => (
-        <label key={id} className={styles.preset}>
-          <input type="checkbox" checked={dialog.selected.has(id)} disabled={installing} onChange={event => {
-            const selected = new Set(dialog.selected);
-            if (event.target.checked) selected.add(id);
-            else selected.delete(id);
-            setDialog({...dialog, selected});
-          }}/>
-          <code>{id}</code>
-          {exists && <span>{t('pluginPresetExists')}</span>}
-        </label>
-      ))}
     </Modal>}
   </section>;
 }

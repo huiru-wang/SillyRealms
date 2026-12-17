@@ -35,6 +35,14 @@
         "user_selectable": true
       }
     ],
+    "state": {
+      "global": [
+        { "id": "showHints", "type": "boolean", "value": true, "description": "作品界面是否显示提示" }
+      ],
+      "session": [
+        { "id": "notes", "type": "string", "value": "", "description": "本次旅途的手写笔记" }
+      ]
+    },
     "openings": [
       {
         "id": "arrival",

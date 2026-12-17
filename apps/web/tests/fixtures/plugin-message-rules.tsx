@@ -23,8 +23,7 @@ async function run(){
   check(Object.keys(initial.code).length===2&&!Object.keys(initial.errors).length,'compile only referenced modules');
   const limited=await load([second,text,first],99);
   check(limited.messageRules?.length===1&&limited.code['test/a/Mark'],'world budget and package order');
-  const runtimeConfig={narrativePresetId:'a',apiModelConfigId:null,thinkingLevel:null,fontSize:16,
-    narrativePreset:{id:'a',source:'test/a',name:'A',type:'narrative',description:null,revision:1}};
+  const runtimeConfig={agentId:'a',openingId:'start',apiModelConfigId:null,thinkingLevel:null,fontSize:16};
   const world=`const {SR}=require('@sillyrealms/sdk');
     exports.default=function World(){
       return React.createElement(SR.MessageBody,{message:{id:'m',role:'assistant',content:'W A B T \u0060A\u0060'},runId:'r'});
@@ -55,15 +54,15 @@ async function run(){
   }
   await expectBody('worldfirst-Asecond-BtextA');
   const rendered = () => document.querySelector('.sr-message-markdown b')?.getAttribute('data-revision');
-  check(rendered()==='1','initial configuration in message component');
+  check(rendered()==='16','initial configuration in message component');
   flushSync(()=>stage.receive({type:'session-config',value:{...runtimeConfig,
-    narrativePreset:{...runtimeConfig.narrativePreset,revision:2}}}));
-  check(rendered()==='2','same preset updated in place');
+    fontSize:17}}));
+  check(rendered()==='17','configuration updated in place');
   flushSync(()=>stage.receive({type:'connection',connected:false}));
   check(rendered()===null,'configuration cleared on disconnect');
   flushSync(()=>stage.receive({type:'connection',connected:true}));
   flushSync(()=>stage.receive({type:'session-config',value:runtimeConfig}));
-  check(rendered()==='1','configuration restored after reconnect');
+  check(rendered()==='16','configuration restored after reconnect');
   await update([{...text,instance:'text2',rules:[rule('T','changed')]}]);
   await expectBody('worldABchangedA');
   await update([pkg('test/a',2,'A')]);

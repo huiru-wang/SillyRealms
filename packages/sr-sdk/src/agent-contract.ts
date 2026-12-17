@@ -1,32 +1,31 @@
-import type { RunUsage } from './stage-contract.ts';
+import type { RunUsage, SessionEventData, StopReason, Value } from './stage-contract.ts';
 
 export type AgentThinkingLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type AgentContext = Readonly<{ threadId: string; runId: string }>;
 export type AgentRequest = {
+  agentId: string;
+  input: string;
   modelConfigId?: string;
-  context: { kind: 'session'; input: string; presetId?: string } |
-    { kind: 'messages'; systemPrompt?: string; messages: readonly { role: 'user' | 'assistant'; content: string }[] };
-  options: { maxOutputTokens: number; temperature?: number; thinkingLevel?: AgentThinkingLevel };
+  context?: AgentContext | { messages: readonly { role: 'user' | 'assistant'; content: string }[] };
+  options?: { maxOutputTokens?: number; temperature?: number; thinkingLevel?: AgentThinkingLevel };
 };
 export const agentDefaultTimeoutMs = 120_000;
 export const agentMaxTimeoutMs = 300_000;
-export type AgentControls = { signal?: AbortSignal; timeoutMs?: number };
-export type TextResult = {
-  invocationId: string; text: string; finishReason: 'length' | 'stop'; usage: RunUsage;
-  model: { modelConfigId: string; providerId: string; modelId: string };
-  effective: Required<Pick<AgentRequest['options'], 'maxOutputTokens' | 'thinkingLevel'>> & { temperature?: number };
-};
-export type AgentCaller = {
-  kind: 'system' | 'world' | 'plugin'; ownerId: string; componentId?: string;
-  commandId?: string; commandExecutionId?: string;
-};
-export type AgentStages = {
-  created: Pick<TextResult, 'model' | 'effective'>;
-  delta: { messageIndex: number; offset: number; text: string };
-  usage: Pick<TextResult, 'usage'>;
-  completed: Pick<TextResult, 'finishReason'>;
-  stopped: {stop_reason: string; code?: string};
-};
-export type AgentEventData<K extends keyof AgentStages> = {
-  sessionId: string; invocationId: string; action: 'capabilities.runAgent';
-  contextKind: AgentRequest['context']['kind']; seq: number; timestamp: number; caller: AgentCaller;
-} & AgentStages[K];
+type Phase = 'run.delta' | 'run.usage' | 'run.tool' | 'run.summarizing' | 'run.summarized';
+type InvocationMetadata = 'sessionId' | 'runId' | 'provider' | 'model' | 'timestamp';
+export type AgentEvent = {
+  [K in Phase]: {
+    event: K;
+    data: Omit<SessionEventData[K], InvocationMetadata> & Partial<Pick<SessionEventData[K], InvocationMetadata>>;
+  }
+}[Phase];
+export type AgentControls = {signal?: AbortSignal; timeoutMs?: number; onEvent?(event:AgentEvent):void};
+export type RunControls = AgentControls & { onAccepted?(runId: string): void };
+export type TextResult = { text: string; finishReason: 'length' | 'stop'; usage: RunUsage };
+export type RunResult = {
+  runId: string;
+  text: string;
+  usage: RunUsage;
+} & ({ status: 'completed'; stopReason?: null } | { status: 'stopped'; stopReason: StopReason });
+export type RunDataKey = {runId: string; key: string};
+export type RunDataRow = {key: string; value: Value; version: number};

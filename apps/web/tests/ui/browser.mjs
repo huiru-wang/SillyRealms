@@ -6,8 +6,8 @@ import {join} from 'node:path';
 const dir=await mkdtemp(join(tmpdir(),'sr-detail-overlay-'));const out=join(dir,'screens');await mkdir(out);
 const pause=ms=>new Promise(r=>setTimeout(r,ms));const origin=process.env.WEB_URL??'http://127.0.0.1:5176';
 const data=async path=>(await(await fetch(origin+'/api/v1/'+path)).json()).data;
-const world=(await data('worlds?limit=1')).items[0],preset=(await data('presets?limit=1')).items[0],model=(await data('api-model-configs')).items[0];
-if(!world||!preset||!model)throw Error('Missing existing read-only verification data');
+const world=(await data('worlds?limit=1')).items[0],model=(await data('api-model-configs')).items[0];
+if(!world||!model)throw Error('Missing existing read-only verification data');
 const chrome=spawn(process.env.CHROME_PATH??'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless=new','--disable-gpu','--no-first-run','--remote-debugging-port=0','--user-data-dir='+join(dir,'chrome'),'about:blank'],{stdio:'ignore'});
 let ws,sequence=0;const pending=new Map(),errors=[];
 const call=(method,params={})=>new Promise((resolve,reject)=>{const id=++sequence;pending.set(id,{resolve,reject});ws.send(JSON.stringify({id,method,params}));});
@@ -58,14 +58,14 @@ try{
  ws.addEventListener('message',e=>{const d=JSON.parse(e.data);if(d.method==='Runtime.exceptionThrown')errors.push(d.params.exceptionDetails.exception?.description||d.params.exceptionDetails.text);if(d.id){const p=pending.get(d.id);pending.delete(d.id);d.error?p?.reject(Error(d.error.message)):p?.resolve(d.result);}});
  await call('Page.enable');await call('Runtime.enable');
  const session=(await data('sessions?limit=1')).items[0];
- await checkThemeScenes({origin,world,preset,session,call,evaluate,until,shot});
+ await checkThemeScenes({origin,world,model,session,call,evaluate,until,shot});
  console.log('PASS: public theme scene styles, same-mode switching and available session stage material');
  // Read-only UI checks: no model calls, form saves, imports or fixture writes.
  for(const mode of ['light','dark']){
   for(const width of [320,375,820,1280]){
    await call('Emulation.setDeviceMetricsOverride',{width,height:850,deviceScaleFactor:1,mobile:width<=760});
    let anchor;
-   for(const kind of ['worlds','presets','models','plugins','settings']){
+   for(const kind of ['worlds','models','plugins','settings']){
     await call('Page.navigate',{url:origin+'/'+kind+(mode==='dark'?'?sidebar=collapsed':'')});await until('!!document.querySelector("[data-page-header] h1")');
     await evaluate(`import('/src/styles/theme.ts').then(m=>m.setTheme(m.builtinTheme('${mode}')))`);await pause(100);
     const geometry=await evaluate(`(()=>{const title=document.querySelector('[data-page-header] h1'),r=title.getBoundingClientRect(),style=getComputedStyle(title);return {x:r.x,y:r.y,size:style.fontSize,line:style.lineHeight,overflow:document.documentElement.scrollWidth>innerWidth,buttons:[...document.querySelectorAll('.sr-page-actions .sr-button')].map(b=>({height:b.getBoundingClientRect().height,bottom:b.getBoundingClientRect().bottom,right:b.getBoundingClientRect().right,compact:b.dataset.size==='compact'||b.classList.contains('sr-icon-button')}))}})()`);
@@ -75,7 +75,6 @@ try{
     if(!anchor)anchor=geometry;
     assert(Math.abs(geometry.x-anchor.x)<1&&Math.abs(geometry.y-anchor.y)<1&&geometry.size===anchor.size&&geometry.line===anchor.line,'Title anchor mismatch: '+kind+' '+width+' '+JSON.stringify({anchor,geometry}));
     assert(geometry.buttons.every(b=>Math.abs(b.height-(b.compact?32:36))<1&&b.right<=width),'Header action geometry: '+kind+' '+width);
-    if(kind==='presets'&&geometry.buttons.length>1)assert(geometry.buttons[0].height===geometry.buttons[1].height,'Preset actions unequal');
     if(width===375||width===1280)await shot(kind+'-main-'+mode+'-'+width);
    }
   }
@@ -120,11 +119,11 @@ try{
 
  for(const width of [375,320,1280,820]){
   await call('Emulation.setDeviceMetricsOverride',{width,height:width===320?600:850,deviceScaleFactor:1,mobile:width<=760});
-  for(const [kind,id,ready] of [['worlds',world.id,'!!document.querySelector("[data-world-viewport]")'],['presets',preset.id,'!!document.querySelector("[aria-label=预设名称]")'],['models',model.id,'!!document.querySelector("[aria-label=模型配置详情] h2")']]){
+  for(const [kind,id,ready] of [['worlds',world.id,'!!document.querySelector("[data-world-viewport]")'],['models',model.id,'!!document.querySelector("[aria-label=模型配置详情] h2")']]){
    await call('Page.navigate',{url:origin+'/'+kind+'/'+encodeURIComponent(id)});await until(ready);await pause(350);
    assert(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'Detail overflow '+kind+' '+width);
    if(width<=760){
-    await checkTitleToggle(kind==='presets'?'[data-preset-workspace] h2':kind==='worlds'?'[data-world-overview] h1':'[data-page-header] h1');
+    await checkTitleToggle(kind==='worlds'?'[data-world-overview] h1':'[data-page-header] h1');
     await click('打开导航');await until('!!document.querySelector("aside[aria-modal=true]")');
     assert(await evaluate('document.querySelector("aside nav a[aria-current=page]").pathname')==='/'+kind,'Incorrect drawer section');
     await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});await until('!document.querySelector("aside[aria-modal=true]")');
@@ -140,7 +139,7 @@ try{
     await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
     await click('角色');await click('世界书');await click('世界状态');await click('开局');
     await until('!!document.querySelector("[data-world-section=openings][aria-current=page]")');
-    await shot('opening-'+width);await click('初始状态');await until('!!document.querySelector("[role=dialog]")');await click('关闭弹窗');
+    await shot('opening-'+width);assert(!await evaluate('document.querySelector("[data-action=view-initial-state]")'),'Retired state action');
     await until('!document.querySelector("[role=dialog]")');await click('创建会话');await until('!!document.querySelector("[role=dialog]")');
     await click('关闭弹窗');await until('!document.querySelector("[role=dialog]")');
     await click('世界配置');
@@ -150,14 +149,13 @@ try{
       const presets=panel.querySelectorAll('[role=combobox]');
       const mosaic=panel.querySelector('#world-cover-mosaic[role=switch]');
       return {
-        preset:presets.length===1 && presets[0].getClientRects().length>0 && presets[0].getAttribute('aria-label'),
+        preset:presets.length,
         mosaic:mosaic?.getClientRects().length>0 && !mosaic.disabled && mosaic.getAttribute('aria-label'),
         checked:mosaic?.getAttribute('aria-checked')
       };
     })()`);
-    assert(controls.preset==='叙事预设','Expected one visible narrative preset selector');
+    assert(controls.preset===0,'Retired preset selector');
     assert(controls.mosaic==='封面马赛克' && controls.checked===String(world.coverMosaicEnabled),'Incorrect cover mosaic switch');
-    await checkSelectField('[data-world-content] [role=combobox]');
    }
    await shot(kind+'-'+width);
   }
@@ -187,8 +185,10 @@ try{
   assert(await evaluate(`!document.querySelector('[data-session-detail] header a[href="/sessions"]')`),'Session header still has a back link');
   await evaluate(sessionTitleOpener+'.click()');
   await until(sidebarCloser+' && !'+sessionTitleOpener);
-  for(const button of [0,1]){
-   const trigger="document.querySelectorAll('.host-usage-toggle')["+button+"]";
+  {
+   const trigger="document.querySelector('.host-usage-toggle')";
+   assert(await evaluate("document.querySelectorAll('.host-usage-toggle').length===1 && "+trigger+".textContent.trim()==='用量'"),
+     'Expected only the token usage control');
    const point=async element=>evaluate(`(()=>{const r=(${element}).getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
    await call('Input.dispatchMouseEvent',{type:'mouseMoved',...await point(trigger)});
    await until(trigger+'.ariaExpanded==="true"');
@@ -206,7 +206,9 @@ try{
   await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
   await until('document.activeElement.matches("[data-sidebar-toggle]")');
   await call('Emulation.setTouchEmulationEnabled',{enabled:true});
-  for(const label of ['上下文激活条目','用量']){
+  assert(await evaluate("![...document.querySelectorAll('.host-usage-toggle')].some(b=>b.textContent.trim()==='上下文激活条目')"),'Retired activation control');
+  {
+   const label='用量';
    const button=`[...document.querySelectorAll('.host-usage-toggle')].find(b=>b.textContent.trim()===${JSON.stringify(label)})`;
    for(const expanded of [true,false]){
     const point=await evaluate(`(()=>{const r=${button}.querySelector('svg').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
@@ -230,6 +232,6 @@ try{
   }
  }
  assert(errors.length===0,'Browser exceptions: '+errors.join('\n'));
- console.log('PASS: five main headers in both themes at 320/375/820/1280; file-backed scheme choices, menu/Select/dialog keyboard focus; opening toolbar; all three responsive detail layouts and shared drawer; preview and available session stage theme bridges.');console.log('Screenshots: '+out);
+ console.log('PASS: four main headers in both themes at 320/375/820/1280; file-backed scheme choices, menu/Select/dialog keyboard focus; opening toolbar; both responsive detail layouts and shared drawer; preview and available session stage theme bridges.');console.log('Screenshots: '+out);
 }catch(error){await shot('failure').catch(()=>{});console.error(error);console.log('Screenshots: '+out);process.exitCode=1;}
 finally{ws?.close();chrome.kill('SIGTERM');await pause(400);await rm(join(dir,'chrome'),{recursive:true,force:true});}

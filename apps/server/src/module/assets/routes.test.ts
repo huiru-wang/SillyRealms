@@ -21,7 +21,7 @@ beforeEach(async () => {
   db = openDatabase(':memory:');
   services = createServices(db, root, undefined, testPluginDistribution());
   await services.plugins.initialize();
-  services.settings.ensure({defaultPresetId:null, defaultApiModelConfigId:null});
+  services.settings.ensure({defaultApiModelConfigId:null});
   const world = await createImportWorld(services)({format:'json', bytes:Buffer.from(JSON.stringify(worldCardFixture()))});
   worldId = world.id;
   worldURL = '/api/v1/assets/worlds/' + worldId + '/assets/';

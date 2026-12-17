@@ -4,17 +4,14 @@ import {useTranslation} from 'react-i18next';
 import {useEffect,useRef,useState} from 'react';
 import {Button} from '../../components/ui/Button';
 import {Input,Textarea} from '../../components/ui/Field';
-import {SelectField} from '../../components/ui/SelectField';
 import {Switch} from '../../components/ui/Switch';
 import {Modal} from '../../components/ui/Modal';
 import {ApiError,json} from '../../api';
-import {ErrorNotice} from '../../app/ui';
-import {usePresetStore} from '../presets/PresetStore';
 import type {WorldDetail,WorldPatch} from './api/worlds';
 import {parseTags} from './management';
 import styles from './WorldDetailPage.module.css';
 type Props={world:WorldDetail;onSaved:(world:WorldDetail)=>void};
-const draftOf=(world:WorldDetail)=>({name:world.name,tags:world.tags.join('，'),defaultPresetId:world.defaultPresetId??'',coverMosaicEnabled:world.coverMosaicEnabled});
+const draftOf=(world:WorldDetail)=>({name:world.name,tags:world.tags.join('，'),coverMosaicEnabled:world.coverMosaicEnabled});
 export function WorldMetadataForm(props:Props){
   return <WorldForm {...props} kind="metadata"/>;}
 export function WorldDefaultsForm(props:Props){
@@ -36,7 +33,6 @@ function WorldForm({world,onSaved,kind}:Props&{kind:'metadata'|'defaults'}){
    const tags=parseTags(draft.tags);if(JSON.stringify(tags)!==JSON.stringify(baseline.tags))patch.tags=tags;
   }else{
    if(draft.coverMosaicEnabled!==baseline.coverMosaicEnabled)patch.coverMosaicEnabled=draft.coverMosaicEnabled;
-   if((draft.defaultPresetId||null)!==baseline.defaultPresetId)patch.defaultPresetId=draft.defaultPresetId||null;
   }
   if(!Object.keys(patch).length){setDraft(draftOf(baseline));return;}
   pending.current=true;setBusy(true);
@@ -56,17 +52,9 @@ function WorldForm({world,onSaved,kind}:Props&{kind:'metadata'|'defaults'}){
    <label>{t('tags')}<Textarea value={draft.tags} disabled={busy} onChange={e=>change({tags:e.target.value})} rows={2} placeholder={t('separateWithCommasOrLineBreaks')}/></label>
   </div>:<>
    <div className={styles.displaySetting}><label htmlFor="world-cover-mosaic">{t('coverMosaic')}</label><Switch id="world-cover-mosaic" checked={draft.coverMosaicEnabled} disabled={busy} label={t('coverMosaic')} onChange={coverMosaicEnabled=>change({coverMosaicEnabled})}/></div>
-   <DefaultsFields draft={draft} change={change} busy={busy}/>
   </>}
 
   <div className="actions"><Button variant="primary" loading={busy} disabled={!dirty} onClick={()=>void save()}>{t(kind==='metadata'?'worlds:saveMetadata':'worlds:saveConfiguration')}</Button>{dirty&&<Button disabled={busy} variant="ghost" onClick={()=>setReloadConfirm(true)}>{t('discardAndReload')}</Button>}{conflict&&!dirty&&<Button onClick={()=>setReloadConfirm(true)}>{t('reload')}</Button>}</div>
   {reloadConfirm&&<Modal title={t('reloadWorldConfiguration')} onBeforeClose={()=>!pending.current} onClose={()=>setReloadConfirm(false)} footer={<><Button disabled={busy} onClick={()=>setReloadConfirm(false)}>{t('keepEditing')}</Button><Button variant="primary" loading={busy} onClick={()=>void reload()}>{t('discardChangesAndLoad')}</Button></>}><p>{t('discardLocalChangesToThisFormAnd')}</p></Modal>}
  </div>;
-}
-function DefaultsFields({draft,change,busy}:{draft:ReturnType<typeof draftOf>;change:(value:Partial<ReturnType<typeof draftOf>>)=>void;busy:boolean}){
-  const {t} = useTranslation('worlds');
- const presets=usePresetStore();
- return <><div className="editor-form">
-  <SelectField label={t('sessions:narrativePreset')} value={draft.defaultPresetId} disabled={busy} onChange={e=>change({defaultPresetId:e.target.value})}><option value="">{t('notSet')}</option>{draft.defaultPresetId&&!presets.presets.some(p=>p.id===draft.defaultPresetId)&&<option value={draft.defaultPresetId}>{t('currentPresetListNotLoaded')}</option>}{presets.presets.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</SelectField>
- </div>{presets.error&&<ErrorNotice message={presets.error} onRetry={presets.reload}/>}</>;
 }

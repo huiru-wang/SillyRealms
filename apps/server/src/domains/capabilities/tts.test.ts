@@ -13,7 +13,7 @@ import {bindTransaction} from '../../infrastructure/database/transaction.js';
 import {EventHub,type SessionEvent} from '../../infrastructure/events/event-hub.js';
 import {memoryCredentials} from '../../testing/credentials.js';
 import {fixtureOfficialId,testPluginDistribution} from '../../testing/plugin-distribution.js';
-import {worldPublication,narrativePreset} from '../../testing/fixtures.js';
+import {worldPublication,narrativeAgent} from '../../testing/fixtures.js';
 import {ttsFileLimit} from '@sillyrealms/sdk/tts-contract';
 
 const networkFetch = globalThis.fetch;
@@ -41,8 +41,8 @@ beforeEach(async () => {
   }
   services.worlds.create({id:'world',name:'World',specVersion:'0.8',publication:worldPublication(),
     characters:[{id:'p',name:'Player',user_selectable:true}],openings:[{id:'start',name:'Start',content:'Opening'}]});
-  services.presets.create({...narrativePreset(),id:'story'});
-  services.sessions.create({id:'s',worldId:'world',userCharacterId:'p',runtimeConfig:{apiModelConfigId:null,narrativePresetId:'story'}});
+  services.agents.register({...narrativeAgent(),id:'story'});
+  services.sessions.create({id:'s',worldId:'world',userCharacterId:'p',runtimeConfig:{apiModelConfigId:null,agentId:'story'}});
   upstream.mockReset();
   vi.stubGlobal('fetch',upstream);
   hub = new EventHub();
@@ -96,7 +96,7 @@ it('delivers audio through the installed providers, publishes ordered events and
 });
 
 it('reports a failed proxy CONNECT through the normal Fish HTTP and stopped event', async () => {
-  services.settings.ensure({defaultPresetId:null,defaultApiModelConfigId:null});
+  services.settings.ensure({defaultApiModelConfigId:null});
   services.models.update('s1',{useProxy:true});
   const refused = createServer();
   const targets: string[] = [];

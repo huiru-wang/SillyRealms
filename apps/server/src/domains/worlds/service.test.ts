@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase } from '../../infrastructure/database/connection.js';
 import { createServices } from '../../app/services.js';
-import { narrativePreset } from '../../testing/fixtures.js';
+import { narrativeAgent } from '../../testing/fixtures.js';
 import type { WorldService, WorldPatch } from './service.js';
 
 let db: DatabaseSync;
@@ -23,7 +23,7 @@ beforeEach(async () => {
   db = openDatabase(':memory:');
   dataRoot = await mkdtemp(join(tmpdir(), 'sr-v2-world-service-'));
   services = createServices(db, dataRoot);
-  services.settings.ensure({ defaultPresetId: null, defaultApiModelConfigId: null });
+  services.settings.ensure({ defaultApiModelConfigId: null });
   worlds = services.worlds;
 });
 afterEach(async () => {
@@ -32,8 +32,8 @@ afterEach(async () => {
   await rm(dataRoot, { recursive: true, force: true });
 });
 
-function preset(id: string) {
-  return services.presets.create({ ...narrativePreset(id), id });
+function agent(id: string) {
+  return services.agents.register({ ...narrativeAgent(id), id });
 }
 function model() {
   return services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model-id', credentialRef: 'credential-ref' });
@@ -159,11 +159,11 @@ describe('world definitions and tags', () => {
   });
 
   it('validates references through services before changing world content or tags', () => {
-    preset('story');
-    const world = worlds.create({ ...content(), tags: ['keep'], defaultPresetId: 'story' });
-    expect(() => worlds.update(world.id, { name: 'lost', tags: ['lost'], defaultPresetId: 'missing' })).toThrow('PRESET_NOT_FOUND');
+    agent('story');
+    const world = worlds.create({ ...content(), tags: ['keep'], defaultAgentId: 'story' });
+    expect(() => worlds.update(world.id, { name: 'lost', tags: ['lost'], defaultAgentId: 'missing' })).toThrow('INVALID_REQUEST');
     expect(worlds.get(world.id)).toEqual(world);
-    expect(() => worlds.create({ ...content(), id: 'failed', defaultPresetId: 'missing', tags: ['orphan'] })).toThrow('PRESET_NOT_FOUND');
+    expect(() => worlds.create({ ...content(), id: 'failed', defaultAgentId: 'missing', tags: ['orphan'] })).toThrow('INVALID_REQUEST');
     expect(worlds.get('failed')).toBeNull();
     expect(worlds.listTags()).toEqual([{ name: 'keep', worldCount: 1 }]);
   });
@@ -185,11 +185,11 @@ describe('world definitions and tags', () => {
   });
 
   it('preserves a world and its tags while a session refers to it', async () => {
-    preset('story');
+    agent('story');
     model();
     const world = worlds.create({ ...content(), tags: ['bound'] });
     services.sessions.create({
-      id: 'session', worldId: world.id, runtimeConfig: { narrativePresetId: 'story', apiModelConfigId: 'model' }, userCharacterId: 'traveler',
+      id: 'session', worldId: world.id, runtimeConfig: { agentId: 'story', apiModelConfigId: 'model' }, userCharacterId: 'traveler',
     });
     await expect(worlds.delete(world.id)).rejects.toThrow();
     expect(worlds.get(world.id)?.tags).toEqual(['bound']);

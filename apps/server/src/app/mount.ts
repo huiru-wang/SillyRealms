@@ -1,6 +1,6 @@
 import { createAssetRoutes } from '../module/assets/routes.js';
 import { createCapabilityRoutes } from '../domains/capabilities/routes.js';
-import { createNarrativeRoutes } from '../domains/narrative/routes.js';
+import { createRuntimeRoutes } from '../domains/threads/routes.js';
 import { AppError } from '../platform/errors.js';
 import { createSessionDetailQuery } from '../module/session-detail/index.js';
 import { createSessionDetailRoutes } from '../module/session-detail/routes.js';
@@ -13,7 +13,6 @@ import { createPluginRoutes } from '../domains/plugins/routes.js';
 import { createThemeRoutes } from '../domains/themes/routes.js';
 import { createMarkdownStyleRoutes } from '../domains/markdown-styles/routes.js';
 import { createModelRoutes, createProviderRoutes } from '../domains/models/routes.js';
-import { createPresetRoutes } from '../domains/presets/routes.js';
 import { createSessionRoutes } from '../domains/sessions/routes.js';
 import { createSettingsRoutes } from '../domains/settings/routes.js';
 import { createStateRoutes } from '../domains/state/routes.js';
@@ -37,22 +36,15 @@ export function mountRoutes(
     if (new URL(c.req.url).search) throw new AppError('INVALID_REQUEST');
     return success(c, deploymentFor(new URL(c.req.url).origin));
   });
-  function presetChanged(presetId: string) {
-    for (const { id } of services.sessions.listUsingPreset(presetId)) {
-      events.publish(id, { event: 'session.configuration.updated', data: { sessionId: id } });
-    }
-  }
-  app.route('/api/v1/plugins', createPluginRoutes(services.plugins, usecases.plugins, access, presetIds => {
+  app.route('/api/v1/plugins', createPluginRoutes(services.plugins, usecases.plugins, access, () => {
     events.broadcast({ event: 'plugins.catalog.updated', data: {} });
-    presetIds?.forEach(presetChanged);
   }));
-  app.route('/api/v1/presets', createPresetRoutes(services.presets, usecases.deletePreset, presetChanged));
   app.route('/api/v1/api-model-configs', createModelRoutes(
     services.models, services.credentials, usecases.modelConfigs, usecases.testModel, shutdownSignal, services.catalog, usecases.modelOps.describe,
   ));
   app.route('/api/v1/providers', createProviderRoutes({ listProviders: usecases.listProviders }));
-  app.route('/api/v1/capabilities', createCapabilityRoutes(usecases.runAgent, usecases.tts, usecases.image, access, shutdownSignal));
-  app.route('/api/v1/sessions', createNarrativeRoutes(usecases.narrative, access, shutdownSignal));
+  app.route('/api/v1/capabilities', createCapabilityRoutes(usecases.tts, usecases.image, access, shutdownSignal));
+  app.route('/api/v1', createRuntimeRoutes(usecases.runtime,services,access,shutdownSignal,!!canAccessSession));
   app.route('/api/v1/sessions', createSessionDetailRoutes(createSessionDetailQuery(services, deploymentFor), access));
   app.route('/api/v1/themes', createThemeRoutes(services.themes, usecases.importTheme));
   app.route('/api/v1/markdown-styles', createMarkdownStyleRoutes(services.markdownStyles));

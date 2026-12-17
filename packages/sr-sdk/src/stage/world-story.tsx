@@ -11,7 +11,7 @@ import { ErrorNotification } from '../error-notification';
 import { ReadingViewport, ReadingContext, StorySlots } from './reading-viewport';
 import { createPortal } from 'react-dom';
 import { TurnActions, type TurnPanel } from './turn-actions';
-import { TurnDialog } from './run-state-dialog';
+import { TurnDialog } from './copy-dialog';
 
 const segmenter =
   typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
@@ -148,53 +148,16 @@ const styles = `.sr-loading-text { position: relative; display: inline-block; ma
   background: var(--_story-surface); color: var(--_story-text); font: inherit;
 }
 .sr-turn-dialog[open] { display: flex; flex-direction: column; }
-.sr-turn-dialog[data-panel="state"] {
-  --state-gutter: 24px; --state-label-width: clamp(96px, 25%, 152px);
-  width: min(680px, calc(100% - 48px)); max-height: min(640px, 74dvh);
-}
 .sr-turn-dialog::backdrop { background: rgb(0 0 0 / .48); }
 .sr-turn-dialog header { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 8px 16px; border-bottom: 1px solid var(--_story-line); }
 .sr-turn-dialog header button { font-size: 20px; }
-.sr-turn-dialog[data-panel="state"] header { padding: 16px var(--state-gutter); gap: 12px; }
-.sr-turn-dialog[data-panel="state"] header > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 16px; }
-.sr-turn-dialog[data-panel="state"] header h2 { font-size: 20px; font-weight: 600; line-height: 1.4; }
-.sr-turn-dialog[data-panel="state"] header button { color: var(--_story-muted); }
 .sr-turn-dialog h2 { margin: 0; font-size: 18px; }
-.sr-turn-dialog time, .sr-state-field dt { color: var(--_story-muted); }
-.sr-turn-dialog time { font-size: 12px; }
 .sr-turn-dialog-body { overflow: auto; overscroll-behavior: contain; padding: 16px; overflow-wrap: anywhere; }
-.sr-turn-dialog[data-panel="state"] .sr-turn-dialog-body { padding: 4px var(--state-gutter) 12px; scrollbar-width: thin; }
 .sr-turn-dialog-body textarea { width: 100%; box-sizing: border-box; min-height: 8em; color: inherit; background: var(--_story-bg); }
 .sr-turn-dialog-body p { margin: 0; }
-.sr-state-group > summary {
-  box-sizing: border-box; display: flex; align-items: center; gap: 12px; list-style: none; cursor: pointer;
-  min-height: 36px; padding-block: 6px; font-size: 14px; font-weight: 600; line-height: 1.5;
-}
-.sr-state-group > summary::-webkit-details-marker { display: none; }
-.sr-state-group > summary::after {
-  content: ''; flex: none; width: 7px; height: 7px; margin-inline: auto 4px;
-  border: solid var(--_story-muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg);
-}
-.sr-state-group[open] > summary::after { transform: rotate(45deg); }
-.sr-state-group > summary:hover { color: var(--_story-accent); }
-.sr-turn-dialog-body > .sr-state-group > summary { min-height: 54px; font-size: 16px; }
-.sr-state-preview {
-  flex: 1; min-width: 0; text-align: end; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-  font-size: 13px; font-weight: 400; color: var(--_story-muted);
-}
-.sr-state-group[open] { padding-bottom: 10px; }
-.sr-state-group .sr-state-group { margin-inline-start: 2px; padding-inline-start: 14px; border-inline-start: 1px solid var(--_story-line); }
-.sr-state-field { display: grid; grid-template-columns: var(--state-label-width) minmax(0, 1fr); gap: 16px; margin: 0; padding-block: 6px; font-size: 15px; line-height: 1.65; }
-.sr-state-field dd, .sr-state-value { margin: 0; white-space: pre-wrap; }
-.sr-state-value { font-size: 15px; line-height: 1.65; }
-.sr-turn-dialog-body > .sr-state-group + .sr-state-group { border-top: 1px solid var(--_story-line); }
 @container sr-story (max-width: 500px) {
   .sr-turn-dialog { width: 100%; max-width: 100%; margin: auto auto 0; border-radius: 12px 12px 0 0; }
   .sr-turn-dialog-body { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
-  .sr-turn-dialog[data-panel="state"] { width: 100%; --state-gutter: 16px; --state-label-width: min(28%, 96px); }
-  .sr-turn-dialog[data-panel="state"] header { padding-block: 12px; }
-  .sr-turn-dialog-body > .sr-state-group > summary { min-height: 48px; }
-  .sr-turn-dialog[data-panel="state"] .sr-turn-dialog-body { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
 }
 .sr-story .sr-message {
   width: 100%; max-width: 680px; min-width: 0; flex: none; display: block; margin: 0;

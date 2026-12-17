@@ -15,7 +15,7 @@ import type { SessionAccessCheck } from '../../app/session-access.js';
 import { createServices, type Services } from '../../app/services.js';
 import type { SessionEntry, WorldSessionGroup } from './service.js';
 import type { StateWriteResult } from '../state/index.js';
-import { narrativePreset } from '../../testing/fixtures.js';
+import { narrativeAgent } from '../../testing/fixtures.js';
 import { createUsecases } from '../../app/usecases.js';
 import { type SessionSummary, type SessionView } from './projection.js';
 
@@ -24,7 +24,7 @@ let events: EventHub;
 let access: SessionAccessCheck | undefined;
 let usecases: ReturnType<typeof createUsecases>;
 const sessionInput = (id: string) => ({
-  id, worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler',
+  id, worldId: 'world', runtimeConfig: { agentId: 'narrative', apiModelConfigId: 'model' }, userCharacterId: 'traveler',
 });
 const entryInput = (id: string) => ({ id, runId: id + '-run', type: 'message', role: 'assistant', payload: { message: { role: 'assistant', content: id, timestamp: 1 } } } as const);
 
@@ -34,7 +34,6 @@ beforeEach(() => {
   services = createServices(db, dataRoot);
   events = new EventHub();
   usecases = createUsecases({ services, transaction: bindTransaction(db), events });
-  services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'ref' });
   services.worlds.create({
     id: 'world', specVersion: '0.8', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
@@ -93,16 +92,15 @@ describe('session HTTP operations', () => {
     expect(notified.mock.calls).toEqual(Array(4).fill([{event:'session.configuration.updated',data:{sessionId:'one'}}]));
   });
 
-  it('notifies once for each successful font or bound preset metadata update, including repeated values', async () => {
+  it('notifies once for each successful font update, including repeated values', async () => {
     const notified = vi.fn();
     events.subscribe('one', notified);
     for (let i = 0; i < 2; i++) {
       await data(await request('PATCH', '/sessions/one', {runtimeConfig: {fontSize: 18}}));
       expect(notified).toHaveBeenCalledTimes(i + 1);
     }
-    const {revision} = services.presets.require('preset');
-    await data(await request('PATCH', '/presets/preset', {name: 'Renamed preset', expectedRevision: revision}));
-    expect(notified.mock.calls).toEqual(Array(3).fill([{event:'session.configuration.updated',data:{sessionId:'one'}}]));
+    expect((await request('PATCH', '/presets/preset', {name:'gone'})).status).toBe(404);
+    expect(notified.mock.calls).toEqual(Array(2).fill([{event:'session.configuration.updated',data:{sessionId:'one'}}]));
   });
 
   describe('world session groups', () => {
@@ -184,31 +182,9 @@ describe('session HTTP operations', () => {
     });
   });
 
-  it('resolves recorded IDs in selection order against the current world under session access', async () => {
-    const path = '/sessions/one/context-activation';
-    const read = async () => data(await request('GET', path));
-    expect(await read()).toEqual({ sessionId: 'one', contextActivation: null });
-    const save = db.prepare('UPDATE sessions SET context_activation_json=? WHERE id=?');
-    save.run(JSON.stringify({ lorebook: [], characters: [] }), 'one');
-    expect(await read()).toEqual({ sessionId: 'one', contextActivation: { lorebook: [], characters: [] } });
-    const ids = { lorebook: ['gone', 'port'], characters: ['traveler', 'gone'] };
-    save.run(JSON.stringify(ids), 'one');
-    services.worlds.update('world', {
-      characters: [{ id: 'traveler', name: 'New name', user_selectable: true, avatar: 'sr-asset://assets/new.png' }],
-      lorebook: { entries: [{ id: 'port', title: 'New title', prompt: 'Hidden prose', enabled: false,
-        load: { mode: 'on_mention', keywords: ['tide'], exclude_keywords: ['sleep'] } }] },
-    });
-    const response = await request('GET', path);
-    expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(await data(response)).toEqual({ sessionId: 'one', contextActivation: {
-      lorebook: [{ id: 'gone' }, { id: 'port', title: 'New title', condition: {
-        enabled: false, mode: 'on_mention', keywordLogic: 'any', keywords: ['tide'], excludeKeywords: ['sleep'],
-      } }],
-      characters: [{ id: 'traveler', name: 'New name', avatar: 'sr-asset://assets/new.png' }, { id: 'gone' }],
-    } });
-    expect(services.sessions.getContextActivation('one').ids).toEqual(ids);
-    access = () => false;
-    await failure(await request('GET', path), 'SESSION_NOT_FOUND', 404);
+  it('does not expose or persist the retired material activation view', async () => {
+    expect((await request('GET', '/sessions/one/context-activation')).status).toBe(404);
+    expect(db.prepare("SELECT name FROM pragma_table_info('sessions') WHERE name='context_activation_json'").get()).toBeUndefined();
   });
 
   it('resolves the default stage independently of sprites for an authorized session', async () => {
@@ -225,10 +201,8 @@ describe('session HTTP operations', () => {
       expect(plain.headers.get('cache-control')).toBe('no-store');
       const detail = await data<{item:SessionView}>(plain);
       expect(Object.keys(detail)).toEqual(['item']);
-      const {id, source, type, name, description, revision} = services.presets.require('preset');
       expect(detail.item.runtimeConfig).toEqual({
-        narrativePresetId:'preset', apiModelConfigId:'model', thinkingLevel:null, fontSize:16,
-        narrativePreset:{id, source, type, name, description, revision},
+        agentId: 'narrative', openingId:null, apiModelConfigId:'model', thinkingLevel:null, fontSize:16,
       });
       expect(await data(scoped)).toEqual({item:detail.item, stage:{world:expect.objectContaining({id:'world',ui:services.worlds.require('world').ui}),deployment}});
     };
@@ -238,8 +212,7 @@ describe('session HTTP operations', () => {
       { id: 'keeper', name: 'Keeper' },
     ], resources: [{ type: 'sprite', items: [{ id: 'default', prompt: 'At rest', asset: 'https://example.test/keeper.png' }] }] });
     await check();
-    services.presets.importFromPlugin('preset', 'test/plugin', {...narrativePreset('Changed'), description:null});
-    await check();
+    expect((await request('GET','/presets')).status).toBe(404);
     expect((await request('GET',path+'?sessionId=one')).status).toBe(400);
     for (const query of ['include=no','include=stage&include=stage','presetId=other']) {
       await failure(await request('GET','/sessions/one?'+query), 'INVALID_REQUEST', 400);
@@ -286,15 +259,15 @@ describe('session HTTP operations', () => {
     expect(Object.keys(created.opening.message).sort()).toEqual(['content','id','role','status','timestamp']);
     expect(created.item).toMatchObject({ id: 'new', worldId: 'world', title: 'Start', tipEntryId: created.opening.message.id, worldName: 'World', cover: null });
     const { item: detail } = await data<{ item: SessionView }>(await request('GET', '/sessions/new'));
-    expect(detail).toMatchObject({ id: 'new', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler' });
+    expect(detail).toMatchObject({ id: 'new', runtimeConfig: { agentId: 'narrative', apiModelConfigId: 'model' }, userCharacterId: 'traveler' });
     expect(detail).not.toHaveProperty('item');
     expect(Object.keys(detail).some(key => key.includes('_'))).toBe(false);
-    services.presets.create({ ...narrativePreset('Other'), id: 'other-preset' });
+    services.agents.register({...narrativeAgent('Other'),id:'other-agent'});
     services.models.create({ id: 'other-model', name: 'Other', providerId: 'provider', modelId: 'other', credentialRef: 'ref' });
     const updated = await data<{ item: SessionView }>(await request('PATCH', '/sessions/new', {
-      title: 'Renamed', runtimeConfig: { narrativePresetId: 'other-preset', apiModelConfigId: 'other-model' },
+      title: 'Renamed', runtimeConfig: { agentId: 'other-agent', apiModelConfigId: 'other-model' },
     }));
-    expect(updated.item).toMatchObject({ title: 'Renamed', runtimeConfig: { narrativePresetId: 'other-preset', apiModelConfigId: 'other-model' } });
+    expect(updated.item).toMatchObject({ title: 'Renamed', runtimeConfig: { agentId: 'other-agent', apiModelConfigId: 'other-model' } });
     await failure(await request('PATCH', '/sessions/new', { preset_id: 'preset' }), 'INVALID_REQUEST', 400);
     expect(await data(await request('DELETE', '/sessions/new'))).toEqual({ id: 'new' });
     await failure(await request('GET', '/sessions/new'), 'SESSION_NOT_FOUND', 404);
@@ -307,23 +280,21 @@ describe('session HTTP operations', () => {
       ...input, openingId: 'start',
     }), 201);
     await failure(await request('PATCH', '/sessions/configured', { runtimeConfig: { characterSprites: false } }), 'INVALID_REQUEST', 400);
-    expect(item.runtimeConfig).toEqual({ ...runtimeConfig, thinkingLevel: null, fontSize: 16 });
+    expect(item.runtimeConfig).toEqual({ ...runtimeConfig, openingId:'start', thinkingLevel: null, fontSize: 16 });
     await failure(await request('PATCH', '/sessions/configured', { runtimeConfig: { fontSize: 22 } }), 'INVALID_REQUEST', 400);
     await failure(await request('PATCH', '/sessions/configured', { presetId: 'preset' }), 'INVALID_REQUEST', 400);
     await failure(await request('PATCH', '/sessions/configured', { runtimeConfig: { replyAssist: false } }), 'INVALID_REQUEST', 400);
     db.prepare("UPDATE sessions SET runtime_config=json_set(runtime_config,'$.reply_assist',json('false')) WHERE id=?").run(item.id);
     const existing = await data<{ item: SessionView }>(await request('GET', '/sessions/configured'));
     expect(existing.item).not.toHaveProperty('capabilities');
-    const {id, source, type, name, description, revision} = services.presets.require('preset');
-    const narrativePreset = {id, source, type, name, description, revision};
-    expect(existing.item.runtimeConfig).toEqual({...item.runtimeConfig, narrativePreset});
+    expect(existing.item.runtimeConfig).toEqual({...item.runtimeConfig});
     const changed = await data<{ item: SessionView }>(await request('PATCH', '/sessions/configured', { runtimeConfig: { fontSize: 19 } }));
-    expect(changed.item.runtimeConfig).toEqual({ ...runtimeConfig, thinkingLevel: null, fontSize: 19 });
+    expect(changed.item.runtimeConfig).toEqual({ ...runtimeConfig, openingId:'start', thinkingLevel: null, fontSize: 19 });
     const saved = await data<{ item: SessionView }>(await request('GET', '/sessions/configured'));
-    expect(saved.item.runtimeConfig).toEqual({...changed.item.runtimeConfig, narrativePreset});
+    expect(saved.item.runtimeConfig).toEqual({...changed.item.runtimeConfig});
     const row = db.prepare('SELECT runtime_config FROM sessions WHERE id=?').get(item.id);
     expect(JSON.parse(String(row?.runtime_config))).toEqual({
-      narrative_preset_id: 'preset', api_model_config_id: 'model',
+      agent_id: 'narrative', opening_id: 'start', api_model_config_id: 'model',
       font_size: 19, thinking_level: null,
     });
     await failure(await request('POST', '/sessions', { ...input, id: 'bad-config', openingId: 'start',
@@ -387,7 +358,7 @@ describe('session HTTP operations', () => {
     const entry = seedMessage(services, 'one', entryInput('root'), db);
     expect((await request('POST', '/sessions/one/entries', entryInput('child'))).status).toBe(404);
     expect((await request('PATCH', '/sessions/one/entries/root', { payload: entryInput('edited').payload })).status).toBe(404);
-    expect(services.sessions.getHistory('one')).toEqual([entry]);
+    expect(services.threads.getHistory('one')).toEqual([entry]);
     for (const path of ['/sessions/one/entries', '/sessions/one/entries/root', '/sessions/one/runs/run']) {
       expect((await request('GET', path)).status).toBe(404);
     }
@@ -395,7 +366,7 @@ describe('session HTTP operations', () => {
 
   it('rejects invalid JSON, missing fields and references through the normal error envelope', async () => {
     await failure(await request('POST', '/sessions', {}), 'INVALID_REQUEST', 400);
-    await failure(await request('POST', '/sessions', { ...sessionInput('invalid'), openingId: 'start', runtimeConfig: { narrativePresetId: 'missing', apiModelConfigId: 'model' } }), 'PRESET_NOT_FOUND', 404);
+    await failure(await request('POST', '/sessions', { ...sessionInput('invalid'), openingId: 'start', runtimeConfig: { agentId: 'missing', apiModelConfigId: 'model' } }), 'INVALID_REQUEST', 400);
     await failure(await request('POST', '/sessions', { ...sessionInput('one'), openingId: 'start' }), 'RESOURCE_CONFLICT', 409);
     await failure(await app.request('/api/v1/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{' }), 'INVALID_JSON', 400);
     await failure(await app.request('/api/v1/sessions', { method: 'POST', body: '{}' }), 'UNSUPPORTED_MEDIA_TYPE', 415);
@@ -414,14 +385,11 @@ describe('session HTTP operations', () => {
       ['GET', '/sessions/blocked/events'],
       ['POST', '/state/query', { scope: 'session', sessionId: 'blocked' }],
       ['POST', '/state/update', { scope: 'session', sessionId: 'blocked', updates: [] }],
-      ['POST', '/state/query', { scope: 'run', sessionId: 'blocked', runId: 'secret-run', paths: [] }],
-      ['POST', '/state/update', { scope: 'run', sessionId: 'blocked', runId: 'secret-run', updates: [] }],
     ];
     for (const [method, path, body] of checks) await failure(await request(method, path, body), 'SESSION_NOT_FOUND', 404);
     expect(services.sessions.get('blocked')!.title).toBeNull();
-    expect(services.sessions.getHistory('blocked')).toHaveLength(1);
+    expect(services.threads.getHistory('blocked')).toHaveLength(1);
     expect(services.state.getSession('blocked')).toEqual({});
-    expect(services.sessions.getRunState('blocked', 'secret-run')).toEqual([]);
   });
 
   it('rechecks existence after an async access decision and hides unexpected callback details', async () => {
@@ -456,16 +424,15 @@ describe('state field queries', () => {
     }
   });
 
-  it('resolves the latest run and enforces run ownership', async () => {
-    const owner = { scope: 'run', sessionId: 'one', runId: 'root-run' };
+  it('rejects the retired run scope with and without an explicit run id', async () => {
     seedMessage(services, 'one', entryInput('root'), db);
-    expect(await data(await request('POST', '/state/query', owner))).toEqual([]);
-    services.sessions.setRunState('one', 'root-run', [{ id: 'coins', value: 3 }]);
     seedMessage(services, 'one', entryInput('child'), db);
-    expect(await data(await request('POST', '/state/query', { scope: 'run', sessionId: 'one' }))).toEqual([{ path: 'coins', value: 3 }]);
-    services.sessions.setRunState('one', 'child-run', []);
-    expect(await data(await request('POST', '/state/query', { ...owner, runId: 'child-run' }))).toEqual([]);
-    await failure(await request('POST', '/state/query', { ...owner, sessionId: 'blocked', paths: [] }), 'RUN_NOT_FOUND', 404);
+    for (const runId of [undefined, 'root-run', 'child-run']) {
+      const target = { scope:'run', sessionId:'one', runId };
+      await failure(await request('POST', '/state/query', target), 'INVALID_REQUEST', 400);
+      await failure(await request('POST', '/state/update', { ...target, updates: [] }), 'INVALID_REQUEST', 400);
+    }
+    expect(db.prepare('SELECT count(*) AS n FROM run_data').get()?.n).toBe(0);
   });
 
   it('rejects ambiguous targets and unknown fields for both operations', async () => {
@@ -492,10 +459,6 @@ describe('field state HTTP operations', () => {
         session: [
           { id: "coins", ...numberDefinition('coins') },
           { id: "reputation", ...numberDefinition('reputation') },
-        ],
-        run: [
-          { id: "coins", ...numberDefinition('coins') },
-          { id: "inventory", type: 'json', value: { keys: 1 }, description: 'Inventory', rules: { inventory: 'Current inventory.', 'inventory.keys': 'Number of keys.' } },
         ],
       },
     });
@@ -539,25 +502,15 @@ describe('field state HTTP operations', () => {
     ]);
   });
 
-  it('patches the selected run and preserves its snapshot for ignored paths', async () => {
-    seedMessage(services, 'one', { ...entryInput('root'), type: 'message', role: 'assistant' }, db);
-    services.sessions.setRunState('one', 'root-run', [{ id: 'coins', value: 3 }, { id: 'inventory', value: { keys: 1 } }]);
-    seedMessage(services, 'one', { ...entryInput('child'), type: 'message', role: 'assistant' }, db);
-    const ignored = await data<StateWriteResult[]>(await request('POST', '/state/update', { scope: 'run', sessionId: 'one', runId: 'child-run',
-      updates: [{ path: 'inventory.missing', value: 2 }, { path: 'coins', value: 3 }],
-    }));
-    expect(ignored.every(result => result.success)).toBe(true);
-    expect(services.sessions.getRunState('one', 'child-run')).toEqual(services.sessions.getRunState('one', 'root-run'));
-    expect(await data(await request('POST', '/state/update', { scope: 'run', sessionId: 'one', runId: 'child-run', updates: [{ path: 'inventory.keys', value: 2 }] }))).toEqual([
-      { path: 'inventory.keys', scope: 'run', success: true, errorCode: null, errorMessage: '' },
-    ]);
-    expect(services.sessions.getRunState('one', 'child-run')).toEqual([{ id: 'coins', value: 3 }, { id: 'inventory', value: { keys: 2 } }]);
-    expect(services.sessions.getRunState('one', 'root-run')).toEqual([{ id: 'coins', value: 3 }, { id: 'inventory', value: { keys: 1 } }]);
-    services.sessions.setRunState('one', 'child-run', []);
-    expect((await data<StateWriteResult[]>(await request('POST', '/state/update', { scope: 'run', sessionId: 'one', runId: 'child-run',
-      updates: [{ path: 'coins', value: 4 }],
-    })))[0]!.success).toBe(true);
-    expect(services.sessions.getRunState('one', 'child-run')).toEqual([]);
+  it('does not redirect a rejected run patch to session state or run_data', async () => {
+    seedMessage(services, 'one', entryInput('root'), db);
+    const notify = vi.spyOn(events, 'publish');
+    await failure(await request('POST', '/state/update', {
+      scope:'run', sessionId:'one', runId:'root-run', updates:[{path:'coins',value:9}],
+    }), 'INVALID_REQUEST', 400);
+    expect(services.state.requireSession('one').coins).toBe(1);
+    expect(db.prepare('SELECT count(*) AS n FROM run_data').get()?.n).toBe(0);
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it('validates the full request shape before applying any fields and rejects scope overrides', async () => {
@@ -587,20 +540,15 @@ describe('field state HTTP operations', () => {
     expect(services.state.requireSession('one').coins).toBe(2);
   });
 
-  it('checks owner existence and message ownership even for empty batches', async () => {
-    seedMessage(services, 'one', { ...entryInput('root'), type: 'message', role: 'assistant' }, db);
+  it('checks owner existence even for empty batches', async () => {
     const targets = [
       { scope: 'global', worldId: 'world' },
       { scope: 'session', sessionId: 'one' },
-      { scope: 'run', sessionId: 'one', runId: 'root-run' },
     ];
     for (const target of targets) expect(await data(await request('POST', '/state/update', { ...target, updates: [] }))).toEqual([]);
     for (const [target, code] of [
       [{ scope: 'global', worldId: 'missing' }, 'WORLD_NOT_FOUND'],
       [{ scope: 'session', sessionId: 'missing' }, 'SESSION_NOT_FOUND'],
-      [{ scope: 'run', sessionId: 'missing', runId: 'root-run' }, 'SESSION_NOT_FOUND'],
-      [{ scope: 'run', sessionId: 'one', runId: 'missing' }, 'RUN_NOT_FOUND'],
-      [{ scope: 'run', sessionId: 'blocked', runId: 'root-run' }, 'RUN_NOT_FOUND'],
     ] as const) {
       await failure(await request('POST', '/state/query', { ...target, paths: [] }), code, 404);
       await failure(await request('POST', '/state/update', { ...target, updates: [] }), code, 404);
@@ -651,8 +599,8 @@ describe('field state HTTP operations', () => {
   });
 });
 
-describe('v15 run API', () => {
-  const base = '/api/v1/sessions/one/runs';
+describe('thread run API', () => {
+  const base = '/api/v1/threads/one/runs';
   const post = (body: unknown) => ({method:'POST', headers:{'content-type':'application/json'},body:JSON.stringify(body)});
   it('pages by stable run key, scopes cursors and rejects removed mutation contracts', async () => {
     const application = createApp({events, services, usecases});
@@ -664,7 +612,8 @@ describe('v15 run API', () => {
     expect(Object.keys(first).sort()).toEqual(['activeRunId','hasMore','items','nextCursor','tipEntryId']);
     expect(first).toMatchObject({activeRunId:null,hasMore:true,tipEntryId:'c',items:[{id:'r-c'}]});
     expect(first.items[0]).toEqual(await page('/r-c'));
-    expect(Object.keys(first.items[0]).sort()).toEqual(['createdAt','finishedAt','hasRunState','id','messages','status','stopReason','tools','usage']);
+    expect(await data(await application.request('/api/v1/runs/r-c'))).toEqual({...first.items[0],runId:'r-c',text:''});
+    expect(Object.keys(first.items[0]).sort()).toEqual(['agentId','createdAt','finishedAt','id','messages','status','stopReason','threadId','tools','usage']);
     expect(first.items[0].tools).toEqual([]);
     const cursor = encodeURIComponent(first.nextCursor);
     seed('d');
@@ -680,14 +629,15 @@ describe('v15 run API', () => {
     expect(await page('?cursor='+encodeURIComponent(second.nextCursor))).toMatchObject({hasMore:false,nextCursor:null,items:[{id:'r-a'}]});
     const other = base.replace('/one/', '/blocked/');
     await failure(await application.request(other+'/r-b'),'RUN_NOT_FOUND',404);
+    expect((await application.request('/api/v1/sessions/one/runs/r-b')).status).toBe(404);
     await failure(await application.request(other+'?cursor='+cursor),'INVALID_REQUEST',400);
     for (const query of ['afterSeq=0','beforeSeq=1','unused=1','limit=1&afterSeq=0','limit=6',
       'cursor='+Buffer.from(JSON.stringify({version:1,scope:'narrative:one',position:{beforeSeq:2}})).toString('base64url')]) {
       await failure(await application.request(base+'?'+query),'INVALID_REQUEST',400);
     }
-    const before = services.sessions.getHistory('one'), publish = vi.spyOn(events, 'publish');
+    const before = services.threads.getHistory('one'), publish = vi.spyOn(events, 'publish');
     expect((await application.request('/api/v1/sessions/one/narrative/runs/regenerate',post({}))).status).toBe(404);
-    expect(services.sessions.getHistory('one')).toEqual(before);
+    expect(services.threads.getHistory('one')).toEqual(before);
     expect(publish).not.toHaveBeenCalled();
     await application.shutdown();
   });

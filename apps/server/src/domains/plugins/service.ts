@@ -11,9 +11,9 @@ import { writePluginMedia } from './media-files.js';
 import { dirname, join } from 'node:path';
 import { resourceError, type InitialPlugin } from '../../infrastructure/initial-data/catalog.js';
 import { comparePluginVersions } from '../../shared/plugin-identity.js';
-import { readPlugin, type ParsePreset, type PluginPackage } from './package.js';
+import { readPlugin, type PluginPackage } from './package.js';
 
-export type InstallConfirmation = {token: string; selectedPresetIds: string[]};
+export type InstallConfirmation = {token: string};
 type Publish = (register: () => void, pkg: PluginPackage) => void;
 type StagedPlugin = Awaited<ReturnType<typeof stageArchive>>;
 type PackageLocation = { root: string; official: boolean };
@@ -33,7 +33,6 @@ export class PluginService {
     db: DatabaseSync,
     private workspaceRoot: string,
     private initialPlugins: InitialPlugin[],
-    private readonly parsePreset: ParsePreset,
   ) {
     this.repository = new PluginRepository(db);
   }
@@ -61,7 +60,7 @@ export class PluginService {
     const enabled = this.repository.installation(id)?.enabled ?? true;
     const revision = randomUUID();
     const pkg = stage.replace(existing?.revision ?? null, target, () => {
-      const published = readPlugin(location.root, id, this.parsePreset);
+      const published = readPlugin(location.root, id);
       commit(() => this.repository.publishReplacement(id, inspected.manifest.version, revision, !!existing, location.official), published);
       return published;
     });
@@ -70,7 +69,7 @@ export class PluginService {
   }
 
   async installStaged(stage: StagedPlugin, confirmation: InstallConfirmation | undefined,
-    existingPresetIds: (ids: string[]) => Set<string>, commit: Publish) {
+    commit: Publish) {
     const {id} = stage;
     const existing = this.repository.installation(id);
     if (this.installing.has(id) ||
@@ -80,25 +79,18 @@ export class PluginService {
     try {
       let inspected, target: string | null;
       try {
-        inspected = readPlugin(stage.sourceRoot, id, this.parsePreset);
+        inspected = readPlugin(stage.sourceRoot, id);
         target = stage.checkTarget();
       } catch (error) { throw new AppError('INVALID_PLUGIN_PACKAGE', String(error)); }
-      const ids = inspected.presets.map(preset => preset.id);
-      const found = ids.length ? existingPresetIds(ids) : new Set<string>();
-      const presets = ids.map(id => ({id, exists: found.has(id)}));
       // Both uploads are parsed independently. Sign the exact archive and the state shown to the user.
       const token = createHmac('sha256', this.confirmationKey)
-        .update(JSON.stringify([id, stage.digest, existing?.version, existing?.revision, existing ? null : target, presets]))
+        .update(JSON.stringify([id, stage.digest, existing?.version, existing?.revision, existing ? null : target]))
         .digest('hex');
       if (confirmation?.token !== token) {
         return {kind:'confirmation' as const, preview:{
           id, publisher:id.split('/')[0]!, exists:!!existing || target !== null,
-          currentVersion:existing?.version ?? null, incomingVersion:inspected.manifest.version, presets, token,
+          currentVersion:existing?.version ?? null, incomingVersion:inspected.manifest.version, token,
         }};
-      }
-      const declared = new Set(ids);
-      for (const selected of confirmation.selectedPresetIds) {
-        if (!declared.delete(selected)) throw new AppError('INVALID_REQUEST');
       }
       try {
         this.publishPackage(stage, inspected, existing, target, location, commit);
@@ -107,12 +99,12 @@ export class PluginService {
         throw new AppError('PLUGIN_INSTALL_FAILED', String(error));
       }
       return {kind:existing ? 'replaced' as const : 'installed' as const,
-        item:this.catalogItem(this.requirePlugin(id)), importedPresetIds:confirmation.selectedPresetIds};
+        item:this.catalogItem(this.requirePlugin(id))};
     } finally { this.installing.delete(id); }
   }
 
   private async loadRegistered(id: string, location: PackageLocation) {
-    const pkg = readPlugin(location.root, id, this.parsePreset);
+    const pkg = readPlugin(location.root, id);
     const {pending, enabled} = this.repository.register(id, pkg.manifest.version, location.official);
     if (pending) this.repository.completeInstallation(id);
     this.ready(pkg, location, enabled);
@@ -128,7 +120,7 @@ export class PluginService {
     const stage = await this.stageInstall(await entry.readBytes());
     try {
       if (stage.id !== entry.id) throw Error('插件 ID 与初始化清单不一致');
-      const inspected = readPlugin(stage.sourceRoot, entry.id, this.parsePreset);
+      const inspected = readPlugin(stage.sourceRoot, entry.id);
       if (inspected.manifest.version !== entry.version) throw Error('插件版本与初始化清单不一致');
       this.publishPackage(stage, inspected, existing, stage.checkTarget(),
         {root:this.workspaceRoot, official:entry.official});

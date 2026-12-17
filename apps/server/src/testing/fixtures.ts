@@ -1,28 +1,25 @@
-import type { CreatePresetInput, PresetNode } from '../domains/presets/index.js';
+import type { AgentDefinition, PromptNode } from '../module/agent/definitions.js';
 
-export function promptNode(nodes: readonly PresetNode[], id: string) {
+export function promptNode(nodes: readonly PromptNode[], id: string) {
   const node = nodes.find(item => item.id === id);
-  if (!node || node.kind === 'context') throw new Error('Expected prompt node: ' + id);
+  if (!node || node.type !== 'template') throw new Error('Expected prompt node: ' + id);
   return node;
 }
 
-export function narrativePreset(name = 'Story'): Extract<CreatePresetInput, { type: 'narrative' }> {
+export function narrativeAgent(name = 'Story'): AgentDefinition {
   return {
-    type: 'narrative', name, description: 'Narrative preset',
-    config: {
-      schemaVersion: 6,
-      nodes: [...(['main', 'characterInfo', 'worldInfo', 'messageState', 'worldResources'] as const).map(id => ({
-        id, name: id, kind: 'system' as const, enabled: true,
+    id: 'story', name, contextProviders: ['world'], tools: ['read_materials'],
+    nodes: [...(['main', 'characterInfo', 'worldInfo', 'worldResources'] as const).map(id => ({
+        id, type: 'template' as const, enabled: true,
         role: 'system' as const,
-        prompt: '',
+        content: '',
       })),
-      { id: 'context', kind: 'context' },
+      { id: 'context', type: 'context' }, { id: 'input', type: 'input' },
       ],
       contextStrategy: {
         strategy: 'rolling_summary', maxContextTokens: 30000,
         maxOutputTokens: 4096, summaryPrompt: 'Summarize earlier history',
       },
-    },
   };
 }
 

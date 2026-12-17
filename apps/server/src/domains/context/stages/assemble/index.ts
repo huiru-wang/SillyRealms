@@ -10,11 +10,11 @@ export function assembleContext(rendered: RenderedContext) {
       messages.push(row);
     }
     nodes.push({ ...node, included: Boolean(indexes.length), reason: !node.enabled ? 'disabled' : indexes.length ? 'included' : 'empty',
-      source: 'preset', messageIndexes: indexes });
+      source: 'agent', messageIndexes: indexes });
   }
-  const { residentMaterials, selection } = rendered;
+  const { selection } = rendered;
   return {
-    rows: messages, composition: measureContext(messages.map(row => ({ source: row.source, content: row.message.content }))), residentMaterials,
+    rows: messages, composition: measureContext(messages.map(row => ({ source: row.source, content: row.message.content }))),
     diagnostics: { nodes, ...selection, messageCount: messages.length } satisfies ContextDiagnostics,
   };
 }

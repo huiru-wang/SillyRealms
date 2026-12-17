@@ -1,7 +1,7 @@
 import { materialRefs } from '../../shared/transcript.js';
 import { renderTemplates } from '../../infrastructure/template-runtime/index.js';
 import type { LoadedMaterial } from '../sessions/index.js';
-import type { ContextMaterials } from './stages/activation/index.js';
+import type { ContextMaterials } from './stages/selection/index.js';
 import type { WorldCard } from '../worlds/index.js';
 import type { SessionContext } from './stages/capture/index.js';
 import type { TemplateEnvironment } from './stages/render/session-template.js';

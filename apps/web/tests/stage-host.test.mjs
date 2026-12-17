@@ -27,10 +27,10 @@ test('tool snapshots tolerate reordering, stale starts and IDs reused by later m
 test('bound proxy sends v15 identities, scopes, pagination and rejects unbound targets',async()=>{
   const calls=[];
   const host=sessionOperations('s','w',async(path,options)=>calls.push([path,options.body&&JSON.parse(options.body)]));
-  await host.dispatch('state.query',{target:{scope:'run',runId:'a'},paths:[]},signal);
+  await host.dispatch('state.query',{target:{scope:'session'},paths:[]},signal);
   await host.dispatch('composer.stop',{runId:'r'},signal);
   await host.dispatch('runs.query',{limit:1,cursor:'abc'},signal);
-  assert.deepEqual(calls,[['v1/state/query',{scope:'run',sessionId:'s',runId:'a',paths:[]}],['v1/sessions/s/narrative/runs/r/stop',{}],['v1/sessions/s/runs?limit=1&cursor=abc',undefined]]);
+  assert.deepEqual(calls,[['v1/state/query',{scope:'session',sessionId:'s',paths:[]}],['v1/runs/r/stop',{}],['v1/threads/s/runs?limit=1&cursor=abc',undefined]]);
   for(const [name,data] of [['fetch',{}],['composer.regenerate',{runId:'old'}],['runs.query',{afterSeq:9}],['runs.get',{runId:'..'}],['state.query',{target:{scope:'global',worldId:'other'}}],['assist.stop',{requestId:'other'}]]){
     await assert.rejects(host.dispatch(name,data,signal));
   }
@@ -44,6 +44,8 @@ test('session calibrates without components, preserves raw events and ignores st
   const received=[];
   runtime.events.subscribe(['run.stopped','future.event'],e=>{received.push(e);});
   const send=runtime.send('继续');
+  await assert.rejects(runtime.send('继续'),/SESSION_NOT_IDLE/);
+  assert.equal(pending.length,1);
   const data={runId:'r',tipEntryId:'u',messages:[{id:'u',role:'user'}],userEntryId:'u'};
   runtime.accept({event:'run.created',data});
   runtime.accept({event:'run.stopped',data:{...data,stop_reason:'summary_failed',tipEntryId:'summary',savedMessageIds:['u']}});
@@ -208,7 +210,7 @@ test('stopped story history shows saved content and only live failures notify', 
   await runBrowserFixture(fileURLToPath(new URL('./fixtures/story-stop-notices.tsx', import.meta.url)));
 });
 
-test('turn actions target the displayed run and refresh its open snapshot', {skip: !chrome}, async () => {
+test('turn actions copy the displayed run without reading retired state', {skip: !chrome}, async () => {
   const entry = fileURLToPath(new URL('./fixtures/story-turn-actions.tsx', import.meta.url));
   for (const size of ['1280,800', '375,700']) await runBrowserFixture(entry, {}, size);
 });
@@ -241,34 +243,34 @@ test('agent RPC binds the importing component, revokes replaced plugin instances
     return {text:'ok'};
   }, scopes);
   const command = (method,data,signal) => host.dispatch(method,data,signal ?? lifetime.signal);
-  const req = {modelConfigId:undefined,context:{kind:'session',input:'Suggestions?'},options:{maxOutputTokens:32}};
+  const req = {modelConfigId:undefined,agentId:'suggest',input:'Suggestions?',options:{maxOutputTokens:32}};
   const plugin = createCapabilities(command,tokens['acme/tools/Panel']);
-  await plugin.runAgent(req);
-  await createCapabilities(command,tokens.Card).runAgent(req);
+  await plugin.agent.execute(req);
+  await createCapabilities(command,tokens.Card).agent.execute(req);
   assert.deepEqual(calls.map(c=>c.binding),[
     {kind:'plugin',packageId:'acme/tools',componentId:'Panel',instance:'instance-1'},
     {kind:'world',worldId:'world',componentId:'Card'},
   ]);
-  assert.equal(calls[0].url,'v1/capabilities/agent');
+  assert.equal(calls[0].url,'v1/agent/execute');
   const trace={commandId:'suggest',commandExecutionId:'8bf4d59d-c619-45fa-87f2-a9608389aef3'};
   const controls=new AbortController();
   const bound=createCapabilities(command,tokens['acme/tools/Panel'],{...trace,signal:controls.signal});
-  await Promise.all([bound.runAgent(req),bound.runAgent(req)]);
-  assert.deepEqual(calls.slice(2).map(c=>c.trace),[trace,trace]);
+  await Promise.all([bound.agent.execute(req),bound.agent.execute(req)]);
+  assert.deepEqual(calls.slice(2).map(c=>c.agentId),['suggest','suggest']);
   assert.equal(calls[0].trace,undefined);
   controls.abort();
   assert.equal(calls[2].signal.aborted,true);
-  await assert.rejects(command('capabilities.runAgent',{scope:tokens.Card,request:req,trace:{...trace,ownerId:'other'}}),/INVALID_REQUEST/);
-  await assert.rejects(createCapabilities(command,'acme/tools').runAgent(req), /API_NOT_ALLOWED/);
+  await assert.rejects(command('agent.execute',{scope:tokens.Card,request:req,trace:{...trace,ownerId:'other'}}),/INVALID_REQUEST/);
+  await assert.rejects(createCapabilities(command,'acme/tools').agent.execute(req), /API_NOT_ALLOWED/);
   scopes.bind({...modules,instances:{'acme/tools':'instance-2'}},true);
   assert.equal(calls[0].signal.aborted,true);
-  await assert.rejects(plugin.runAgent(req),/API_NOT_ALLOWED/);
+  await assert.rejects(plugin.agent.execute(req),/API_NOT_ALLOWED/);
   assert.equal(calls[1].signal.aborted,false);
   const runtime = new SessionRuntime(command);
   runtime.status='idle';
   const received=[];
   runtime.events.subscribe(['acme/tools.run.created'], e=>received.push(e.event));
-  runtime.accept({event:'acme/tools.run.created',data:{action:'capabilities.runAgent'}});
+  runtime.accept({event:'acme/tools.run.created',data:{action:'agent.execute'}});
   assert.deepEqual(received,['acme/tools.run.created']);
   assert.equal(runtime.active,null);
   assert.equal(runtime.status,'idle');

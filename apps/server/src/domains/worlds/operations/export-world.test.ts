@@ -25,8 +25,8 @@ beforeEach(async () => {
   db = openDatabase(':memory:');
   root = await mkdtemp(join(tmpdir(), 'sr-v2-export-world-'));
   services = createServices(db, root);
-  services.settings.ensure({ defaultPresetId: null, defaultApiModelConfigId: null });
-  importWorld = createImportWorld({ worlds: services.worlds, settings: services.settings });
+  services.settings.ensure({ defaultApiModelConfigId: null });
+  importWorld = createImportWorld({ worlds: services.worlds });
   exportWorld = createExportWorld({ worlds: services.worlds });
 });
 afterEach(async () => {
@@ -124,21 +124,19 @@ describe('export world use case', () => {
     await vi.waitFor(async () => expect(await readdir(join(root, 'staging'))).toEqual([]));
   });
 
-  it('keeps local preset references out of portable cards and applies the receiving app defaults', async () => {
-    const appReply = services.presets.create({ ...services.presets.getDefault('narrative'), name: 'App reply' });
-    const worldReply = services.presets.create({ ...services.presets.getDefault('narrative'), name: 'World reply' });
-    services.settings.update({ defaultPresetId: appReply.id });
+  it('keeps local agent references out of portable cards and leaves the receiving world unbound', async () => {
+    const worldReply = services.agents.require('narrative');
     const world = await importWorld(input());
-    services.worlds.updateManagement(world.id, { defaultPresetId: worldReply.id, expectedRevision: world.revision });
+    services.worlds.updateManagement(world.id, { defaultAgentId: worldReply.id, expectedRevision: world.revision });
     const download = await exportWorld(world.id);
     const bytes = new Uint8Array(await new Response(download.body).arrayBuffer());
     const entries = await unzipBytes(bytes), card = JSON.parse(entries['world.json']!.toString());
     expect(JSON.stringify(card)).not.toContain(worldReply.id);
-    expect(card.data).not.toHaveProperty('defaultPresetId');
-    expect(card.data).not.toHaveProperty('default_preset_id');
+    expect(card.data).not.toHaveProperty('defaultAgentId');
+    expect(card.data).not.toHaveProperty('default_agent_id');
     const imported = await importWorld({ format: 'zip', bytes }, randomUUID());
-    expect(imported.defaultPresetId).toBe(appReply.id);
-    expect(services.worlds.require(world.id).defaultPresetId).toBe(worldReply.id);
+    expect(imported.defaultAgentId).toBeNull();
+    expect(services.worlds.require(world.id).defaultAgentId).toBe(worldReply.id);
   });
 
   it.each([true, false])('round-trips the current cover mosaic flag (%s) through JSON and ZIP without changing the original', async enabled => {

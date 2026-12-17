@@ -11,7 +11,6 @@ const queryPaths = z.array(z.string()).optional();
 const targetSchema = z.discriminatedUnion('scope', [
   z.strictObject({ scope: z.literal('global'), worldId: id }),
   z.strictObject({ scope: z.literal('session'), sessionId: id }),
-  z.strictObject({ scope: z.literal('run'), sessionId: id, runId: id.optional() }),
 ]);
 
 function readUpdates(value: unknown): StateUpdate[] {

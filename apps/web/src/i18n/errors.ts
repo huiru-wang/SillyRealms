@@ -15,13 +15,13 @@ export function errorMessage(reason: unknown, fallbackKey = 'errors:unexpected')
   if (reason === null || reason === undefined || reason === '') return '';
   const value = errorKey(reason, fallbackKey);
   const parts = value.split('；');
-  if (parts.length > 1 && parts.some(part => i18n.exists('errors:codes.' + part) || /^(common|sessions|settings|worlds|presets|models|stage|errors):/.test(part))) {
+  if (parts.length > 1 && parts.some(part => i18n.exists('errors:codes.' + part) || /^(common|sessions|settings|worlds|models|stage|errors):/.test(part))) {
     return parts.map(part => errorMessage(part, fallbackKey))
       .join(i18n.resolvedLanguage === 'zh-CN' ? '；' : i18n.resolvedLanguage === 'ja' ? ' ' : '; ');
   }
   const codeKey = 'errors:codes.' + value;
   if (i18n.exists(codeKey)) return i18n.t(codeKey);
-  if (/^(common|sessions|settings|worlds|presets|models|stage|errors):/.test(value)) {
+  if (/^(common|sessions|settings|worlds|models|stage|errors):/.test(value)) {
     return i18n.exists(value) ? i18n.t(value) : i18n.t(fallbackKey);
   }
   if (typeof reason === 'object' && reason !== null && 'errorCode' in reason) return i18n.t(fallbackKey);

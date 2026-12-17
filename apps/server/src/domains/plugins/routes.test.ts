@@ -1,3 +1,4 @@
+import { narrativeAgent } from '../../testing/fixtures.js';
 import {bindTransaction} from '../../infrastructure/database/transaction.js';
 import { bindSessionAccess } from '../../app/session-access.js';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
@@ -25,23 +26,22 @@ async function start() {
   await service.initialize();
   const routes = createPluginRoutes(service, createPluginUsecases(services, bindTransaction(db)), bindSessionAccess(services.sessions));
   routes.onError(errorHandler);
-  async function upload(files: Record<string, string>, confirmation?: string, ids: string[] | null = []) {
+  async function upload(files: Record<string, string>, confirmation?: string) {
     const body = new FormData();
     if (confirmation) {
       body.set('confirmation', confirmation);
-      if (ids) body.set('selectedPresetIds', JSON.stringify(ids));
     }
     body.set('file', new Blob([await zipPluginFiles(files)]), 'weather.zip');
     return routes.request('/install', {method:'POST', body});
   }
-  async function install(files: Record<string, string>, ids: string[] = []) {
+  async function install(files: Record<string, string>) {
     const preview = await upload(files);
     expect(preview.status).toBe(409);
     const {data, errorCode} = await preview.json();
     expect(errorCode).toBe('PLUGIN_INSTALL_CONFIRMATION');
-    return upload(files, data.token, ids);
+    return upload(files, data.token);
   }
-  return {routes, service, presets:services.presets, upload, install};
+  return {routes, service, agents:services.agents, upload, install};
 }
 const files = {
   'manifest.json': JSON.stringify({id, specVersion:4, name:'Weather', version:'1.0.0', ui:{settings:'sr-asset://components/Setting.tsx'}}),
@@ -90,7 +90,7 @@ it('loads a settings file by URI and exposes the same file under its declared pu
 it('installs from multipart, makes settings ready and treats a duplicate as a conflict', async () => {
   const {upload, routes} = await start();
   const preview = await (await upload(files)).json();
-  expect(preview.data).toMatchObject({publisher:'acme', exists:false, currentVersion:null, presets:[]});
+  expect(preview.data).toMatchObject({publisher:'acme', exists:false, currentVersion:null});
   expect(db.prepare('SELECT id FROM plugins WHERE id=?').get(id)).toBeUndefined();
   const response = await upload(files, preview.data.token);
   expect(response.status).toBe(201);
@@ -311,82 +311,56 @@ it('reopens plugin data after a complete database and service restart', async ()
 });
 
 const rule = {id:'forecast', roles:['assistant'], pattern:'sunny', replacement:{type:'markdown',text:'**sunny**'}};
-function presetPackage(document: object, version = '1.0.0') {
+function agentPackage(version = '1.0.0') {
   return {
-    'manifest.json': JSON.stringify({id, specVersion:4, name:'Weather', version, ui:{message_rules:[rule]},
-      presets:['a','b'].map(id => ({id, path:'presets/'+id+'.json'}))}),
-    'presets/a.json': JSON.stringify({...document, name:'Forecast', description:version}),
-    'presets/b.json': JSON.stringify({...document, name:'Forecast', description:version}),
+    'manifest.json': JSON.stringify({id, specVersion:4, name:'Forecast', version,
+      ui:{components:[{id:'Weather',path:'sr-asset://components/Weather.tsx'}]},
+      agents:['a','b'].map(id => ({id,path:'agents/'+id+'.json'}))}),
+    'components/Weather.tsx':'export default function Weather(){return null}',
+    'agents/a.json': JSON.stringify({...narrativeAgent(), id:'a', name:version}),
+    'agents/b.json': JSON.stringify({...narrativeAgent(), id:'b', name:version}),
   };
 }
 
-it('previews the whole package and only overwrites checked IDs in place', async () => {
-  const {presets,upload,routes}=await start();
-  const first=presetPackage(presets.getDefault());
-  const {data}=await (await upload(first)).json();
-  expect(data.presets).toEqual([{id:'a',exists:false},{id:'b',exists:false}]);
-  for (const selection of [null, ['other'], ['a','a']]) {
-    expect((await upload(first,data.token,selection)).status).toBe(400);
-  }
-  expect(presets.get('a')).toBeNull();
-  expect(existsSync(join(root,'plugins','acme'))).toBe(false);
-  expect(existsSync(join(root,'plugins',id))).toBe(false);
-  expect((await upload(first,data.token,['a','b'])).status).toBe(201);
-  const a=presets.require('a'), b=presets.require('b');
-  expect(a).toMatchObject({name:'Forecast',source:id,revision:1});
-  expect(b).toMatchObject({name:'Forecast(1)',source:id,revision:1});
-  const catalog=(await (await routes.request('/stage-components')).json()).data.plugins;
-  expect(catalog.find((p:{packageId:string})=>p.packageId===id)).toMatchObject({rules:[rule],items:[]});
-  db.exec(`INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,default_preset_id,created_at,updated_at)
-    VALUES('w','0.8','{}','World','[]','[]','{}','a',1,1);
-    INSERT INTO sessions(id,world_id,runtime_config,user_character_id,state,created_at,updated_at)
-    VALUES('s','w','{"narrative_preset_id":"a"}','player','{}',1,1);`);
-  const next=presetPackage(presets.getDefault(),'2.0.0');
-  const {data:preview}=await (await upload(next)).json();
-  expect(preview.presets).toEqual([{id:'a',exists:true},{id:'b',exists:true}]);
-  expect((await upload(next,preview.token,['a'])).status).toBe(200);
-  expect((await upload(next,preview.token,['a'])).status).toBe(409);
-  expect(presets.require('a')).toMatchObject({createdAt:a.createdAt,revision:2,description:'2.0.0',source:id});
-  expect(presets.require('b')).toEqual(b);
-  expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-  expect(db.prepare('SELECT default_preset_id,narrative_preset_ref FROM worlds JOIN sessions ON world_id=worlds.id').get())
-    .toMatchObject({default_preset_id:'a',narrative_preset_ref:'a'});
-});
-
-it('refreshes confirmation on a new ID collision and never imports unselected presets on restart',async()=>{
-  const {presets,upload}=await start();
-  const pkg=presetPackage(presets.getDefault());
-  const {data}=await (await upload(pkg)).json();
-  presets.importFromPlugin('a','other/plugin',presets.getDefault());
-  const original=presets.require('a');
-  const stale=await upload(pkg,data.token,['a']);
-  expect(stale.status).toBe(409);
-  const {data:updated}=await stale.json();
-  expect(updated.presets[0]).toEqual({id:'a',exists:true});
-  expect((await upload(pkg,updated.token,[])).status).toBe(201);
+it('binds definitions to the current enabled instance without installing global copies',async()=>{
+  const {agents, service, install, upload} = await start();
+  const pkg = agentPackage();
+  expect((await install(pkg)).status).toBe(201);
+  const current = service.requireStagePlugin(id);
+  expect(current.agents.map(item => item.id)).toEqual(['a','b']);
+  expect(() => agents.require('a')).toThrow('Unavailable agent');
+  expect(agents.require('a', current.agents).name).toBe('1.0.0');
+  const next = agentPackage('2.0.0');
+  const preview = await (await upload(next)).json();
+  expect((await upload(next,preview.data.token)).status).toBe(200);
+  expect((await upload(next,preview.data.token)).status).toBe(409);
+  expect(service.requireStagePlugin(id).instance).not.toBe(current.instance);
+  expect(agents.require('a',service.requireStagePlugin(id).agents).name).toBe('2.0.0');
+  expect(current.agents[0]!.name).toBe('1.0.0');
+  service.enable(id,false);
+  expect(() => service.requireStagePlugin(id)).toThrow('STAGE_PLUGIN_UNAVAILABLE');
   const reopened=await start();
-  expect(reopened.presets.get('a')).toEqual(original);
-  expect(reopened.presets.get('b')).toBeNull();
+  expect(() => reopened.service.requireStagePlugin(id)).toThrow('STAGE_PLUGIN_UNAVAILABLE');
+  reopened.service.enable(id,true);
+  expect(reopened.service.requireStagePlugin(id).agents).toHaveLength(2);
+  expect(() => reopened.agents.require('b')).toThrow('Unavailable agent');
 });
 
-it('rolls back the plugin directory and both preset writes when the second write fails',async()=>{
-  const {presets,install,service}=await start();
-  const original=presetPackage(presets.getDefault());
-  expect((await install(original,['a','b'])).status).toBe(201);
-  const snapshot=[presets.require('a'),presets.require('b')];
-  db.exec("CREATE TRIGGER reject_second BEFORE UPDATE ON presets WHEN NEW.id='b' BEGIN SELECT RAISE(ABORT,'forced'); END");
-  expect((await install(presetPackage(presets.getDefault(),'2.0.0'),['a','b'])).status).toBe(422);
-  expect([presets.require('a'),presets.require('b')]).toEqual(snapshot);
-  expect(readFileSync(join(root,'plugins',id,'manifest.json'),'utf8')).toBe(original['manifest.json']);
-  expect(service.requirePlugin(id).manifest.version).toBe('1.0.0');
+it('rejects replacements with an invalid second definition and preserves the prior package on restart', async () => {
+  const {install, service, upload} = await start();
+  expect((await install(agentPackage())).status).toBe(201);
+  const before = service.requireStagePlugin(id);
+  expect((await upload({...agentPackage('2.0.0'), 'agents/b.json':'{}'})).status).toBe(422);
+  expect(service.requireStagePlugin(id)).toBe(before);
+  expect((await start()).service.requireStagePlugin(id).agents).toEqual(before.agents);
 });
 
-it('rejects invalid preset files, duplicate IDs and illegal rule declarations before confirmation',async()=>{
-  const {presets,upload}=await start();
-  const pkg=presetPackage(presets.getDefault());
+it('rejects invalid agent files, duplicate IDs and illegal rule declarations before confirmation',async()=>{
+  const {upload}=await start();
+  const pkg=agentPackage();
   const manifest=JSON.parse(pkg['manifest.json']);
-  expect((await upload({...pkg,'presets/b.json':'{}'})).status).toBe(422);
-  for(const patch of [{presets:[manifest.presets[0],manifest.presets[0]]},
+  expect((await upload({...pkg,'agents/b.json':'{}'})).status).toBe(422);
+  for(const patch of [{agents:[manifest.agents[0],manifest.agents[0]]},
     ...[[rule,rule],[{...rule,scope:'message'}],[{...rule,pattern:'('}],
       [{...rule,replacement:{type:'component',component:'Missing'}}]].map(message_rules=>({ui:{message_rules}}))]) {
     expect((await upload({...pkg,'manifest.json':JSON.stringify({...manifest,...patch})})).status).toBe(422);

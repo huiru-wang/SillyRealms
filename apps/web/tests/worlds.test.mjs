@@ -38,7 +38,7 @@ test('world previews query and update bound global state and require a session f
  await ops.dispatch('state.update',{target,updates:[{path:'weather',value:'rain'}]},signal);
  assert.deepEqual(calls,[['v1/state/query',{scope:'global',worldId:'world'}],['v1/state/update',{scope:'global',worldId:'world',updates:[{path:'weather',value:'rain'}]}]]);
  await assert.rejects(ops.dispatch('runs.query',{},signal),/SESSION_UNAVAILABLE/);
- await assert.rejects(ops.dispatch('state.query',{target:{scope:'run'}},signal),/SESSION_UNAVAILABLE/);
+ await assert.rejects(ops.dispatch('state.query',{target:{scope:'run'}},signal),/INVALID_STATE_SCOPE/);
  assert.equal(calls.length,2);
 });
 test('tag normalization is ordered and list navigation stays inside worlds',()=>{
@@ -59,18 +59,17 @@ test('preview compilation reuses content and invalidates edited sources or faile
  source[0].component='bad';await compile('world',source);await compile('world',source);assert.equal(count,4);
 });
 
-test('opening state previews preserve complete defaults and reject undeclared overrides',async()=>{
- const {openingStateRows}=await import('../src/features/worlds/opening-state.ts');
- const state={ run: [{ id: "coins", type:'number', value:3, description:'金币', rules:{coins:'交易'} }] };
- assert.deepEqual(openingStateRows(state, [{id: 'coins', value: 0}]),[{name:'coins',value:0,overridden:true}]);
- assert.equal(state.run[0].value,3);
- assert.throws(()=>openingStateRows(state, [{id: 'unknown', value: 1}]),/STATE_NOT_FOUND/);
+test('retired run declarations fail instead of silently becoming session state',async()=>{
+ const {validateStateSchema}=await import('@sillyrealms/sdk/state-validation');
+ for (const run of [[],[{ id:'coins', type:'number', value:3, description:'金币' }]]) {
+   assert.throws(()=>validateStateSchema({run}),/INVALID_STATE/);
+ }
 });
 
 test('world detail keeps the selected playable role and explicit empty defaults',async()=>{
  const {initialSessionSelection}=await import('../src/features/sessions/creation.ts');
- const world={openings:[{id:'start'}],characters:[{id:'first',user_selectable:true},{id:'chosen',user_selectable:true},{id:'npc'}],defaultPresetId:null};
- assert.deepEqual(initialSessionSelection(world,'chosen'),{opening:'start',character:'chosen',preset:''});
+ const world={openings:[{id:'start'}],characters:[{id:'first',user_selectable:true},{id:'chosen',user_selectable:true},{id:'npc'}]};
+ assert.deepEqual(initialSessionSelection(world,'chosen'),{opening:'start',character:'chosen'});
  assert.equal(initialSessionSelection(world).character,'first');
  assert.equal(initialSessionSelection(world,'npc').character,'');
  assert.equal(initialSessionSelection(world,'missing').character,'');
@@ -121,9 +120,9 @@ test('isolated build includes a single renderer document while management builds
 
 test('creation requires an explicit choice for multiple openings and never substitutes a missing selection',async()=>{
  const {initialSessionSelection}=await import('../src/features/sessions/creation.ts');
- const world={openings:[{id:'one'},{id:'two'}],characters:[{id:'traveler',user_selectable:true}],defaultPresetId:'preset'};
+ const world={openings:[{id:'one'},{id:'two'}],characters:[{id:'traveler',user_selectable:true}]};
  assert.equal(initialSessionSelection(world).opening,'');
- assert.deepEqual(initialSessionSelection(world,'traveler','two'),{opening:'two',character:'traveler',preset:'preset'});
+ assert.deepEqual(initialSessionSelection(world,'traveler','two'),{opening:'two',character:'traveler'});
  assert.equal(initialSessionSelection(world,'traveler','missing').opening,'');
  assert.equal(initialSessionSelection({...world,openings:[]}).opening,'');
 });

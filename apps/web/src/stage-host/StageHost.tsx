@@ -76,7 +76,7 @@ export function StageHost(props: Props) {
     const unsubscribeConfig = props.details.subscribe(sendConfig);
     if (initial.kind === 'stage' && initial.runtimeConfig !== props.details.current) sendConfig();
     void refreshPlugins();
-    const off = props.channel.subscribeStage(event => {
+    const off = props.channel.subscribe(event => {
       if (event.event === 'plugins.catalog.updated') void refreshPlugins();
       port.postMessage({type:'event',event});
     });

@@ -17,7 +17,7 @@ export const settingsZh = {
   "importCss": "导入 CSS",
   "readingStyleImported": "已导入并应用阅读样式",
   "title": "设置",
-  "description": "管理界面语言、外观、默认叙事预设和默认模型。",
+  "description": "管理界面语言、外观、以及默认模型。",
   "appearance": "语言与外观",
   "language": "语言 / Language",
   "savingLanguage": "正在保存语言…",
@@ -27,10 +27,9 @@ export const settingsZh = {
   "loading": "读取配置…",
   "defaultModel": "默认模型",
   "unset": "未设置",
-  "currentPreset": "当前预设（列表尚未加载）",
   "currentModel": "当前模型（列表尚未加载）",
   "saveDefaults": "保存叙事配置",
-  "defaultsSaved": "叙事配置已保存。新导入的世界使用默认预设，新建会话使用默认模型。"
+  "defaultsSaved": "叙事配置已保存。新建会话使用默认模型。"
 };
 
 export const settingsEn = {
@@ -52,7 +51,7 @@ export const settingsEn = {
   "importCss": "Import CSS",
   "readingStyleImported": "Reading style imported and applied",
   "title": "Settings",
-  "description": "Manage language, appearance, the default narrative preset and the default model.",
+  "description": "Manage language, appearance, and the default model.",
   "appearance": "Language and appearance",
   "language": "Language",
   "savingLanguage": "Saving language…",
@@ -62,10 +61,9 @@ export const settingsEn = {
   "loading": "Loading settings…",
   "defaultModel": "Default model",
   "unset": "Not set",
-  "currentPreset": "Current preset (not loaded yet)",
   "currentModel": "Current model (not loaded yet)",
   "saveDefaults": "Save narrative settings",
-  "defaultsSaved": "Narrative settings saved. The preset applies to new world imports and the model to new sessions."
+  "defaultsSaved": "Narrative settings saved. New sessions use the default model."
 };
 
 export const settingsJa = {
@@ -87,7 +85,7 @@ export const settingsJa = {
   "importCss": "CSS をインポート",
   "readingStyleImported": "閲覧スタイルをインポートして適用しました",
   "title": "設定",
-  "description": "表示言語、外観、既定の物語プリセットとモデルを管理します。",
+  "description": "表示言語、外観、既定のモデルを管理します。",
   "appearance": "言語と外観",
   "language": "言語",
   "savingLanguage": "言語を保存中…",
@@ -97,8 +95,7 @@ export const settingsJa = {
   "loading": "設定を読み込み中…",
   "defaultModel": "既定のモデル",
   "unset": "未設定",
-  "currentPreset": "現在のプリセット（一覧は未読み込み）",
   "currentModel": "現在のモデル（一覧は未読み込み）",
   "saveDefaults": "物語設定を保存",
-  "defaultsSaved": "物語設定を保存しました。プリセットは新しくインポートするワールドに、モデルは新しいセッションに適用されます。"
+  "defaultsSaved": "物語設定を保存しました。モデルは新しいセッションに適用されます。"
 };

@@ -1,4 +1,4 @@
-import type {PresetReader} from '../presets/index.js';
+import { parseAgent } from '../../module/agent/definitions.js';
 import {pluginUI} from '../../shared/stage-ui.js';
 import {parseSRAssetUri} from '@sillyrealms/sdk/assets';
 import type { SRPluginManifest, SRPluginTranslation } from '@sillyrealms/plugin-sdk';
@@ -25,15 +25,15 @@ const manifestSchema = z
     minHostVersion: z.string().refine(isReleaseVersion).optional(),
     locales: z.record(z.string(), z.string()).optional(),
     description: z.string().optional(),
-    presets: z.array(z.object({
+    agents: z.array(z.object({
       id: z.string().trim().min(1),
       path: pathSchema,
     }).strict()).optional(),
     ui: pluginUI.optional(),
   }).strict().superRefine((manifest, ctx) => {
     const ids = new Set<string>();
-    manifest.presets?.forEach(({id}, index) => {
-      if (ids.has(id)) ctx.addIssue({code:'custom', path:['presets', index, 'id'], message:'Duplicate preset ID'});
+    manifest.agents?.forEach(({id}, index) => {
+      if (ids.has(id)) ctx.addIssue({code:'custom', path:['agents', index, 'id'], message:'Duplicate agent ID'});
       ids.add(id);
     });
   });
@@ -61,9 +61,7 @@ function readTranslations(id: string, paths: Record<string, string>, read: (path
   return translations;
 }
 
-export type ParsePreset = PresetReader['parseDocument'];
-
-export function readPlugin(root: string, id: string, parsePreset: ParsePreset) {
+export function readPlugin(root: string, id: string) {
   if (!lstatSync(root).isDirectory()) throw Error('无效的插件目录 ' + root);
   function read(relative: string) {
     let path = root;
@@ -80,7 +78,7 @@ export function readPlugin(root: string, id: string, parsePreset: ParsePreset) {
   const entries = (manifest.ui?.components ?? []).map(({id,path}) => ({id,path:parseSRAssetUri(path,'components')}));
   if (
     !entries.length &&
-    !manifest.ui?.settings && !manifest.ui?.message_rules?.length && !manifest.presets?.length
+    !manifest.ui?.settings && !manifest.ui?.message_rules?.length && !manifest.agents?.length
   )
     throw Error('插件缺少入口');
   if (id === 'sillyrealms/stage-components') throw Error('内置舞台组件包 ID 已保留');
@@ -97,9 +95,9 @@ export function readPlugin(root: string, id: string, parsePreset: ParsePreset) {
   } catch (reason) {
     throw new Error('ui.settings: ' + String(reason), {cause:reason});
   }
-  const presets = (manifest.presets ?? []).map(({id, path}) => {
+  const agents = (manifest.agents ?? []).map(({id, path}) => {
     try {
-      return {id, document: parsePreset(JSON.parse(read(path)))};
+      return parseAgent(JSON.parse(read(path)), id);
     } catch (error) {
       throw Error(path + ': ' + String(error), {cause: error});
     }
@@ -110,6 +108,6 @@ export function readPlugin(root: string, id: string, parsePreset: ParsePreset) {
     if (!manifest.locales) return undefined;
     return translations ??= readTranslations(id, manifest.locales, read);
   }
-  return { manifest, components, setting, presets, getTranslations };
+  return { manifest, components, setting, agents, getTranslations };
 }
 export type PluginPackage = ReturnType<typeof readPlugin>;

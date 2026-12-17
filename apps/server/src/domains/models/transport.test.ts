@@ -165,7 +165,7 @@ it('routes the saved config through the real Pi chat, connection test, Fish and 
       return network(origin + url.pathname, init);
     });
     const services = createServices(db,root,memoryCredentials());
-    services.settings.ensure({defaultPresetId:null,defaultApiModelConfigId:null});
+    services.settings.ensure({defaultApiModelConfigId:null});
     services.settings.update({proxyUrl:proxy.url});
     const usecases = createUsecases({services,events:new EventHub(),transaction:bindTransaction(db)});
     const save = async (providerId:string, modelId:string) => usecases.modelConfigs.create({providerId,modelId,name:modelId,apiKey:'test',useProxy:true});
@@ -188,7 +188,6 @@ it('routes the saved config through the real Pi chat, connection test, Fish and 
     await expect(usecases.testModel(chat.id)).rejects.toMatchObject({code:'MODEL_PROXY_CONNECTION_FAILED'});
     expect(await promptAgent(agent,'no tunnel')).toMatchObject({stopReason:'error',errorMessage:'MODEL_PROXY_CONNECTION_FAILED'});
     expect(paths).toHaveLength(count);
-    usecases.stopRunStateUpdates();
   } finally { db.close(); await rm(root,{recursive:true,force:true}); }
 });
 

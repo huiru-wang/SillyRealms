@@ -18,11 +18,13 @@ async function test() {
   const fourSuggestions = ['问掌柜。','去后厨。','收拾行李。','次日去码头。'];
   let answer = ['```json', JSON.stringify(fourSuggestions, null, 2), '```'].join('\n');
   let next:((signal:AbortSignal)=>Promise<void>)|undefined;
+  let source = 'opening';
   const page={items:[],hasMore:false,nextCursor:null,activeRunId:null,tipEntryId:null};
   async function command(method:string,data:any,signal?:AbortSignal) {
     if (method==='session.calibrate'||method==='runs.query') return page;
     if (method==='plugin.data.get') return bridge.command(method,data);
-    if (method==='capabilities.runAgent') {
+    if (method==='thread.getContext') return {threadId:'s',runId:source};
+    if (method==='agent.execute') {
       calls.push(data);await next?.(signal!);
       return {text:answer,finishReason:'stop'};
     }
@@ -108,15 +110,15 @@ async function test() {
   await click(document.querySelector('button[aria-label="Send message"]')!);
   check(!chip()&&!value(),'clear accepted command');await input('next draft');
   await act(async()=>release());next=undefined;
-  check(value()==='next draft'&&calls[0].request.context.input==='A快进$&{{args}}B快进$&{{args}}','literal substitution and draft preservation');
-  check(calls[0].trace.commandId==='suggest'&&calls[0].scope===token,'bound command');
+  check(value()==='next draft'&&calls[0].request.input==='A快进$&{{args}}B快进$&{{args}}','literal substitution and draft preservation');
+  check(calls[0].request.agentId==='action-suggestions'&&calls[0].request.context.runId==='opening'&&calls[0].scope===token,'bound command');
   check(document.querySelectorAll('.suggestion-results li').length===4 && byText('次日去码头。'),'all four suggestions are visible');
   await click(byText('问掌柜。'));check(value()==='问掌柜。'&&!sends.length,'fill without sending');
   answer = JSON.stringify(fourSuggestions);
-  await input('/Action suggestions');await submit();check(calls.at(-1).request.context.input==='AB','no arguments');
+  await input('/Action suggestions');await submit();check(calls.at(-1).request.input==='AB','no arguments');
   await bridge.command('plugin.data.delete',{token,input:ADDRESS});
   await input('/suggest');await submit();
-  check(calls.at(-1).request.context.input.startsWith('Suggest four possible next moves for <%- user.name %>'),'use packaged default after deletion');
+  check(calls.at(-1).request.input.startsWith('Suggest four possible next moves for the player character'),'use packaged default after deletion');
   next=()=>new Promise(resolve=>{release=resolve;});
   const height=document.querySelector('.suggestion-card')!.getBoundingClientRect().height;
   await input('/suggest');await submit();
@@ -143,6 +145,7 @@ async function test() {
   next=undefined;
   const event=async(event:string,runId:string,timestamp=1)=>{
     await act(async()=>{
+      if (event === "run.completed") source=runId;
       stage.receive({type:'event',event:{event,data:{runId,tipEntryId:'tip-'+timestamp,timestamp}}});
       await bridge.settle();
     });
@@ -166,8 +169,8 @@ async function test() {
   answer='我向掌柜打听渡口的位置。';
   await complete('turn');
   await event('run.completed','turn');
-  check(calls.length===count+1 && calls.at(-1).request.context.kind==='session' &&
-    calls.at(-1).request.context.input.includes('first person') && !calls.at(-1).trace,'one component call per completion');
+  check(calls.length===count+1 && calls.at(-1).request.context.runId==='turn' &&
+    calls.at(-1).request.input.includes('first person') && !calls.at(-1).trace,'one component call per completion');
   check(hint()===answer && !value() && editor().getAttribute('aria-placeholder')===answer,'only a placeholder');
   const hintOpacity=getComputedStyle(editor().querySelector('.cm-placeholder')!).opacity;
   check(hintOpacity===getComputedStyle(document.documentElement).getPropertyValue('--composer-placeholder-opacity').trim() &&
@@ -193,7 +196,7 @@ async function test() {
   await input('');
   await settings(true,'Only one move');
   await complete('turn',2);
-  check(calls.length===count+2 && calls.at(-1).request.context.input==='Only one move' && hint()===answer,'same run regenerated, new prompt');
+  check(calls.length===count+2 && calls.at(-1).request.input==='Only one move' && hint()===answer,'same run regenerated, new prompt');
   await act(async()=>{check(!spaceInput(),'soft space consumed');});
   check(value()===answer,'soft keyboard space');
   await input('my draft');

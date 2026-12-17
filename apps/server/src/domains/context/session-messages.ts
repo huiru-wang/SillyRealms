@@ -1,123 +1,224 @@
 import { renderTemplates } from '../../infrastructure/template-runtime/index.js';
-import { sessionTemplateEnvironment } from './stages/render/session-template.js';
+import type { AgentDefinition, AgentRegistry } from '../../module/agent/definitions.js';
 import { AppError } from '../../platform/errors.js';
-import type { PresetNode, PresetReader } from '../presets/index.js';
+import type { JsonObject } from '../../platform/json.js';
+import type { LoadedMaterial } from '../sessions/index.js';
+import { worldTools } from './tools/context.js';
+import type { Session } from '../sessions/index.js';
+import type { ToolDisplays } from '../../module/agent/definitions.js';
 import { loadMatchedMaterials } from './materials.js';
-import { selectContextMaterials } from './stages/activation/index.js';
-import { getSessionContext as captureSessionContext, type SessionContext, type SessionContextReaders } from './stages/capture/index.js';
-import { projectHistory } from './stages/history/index.js';
+import { selectContextMaterials, type ContextMaterials } from './stages/selection/index.js';
+import {
+  getSessionContext as captureSessionContext,
+  readSessionSources,
+  type SessionContext,
+  type SessionContextReaders,
+} from './stages/capture/index.js';
 import { assembleContext } from './stages/assemble/index.js';
-import { renderContext } from './stages/render/index.js';
+import { renderContext, renderHistory, summaryMessage, type RenderedMessage } from './stages/render/index.js';
+import { sessionTemplateEnvironment } from './stages/render/session-template.js';
 
 export type SessionInput = { entryId: string; text?: never } | { text: string; entryId?: never };
+export type SessionMessageOptions = {
+  definition?: AgentDefinition;
+  input?: SessionInput;
+  signal?: AbortSignal;
+  strategyKey?: string;
+  pluginId?: string;
+};
 
-export type PromptSource =
-  | { presetId?: string; systemPrompt?: never }
-  | { systemPrompt: string; presetId?: never };
-
-export type SessionMessageOptions = PromptSource & { input?: SessionInput; activeMaterial?: boolean; signal?: AbortSignal };
-
-function promptNodes(presets: Pick<PresetReader, 'require'>, source: PromptSource, defaultPresetId: string): readonly PresetNode[] {
-  if (typeof source.systemPrompt === 'string') {
-    if (source.presetId !== undefined) throw new AppError('INVALID_REQUEST');
-    return [
-      { id: 'systemPrompt', name: 'System prompt', kind: 'custom', role: 'system', enabled: true, prompt: source.systemPrompt },
-      { id: 'context', kind: 'context' },
-    ];
-  }
-  const presetId = source.presetId ?? defaultPresetId;
-  if (!presetId) throw new AppError('INVALID_REQUEST');
-  return presets.require(presetId, 'narrative').config.nodes;
+function inputRow(text: string): RenderedMessage {
+  return { source: 'input', message: { role: 'user', content: text, timestamp: 0 } };
 }
 
-export function createContextService(readers: SessionContextReaders & { presets: Pick<PresetReader, 'require'> }) {
-  function getSessionContext(sessionId: string, options?: { throughEntryId?: string; includeCurrentTurn?: boolean }) {
+export function createContextService(readers: SessionContextReaders & { agents: AgentRegistry }) {
+  function getSessionContext(sessionId: string, options?: { throughEntryId?: string; strategyKey?: string }) {
     return captureSessionContext(readers, sessionId, options);
   }
 
-  function selectMaterials(snapshot: SessionContext, { text, activeMaterial }: { text?: string; activeMaterial?: boolean }) {
-    return selectContextMaterials({ ...snapshot, history: projectHistory(snapshot.historyEntries),
-      activeMaterial,
-      scanMessages: text === undefined || activeMaterial === false ? snapshot.scanMessages : [...snapshot.scanMessages, text],
-      userCharacterId: snapshot.session.userCharacterId });
+  function worldVariables(session: string | SessionContext, input: string) {
+    const snapshot =
+      typeof session === 'string' ? readSessionSources(readers, readers.sessions.require(session)) : session;
+    const materials = selectContextMaterials({
+      ...snapshot,
+      scanMessages: [],
+      userCharacterId: snapshot.session.userCharacterId,
+    });
+    return sessionTemplateEnvironment(materials, input, snapshot.session.runtimeConfig.openingId);
   }
 
-  function templateEnvironment(session: string | SessionContext, input: string) {
-    const snapshot = typeof session === 'string' ? getSessionContext(session) : session;
-    return sessionTemplateEnvironment(selectMaterials(snapshot, { activeMaterial: false }), input);
-  }
-
-  async function renderTemplate(session: string | SessionContext, template: string, { input = template, signal }: {
-    input?: string; signal?: AbortSignal;
-  } = {}) {
+  async function renderTemplate(
+    session: string | SessionContext,
+    template: string,
+    {
+      input = template,
+      signal,
+    }: {
+      input?: string;
+      signal?: AbortSignal;
+    } = {},
+  ) {
     signal?.throwIfAborted();
     if (!template.includes('<%')) return template;
-    const [text] = await renderTemplates({ ...templateEnvironment(session, input),
-      nodes: [{ id: 'input', prompt: template }] }, signal);
+    const [text] = await renderTemplates(
+      { ...worldVariables(session, input), nodes: [{ id: 'input', prompt: template }] },
+      signal,
+    );
     return text!;
   }
 
-  async function renderMessages(session: string | SessionContext, explicit: {
-    systemPrompt?: string; messages: readonly { role: 'user' | 'assistant'; content: string }[];
-  }, { signal }: { signal?: AbortSignal } = {}) {
-    signal?.throwIfAborted();
-    const messages = [
-      ...(explicit.systemPrompt ? [{ role: 'system' as const, content: explicit.systemPrompt }] : []),
-      ...explicit.messages,
-    ].map(message => ({ ...message, timestamp: 0 }));
-    if (!messages.some(message => message.content.includes('<%'))) return messages;
-    const environment = templateEnvironment(session, explicit.messages.at(-1)?.content ?? '');
-    const texts = await renderTemplates({ ...environment, scope: 'isolated',
-      nodes: messages.map((message, index) => ({ id: message.role + '[' + index + ']', prompt: message.content })) }, signal);
-    return messages.map((message, index) => ({ ...message, content: texts[index]! }));
+  async function environmentFor(
+    definition: AgentDefinition,
+    sessionId?: string,
+    signal?: AbortSignal,
+    world?: ReturnType<typeof sessionTemplateEnvironment>,
+    pluginId?: string,
+  ) {
+    const data = await readers.agents.resolveProviders(
+      definition,
+      { sessionId, pluginId, signal },
+      world ? [{ id: 'world', resolve: () => world.data as JsonObject }] : [],
+    );
+    return { data, bodies: world?.bodies ?? [] };
   }
 
-  async function prepareSessionMessages(session: string | SessionContext, options: SessionMessageOptions = {}, templateInput?: string) {
-    const { input, signal } = options;
+  /** Supplied context is immutable data. Only the receiving definition's templates execute. */
+  async function prepareMessages(
+    definition: AgentDefinition,
+    input: string,
+    rows: readonly RenderedMessage[],
+    signal?: AbortSignal,
+    sessionId?: string,
+    pluginId?: string,
+    source: 'caller' | 'thread' = 'caller',
+  ) {
     signal?.throwIfAborted();
-    if (input !== undefined) {
-      const value = input.entryId ?? input.text;
-      if (typeof value !== 'string' || !value.trim() || (input.entryId !== undefined && input.text !== undefined)) {
-        throw new AppError('INVALID_REQUEST');
-      }
-    }
-    const snapshot = typeof session === 'string'
-      ? getSessionContext(session, { throughEntryId: input?.entryId })
-      : session;
-    const nodes = promptNodes(readers.presets, options, snapshot.defaultPresetId);
-    const materials = selectMaterials(snapshot, { text: input?.text, activeMaterial: options.activeMaterial });
+    const world =
+      sessionId && definition.contextProviders.includes('world') ? worldVariables(sessionId, input) : undefined;
+    const environment = await environmentFor(definition, sessionId, signal, world, pluginId);
+    const messages = rows.map((row) => (row.source === 'input' ? { ...row, source: 'history' as const } : row));
+    const loadedMaterials: LoadedMaterial[] = [];
+    const slots =
+      source === 'thread'
+        ? {
+            summary: messages.filter((m) => m.source === 'summary'),
+            history: messages.filter((m) => m.source !== 'summary'),
+          }
+        : { messages };
+    const rendered = await renderContext(
+      { ...slots, input: [inputRow(input)] },
+      undefined,
+      loadedMaterials,
+      definition.nodes,
+      environment,
+      signal,
+    );
+    signal?.throwIfAborted();
+    return { ...assembleContext(rendered), loadedMaterials, environment };
+  }
+
+  async function prepareSessionMessages(session: string | SessionContext, options: SessionMessageOptions = {}) {
+    const { input, signal, strategyKey } = options;
+    signal?.throwIfAborted();
+    if (input && (!(input.entryId ?? input.text)?.trim() || (input.entryId !== undefined && input.text !== undefined)))
+      throw new AppError('INVALID_REQUEST');
+    const snapshot =
+      typeof session === 'string'
+        ? getSessionContext(session, { throughEntryId: input?.entryId, strategyKey })
+        : session;
+    const definition =
+      options.definition ?? readers.agents.require(snapshot.agentId, snapshot.world.extensions?.agents);
+    const history = renderHistory(snapshot.historyEntries);
     let inputText = input?.text ?? '';
+    const current: RenderedMessage[] = [];
     if (input?.entryId !== undefined) {
-      const saved = materials.context.history.at(-1);
-      if (snapshot.throughEntryId !== input.entryId || saved?.id !== input.entryId || saved.role !== 'user') {
+      const saved = history.pop();
+      if (
+        snapshot.throughEntryId !== input.entryId ||
+        saved?.entryId !== input.entryId ||
+        saved.message.role !== 'user' ||
+        typeof saved.message.content !== 'string'
+      )
         throw new AppError('INVALID_NARRATIVE_HISTORY');
-      }
-      inputText = saved.text;
+      inputText = saved.message.content;
+      current.push({ ...saved, source: 'input' });
+    } else if (inputText) current.push(inputRow(inputText));
+
+    let materials: ContextMaterials | undefined;
+    if (definition.contextProviders.includes('world')) {
+      materials = selectContextMaterials({
+        ...snapshot,
+        scanMessages: input?.text === undefined ? snapshot.scanMessages : [...snapshot.scanMessages, input.text],
+        userCharacterId: snapshot.session.userCharacterId,
+      });
     }
-
-    const environment = sessionTemplateEnvironment(materials, templateInput ?? inputText);
-    const loaded = options.systemPrompt === undefined ? await loadMatchedMaterials(snapshot, materials, environment, signal) : [];
-    const rendered = await renderContext({ ...snapshot, inputText, inputEntryId: input?.entryId }, materials, loaded, nodes, environment, signal);
+    const environment = await environmentFor(
+      definition,
+      snapshot.session.id,
+      signal,
+      materials && sessionTemplateEnvironment(materials, inputText, snapshot.session.runtimeConfig.openingId),
+      options.pluginId,
+    );
+    const loadedMaterials = materials ? await loadMatchedMaterials(snapshot, materials, environment, signal) : [];
+    const summary = snapshot.summary
+      ? [
+          {
+            ...summaryMessage(snapshot.summary, snapshot.summaryTimestamp),
+            tokensBefore: snapshot.tokensBefore,
+            entryId: snapshot.summaryEntryId ?? undefined,
+          },
+        ]
+      : [];
+    const rendered = await renderContext(
+      { summary, history, input: current },
+      materials,
+      loadedMaterials,
+      definition.nodes,
+      environment,
+      signal,
+    );
     signal?.throwIfAborted();
-    return { ...assembleContext(rendered), loadedMaterials: loaded, snapshot, environment };
-  }
-
-  async function buildRunUpdateMessages(snapshot: SessionContext, template: string,
-    previousRunState: Record<string, unknown>, signal: AbortSignal) {
-    const turnInput = projectHistory(snapshot.historyEntries.filter(entry => entry.runId === snapshot.runId && entry.role === 'user'))[0];
-    const prepared = await prepareSessionMessages(snapshot, { activeMaterial: false, signal }, turnInput?.text);
-    const { data, bodies } = prepared.environment;
-    const [instruction] = await renderTemplates({ data: { ...data, previousRunState }, bodies,
-      nodes: [{ id: 'runStateUpdate', prompt: template }] }, signal);
-    return [...prepared.rows.map(row => row.message), { role: 'user' as const, content: instruction!, timestamp: 0 }];
+    return { ...assembleContext(rendered), loadedMaterials, snapshot, environment };
   }
 
   async function buildSessionMessages(session: string | SessionContext, options?: SessionMessageOptions) {
-    const prepared = await prepareSessionMessages(session, options);
-    return prepared.rows.map(row => row.message);
+    return (await prepareSessionMessages(session, options)).rows.map((row) => row.message);
   }
 
-  return { getSessionContext, renderTemplate, renderMessages, prepareSessionMessages, buildSessionMessages, buildRunUpdateMessages };
+  function usesSessionContext(definition: AgentDefinition) {
+    return definition.contextProviders.includes('world');
+  }
+
+  function bindTools(
+    definition: AgentDefinition,
+    prepared: Pick<Awaited<ReturnType<typeof prepareSessionMessages>>, 'environment'> & { snapshot?: SessionContext },
+    session: Session | null,
+    pluginId: string | undefined,
+    signal: AbortSignal,
+    runId?: string,
+  ) {
+    const scope = { sessionId: session?.id, pluginId, signal };
+    const displays: ToolDisplays = new Map();
+    if (!session || !usesSessionContext(definition) || !definition.tools.includes('read_materials')) {
+      return { tools: readers.agents.bindTools(definition, scope, [], displays), displays };
+    }
+    const snapshot = prepared.snapshot ?? { session, world: readers.worlds.require(session.worldId) };
+    const local = worldTools({ snapshot, environment: prepared.environment }, signal, runId);
+    return {
+      tools: readers.agents.bindTools(definition, scope, local.tools, local.displays),
+      displays: local.displays,
+    };
+  }
+
+  return {
+    usesSessionContext,
+    bindTools,
+    getSessionContext,
+    renderTemplate,
+    prepareMessages,
+    prepareSessionMessages,
+    buildSessionMessages,
+  };
 }
 
 export type ContextService = ReturnType<typeof createContextService>;

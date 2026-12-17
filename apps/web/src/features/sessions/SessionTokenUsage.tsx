@@ -27,7 +27,7 @@ export function SessionTokenUsage({ sessionId, refreshKey }: {
     if (loaded.current === key) return;
     const controller = new AbortController();
     setLoading(true); setError(false);
-    void api<RecordedUsage>('v1/sessions/' + encodeURIComponent(sessionId) + '/usage', {
+    void api<RecordedUsage>('v1/threads/' + encodeURIComponent(sessionId) + '/usage', {
       signal: controller.signal, cache: 'no-store',
     }).then(value => {
       if (!controller.signal.aborted) { loaded.current = key; setUsage(value); setError(false); }
@@ -41,7 +41,7 @@ export function SessionTokenUsage({ sessionId, refreshKey }: {
 
   const composition = usage?.latestContext?.contextComposition;
   const contextParts = useMemo(() => contextSegments(composition), [composition,i18n.resolvedLanguage]);
-  const cumulative = usage?.knownUsage;
+  const cumulative = usage;
   const cumulativeParts = useMemo(() => cumulative ? cumulativeSegments(cumulative) : [], [cumulative,i18n.resolvedLanguage]);
   const latestHitRate = cacheHitRate(usage?.latestContext);
   const cumulativeHitRate = cacheHitRate(cumulative);
@@ -62,7 +62,6 @@ export function SessionTokenUsage({ sessionId, refreshKey }: {
             </span>
             <span className="host-usage-context-total">
               {usage.latestContext ? contextSummary(usage.latestContext) : i18n.t("sessions:noRequestSnapshot")}
-              {usage.latestContext?.legacyLimit && <em>{i18n.t("sessions:legacyPresetLimit")}</em>}
               {usage.latestContext?.stale && <em>{i18n.t("sessions:staleSnapshot")}</em>}
             </span>
           </div>
@@ -90,7 +89,7 @@ export function SessionTokenUsage({ sessionId, refreshKey }: {
           <div className="host-usage-legend cumulative">
             {cumulativeParts.map(item => <span key={item.key}><i className={item.key} />{item.label} {compact(item.value)}</span>)}
           </div>
-          {usage.unknownUsageRequestCount > 0 && <div className="host-usage-caption incomplete">{i18n.t("sessions:unknownRequests",{count:usage.unknownUsageRequestCount})}</div>}
+          {!usage.complete && <div className="host-usage-caption incomplete">{i18n.t("sessions:unknownRequests")}</div>}
         </section>
       </>}
   </SessionToolbarPopover></>;

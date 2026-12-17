@@ -62,7 +62,7 @@ async function test() {
   await act(async()=>{editor.contentDOM.querySelector('mark')!.click();});
   check(document.activeElement===sample.contentDOM,'highlight transfers focus');
   await click('.prompt-reset');
-  check(await saved()==='A{{args}}B{{args}}' && raw().startsWith('Suggest four possible next moves for <%- user.name %>') && raw().includes('4. Offer a natural scene change.') && raw().includes('{{args}}') && !button('.prompt-save').disabled,'stage default');
+  check(await saved()==='A{{args}}B{{args}}' && raw().startsWith('Suggest four possible next moves for the player character') && raw().includes('4. Offer a natural scene change.') && raw().includes('{{args}}') && !button('.prompt-save').disabled,'stage default');
   await click('.prompt-save');
   check(await saved()===undefined && button('.prompt-save').disabled,'save default');
   await act(async()=>{const marker=raw().indexOf('{{args}}'); editor.dispatch({changes:[{from:0,to:marker,insert:'A'},{from:marker+8,to:editor.state.doc.length,insert:'B{{args}}'}]});});
@@ -94,7 +94,7 @@ async function test() {
   await click('.prediction-example button');
   check(demo.value===demo.placeholder && !await prediction(),'accept the same demo again without saving');
   const template=document.querySelector<HTMLTextAreaElement>('#prediction-template')!;
-  check(template.value.includes('<%- user.name %>') && template.value.includes('first person'),'prediction default');
+  check(template.value.includes('the player character') && template.value.includes('first person'),'prediction default');
   await act(async()=>{
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(template,'Just one action');
     template.dispatchEvent(new Event('input',{bubbles:true}));

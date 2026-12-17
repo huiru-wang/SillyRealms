@@ -74,7 +74,6 @@ export class SessionRuntime {
   };
   updateConfig(value: SessionView['runtimeConfig']) {
     if (this.closed || !this.connected || this.runtimeConfig === value) return;
-    if (value) Object.freeze(value.narrativePreset);
     this.runtimeConfig = value && Object.freeze(value);
     this.changed();
   }
@@ -155,8 +154,10 @@ export class SessionRuntime {
       }
     }
   }
+  private submitting = false;
   private async submit(method: string, input: object) {
-    if (this.closed || this.status !== 'idle') throw Error('SESSION_NOT_IDLE');
+    if (this.closed || this.submitting || this.status !== 'idle') throw Error('SESSION_NOT_IDLE');
+    this.submitting = true;
     const revision = this.executionRevision;
     try {
       const result = await this.command<Accepted>(method, input);
@@ -166,6 +167,8 @@ export class SessionRuntime {
     } catch (reason) {
       if (!this.closed && this.connected) void this.calibrate();
       throw reason;
+    } finally {
+      this.submitting = false;
     }
   }
   send = (text: string) => this.submit('session.send', { text });

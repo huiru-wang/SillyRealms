@@ -13,13 +13,12 @@ test('one frame protocol accepts the three mount payloads and rejects missing or
   assert.ok(isFrameRoot({kind:'document',content:'',showStyleWarning:false,assetBaseUrl:null}));
   assert.ok(isFrameRoot({kind:'component',entry:'A',modules,world}));
   assert.ok(isFrameRoot({kind:'stage',render,connected:false,runtimeConfig:null}));
-  const config={narrativePresetId:'a',apiModelConfigId:null,thinkingLevel:null,fontSize:16,
-    narrativePreset:{id:'a',source:null,type:'narrative',name:'A',description:null,revision:1}};
+  const config={agentId:'a',openingId:'start',apiModelConfigId:null,thinkingLevel:null,fontSize:16,};
   const accepts=runtimeConfig=>isFrameRoot({kind:'stage',render,connected:true,runtimeConfig});
   assert.ok(accepts(config));
   assert.equal(accepts({...config,credentialRef:'private'}),false);
-  assert.equal(accepts({...config,narrativePreset:{...config.narrativePreset,config:{}}}),false);
-  assert.equal(accepts({...config,narrativePresetId:'b'}),false);
+  assert.equal(accepts({...config,narrativePreset:{id:'a'}}),false);
+  assert.equal(accepts({...config,openingId:''}),false);
   for (const value of [null,{entry:'A',modules},{kind:'document',content:3},{kind:'component',entry:'A'},
     {kind:'component',entry:'A',modules:{code:[],errors:{}}}, {kind:'stage',render:{...render,imports:null},connected:true,runtimeConfig:null},
     {kind:'stage',render:{main:'A'}},{kind:'plugin-setting',entry:'A',modules}]) assert.equal(isFrameRoot(value),false);

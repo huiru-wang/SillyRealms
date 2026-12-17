@@ -1,7 +1,7 @@
-import type { AgentRequest, AgentControls, TextResult } from '../agent-contract.ts';
+import type { AgentRequest, AgentControls, AgentContext, RunControls, RunResult, RunDataKey, RunDataRow, TextResult } from '../agent-contract.ts';
 import type {TtsControls,TtsDescription,TtsInput,TtsResult} from '../tts-contract.ts';
 import type {ImageInput, ImageControls, ImageResult} from '../image-contract.ts';
-import type {Command} from '../stage-contract.ts';
+import type {Command, ReadOptions, Run, Value} from '../stage-contract.ts';
 
 export type ModelTask = 'text-generation' | 'image-text-to-text' | 'text-to-image' | 'image-text-to-image' | 'text-to-speech';
 export type ModelConnection = {
@@ -10,7 +10,21 @@ export type ModelConnection = {
 export type ModelConnectionPage = {items: ModelConnection[]; hasMore: boolean; nextCursor: string | null};
 
 export interface SRCapabilities {
-  runAgent(request: AgentRequest, controls?: AgentControls): Promise<TextResult>;
+  agent: { execute(request: AgentRequest, controls?: AgentControls): Promise<TextResult> };
+  thread: {
+    getContext(options?: ReadOptions): Promise<AgentContext>;
+    run(request: Omit<AgentRequest, 'context'>, controls?: RunControls): Promise<RunResult>;
+  };
+  runs: {
+    start(request: AgentRequest, controls?: RunControls): Promise<RunResult>;
+    get(runId: string, options?: ReadOptions): Promise<Run & {text: string}>;
+    stop(runId: string, options?: ReadOptions): Promise<void>;
+  };
+  runData: {
+    get(key: RunDataKey, options?: ReadOptions): Promise<RunDataRow | null>;
+    set(input: RunDataKey & {value: Value; version?: number}, options?: ReadOptions): Promise<RunDataRow>;
+    delete(input: RunDataKey & {version?: number}, options?: ReadOptions): Promise<{deleted: boolean}>;
+  };
   tts(request: TtsInput, controls?: TtsControls): Promise<TtsResult>;
   generateImages(input: ImageInput, controls?: ImageControls): Promise<ImageResult>;
   models: {
@@ -19,26 +33,36 @@ export interface SRCapabilities {
   };
 }
 
-export function createCapabilities(read: Command, scope?: string, invocation?: {commandId:string; commandExecutionId:string; signal:AbortSignal},
+export function createCapabilities(read: Command, scope?: string, invocation?: {signal:AbortSignal},
   componentLifetime?: () => AbortSignal): SRCapabilities {
-  function mediaCall<T>(method: string, request: TtsInput | ImageInput, {signal, timeoutMs}: ImageControls) {
+  function call<T>(method: string, request: object, {signal, timeoutMs, onAccepted, onEvent}: RunControls = {}) {
     if (!scope) return Promise.reject(Error('API_NOT_ALLOWED'));
     const lifetime = invocation?.signal ?? componentLifetime?.();
     const active = lifetime && signal ? AbortSignal.any([lifetime, signal]) : lifetime ?? signal;
-    return read<T>(method, {scope, request, timeoutMs}, active);
+    active?.throwIfAborted();
+    return read<T>(method, {scope, request, timeoutMs}, active, onAccepted, onEvent);
   }
   return {
-    runAgent(request: AgentRequest, {signal, timeoutMs}: AgentControls = {}): Promise<TextResult> {
-      if (!invocation) return read('capabilities.runAgent', { request, scope, timeoutMs }, signal);
-      const {signal: lifetime, ...trace} = invocation;
-      lifetime.throwIfAborted();
-      return read('capabilities.runAgent', {request, scope, timeoutMs, trace}, signal ? AbortSignal.any([signal, lifetime]) : lifetime);
+    agent: { execute: (request, controls) => call('agent.execute', request, controls) },
+    thread: {
+      getContext: options => call('thread.getContext', {}, options),
+      run: (request, controls) => call('thread.run', request, controls),
+    },
+    runs: {
+      start: (request, controls) => call('runs.start', request, controls),
+      get: (runId, options) => call('runs.read', {runId}, options),
+      stop: (runId, options) => call('runs.stop', {runId}, options),
+    },
+    runData: {
+      get: (key, options) => call('runData.get', key, options),
+      set: (input, options) => call('runData.set', input, options),
+      delete: (input, options) => call('runData.delete', input, options),
     },
     tts(request, controls = {}) {
-      return mediaCall<TtsResult>('capabilities.tts', request, controls);
+      return call<TtsResult>('capabilities.tts', request, controls);
     },
     generateImages(request, controls = {}) {
-      return mediaCall<ImageResult>('capabilities.generateImages', request, controls);
+      return call<ImageResult>('capabilities.generateImages', request, controls);
     },
     models: {
       describe({modelConfigId,operation,signal}:{modelConfigId:string; operation:'tts'; signal?:AbortSignal}) {

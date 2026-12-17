@@ -1,11 +1,11 @@
 import type { ToolView } from './tool-contract.js';
 import type {ImageEventData, ImageStages} from './image-contract.ts';
 import type {TtsEventData,TtsStages} from './tts-contract.ts';
-import type { AgentEventData, AgentStages, AgentThinkingLevel } from './agent-contract.ts';
+import type { AgentEvent, AgentThinkingLevel } from './agent-contract.ts';
 
 export type Value = null | boolean | number | string | Value[] | { [k: string]: Value };
-export type Scope = 'global' | 'session' | 'run';
-export type Target = { scope: 'global' | 'session' } | { scope: 'run'; runId?: string };
+export type Scope = 'global' | 'session';
+export type Target = { scope: 'global' | 'session' };
 export type ReadOptions = { signal?: AbortSignal };
 export type Field = { path: string; value?: Value };
 export type Write = { path: string; value: Value };
@@ -49,15 +49,12 @@ export type Message = { id: string; content: string; timestamp: number } & (
     }
 );
 export type RunUsage = {
-  knownUsage: {
-    inputTokens: number;
-    outputTokens: number;
-    totalTokens: number;
-    cacheReadTokens: number;
-    cacheWriteTokens: number;
-  };
-  recordedRequestCount: number;
-  unknownUsageRequestCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  complete: boolean;
 };
 export type BudgetFailure = {
   kind: 'fixed' | 'boundary' | 'summary'; estimatedInput: number; inputLimit: number; fixedTokens: number;
@@ -65,7 +62,6 @@ export type BudgetFailure = {
 };
 export type Run = {
   budgetFailure?: BudgetFailure;
-  hasRunState: boolean;
   id: string;
   createdAt: number;
   messages: readonly Message[];
@@ -100,18 +96,9 @@ export type SessionStatus = 'unknown' | 'idle' | 'generating';
 export type SetDraftResult =
   | { ok: true }
   | { ok: false; reason: 'draft_too_long' | 'session_closed' };
-export type NarrativePresetInfo = {
-  readonly id: string;
-  readonly source: string | null;
-  readonly type: 'narrative';
-  readonly name: string;
-  readonly description: string | null;
-  readonly revision: number;
-};
-
 export type StageSessionConfig = {
-  readonly narrativePresetId: string;
-  readonly narrativePreset: NarrativePresetInfo;
+  readonly agentId: string;
+  readonly openingId: string;
   readonly apiModelConfigId: string | null;
   readonly thinkingLevel: AgentThinkingLevel | null;
   readonly fontSize: number;
@@ -170,7 +157,7 @@ export type SessionEventData = {
   'run.completed': Saved;
   'run.stopped': Saved & { stop_reason: StopReason };
   'message.deleted': SourceMessage & { tipEntryId: string | null };
-  'state.changed': { runId?: string; scope: Scope; path: string; value: Value };
+  'state.changed': { scope: Scope; path: string; value: Value };
 };
 export type StageEvent<K extends string = keyof SessionEventData> = K extends keyof SessionEventData
   ? { event: K; data: SessionEventData[K] }
@@ -178,8 +165,6 @@ export type StageEvent<K extends string = keyof SessionEventData> = K extends ke
     ? {event:K; data:ImageEventData<Phase>}
   : K extends `${string}.tts.${infer Phase extends keyof TtsStages}`
     ? {event:K; data:TtsEventData<Phase>}
-  : K extends `${string}.run.${infer Phase extends keyof AgentStages}`
-    ? { event: K; data: AgentEventData<Phase> }
   : K extends `plugin:${string}`
     ? {event: K extends 'plugin:*' ? `plugin:${string}` : K; data:{pluginId:string;sessionId:string;runId:string;timestamp:number;name:string;payload:Value}}
     : { event: K; data: unknown };
@@ -191,7 +176,7 @@ export type Accepted = {
   userMessage: Extract<Message, { role: 'user' }>;
   tipEntryId: string | null;
 };
-export type Command = <T>(method: string, input: object, signal?: AbortSignal) => Promise<T>;
+export type Command = <T>(method: string, input: object, signal?: AbortSignal, onAccepted?: (runId: string) => void, onEvent?: (event:AgentEvent) => void) => Promise<T>;
 
 export type PluginDataGroup = {scope: string; scopeId: string};
 export type PluginDataAddress = PluginDataGroup & {key: string};

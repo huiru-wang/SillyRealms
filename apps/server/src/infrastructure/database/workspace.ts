@@ -1,5 +1,5 @@
 import {closeSync,existsSync,openSync,readSync,readdirSync} from 'node:fs';
-export const DATABASE_VERSION = 48;
+export const DATABASE_VERSION = 49;
 export const DATABASE_APPLICATION_ID = 0x53525632; // SRV2; distinct from the old Server database.
 
 /** Reject an incompatible on-disk file before SQLite can create WAL sidecars. */

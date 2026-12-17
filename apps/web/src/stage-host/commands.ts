@@ -1,6 +1,9 @@
 import {ASSET_WRITE_LIMIT, validatePackagePath} from '@sillyrealms/sdk/assets';
 import type {ComponentScopes} from './component-scopes';
 import type {ModelConfig} from '../features/models/types';
+import type {AgentEvent, RunControls} from '@sillyrealms/sdk/agent-contract';
+import type {WireEvent} from '../../../../packages/sr-sdk/src/stage-contract.ts';
+import {agentDefaultTimeoutMs, agentMaxTimeoutMs} from '@sillyrealms/sdk/agent-contract';
 import { api } from '../api.ts';
 import { statePathParts } from '@sillyrealms/sdk/state-validation';
 
@@ -44,11 +47,25 @@ export function sessionOperations(
   request = api,
   scopes?: ComponentScopes,
 ) {
-  const base = 'v1/sessions/' + (sessionId ? encodeURIComponent(id(sessionId)) : '');
-  const runs = base + '/runs';
-  const narrativeRuns = base + '/narrative/runs';
+  const thread = 'v1/threads/' + (sessionId ? encodeURIComponent(id(sessionId)) : '');
+  const runs = thread + '/runs';
+  const runPath = (runId: unknown) => 'v1/runs/' + encodeURIComponent(id(runId));
+  let submitting = false;
+
+  async function submit(path: string, body: object, signal: AbortSignal, stream?: (event:WireEvent) => void) {
+    const onThread = path === runs;
+    if (onThread && submitting) throw Error('SESSION_NOT_IDLE');
+    signal.throwIfAborted();
+    if (onThread) submitting = true;
+    try {
+      return await request(path, {method:'POST', body:encodeBody(body, true), signal}, stream);
+    } finally {
+      if (onThread) submitting = false;
+    }
+  }
+
   return {
-    async dispatch(method: unknown, input: unknown, signal: AbortSignal) {
+    async dispatch(method: unknown, input: unknown, signal: AbortSignal, accepted?: RunControls['onAccepted'], onEvent?: RunControls['onEvent']) {
       const data = object(input);
       const post = (path: string, body: object) =>
         request(path, { method: 'POST', body: encodeBody(body), signal });
@@ -101,6 +118,51 @@ export function sessionOperations(
         return {nextCursor: page.nextCursor, hasMore: page.hasMore,
           items: page.items.map(({id, name, providerId, modelId, taskTags}) => ({id, name, providerId, modelId, taskTags}))};
       }
+      if (typeof method === 'string' && ['agent.execute','thread.run','thread.getContext','runs.start','runs.read',
+        'runs.stop','runData.get','runData.set','runData.delete'].includes(method)) {
+        fields(data, ['scope', 'request', 'timeoutMs']);
+        if (!scopes) throw Error('API_NOT_ALLOWED');
+        const {binding, signal:lifetime} = scopes.resolve(data.scope);
+        if (sessionId && binding.kind === 'plugin' && !binding.instance) throw Error('API_NOT_ALLOWED');
+        const controls = AbortSignal.any([signal, lifetime]);
+        controls.throwIfAborted();
+        const source = sessionId ? {binding, sessionId} : {binding};
+        const args = object(data.request);
+        if (method.startsWith('thread.') && !sessionId) throw Error('SESSION_UNAVAILABLE');
+        if (method === 'thread.getContext') {
+          fields(args, []);
+          return request(thread + '/context', {signal: controls, cache:'no-store'});
+        }
+        if (method === 'runs.read' || method === 'runs.stop') {
+          fields(args, ['runId']);
+          const path = runPath(args.runId);
+          if (method === 'runs.read') return request(path, {signal: controls, cache:'no-store'});
+          await request(path + '/stop', {method:'POST', signal:controls, body:'{}'});
+          return;
+        }
+        if (method.startsWith('runData.')) {
+          const action = method.slice('runData.'.length);
+          fields(args, ['runId','key', ...(action === 'get' ? [] : ['version']), ...(action === 'set' ? ['value'] : [])]);
+          const {runId, ...payload} = args;
+          if (action === 'set') encodeBody({value: args.value});
+          return request(runPath(runId) + '/data/' + action, {
+            method:'POST', signal:controls, body:encodeBody({...source,...payload}, true),
+          });
+        }
+        fields(args, ['agentId','modelConfigId','input','options', ...(method === 'thread.run' ? [] : ['context'])]);
+        const timeoutMs = data.timeoutMs === undefined ? agentDefaultTimeoutMs : data.timeoutMs;
+        if (typeof timeoutMs !== 'number' || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > agentMaxTimeoutMs)
+          throw Error('INVALID_REQUEST');
+        // The server enforces timeoutMs and returns partial usage. The bridge bounds a missing response.
+        const stream = (frame:WireEvent) => {
+          controls.throwIfAborted();
+          if (frame.event === 'accepted') accepted?.(id(frame.data.runId));
+          else onEvent?.(frame as AgentEvent);
+        };
+        if (method === 'thread.run') return submit(runs, {...args,binding,timeoutMs}, controls, stream);
+        const path = method === 'agent.execute' ? 'v1/agent/execute' : 'v1/runs';
+        return submit(path, {...args,...source,timeoutMs}, controls, stream);
+      }
       if (!sessionId && !(typeof method === 'string' && method.startsWith('state.')))
         throw Error('SESSION_UNAVAILABLE');
       switch (method) {
@@ -132,42 +194,20 @@ export function sessionOperations(
             signal:AbortSignal.any([signal,lifetime]),
           });
         }
-        case 'capabilities.runAgent': {
-          fields(data, ['request','scope','timeoutMs','trace']);
-          const explicit = object(data.request);
-          fields(explicit, ['modelConfigId','context','options']);
-          if (!scopes) throw Error('API_NOT_ALLOWED');
-          const bound = scopes.resolve(data.scope);
-          if (bound.binding.kind === 'plugin' && !bound.binding.instance) throw Error('API_NOT_ALLOWED');
-          const trace = data.trace === undefined ? undefined : object(data.trace);
-          if (trace) {
-            fields(trace, ['commandId','commandExecutionId']);
-            if (typeof trace.commandId !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(trace.commandId) ||
-                typeof trace.commandExecutionId !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(trace.commandExecutionId))
-              throw Error('INVALID_REQUEST');
-          }
-          return request('v1/capabilities/agent', {
-            method: 'POST',
-            signal: AbortSignal.any([signal, bound.signal]),
-            body: encodeBody({...explicit, sessionId, binding: bound.binding, trace, timeoutMs: data.timeoutMs}, true),
-          });
-        }
         case 'session.send':
           fields(data, ['text']);
           if (typeof data.text !== 'string' || !data.text.trim() || data.text.length > 100000)
             throw Error('INVALID_TEXT');
-          return post(narrativeRuns, {
-            input: { text: data.text },
-          });
+          return submit(runs, {input:data.text}, signal);
         case 'composer.stop':
           fields(data, ['runId']);
-          return post(narrativeRuns + '/' + encodeURIComponent(id(data.runId)) + '/stop', {});
+          return post(runPath(data.runId) + '/stop', {});
         case 'state.query':
         case 'state.update': {
           const querying = method === 'state.query';
           fields(data, ['target', querying ? 'paths' : 'updates']);
           const target = object(data.target);
-          fields(target, target.scope === 'run' ? ['scope', 'runId'] : ['scope']);
+          fields(target, ['scope']);
           let owner: object;
           switch (target.scope) {
             case 'global':
@@ -177,10 +217,6 @@ export function sessionOperations(
             case 'session':
               if (!sessionId) throw Error('SESSION_UNAVAILABLE');
               owner = { scope: 'session', sessionId };
-              break;
-            case 'run':
-              if (!sessionId) throw Error('SESSION_UNAVAILABLE');
-              owner = { scope: 'run', sessionId, ...(target.runId === undefined ? {} : { runId: id(target.runId) }) };
               break;
             default:
               throw Error('INVALID_STATE_SCOPE');

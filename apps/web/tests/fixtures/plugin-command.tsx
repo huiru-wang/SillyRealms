@@ -17,7 +17,7 @@ async function test() {
     exports.default = function Panel() {
       useSRCommand({id:'suggest', title:{default:'测试命令',translations:{en:'Test command'}},
         description:'命令说明',placeholder:{default:'参数',translations:{en:'Optional instructions'}},
-        execute:({rawArgs,capabilities}) => capabilities.runAgent({context:{kind:'session',input:rawArgs},options:{maxOutputTokens:64}})});
+        execute:({rawArgs,capabilities}) => capabilities.agent.execute({agentId:'suggest',input:rawArgs,options:{maxOutputTokens:64}})});
       return null;
     };`}, instances:{'test/commands':'test-install'}, pluginOwners:{[moduleId]:'test/commands'},
     extensions:[{id:'panel',owner:'test/commands',component:'Panel',module:moduleId,slot:'story.after'}]};
@@ -25,7 +25,7 @@ async function test() {
   const page={items:[],hasMore:false,nextCursor:null,activeRunId:null,tipEntryId:null};
   async function command(method:string,data:any,signal?:AbortSignal) {
     if (method==='session.calibrate'||method==='runs.query') return page;
-    if (method==='capabilities.runAgent') {
+    if (method==='agent.execute') {
       calls.push(data);await next?.(signal!);
       return {text:'done',finishReason:'stop'};
     }
@@ -106,9 +106,9 @@ async function test() {
   await click(document.querySelector('button[aria-label="Send message"]')!);
   check(!chip()&&!value(),'clear accepted command');await input('next draft');
   await act(async()=>release());next=undefined;
-  check(value()==='next draft'&&calls[0].request.context.input==='快进$&{{args}}','raw arguments and draft preservation');
-  check(calls[0].trace.commandId==='suggest'&&calls[0].scope==='component-token','bound command');
-  await input('/Test command');await submit();check(calls.at(-1).request.context.input==='','no arguments');
+  check(value()==='next draft'&&calls[0].request.input==='快进$&{{args}}','raw arguments and draft preservation');
+  check(calls[0].request.agentId==='suggest'&&calls[0].scope==='component-token','bound command');
+  await input('/Test command');await submit();check(calls.at(-1).request.input==='','no arguments');
   next=()=>new Promise(resolve=>{release=resolve;});
   await input('/suggest');await submit();
   await input('/suggest retry');const started=calls.length;await submit();

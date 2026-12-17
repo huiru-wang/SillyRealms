@@ -1,11 +1,8 @@
-import { openingStateValues, validateStateSchema } from '@sillyrealms/sdk/state-validation';
+import { validateStateSchema } from '@sillyrealms/sdk/state-validation';
 import type { JsonValue } from '../../infrastructure/database/connection.js';
 
-export function prepareInitialSnapshots(definition: JsonValue | null, overrides: unknown) {
+export function prepareSessionState(definition: JsonValue | null) {
   const schema = definition ?? {};
   validateStateSchema(schema, 'stored');
-  return {
-    session: Object.fromEntries((schema.session ?? []).map(({ id, value }) => [id, structuredClone(value)])),
-    run: openingStateValues(schema.run ?? [], overrides).map(({ id, value }) => ({ id, value })),
-  };
+  return Object.fromEntries((schema.session ?? []).map(({ id, value }) => [id, structuredClone(value)]));
 }

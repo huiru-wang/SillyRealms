@@ -6,39 +6,13 @@ import { createSessionEventsResponse } from '../../infrastructure/events/session
 import { decodeCursor, encodeCursor } from '../../platform/http/pagination.js';
 import { numberQuery, readJson, success } from '../../platform/http/response.js';
 import type {
-  ContextActivation, Session, SessionListOptions, SessionService, UpdateSessionInput,
+  Session, SessionListOptions, SessionService, UpdateSessionInput,
 } from './service.js';
-import { runQuery } from './run-query.js';
 import { sessionGroupPosition } from './service.js';
-import type { World, WorldCard, WorldService } from '../worlds/index.js';
+import type { WorldService } from '../worlds/index.js';
 import type { CreateSession, CreateSessionInput } from './operations/create.js';
 
 import { projectSession, projectSessions } from './projection.js';
-
-function projectContextActivation(ids: ContextActivation, world: World) {
-  // The worlds domain stores these validated author records using their portable keys.
-  const characters = world.characters as unknown as WorldCard['data']['characters'];
-  const lorebook = world.lorebook as unknown as WorldCard['data']['lorebook'];
-  const entries = new Map(lorebook?.entries.map(entry => [entry.id, entry]));
-  const roster = new Map(characters.map(character => [character.id, character]));
-  return {
-    lorebook: ids.lorebook.map(id => {
-      const entry = entries.get(id);
-      if (!entry) return { id };
-      const rule = entry.load;
-      const mode = rule?.mode ?? 'always';
-      return { id, title: entry.title ?? null, condition: {
-        mode, ...(mode === 'on_demand' && { description: rule?.description }), ...(entry.enabled === false && { enabled: false }),
-        ...(mode === 'on_mention' && { keywords: rule?.keywords ?? [], keywordLogic: rule?.keyword_logic ?? 'any',
-          excludeKeywords: rule?.exclude_keywords ?? [] }),
-      } };
-    }),
-    characters: ids.characters.map(id => {
-      const character = roster.get(id);
-      return character ? { id, name: character.name, avatar: character.avatar ?? null } : { id };
-    }),
-  };
-}
 
 export type SessionRouteOptions = {
   events: EventHub;
@@ -152,32 +126,6 @@ export function createSessionRoutes({ events, sessions, worlds, createSession, a
     await access(id, c.req.raw);
     if (!sessions.delete(id)) throw new AppError('SESSION_NOT_FOUND');
     return success(c, { id });
-  });
-
-  routes.get('/:id/runs', async c => {
-    const sessionId = c.req.param('id');
-    await access(sessionId, c.req.raw);
-    const scope = 'runs:' + sessionId;
-    const { nextSeq, ...page } = sessions.listRuns(sessionId, runQuery(sessionId, c.req.query()));
-    return success(c, { ...page, nextCursor: nextSeq === null ? null : encodeCursor(scope, { beforeSeq: nextSeq }) });
-  });
-  routes.get('/:id/runs/:runId', async c => {
-    const sessionId = c.req.param('id');
-    await access(sessionId, c.req.raw);
-    return success(c, sessions.getRun(sessionId, c.req.param('runId')));
-  });
-  routes.get('/:id/usage', async c => {
-    const sessionId = c.req.param('id');
-    await access(sessionId, c.req.raw);
-    return success(c, sessions.recordedUsage(sessionId));
-  });
-
-  routes.get('/:id/context-activation', async c => {
-    const sessionId = c.req.param('id');
-    await access(sessionId, c.req.raw);
-    const { worldId, ids } = sessions.getContextActivation(sessionId);
-    c.header('Cache-Control', 'no-store');
-    return success(c, { sessionId, contextActivation: ids && projectContextActivation(ids, worlds.require(worldId)) });
   });
 
   routes.get('/:id/events', async c => {

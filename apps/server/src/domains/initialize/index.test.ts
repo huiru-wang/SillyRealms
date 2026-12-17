@@ -1,3 +1,4 @@
+import { emptyUsage } from '../../module/agent/usage.js';
 import { createMaterialReader } from '../context/index.js';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,7 +12,7 @@ import { loadInitialData } from '../../infrastructure/initial-data/catalog.js';
 import { createUsecases } from '../../app/usecases.js';
 import { createServices, type Services } from '../../app/services.js';
 import { memoryCredentials } from '../../testing/credentials.js';
-import { promptNode, narrativePreset, worldPublication } from '../../testing/fixtures.js';
+import { promptNode, narrativeAgent, worldPublication } from '../../testing/fixtures.js';
 import { unzipBytes, worldCardFixture, zipBytes } from '../../testing/world-archive.js';
 import { createImportWorld, createInstallInitialWorld } from '../worlds/index.js';
 import { createInitialize } from './index.js';
@@ -31,7 +32,7 @@ describe('application initialization', () => {
 
   function dependencies() {
     return {
-      presets: services.presets, settings: services.settings, worlds: services.worlds, sessions: services.sessions,
+      settings: services.settings, worlds: services.worlds,
       initialWorlds: [], installWorld: createInstallInitialWorld(services), transaction: bindTransaction(database),
     };
   }
@@ -42,16 +43,16 @@ describe('application initialization', () => {
 
   it('fills initial records on first startup and does not rewrite them on later startups', async () => {
     expect(services.settings.getOptional()).toBeNull();
-    expect(services.presets.list()).toEqual([]);
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE name='presets'").get()).toBeUndefined();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
     const first = await initialize();
-    expect(first.defaultPresetId).toBe('sr-default-preset');
+    expect(first).not.toHaveProperty('defaultPresetId');
     expect(first.defaultApiModelConfigId).toBeNull();
-    const preset = services.presets.require(first.defaultPresetId!);
-    expect(preset.config.nodes.length).toBeGreaterThan(0);
+    const builtin = services.agents.require('narrative');
+    expect(builtin.nodes.length).toBeGreaterThan(0);
     clock.mockReturnValue(2000);
     expect(await initialize()).toEqual(first);
-    expect(services.presets.list()).toEqual([preset]);
+    expect(services.agents.require('narrative')).toBe(builtin);
     expect(services.models.list()).toEqual([]);
   });
 
@@ -81,133 +82,35 @@ describe('application initialization', () => {
     expect(services.themes.list().items).toEqual([]);
   });
 
-  it('resets v5 presets atomically and rebinds old selections without dropping session history', async () => {
-    const standard = (await initialize()).defaultPresetId!;
-    services.presets.update(standard, {name:'Old edited default'});
-    const model = services.models.create({name:'Model',providerId:'test',modelId:'test',credentialRef:'ref'});
-    const custom = services.presets.create(narrativePreset('标准叙事'));
-    services.settings.update({defaultPresetId:custom.id});
-    const world = services.worlds.create({id:'world', name:'World', specVersion:'0.8', publication:worldPublication(),
-      defaultPresetId:custom.id, characters:[{id:'player',name:'Player',user_selectable:true}],
-      openings:[{id:'start',name:'Start',content:'Hello'}]});
-    const run = createUsecases({services,events:new EventHub(),transaction:bindTransaction(database)}).createSession({
-      worldId:world.id, userCharacterId:'player', openingId:'start',
-      runtimeConfig:{narrativePresetId:custom.id,apiModelConfigId:model.id,fontSize:19},
-    });
-    const legacy = services.presets.require(custom.id).config;
-    database.prepare('UPDATE presets SET config_json=?').run(JSON.stringify({...legacy,schemaVersion:5,nodes:[
-      ...legacy.nodes,{id:'worldState',name:'Edited',kind:'system',role:'user',enabled:true,prompt:'obsolete'},
-    ]}));
-    database.exec("CREATE TRIGGER block_reset BEFORE DELETE ON presets BEGIN SELECT RAISE(ABORT,'reset failed'); END");
-    await expect(initialize()).rejects.toThrow('reset failed');
-    expect(services.sessions.require(run.item.id).runtimeConfig.narrativePresetId).toBe(custom.id);
-    expect(services.settings.get().defaultPresetId).toBe(custom.id);
-    expect(services.worlds.require(world.id).defaultPresetId).toBe(custom.id);
-    expect(database.prepare("SELECT count(*) AS n FROM presets WHERE json_extract(config_json,'$.schemaVersion')=5").get()?.n).toBe(2);
-    database.exec('DROP TRIGGER block_reset');
-    await initialize();
-    const [stored] = services.presets.list();
-    expect(services.presets.list()).toHaveLength(1);
-    expect(stored).toMatchObject({...services.presets.getDefault(),id:standard});
-    expect(services.sessions.require(run.item.id)).toMatchObject({tipEntryId:run.opening.message.id,
-      runtimeConfig:{narrativePresetId:standard,apiModelConfigId:model.id,fontSize:19}});
-    expect(services.worlds.require(world.id).defaultPresetId).toBe(standard);
-    expect(services.settings.get().defaultPresetId).toBe(standard);
-    expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-    expect((await initialize()).defaultPresetId).toBe(standard);
-    expect(services.presets.list()).toEqual([stored]);
+  it('rejects invalid or mismatched definitions before exposing any built-in', () => {
+    const invalid = narrativeAgent();
+    promptNode(invalid.nodes, 'main').content = '<% if ( %>';
+    const data = loadInitialData();
+    data.agents[0]!.document = { ...invalid, id: 'narrative' };
+    expect(() => createServices(database, dataRoot, memoryCredentials(), data)).toThrow('Invalid AgentDefinition');
+    data.agents[0]!.document = narrativeAgent();
+    expect(() => createServices(database, dataRoot, memoryCredentials(), data)).toThrow('Invalid AgentDefinition');
+    expect(services.settings.getOptional()).toBeNull();
   });
 
-  it('rejects a stored built-in with invalid EJS syntax without rewriting it', async () => {
-    const settings = await initialize();
-    const id = settings.defaultPresetId!;
-    const config = services.presets.require(id).config;
-    promptNode(config.nodes, 'main').prompt = '<% if ( %>';
-    const source = JSON.stringify(config);
-    database.prepare('UPDATE presets SET config_json=? WHERE id=?').run(source, id);
-    await expect(initialize()).rejects.toThrow('INITIAL_DATA_ERROR');
-    expect(database.prepare('SELECT config_json FROM presets WHERE id=?').get(id)?.config_json).toBe(source);
-  });
-
-  it('restores a missing built-in preset without replacing custom default selections', async () => {
+  it('retains separately bound definitions with the same name across repeated initialization', async () => {
+    const builtin = services.agents.require('narrative');
+    const release = services.agents.register({ ...builtin, id: 'local' });
     await initialize();
-    const preset = services.presets.create(narrativePreset('Custom'));
-    const model = services.models.create({
-      name: 'Chosen', providerId: 'test', modelId: 'test-model', credentialRef: 'test-ref',
-    });
-    const settings = services.settings.update({ defaultPresetId: preset.id, defaultApiModelConfigId: model.id });
-    services.presets.delete('sr-default-preset');
+    const chosen = services.models.create({ name: 'Local', providerId: 'test', modelId: 'test', credentialRef: 'ref' });
+    const settings = services.settings.update({ defaultApiModelConfigId: chosen.id });
     expect(await initialize()).toEqual(settings);
-    const restored = services.presets.require('sr-default-preset');
-    expect(restored).toMatchObject(services.presets.getDefault());
-    expect(services.presets.require(preset.id)).toEqual(preset);
-    expect(services.models.require(model.id)).toEqual(model);
-    expect(await initialize()).toEqual(settings);
-    expect(services.presets.require(restored.id)).toEqual(restored);
-    expect(services.presets.list()).toHaveLength(2);
-  });
-
-  it('restores missing initial data while preserving explicitly empty defaults', async () => {
-    await initialize();
-    const settings = services.settings.update({ defaultPresetId: null, defaultApiModelConfigId: null });
-    services.presets.delete('sr-default-preset');
-    expect(await initialize()).toEqual(settings);
-    expect(services.presets.list().map(preset => preset.id)).toEqual(['sr-default-preset']);
-    expect(services.models.list()).toEqual([]);
-  });
-
-  it('does not reset a user-edited built-in preset or its revision and timestamps', async () => {
-    await initialize();
-    const current = services.presets.require('sr-default-preset');
-    const edited = services.presets.update(current.id, {
-      name: 'My narrative', description: 'User description',
-      config: { ...current.config, contextStrategy:{ ...current.config.contextStrategy, maxOutputTokens:700 } },
-    });
-    const settings = services.settings.get();
-    vi.spyOn(Date, 'now').mockReturnValue(current.updatedAt + 10_000);
-    expect(await initialize()).toEqual(settings);
-    expect(services.presets.require(current.id)).toEqual(edited);
-    expect(services.presets.list()).toHaveLength(1);
-  });
-
-  it('recreates only missing settings when the built-in preset already exists and was edited', async () => {
-    await initialize();
-    const edited = services.presets.update('sr-default-preset', { name: 'Personalized built-in' });
+    expect(services.agents.require('local').name).toBe(builtin.name);
+    expect(services.agents.require('narrative')).toBe(builtin);
+    release();
+    expect(() => services.agents.require('local')).toThrow('Unavailable agent');
     database.prepare('DELETE FROM app_settings WHERE id=1').run();
-    vi.spyOn(Date, 'now').mockReturnValue(edited!.updatedAt + 10_000);
-    const settings = await initialize();
-    expect(settings).toMatchObject({ defaultPresetId: 'sr-default-preset', defaultApiModelConfigId: null });
-    expect(services.presets.list()).toEqual([edited]);
-    expect(await initialize()).toEqual(settings);
-    expect(services.presets.require('sr-default-preset')).toEqual(edited);
+    expect((await initialize()).defaultApiModelConfigId).toBeNull();
+    expect(services.models.get(chosen.id)).toEqual(chosen);
+    expect(services.agents.require('narrative')).toBe(builtin);
   });
 
-  it('uses the stable built-in ID and preserves a custom preset with the same name', async () => {
-    const template = services.presets.getDefault();
-    const custom = services.presets.create({ ...template, id: 'custom-same-name', description: 'Keep this custom record' });
-    const settings = await initialize();
-    expect(settings.defaultPresetId).toBe('sr-default-preset');
-    const builtin = services.presets.require('sr-default-preset');
-    expect(builtin.name).toBe(template.name + '(1)');
-    expect(services.presets.require(custom.id)).toEqual(custom);
-    expect(await initialize()).toEqual(settings);
-    expect(services.presets.require(builtin.id)).toEqual(builtin);
-    expect(services.presets.list()).toHaveLength(2);
-  });
-
-  it('restores an accidentally removed built-in preset still referenced by settings', async () => {
-    const settings = await initialize();
-    // Emulate external data loss in the temporary test database; normal deletes are FK-protected.
-    database.exec('PRAGMA foreign_keys=OFF');
-    database.prepare('DELETE FROM presets WHERE id=?').run('sr-default-preset');
-    database.exec('PRAGMA foreign_keys=ON');
-    expect(services.presets.get('sr-default-preset')).toBeNull();
-    expect(await initialize()).toEqual(settings);
-    expect(services.presets.require('sr-default-preset')).toMatchObject(services.presets.getDefault());
-    expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-  });
-
-  it('rolls back both owners on failure and can retry the whole initialization', async () => {
+  it('rolls back settings on failure and can retry the whole initialization', async () => {
     const failing = createInitialize({
       ...dependencies(),
       settings: {
@@ -220,24 +123,25 @@ describe('application initialization', () => {
     });
     await expect(failing()).rejects.toThrow('settings step failed');
     expect(services.settings.getOptional()).toBeNull();
-    expect(services.presets.list()).toEqual([]);
-    expect((await initialize()).defaultPresetId).toBe('sr-default-preset');
-    expect(services.presets.list()).toHaveLength(1);
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE name='presets'").get()).toBeUndefined();
+    expect((await initialize()).defaultApiModelConfigId).toBeNull();
+    expect(services.agents.require('narrative').nodes.length).toBeGreaterThan(0);
   });
 
   it('rolls back a failed repair without changing pre-existing settings or custom data', async () => {
-    const custom = services.presets.create(narrativePreset('Keep custom'));
-    const settings = services.settings.ensure({ defaultPresetId: custom.id, defaultApiModelConfigId: null });
+    const custom = narrativeAgent('Keep custom');
+    services.agents.register(custom);
+    const settings = services.settings.ensure({ defaultApiModelConfigId: null });
     const failing = createInitialize({
       ...dependencies(),
       settings: { getOptional: () => services.settings.getOptional(), update: patch => services.settings.update(patch), ensure: () => { throw new Error('repair failed'); } },
     });
     await expect(failing()).rejects.toThrow('repair failed');
-    expect(services.presets.list()).toEqual([custom]);
+    expect(services.agents.require(custom.id)).toEqual(custom);
     expect(services.settings.get()).toEqual(settings);
     expect(await initialize()).toEqual(settings);
-    expect(services.presets.require('sr-default-preset')).toMatchObject(services.presets.getDefault());
-    expect(services.presets.require(custom.id)).toEqual(custom);
+    expect(services.agents.require('narrative').name).toBe('标准叙事');
+    expect(services.agents.require(custom.id)).toEqual(custom);
   });
 
   it('installs both release ZIPs and preserves edited state and assets on restart', async () => {
@@ -253,7 +157,7 @@ describe('application initialization', () => {
     });
     expect(world).toMatchObject({
       name: '小饭馆', tags: ['古风日常', '市井', '美食'], state: {}, cover: 'sr-asset://assets/cover.png',
-      defaultPresetId: 'sr-default-preset',
+      defaultAgentId: null,
     });
     expect(services.sessions.list()).toEqual([]);
     expect(services.models.list()).toEqual([]);
@@ -293,7 +197,7 @@ describe('application initialization', () => {
 
   it('opens a session with the selectable role from the exported release ZIP', async () => {
     const usecases = createUsecases({ services, events: new EventHub(), transaction: bindTransaction(database) });
-    const { defaultPresetId } = await usecases.initialize();
+    await usecases.initialize();
     const exported = await usecases.exportWorld('sr-world-xiaofanguan');
     const bytes = new Uint8Array(await new Response(exported.body).arrayBuffer());
     const files = await unzipBytes(bytes);
@@ -305,27 +209,26 @@ describe('application initialization', () => {
     services.worlds.update(world.id, { stateDefinition: { ...definition, session: [privateRoot],
       global: [{ ...privateRoot, id: '全局记录', description: 'GLOBAL_ONLY_MARKER' }] } });
     const session = usecases.createSession({ worldId: world.id, openingId: 'morning-service', userCharacterId: 'keeper',
-      runtimeConfig: { narrativePresetId: defaultPresetId!, apiModelConfigId: model.id } });
+      runtimeConfig: { agentId: 'narrative', apiModelConfigId: model.id } });
     expect(session.opening.message.content).toBe(services.worlds.requireOpening(world.id, 'morning-service').content);
     const { context } = usecases;
     const prepare = (entryId?: string) => context.prepareSessionMessages(session.item.id,
       { input: entryId ? { entryId } : undefined });
     const narrative = await prepare();
     const prompt = narrative.rows.map(row => row.message.content).join('\n');
-    const stateNode = narrative.diagnostics.nodes.find(node => node.id === 'messageState')!;
-    const fields = String(narrative.rows[stateNode.messageIndexes[0]!]!.message.content);
-    expect(fields).toContain('- id: 时日与场景');
-    expect(fields).not.toMatch(/^  (value|rules|min|max):/m);
+    expect(narrative.diagnostics.nodes.some(node => node.id === 'messageState')).toBe(false);
+    expect(definition ?? {}).not.toHaveProperty('run');
     expect(prompt).not.toMatch(/GLOBAL_ONLY_MARKER|SESSION_ONLY_MARKER/);
     function resourceMessages(prepared: typeof narrative) {
       const node = prepared.diagnostics.nodes.find(node => node.id === 'worldResources')!;
       return node.messageIndexes.map(index => String(prepared.rows[index]!.message.content));
     }
-    expect(narrative.residentMaterials.lorebook).toContain('daily-life');
+    expect(narrative.diagnostics.lore.find(item => item.id === 'daily-life')).toMatchObject({matched:true});
+    expect(narrative).not.toHaveProperty('residentMaterials');
     expect(narrative.rows.at(-1)?.message.role).toBe('assistant');
     const permit = services.cache.acquireRun({sessionId:session.item.id,worldId:world.id,runId:'inn-turn'});
     try {
-      services.sessions.beginRun(session.item.id,'inn-turn',{
+      services.threads.beginRun(session.item.id,'inn-turn',{
         id:'inn-question',parentId:session.opening.message.id,timestamp:1,
         payload:{message:{role:'user',content:'有人听说过龙左剑吗？',timestamp:1}},
       },permit);
@@ -345,7 +248,7 @@ describe('application initialization', () => {
       const [character, lorebook] = await reader.read(['li-niaoer','sealed-past']);
       expect(character?.material?.text).toContain('基调_外刚内柔');
       expect(lorebook?.material?.text).toContain('东海武帝城头');
-      services.sessions.settleRun(permit,'cancelled',null);
+      services.threads.settleRun(permit,'cancelled',{usage:emptyUsage()});
     } finally { services.cache.releaseRun(permit); }
     const [directory] = resourceMessages(narrative);
     expect(world.resources!.map(group => [group.type, group.items.length])).toEqual([['人物立绘', 18], ['场景背景', 5]]);
@@ -371,14 +274,12 @@ describe('application initialization', () => {
         { id: 'bell', asset: 'https://example.org/bell.ogg', prompt: '门铃' },
       ] },
     ] });
-    const standard = services.presets.require(defaultPresetId!, 'narrative');
-    services.presets.update(standard.id, {config:standard.config});
+    const standard = structuredClone(services.agents.require('narrative'));
     const withResources = await prepare();
     const [catalogue] = resourceMessages(withResources);
     expect(catalogue).toBe('【background】\n- hall：正午的饭馆\n- night：入夜的饭馆\n\n【ambience】\n环境音\n- bell：门铃');
-    promptNode(standard.config.nodes,'worldResources').enabled = false;
-    services.presets.update(standard.id, {config:standard.config});
-    const disabled = await prepare();
+    promptNode(standard.nodes,'worldResources').enabled = false;
+    const disabled = await context.prepareSessionMessages(session.item.id, { definition: standard });
     expect(resourceMessages(disabled)).toEqual([]);
 
   });
@@ -412,14 +313,15 @@ describe('application initialization', () => {
   });
 
   it.each([undefined, 'old-random-id'])('skips a manually installed world on restart (local ID override %s)', async localId => {
-    const preset = services.presets.create(narrativePreset('Custom'));
+    const agent = narrativeAgent('Custom');
+    services.agents.register(agent);
     const model = services.models.create({ name: 'Chosen', providerId: 'test', modelId: 'test', credentialRef: 'test' });
-    const defaults = { defaultPresetId: preset.id, defaultApiModelConfigId: model.id };
+    const defaults = { defaultApiModelConfigId: model.id };
     services.settings.ensure(defaults);
     const importWorld = createImportWorld(services);
     const manual = await importWorld({ format: 'zip', bytes: await services.initialWorlds[0]!.readBytes() }, localId);
     const session = services.sessions.create({
-      worldId: manual.id, runtimeConfig: { narrativePresetId: preset.id, apiModelConfigId: model.id }, userCharacterId: 'keeper',
+      worldId: manual.id, runtimeConfig: { agentId: agent.id, apiModelConfigId: model.id }, userCharacterId: 'keeper',
     });
     await createInitialize({ ...dependencies(), initialWorlds: services.initialWorlds })();
     expect(services.worlds.exists('sr-world-xiaofanguan')).toBe(localId === undefined);
@@ -430,8 +332,8 @@ describe('application initialization', () => {
 
   it('retries only missing resources after a later world fails to import', async () => {
     const catalog = loadInitialData();
-    const first = catalog.presets[0]!;
-    catalog.presets.push({ ...first, id: 'extra-template' });
+    const first = catalog.agents[0]!;
+    catalog.agents.push({ ...first, id: 'extra-template', document: {...narrativeAgent(), id:'extra-template'} });
     const world = catalog.worlds[0]!;
     const readFirst = vi.spyOn(world, 'readBytes');
     const broken: typeof world = { id: 'extra-world', file: 'extra.zip', readBytes: () => Promise.resolve(Buffer.from('invalid')) };
@@ -440,7 +342,7 @@ describe('application initialization', () => {
     services = createServices(database, dataRoot, memoryCredentials(), catalog);
     const init = createUsecases({ services, events: new EventHub(), transaction: bindTransaction(database) }).initialize;
     await expect(init()).rejects.toThrow(/worlds\/extra.zip.*extra-world.*INVALID_WORLD_PACKAGE/);
-    expect(services.presets.require('extra-template').name).toBe('标准叙事(1)');
+    expect(services.agents.require('extra-template').name).toBe('Story');
     expect(services.worlds.list().map(item => item.id).sort()).toEqual(installedIds);
     const fixture = worldCardFixture();
     fixture.data.id = broken.id; fixture.data.name = 'Extra';

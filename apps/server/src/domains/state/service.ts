@@ -5,11 +5,10 @@ import type { SessionReader } from '../sessions/index.js';
 import type { WorldReader } from '../worlds/index.js';
 import { statePathParts, validateStateJson } from '@sillyrealms/sdk/state-validation';
 import { parseStatePath, prepareStatePatch, readSnapshotPath } from './patch.js';
-import { runValues, replaceRunValue } from './snapshot.js';
-import { prepareInitialSnapshots } from './initial.js';
-import type { PreparedStatePatch, StateQueryRow, StateUpdate, StateEvent } from './types.js';
+import { prepareSessionState } from './initial.js';
+import type { StateQueryRow, StateUpdate, StateEvent } from './types.js';
 
-export type StateViews = Record<'global' | 'session' | 'run', JsonObject>;
+export type StateViews = Record<'global' | 'session', JsonObject>;
 export type {
   PreparedStatePatch, StateQueryRow, StateUpdate, StateWriteResult, StateEvent,
 } from './types.js';
@@ -31,8 +30,8 @@ export class StateService {
     this.#sessions = sessions;
   }
 
-  prepareInitialSnapshots(definition: JsonValue | null, overrides: unknown) {
-    return prepareInitialSnapshots(definition, overrides);
+  prepareSessionState(definition: JsonValue | null) {
+    return prepareSessionState(definition);
   }
 
   getGlobal(worldId: string): JsonObject | null {
@@ -55,17 +54,6 @@ export class StateService {
     return snapshot;
   }
 
-  requireRun(sessionId: string, runId: string): JsonValue[] {
-    const state = this.#sessions.getRunState(identifier(sessionId), identifier(runId));
-    if (state === undefined) throw new AppError('RUN_NOT_FOUND');
-    return state;
-  }
-
-  getCurrentRun(sessionId: string): JsonObject {
-    const runId = this.#sessions.latestRunId(identifier(sessionId));
-    return runValues(runId ? this.requireRun(sessionId, runId) : []);
-  }
-
   /** Describe an effective change without publishing; empty path replaces the whole scope. */
   describeChange(scope: StateEvent['data']['scope'], before: JsonObject, after: JsonObject, path = ''): StateEvent | null {
     const parts = path === '' ? [] : parseStatePath(path, scope);
@@ -78,9 +66,8 @@ export class StateService {
     return { event: 'state.changed', data: { scope, path: next === undefined ? '' : path, value: structuredClone(next === undefined ? after : next) } };
   }
 
-  selectPaths(snapshot: JsonObject | JsonValue[] | null, paths?: readonly string[]): StateQueryRow[] {
+  selectPaths(values: JsonObject, paths?: readonly string[]): StateQueryRow[] {
     if (paths?.length === 0) return [];
-    const values = Array.isArray(snapshot) || snapshot === null ? runValues(snapshot) : snapshot;
     if (paths === undefined) return Object.entries(values).map(([path, value]) => ({ path, value }));
     return paths.map(path => {
       const parts = statePathParts(path);
@@ -96,21 +83,12 @@ export class StateService {
     return prepareStatePatch(snapshot, definition, scope, update);
   }
 
-  prepareRunPatch(inherited: JsonValue[] | null, definition: JsonValue | null, update: StateUpdate): PreparedStatePatch<JsonValue[] | null> {
-    const root = parseStatePath(update.path, 'run')[0]!;
-    const prepared = prepareStatePatch(runValues(inherited, root), definition, 'run', update);
-    if (!prepared.changed) return { snapshot: inherited, changed: false };
-    return { snapshot: replaceRunValue(inherited!, root, prepared.snapshot[root]!), changed: true };
-  }
-
-  /** Capture all three scopes for the selected run or the latest run. */
-  getViews(input: { worldId: string; sessionId: string; runId?: string }): StateViews {
+  getViews(input: { worldId: string; sessionId: string }): StateViews {
     const global = this.requireGlobal(input.worldId), session = this.requireSession(input.sessionId);
-    const run = input.runId === undefined ? this.getCurrentRun(input.sessionId) : runValues(this.requireRun(input.sessionId, input.runId));
     try {
-      validateStateJson(global); validateStateJson(session);
-      for (const value of Object.values(run)) validateStateJson(value);
-      return structuredClone({ global, session, run });
+      validateStateJson(global, 0, 'global');
+      validateStateJson(session, 0, 'session');
+      return structuredClone({ global, session });
     } catch { throw new AppError('INVALID_NARRATIVE_STATE'); }
   }
 

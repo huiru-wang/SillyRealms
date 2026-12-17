@@ -28,7 +28,7 @@ test('stage resolves overlapping rules by source, hot swaps rule-only packages a
   const sources=['first','second','reloaded'].map(label=>`import {useSRSession} from '@sillyrealms/sdk';
     export default function Mark({match}){
       const {runtimeConfig}=useSRSession();
-      return <b data-revision={runtimeConfig?.narrativePreset.revision}>`+label+`-{match}</b>
+      return <b data-revision={runtimeConfig?.fontSize}>`+label+`-{match}</b>
     }`);
   const code={};
   for(const source of sources) code[source]=(await transform(source,{loader:'tsx',format:'cjs'})).code;

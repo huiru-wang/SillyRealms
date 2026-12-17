@@ -2,7 +2,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { AppError } from '../../../platform/errors.js';
 import type { EventHub } from '../../../infrastructure/events/event-hub.js';
 import type { World, WorldImportInput, WorldService } from '../service.js';
-import type { SettingsReader } from '../../settings/index.js';
 import type { SessionService } from '../../sessions/index.js';
 import type { RuntimeCache } from '../../../infrastructure/cache/index.js';
 import { replaceWorld } from './replace-world.js';
@@ -10,7 +9,7 @@ import { publishNewWorld } from './import-world.js';
 
 type Decision = { action: 'copy'; token: string } | { action: 'replace'; token: string; targetId: string };
 type Dependencies = {
-  worlds: WorldService; settings: SettingsReader; cache: RuntimeCache;
+  worlds: WorldService; cache: RuntimeCache;
   sessions: Pick<SessionService, 'countByWorldIds' | 'listIdsByWorld' | 'require'>;
   events: Pick<EventHub, 'publish'>;
   cancelUpdates: (worldId: string) => void;
@@ -24,7 +23,7 @@ export class WorldImportConfirmation extends AppError {
 }
 
 export function createManualWorldImport(dependencies: Dependencies) {
-  const { worlds, settings, sessions, cancelUpdates } = dependencies;
+  const { worlds, sessions, cancelUpdates } = dependencies;
   return async (input: WorldImportInput, decision?: Decision): Promise<World> => {
     const stage = await worlds.prepareImport(input, decision?.action === 'replace' ? decision.targetId : decision?.action === 'copy' ? randomUUID() : undefined);
     const { id, name, publication } = stage.content;
@@ -52,7 +51,7 @@ export function createManualWorldImport(dependencies: Dependencies) {
     try { replacement = check(); }
     catch (error) { await worlds.discardImport(stage); throw error; }
     if (!replacement) {
-      try { return await publishNewWorld({ worlds, settings }, stage, false, check); }
+      try { return await publishNewWorld({ worlds }, stage, false, check); }
       catch (error) {
         // Another first import can publish the identical ID while this upload is staging.
         if (error instanceof AppError && error.code === 'RESOURCE_CONFLICT') check();

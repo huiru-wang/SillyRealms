@@ -159,7 +159,7 @@ class MainActivity : Activity() {
         val uri = Uri.parse(raw)
         if (!management(uri)) return
         val path = uri.encodedPath ?: return
-        if (!path.matches(Regex("/(?:worlds|sessions|presets|models)(?:/[a-zA-Z0-9_-]+)?|/settings"))) return
+        if (!path.matches(Regex("/(?:worlds|sessions|models)(?:/[a-zA-Z0-9_-]+)?|/settings"))) return
         val saved = Uri.parse(WEB).buildUpon().encodedPath(path)
         for (key in listOf("tab", "tag", "worldId", "library")) {
             uri.getQueryParameter(key)?.let { saved.appendQueryParameter(key, it) }

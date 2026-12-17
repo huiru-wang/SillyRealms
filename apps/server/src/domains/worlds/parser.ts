@@ -28,7 +28,7 @@ export function cardToWorld(card: WorldCard): CreateWorld & { id: string } {
     characters: data.characters as JsonValue[], openings: data.openings as JsonValue[],
     resources: data.resources ?? null,
     lorebook: (data.lorebook as JsonValue) ?? null, stateDefinition: (data.state as JsonValue) ?? null,
-    ui: data.ui ?? null, extensions: (data.extensions as JsonValue) ?? null,
+    ui: data.ui ?? null, extensions: (data.extensions as JsonObject) ?? null,
     tags: data.tags ?? [], state: initialCardState(card, 'global'),
   };
 }

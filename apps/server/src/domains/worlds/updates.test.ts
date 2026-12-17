@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import type { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from '../../infrastructure/database/connection.js';
 import { createServices } from '../../app/services.js';
-import { narrativePreset } from '../../testing/fixtures.js';
+import { narrativeAgent } from '../../testing/fixtures.js';
 import { assertWorldReplacementCompatible, type World, type WorldPublication } from './service.js';
 import { WorldFileStore } from './files.js';
 import { unzipBytes, worldCardFixture, zipBytes } from '../../testing/world-archive.js';
@@ -60,7 +60,7 @@ async function replacement(world: World, value = card('1.1.0'), guard?: () => vo
   const permit = services.cache.acquireWorldUpdate(world.id);
   try {
     return await services.worlds.applyPreparedReplacement(stage, {
-      expectedRevision: world.revision, sourceId, updateUrl: world.publication.update_url, userCharacterIds: ['traveler'], permit, guard,
+      expectedRevision: world.revision, sourceId, updateUrl: world.publication.update_url, userCharacterIds: ['traveler'], agentIds: [], permit, guard,
     });
   } finally {
     services.cache.releaseWorldUpdate(permit);
@@ -144,7 +144,7 @@ describe('in-place world replacement', () => {
 
   it('preserves conditional template source through author edits and release replacement', async () => {
     const world = await install();
-    const source = "{% if state.run['future_affinity'].value >= 60 %}Trust {{user.name}}{% else %}Wait {{custom.note}}{% endif %}";
+    const source = "{% if state.session['future_affinity'].value >= 60 %}Trust {{user.name}}{% else %}Wait {{custom.note}}{% endif %}";
     const patch = {
       characters: [{ id: 'traveler', name: '旅人', user_selectable: true, prompt: source }],
       lorebook: { entries: [{ id: 'relationship', prompt: source }] },
@@ -162,10 +162,10 @@ describe('in-place world replacement', () => {
 
   it('preserves local identity, preferences and runtime state while replacing author content and originals', async () => {
     let world = await install();
-    services.presets.create({ ...narrativePreset('Local'), id: 'local-preset' });
+    services.agents.register({ ...narrativeAgent('Local'), id: 'local-agent' });
     world = services.worlds.updateManagement(world.id, {
       expectedRevision: world.revision, name: '本地名字', tags: ['local'], coverMosaicEnabled: true,
-      defaultPresetId: 'local-preset',
+      defaultAgentId: 'local-agent',
     });
     services.worlds.setState(world.id, { coins: 42 });
     const saved = await cacheIndex(world);
@@ -177,7 +177,7 @@ describe('in-place world replacement', () => {
     const updated = await replacement(world, value);
     expect(updated).toMatchObject({
       id: world.id, name: '本地名字', tags: ['local'], revision: world.revision + 1, createdAt: world.createdAt,
-      state: { coins: 42 }, coverMosaicEnabled: true, defaultPresetId: 'local-preset',
+      state: { coins: 42 }, coverMosaicEnabled: true, defaultAgentId: 'local-agent',
       publication: { authors: [{ name: 'New author' }], update_url: updateUrl, release: { version: '1.1.0' } },
     });
     expect(await services.worlds.readOriginal(world.id)).toEqual({ format: 'json', bytes: bytes(value) });
@@ -287,7 +287,6 @@ describe('retained-state compatibility', () => {
     stateDefinition: {
       global: [{ id: "coins", type: 'number', value: 3, description: 'coins', min: 0, max: 100 }],
       session: [{ id: "mood", type: 'string', value: '', description: 'mood' }],
-      run: [{ id: "bag", type: 'json', value: {}, description: 'bag' }],
     },
   });
   it('keeps global roots/types and bounds even without sessions, and checks every session’s selected character', () => {
@@ -303,14 +302,13 @@ describe('retained-state compatibility', () => {
     expect(() => assertWorldReplacementCompatible(current, changed, [])).toThrow('global.coins');
     expect(() => assertWorldReplacementCompatible(current, current, ['missing-traveler'])).toThrow('missing-traveler');
   });
-  it('allows relaxed ranges and changed initial/rules but only permits session/message schema changes without sessions', () => {
+  it('allows relaxed ranges and changed initial/rules but only permits session schema changes without sessions', () => {
     const current = definition(), next = structuredClone(current);
     next.stateDefinition.global[0]!.min = -10;
     next.stateDefinition.global[0]!.max = 1000;
     next.stateDefinition.global[0]!.value = 99;
     expect(() => assertWorldReplacementCompatible(current, next, ['traveler'])).not.toThrow();
     next.stateDefinition.session = [];
-    next.stateDefinition.run = [];
     expect(() => assertWorldReplacementCompatible(current, next, [])).not.toThrow();
     expect(() => assertWorldReplacementCompatible(current, next, ['traveler'])).toThrow('session.mood');
     const other = { ...current, id: 'unrelated' };

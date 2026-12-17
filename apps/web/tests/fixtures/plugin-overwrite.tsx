@@ -19,12 +19,11 @@ async function run() {
       const body = init.body as FormData;
       if (!body.has('confirmation')) {
         data = {id:item.id, publisher:'acme', exists:!first, currentVersion:orphan || first ? null : item.version,
-          incomingVersion:'1.0.0', token:'valid', presets:orphan ? [] : [{id:'one',exists:true},{id:'two',exists:false}]};
+          incomingVersion:'1.0.0', token:'valid'};
         status = 409;
       } else {
         if (body.get('confirmation') !== 'valid' || (body.get('file') as File).name !== 'weather.zip') throw Error('wrong confirmation');
-        const expected = first || orphan ? '[]' : '["two"]';
-        if (body.get('selectedPresetIds') !== expected) throw Error('Incorrect selection');
+        if (body.has('selectedPresetIds')) throw Error('Unexpected preset selection');
         confirmations++;
         data = {item:{...item,version:'1.0.0',ui:{settings:'Settings'}}};
       }
@@ -67,9 +66,7 @@ async function run() {
   }
   await selectFile();
   const boxes = () => [...document.querySelectorAll<HTMLInputElement>('[role=dialog] input[type=checkbox]')];
-  if (boxes().length !== 2 || !boxes().every(box => box.checked)) throw Error('Missing default selections');
-  if (!boxes()[0].parentElement?.textContent?.includes('已存在') || boxes()[1].parentElement?.textContent?.includes('已存在')) throw Error('Incorrect overwrite labels');
-  await act(async () => boxes()[0].click());
+  if (boxes().length) throw Error('Unexpected preset selections');
   await act(async () => click('确认导入'));
   await waitForDialog(false);
   if (Number(confirmations)!==1 || Number(uploads)!==3 || document.querySelector('[role=dialog]')) throw Error('Overwrite not completed');
@@ -104,7 +101,7 @@ async function run() {
   orphan = false;
   await selectFile();
   if (document.querySelector('[role=dialog] dl')?.textContent !== '发布者acme导入版本1.0.0') throw Error('Incorrect first install');
-  for (const box of boxes()) await act(async () => box.click());
+  if (boxes().length) throw Error('Unexpected preset selections');
   await act(async () => click('确认导入'));
   await waitForDialog(false);
   if (Number(confirmations)!==3 || Number(uploads)!==8) throw Error('Did not install without presets');

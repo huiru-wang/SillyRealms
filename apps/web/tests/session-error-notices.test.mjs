@@ -16,7 +16,7 @@ test('the host receives a failed run from the session stream without a mounted s
   try {
     await stream.open();
     assert.equal(notices.length, 1);
-    assert.match(notices[0], /最大输出长度/);
+    assert.match(notices[0], /已达到输出长度上限/);
   } finally {
     stream.close();
   }
@@ -35,7 +35,7 @@ test('the host reports each failed execution once', () => {
   receive(stopped('a4', 'output_limit_reached'));
   receive(stopped('a1', 'output_limit_reached'));
   assert.deepEqual(notices, Array(2).fill({ error: 'stage:notices.output_limit_reached' }));
-  assert.match(errorMessage(notices[0].error), /调高当前预设的「最大输出长度」/);
+  assert.match(errorMessage(notices[0].error), /已达到输出长度上限/);
 });
 
 test('unknown narrative stop reasons use localized fallbacks', () => {

@@ -10,7 +10,7 @@ export const themeTargets = {
   composer: 'shared', 'composer-editor': 'shared', 'composer-placeholder': 'shared',
   'world-card': 'shared', 'session-row': 'shared',
   'composer-button': 'composer', 'command-menu': 'composer', 'command-option': 'composer',
-  'session-toolbar': 'host', 'preset-section': 'host', 'world-content': 'host',
+  'session-toolbar': 'host', 'world-content': 'host',
 } as const;
 
 export type ThemeTarget = keyof typeof themeTargets;
@@ -19,9 +19,9 @@ export function themeClass(target: ThemeTarget) {
 }
 
 export const themeContexts = new Map<string,'shared' | 'host'>([
-  ['[data-model-list]', 'shared'], ['[data-preset-list]', 'shared'], ['[data-plugin-list]', 'shared'],
+  ['[data-model-list]', 'shared'], ['[data-plugin-list]', 'shared'],
   ['[data-world-content]', 'shared'], ['[data-session-detail]', 'shared'], ['.settings-page', 'shared'],
-  ['.sr-preset-actions', 'shared'], ['.sr-world-actions', 'shared'],
+  ['.sr-world-actions', 'shared'],
   ['.sr-node-actions', 'shared'], ['.sr-session-actions', 'shared'],
   ['[data-world-viewport]', 'host'],
 ]);

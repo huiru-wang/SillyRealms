@@ -12,11 +12,10 @@ import { Settings2 } from 'lucide-react';
 import { SidebarToggle } from '../../components/ui/SidebarToggle';
 import type {Deployment} from './client';
 import {SessionDetails} from './session-details';
-import { contextActivationEvent, SessionChannel } from '../../transport/session-events';
+import { SessionChannel } from '../../transport/session-events';
 import { StageHost } from '../../stage-host/StageHost';
 import { loadStageRender } from '../worlds/stage-world';
 import { SessionConfiguration } from './SessionConfiguration';
-import { SessionContextActivation } from './SessionContextActivation';
 import { SessionTokenUsage } from './SessionTokenUsage';
 import { sessionStopNotices } from './session-error-notices';
 import type { Session } from './types';
@@ -50,7 +49,6 @@ function SessionScreen({ id }: { id: string }) {
   const [stageReady, setStageReady] = useState(false);
   const [attempt, retry] = useState(0),
     [revision, refresh] = useState(0),
-    [activationRevision, refreshActivation] = useState(0),
     [usage, countUsage] = useState(0);
   const [error, setError] = useState(''),
     [rootError, setRootError] = useState(''),
@@ -89,12 +87,10 @@ function SessionScreen({ id }: { id: string }) {
       if (stream.connected) {
         if (connectedBefore) refresh((n) => n + 1);
         connectedBefore = true;
-        refreshActivation(n => n + 1);
         countUsage((n) => n + 1);
       }
     });
     stream.subscribe((e) => {
-      if (e.event === contextActivationEvent || e.event === 'world.updated') refreshActivation(n => n + 1);
       if (e.event === 'world.updated') refresh(n => n + 1);
       if (e.event === 'session.configuration.updated') void sessionDetails.refresh();
       if (['run.created', 'run.completed', 'run.stopped', 'run.summarizing', 'run.summarized'].includes(e.event))
@@ -105,7 +101,7 @@ function SessionScreen({ id }: { id: string }) {
       }
       if (e.event === 'run.summarizing') setLabel('summarizing');
       if (e.event === 'run.summarized') setLabel('generating');
-      if (e.event === 'run.usage') countUsage((n) => n + 1);
+      if (e.event === 'run.usage' || e.event === 'run.completed' || e.event === 'run.stopped') countUsage((n) => n + 1);
       if (
         (e.event === 'run.completed' || e.event === 'run.stopped') &&
         (!execution || execution === e.data.runId)
@@ -173,7 +169,6 @@ function SessionScreen({ id }: { id: string }) {
           </h1>
         </div>
         <div className={styles.topActions}>
-          <SessionContextActivation sessionId={id} worldId={session?.worldId} refreshKey={activationRevision} />
           <SessionTokenUsage sessionId={id} refreshKey={usage} />
           <span role="status" className={styles.status} data-connected={channel?.connected ?? false}>
             <i aria-hidden />

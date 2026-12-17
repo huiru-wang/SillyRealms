@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from '../../infrastructure/database/connection.js';
 import { createServices, type Services } from '../../app/services.js';
-import { narrativePreset } from '../../testing/fixtures.js';
+import { narrativeAgent } from '../../testing/fixtures.js';
 import { createContextService, createMaterialReader } from './index.js';
 
 let db: DatabaseSync, services: Services, dataRoot: string;
@@ -16,14 +16,14 @@ beforeEach(() => {
   dataRoot = mkdtempSync(join(tmpdir(), 'sr-narrative-context-'));
   services = createServices(db, dataRoot);
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'ref' });
-  services.presets.create({ ...narrativePreset(), id: 'preset' });
+  services.agents.register({ ...narrativeAgent(), id: 'agent' });
   services.worlds.create({
     id: 'world', specVersion: '0.8', publication: worldPublication(), name: 'World',
     characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true, prompt: 'Traveler prompt' }],
     openings: [{ id: 'start', name: 'Start', content: 'Opening stays unused' }], state: { day: 2 },
   });
   services.sessions.create({
-    id: 'session', worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' },
+    id: 'session', worldId: 'world', runtimeConfig: { agentId: 'agent', apiModelConfigId: 'model' },
     userCharacterId: 'traveler', state: { reputation: 3 },
   });
 });
@@ -31,29 +31,34 @@ afterEach(() => { db.close(); rmSync(dataRoot, { recursive: true, force: true })
 
 function append(id: string, role: 'user' | 'assistant', content: string) {
   return seedMessage(services, 'session', {
-    id, runId: role === 'assistant' && services.sessions.getHistory('session').at(-1)?.role === 'user'
-      ? services.sessions.getHistory('session').at(-1)!.runId : 'run-' + id, type: 'message', role,
+    id, runId: role === 'assistant' && services.threads.getHistory('session').at(-1)?.role === 'user'
+      ? services.threads.getHistory('session').at(-1)!.runId : 'run-' + id, type: 'message', role,
     payload: { message: { role, content, timestamp: 100 } },
   }, db);
+}
+
+function template(content: string) {
+  const definition = narrativeAgent();
+  promptNode(definition.nodes, 'main').content = content;
+  return definition;
 }
 
 function service() { return createContextService(services); }
 
 describe('session context', () => {
   it('expands history with its native roles and keeps custom nodes at their original positions', async () => {
-    const preset = services.presets.require('preset');
-    promptNode(preset.config.nodes, 'main').prompt = 'Main';
-    preset.config.nodes.splice(preset.config.nodes.findIndex(node => node.kind === 'context'), 0, {
-      id: 'before', name: 'Before', kind: 'custom', role: 'system', enabled: true, prompt: 'Before',
+    const agent = narrativeAgent();
+    promptNode(agent.nodes, 'main').content = 'Main';
+    agent.nodes.splice(agent.nodes.findIndex(node => node.type === 'context'), 0, {
+      id: 'before', type: 'template', role: 'system', enabled: true, content: 'Before',
     });
-    preset.config.nodes.push({ id: 'custom', name: 'Custom', kind: 'custom', role: 'assistant', enabled: true, prompt: 'A custom example' });
-    services.presets.update('preset', { config: preset.config });
+    agent.nodes.push({ id: 'custom', type: 'template', role: 'assistant', enabled: true, content: 'A custom example' });
     append('u0', 'user', 'Past input');
     append('a0', 'assistant', 'Past answer');
     append('current', 'user', 'Current input');
     append('later', 'assistant', 'Later answer');
     const context = service();
-    const compiled = await context.prepareSessionMessages('session', { input: { entryId: 'current' } });
+    const compiled = await context.prepareSessionMessages('session', { input: { entryId: 'current' }, definition: agent });
     const messages = compiled.rows.map(row => row.message);
     expect(messages.map(item => [item.role, item.content])).toEqual([
       ['system', 'Main'], ['system', 'Before'], ['user', 'Past input'], ['assistant', [{type:'text',text:'Past answer'}]],
@@ -61,41 +66,41 @@ describe('session context', () => {
     ]);
     expect(messages.filter(item => item.content === 'Current input')).toHaveLength(1);
     expect(compiled.diagnostics.nodes.find(node => node.id === 'context')).toMatchObject({
-      kind: 'context', included: true, messageIndexes: [2, 3, 4],
+      kind: 'context', included: true, messageIndexes: [2, 3],
     });
-    expect(compiled.diagnostics.nodes.find(node => node.id === 'custom')).toMatchObject({ name: 'Custom', messageIndexes: [5] });
+    expect(compiled.diagnostics.nodes.find(node => node.id === 'custom')).toMatchObject({ name: 'custom', messageIndexes: [5] });
     expect(compiled.diagnostics.nodes.some(node => node.id === 'worldState')).toBe(false);
     expect(compiled.diagnostics.messageCount).toBe(messages.length);
     expect(JSON.stringify(compiled.diagnostics)).not.toMatch(/Past input|Past answer|A custom example|Current input/);
   });
 
   it.each([['en', 'English'], ['ja', '日本語']] as const)('freezes %s and renders only author EJS', async (locale, language) => {
-    services.settings.ensure({ locale, defaultPresetId: null, defaultApiModelConfigId: null });
+    services.settings.ensure({ locale, defaultApiModelConfigId: null });
     const context = service();
     const snapshot = context.getSessionContext('session');
     services.settings.update({ locale: 'zh-CN' });
     const text = '<%- user.name %>';
     const messages = await context.buildSessionMessages(snapshot,
-      { systemPrompt: '<%- system.language %> <%- user.name %> <%- user.input %>', input: { text } });
+      { definition: template('<%- system.language %> <%- user.name %> <%- user.input %>'), input: { text } });
     expect(messages.map(message => message.content)).toEqual([language + ' Traveler ' + text, text]);
     expect(services.sessions.require('session').tipEntryId).toBeNull();
   });
 
-  it('rebuilds the same snapshot with an independently selected preset', async () => {
+  it('rebuilds the same snapshot with an independently selected agent', async () => {
     const context = service();
     append('u', 'user', 'question');
     append('a', 'assistant', 'answer');
     const snapshot = context.getSessionContext('session');
-    const preset = narrativePreset('Alternate');
-    promptNode(preset.config.nodes, 'main').prompt = 'Alternate <%- user.input %>';
-    services.presets.create({ ...preset, id: 'alternate' });
-    const messages = await context.buildSessionMessages(snapshot, { presetId: 'alternate' });
+    const agent = narrativeAgent('Alternate');
+    promptNode(agent.nodes, 'main').content = 'Alternate <%- user.input %>';
+    services.agents.register({ ...agent, id: 'alternate' });
+    const messages = await context.buildSessionMessages(snapshot, { definition: services.agents.require('alternate') });
     expect(messages.map(message => message.content)).toEqual(['Alternate ', 'question', [{type:'text',text:'answer'}]]);
     await expect(context.buildSessionMessages(snapshot, { input: { entryId: 'u' } })).rejects.toMatchObject({ code: 'INVALID_NARRATIVE_HISTORY' });
-    expect(services.sessions.require('session').runtimeConfig.narrativePresetId).toBe('preset');
+    expect(services.sessions.require('session').runtimeConfig.agentId).toBe('agent');
   });
 
-  it('keeps the activation scan independent of retained history and counts rendered UTF-8 bytes', async () => {
+  it('keeps the keyword scan independent of retained history and counts rendered UTF-8 bytes', async () => {
     services.worlds.update('world', { lorebook: { entries: [{ id: 'port', title: '港口',
       prompt: '渔船🙂', load: { mode: 'on_mention', keywords: ['码头'] } }] } });
     append('past', 'assistant', '码头');
@@ -115,7 +120,7 @@ describe('session context', () => {
     const context = service();
     append('u', 'user', '继续');
     append('a', 'assistant', '掌柜点头。');
-    const options = { systemPrompt: '输入：<%- user.input %>', input: { text: '继续' } };
+    const options = { definition: template('输入：<%- user.input %>'), input: { text: '继续' } };
     const messages = await context.buildSessionMessages('session', options);
     expect(messages.map(message => message.content)).toEqual(['输入：继续', '继续', [{type:'text',text:'掌柜点头。'}], '继续']);
     expect(services.sessions.require('session').tipEntryId).toBe('a');
@@ -139,18 +144,39 @@ describe('session context', () => {
     expect((await reader.read(['lookup']))[0]?.material?.text).toContain('Traveler / Traveler / []');
   });
 
-  it('isolates explicit message locals and uses the original final user input for every role', async () => {
-    const context = service();
+  it('treats explicit messages and input as data and renders only receiving templates', async () => {
     const text = '<% const n = 2; %><%- n %>';
-    const result = await context.renderMessages('session', {
-      systemPrompt: '<% const n = 1; %><%- user.input %>', messages: [{role: 'user', content: text}],
-    });
-    expect(result.map(m => m.content)).toEqual([text, '2']);
+    const result = await service().prepareMessages(template('<%- user.input %>'), text,
+      [{source:'history', message:{role:'user', content:text, timestamp:0}}], undefined, 'session');
+    expect(result.rows.map(row => row.message.content)).toEqual([text, text, text]);
+    expect(result.rows.map(row => row.source)).toEqual(['system','history','input']);
+  });
+
+  it('positions each native slot independently and rejects unplaceable caller context', async () => {
+    const context = service();
+    const definition = narrativeAgent();
+    definition.contextProviders = [];
+    definition.nodes = [
+      { type: 'summary', id: 'note' },
+      { type: 'template', id: 'instruction', role: 'system', content: 'Review.' },
+      { type: 'history', id: 'thread' },
+      { type: 'input', id: 'task' },
+    ];
+    const rows = [
+      { source: 'summary' as const, message: { role: 'system' as const, content: 'Past', timestamp: 1 } },
+      { source: 'history' as const, message: { role: 'assistant' as const, content: 'Now', timestamp: 2 } },
+    ];
+    const prepared = await context.prepareMessages(definition, 'Next', rows, undefined, undefined, undefined, 'thread');
+    expect(prepared.rows.map(row => row.message.content)).toEqual(['Past', 'Review.', 'Now', 'Next']);
+    await expect(context.prepareMessages(definition, 'Next', rows)).rejects.toThrow('Provided context has no insertion point');
+    definition.nodes.splice(2, 0, {type:'messages',id:'additional'});
+    const borrowed = await context.prepareMessages(definition, 'Next', rows);
+    expect(borrowed.rows.map(row => row.message.content)).toEqual(['Review.', 'Past', 'Now', 'Next']);
   });
 
   it('rejects invalid template references and cancelled preparation without a write', async () => {
     const context = service(), snapshot = context.getSessionContext('session');
-    await expect(context.buildSessionMessages(snapshot, { systemPrompt: '<%- state.update.message %>' }))
+    await expect(context.buildSessionMessages(snapshot, { definition: template('<%- state.update.message %>') }))
       .rejects.toMatchObject({ code: 'INVALID_NARRATIVE_TEMPLATE' });
     await expect(context.buildSessionMessages(snapshot, { signal: AbortSignal.abort() })).rejects.toThrow();
     expect(services.sessions.require('session').tipEntryId).toBeNull();

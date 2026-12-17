@@ -14,7 +14,7 @@ import {EventHub, type SessionEvent} from '../../infrastructure/events/event-hub
 import {createUsecases} from '../../app/usecases.ts';
 import {createApp} from '../../app/create-app.ts';
 
-test('a stage plugin initializes in the inn, emits attributed events and survives restart',async()=>{
+test('a stage plugin initializes in the inn, executes without main events and survives restart',async()=>{
   const dir=await mkdtemp(join(tmpdir(),'sr-plugin-inn-'));
   const credentials=memoryCredentials();
   const modelApi=fauxProvider(), registry=createModels();
@@ -48,37 +48,34 @@ test('a stage plugin initializes in the inn, emits attributed events and survive
     services.models.create({id:'faux',name:'test',modelId:model.id,providerId:model.provider,credentialRef});
     await services.credentials.set(credentialRef,'fixture');
     const {item}=workspace.usecases.createSession({worldId:'sr-world-xiaofanguan',openingId:'morning-service',userCharacterId:'keeper',
-      runtimeConfig:{apiModelConfigId:'faux',narrativePresetId:'sr-default-preset'}});
-    const before=services.sessions.getHistory(item.id);
+      runtimeConfig:{apiModelConfigId:'faux',agentId:'narrative'}});
+    const before=services.threads.getHistory(item.id);
     const observed:SessionEvent[]=[];
     events.subscribe(item.id,e=>observed.push(e));
     const input = '为<%- user.name %>提供四个选项';
-    const player = workspace.usecases.context.getSessionContext(item.id).state.userName;
     const suggestions = ['请客人进门。','给客人添茶。','应下这趟差事。','次日去码头。'];
     let promptSeen: unknown;
     modelApi.setResponses([ctx => {
       promptSeen = ctx.messages.at(-1)?.content;
       return fauxAssistantMessage(JSON.stringify(suggestions));
     },fauxAssistantMessage('客人走进了饭馆。')]);
-    const trace={commandId:'suggest',commandExecutionId:'c77f639a-4f83-45bc-8baf-392119870090'};
     const post=(path:string,body:object)=>app.request('/api/v1/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const request = {sessionId:item.id,binding:{kind:'plugin',packageId:id,instance:plugin.instance,
-      componentId:'Panel'},trace,context:{kind:'session',input},options:{maxOutputTokens:512}};
-    const response=await post('capabilities/agent',request);
+      componentId:'Panel'},agentId:'narrative',input,context:services.threads.getContext(item.id),options:{maxOutputTokens:512}};
+    const response=await post('agent/execute',request);
     const result=await response.json();
     assert.equal(response.status,200,JSON.stringify(result));
-    assert.equal(promptSeen,input.replaceAll('<%- user.name %>',player));
+    assert.equal(promptSeen,input);
     assert.deepEqual(JSON.parse(result.data.text),suggestions);
-    assert.deepEqual(services.sessions.getHistory(item.id),before);
-    assert.ok(observed.length>=3);
-    assert.ok(observed.every(e=>e.event.startsWith(id+'.run.') && (e.data.caller as typeof trace)?.commandExecutionId===trace.commandExecutionId));
+    assert.deepEqual(services.threads.getHistory(item.id),before);
+    assert.deepEqual(observed,[]);
     const completed=new Promise<SessionEvent>(resolve=>events.subscribe(item.id,e=>{if(e.event==='run.completed'||e.event==='run.stopped')resolve(e);}));
-    assert.equal((await post('sessions/'+item.id+'/narrative/runs',{input:{text:'请客人进门。'}})).status,202);
+    assert.equal((await post('threads/'+item.id+'/runs',{input:'请客人进门。'})).status,202);
     const terminal=await completed;
     assert.equal(terminal.event,'run.completed',JSON.stringify(terminal));
-    assert.ok(JSON.stringify(services.sessions.getHistory(item.id)).includes('请客人进门。'));
+    assert.ok(JSON.stringify(services.threads.getHistory(item.id)).includes('请客人进门。'));
     services.plugins.enable(id,false);
-    const disabled = await post('capabilities/agent',request);
+    const disabled = await post('agent/execute',request);
     assert.equal(disabled.status,409);
     assert.equal((await disabled.json()).errorCode,'STAGE_PLUGIN_UNAVAILABLE');
     await workspace.close();

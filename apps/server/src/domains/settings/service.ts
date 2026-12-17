@@ -2,7 +2,6 @@ import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from '@sillyrealms/sdk/locale';
 import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import type { ModelReader } from '../models/index.js';
-import type { PresetReader } from '../presets/index.js';
 import { SettingsRepository, type StoredAppSettings } from './repository.js';
 import type { AppSettings, SettingsDefaults, SettingsPatch } from './types.js';
 
@@ -20,7 +19,6 @@ const valueSchema = z.object({
   proxyUrl: proxyUrlSchema,
   locale: z.enum(SUPPORTED_LOCALES),
   coverMosaicDensity: z.number().int().min(8).max(64),
-  defaultPresetId: z.string().trim().min(1).nullable(),
   defaultApiModelConfigId: z.string().trim().min(1).nullable(),
 }).strict();
 const defaultsSchema = valueSchema.extend({
@@ -36,7 +34,6 @@ function toAppSettings(record: StoredAppSettings): AppSettings {
     proxyUrl: record.proxy_url,
     locale: record.locale,
     coverMosaicDensity: record.cover_mosaic_density,
-    defaultPresetId: record.default_preset_id,
     defaultApiModelConfigId: record.default_api_model_config_id,
     createdAt: record.created_at,
     updatedAt: record.updated_at,
@@ -45,9 +42,9 @@ function toAppSettings(record: StoredAppSettings): AppSettings {
 
 export class SettingsService {
   readonly #repository: SettingsRepository;
-  readonly #services: { presets: PresetReader; models: ModelReader };
+  readonly #services: { models: ModelReader };
 
-  constructor(db: DatabaseSync, services: { presets: PresetReader; models: ModelReader }) {
+  constructor(db: DatabaseSync, services: { models: ModelReader }) {
     this.#services = services;
     this.#repository = new SettingsRepository(db);
   }
@@ -61,7 +58,6 @@ export class SettingsService {
     const current = this.getOptional();
     if (current) return current;
     const value = defaultsSchema.parse(defaults);
-    if (value.defaultPresetId !== null) this.#services.presets.require(value.defaultPresetId, 'narrative');
     if (value.defaultApiModelConfigId !== null) this.#services.models.require(value.defaultApiModelConfigId, 'text-generation');
     return toAppSettings(this.#repository.ensure(value));
   }
@@ -75,10 +71,8 @@ export class SettingsService {
     const current = this.get();
     const locale = patch.locale ?? current.locale;
     const coverMosaicDensity = patch.coverMosaicDensity ?? current.coverMosaicDensity;
-    const presetId = patch.defaultPresetId === undefined ? current.defaultPresetId : patch.defaultPresetId;
     const modelId = patch.defaultApiModelConfigId === undefined ? current.defaultApiModelConfigId : patch.defaultApiModelConfigId;
-    if (presetId !== null) this.#services.presets.require(presetId, 'narrative');
     if (modelId !== null) this.#services.models.require(modelId, 'text-generation');
-    return toAppSettings(this.#repository.update({ proxyUrl: patch.proxyUrl === undefined ? current.proxyUrl : patch.proxyUrl, locale, coverMosaicDensity, defaultPresetId: presetId, defaultApiModelConfigId: modelId }));
+    return toAppSettings(this.#repository.update({ proxyUrl: patch.proxyUrl === undefined ? current.proxyUrl : patch.proxyUrl, locale, coverMosaicDensity, defaultApiModelConfigId: modelId }));
   }
 }

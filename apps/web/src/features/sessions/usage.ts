@@ -8,13 +8,11 @@ export type ContextComposition = { systemBytes: number; summaryBytes: number; hi
 export type LatestContext = {
   cacheReadTokens: number | null;
   inputTokens: number | null; maxContextTokens: number | null; modelId: string;
-  stale: boolean; legacyLimit?: boolean; contextComposition?: ContextComposition | null;
+  stale: boolean; contextComposition?: ContextComposition | null;
 };
-export type RecordedUsage = {
+export type RecordedUsage = TokenTotals & {
   budgetFailure?: BudgetFailure;
-  knownUsage: TokenTotals;
-  recordedRequestCount: number;
-  unknownUsageRequestCount: number;
+  complete: boolean;
   latestContext?: LatestContext | null;
 };
 export type UsageSegment = { key: string; label: string; value: number; color: string; ratio: number };

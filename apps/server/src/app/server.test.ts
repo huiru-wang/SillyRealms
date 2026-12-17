@@ -11,7 +11,6 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventHub } from '../infrastructure/events/event-hub.js';
 import type { Services } from './services.js';
-import { narrativePreset } from '../testing/fixtures.js';
 import { startServer } from './server.js';
 
 type RunningServer = Awaited<ReturnType<typeof startServer>>;
@@ -25,11 +24,10 @@ function temporaryDirectory() {
 }
 
 function seedSessions(services: Services, ids: string[]) {
-  const preset = services.presets.create(narrativePreset());
   const model = services.models.create({ name: 'Test model', providerId: 'test', modelId: 'test-model', credentialRef: 'test-ref' });
   const world = services.worlds.create({ name: 'Test world', specVersion: '0.8', publication: worldPublication(), characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
   for (const id of ids) services.sessions.create({
-    id, worldId: world.id, runtimeConfig: { narrativePresetId: preset.id, apiModelConfigId: model.id }, userCharacterId: 'traveler',
+    id, worldId: world.id, runtimeConfig: { agentId: 'narrative', apiModelConfigId: model.id }, userCharacterId: 'traveler',
   });
 }
 
@@ -95,17 +93,16 @@ describe('Server over HTTP', () => {
     const model = running.services.models.create({
       name: 'Local model', providerId: 'provider', modelId: 'actual-model', credentialRef: 'test-ref',
     });
-    const preset = running.services.presets.create(narrativePreset());
-    running.services.settings.update({ defaultPresetId: preset.id, defaultApiModelConfigId: model.id });
+    running.services.settings.update({ defaultApiModelConfigId: model.id });
     const world = running.services.worlds.create({
       name: 'Persistent world', specVersion: '0.8', publication: worldPublication(), characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }],
-      openings: [{ id: 'start', name: 'Start', content: 'Begin' }], tags: ['test'], defaultPresetId: preset.id,
+      openings: [{ id: 'start', name: 'Start', content: 'Begin' }], tags: ['test'], defaultAgentId: 'narrative',
     });
     const session = running.services.sessions.create({
-      worldId: world.id, runtimeConfig: { narrativePresetId: preset.id, apiModelConfigId: model.id }, userCharacterId: 'traveler',
+      worldId: world.id, runtimeConfig: { agentId: 'narrative', apiModelConfigId: model.id }, userCharacterId: 'traveler',
     });
     const entry = seedMessage(running.services, session.id, {
-      runId: 'run-1', type: 'message', role: 'assistant', payload: { message: { role: 'assistant', content: 'Saved story', timestamp: 1 } }, state: [],
+      runId: 'run-1', type: 'message', role: 'assistant', payload: { message: { role: 'assistant', content: 'Saved story', timestamp: 1 } },
     });
     running.services.sessions.setState(session.id, { gold: 12 });
     const stream = await connect(running.url, session.id);
@@ -115,10 +112,12 @@ describe('Server over HTTP', () => {
     expect(() => running.services.sessions.get(session.id)).toThrow();
 
     const reopened = await launch({ dataRoot, databasePath });
-    expect(reopened.services.sessions.getHistory(session.id).map(item => item.id)).toEqual([entry.id]);
+    expect(reopened.services.threads.getHistory(session.id).map(item => item.id)).toEqual([entry.id]);
     expect(reopened.services.state.getSession(session.id)).toEqual({ gold: 12 });
     expect(reopened.services.worlds.get(world.id)?.tags).toEqual(['test']);
-    expect(reopened.services.settings.get().defaultPresetId).toBe(preset.id);
+    expect(reopened.services.settings.get().defaultApiModelConfigId).toBe(model.id);
+    expect(reopened.services.sessions.require(session.id).runtimeConfig.agentId).toBe('narrative');
+    expect(reopened.services.worlds.require(world.id).defaultAgentId).toBe('narrative');
     const restored = await connect(reopened.url, session.id);
     reopened.events.publish(session.id, { event: 'after.restart', data: {} });
     expect(await restored.readFrame()).toContain('after.restart');
@@ -266,21 +265,21 @@ it('settles interrupted runs before listening and leaves completed recovery unch
   const dataRoot = temporaryDirectory(), databasePath = join(dataRoot,'recover.sqlite');
   const first = await launch({dataRoot,databasePath},['live','stopping']);
   for (const sessionId of ['live','stopping']) {
-    const {sessions,cache} = first.services, runId = sessionId+'-run';
+    const {threads,sessions,cache} = first.services, runId = sessionId+'-run';
     const permit = cache.acquireRun({sessionId,worldId:sessions.require(sessionId).worldId,runId});
-    sessions.beginRun(sessionId,runId,{id:sessionId+'-user',parentId:null,timestamp:1,
+    threads.beginRun(sessionId,runId,{id:sessionId+'-user',parentId:null,timestamp:1,
       payload:{message:{role:'user',content:'go',timestamp:1}}},permit);
-    sessions.saveAssistant(permit, { id: runId+'-msg', parentId: sessionId+'-user',
+    threads.saveAssistant(permit, { id: runId+'-msg', parentId: sessionId+'-user',
       message: replayAssistant('Prefix', 2), status:'streaming' });
-    if (sessionId==='stopping') sessions.markStopping(sessionId,runId);
+    if (sessionId==='stopping') threads.markStopping(sessionId,runId);
     // Leave the durable state exactly as it would be after a process exit.
   }
   await first.close();
   const second = await launch({dataRoot,databasePath});
-  const read = (server:RunningServer) => ['live','stopping'].map(id => server.services.sessions.getRun(id,id+'-run'));
+  const read = (server:RunningServer) => ['live','stopping'].map(id => server.services.threads.getRun(id,id+'-run'));
   const recovered = read(second);
   expect(recovered.map(run => run.stopReason)).toEqual(['server_shutdown','cancelled']);
-  for (const run of recovered) expect(run).toMatchObject({status:'stopped',messages:[{role:'user',status:'complete'},{role:'assistant',status:'partial',content:'Prefix'}],usage:{recordedRequestCount:0}});
+  for (const run of recovered) expect(run).toMatchObject({status:'stopped',messages:[{role:'user',status:'complete'},{role:'assistant',status:'partial',content:'Prefix'}],usage:{complete:false,totalTokens:0}});
   await second.close();
   const third = await launch({dataRoot,databasePath});
   expect(read(third)).toEqual(recovered);

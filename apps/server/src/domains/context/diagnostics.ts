@@ -1,4 +1,4 @@
-/** Content-free receipts from the activation and the final request, for run observability. */
+/** Content-free receipts from the selection and the final request, for run observability. */
 export type ContextMaterialDiagnostic = {
   id: string;
   name: string;
@@ -14,20 +14,20 @@ export type ContextMaterialDiagnostic = {
     };
   };
   matched: boolean;
-  reason: 'on_demand' | 'matched' | 'disabled' | 'never' | 'invalid_rule' | 'excluded' | 'keyword_unmatched' | 'activation_skipped';
+  reason: 'on_demand' | 'matched' | 'disabled' | 'never' | 'invalid_rule' | 'excluded' | 'keyword_unmatched';
   /** Present only when keyword matching was actually evaluated. */
   keywordMatch?: { logic: 'any' | 'all'; matchedKeywords: string[]; excludedKeywords: string[]; result: boolean };
 };
 export type ContextNodeDiagnostic = {
   id: string;
   name: string;
-  kind: 'system' | 'custom' | 'context';
+  kind: 'template' | 'context' | 'input' | 'summary' | 'history' | 'messages';
   role?: 'system' | 'user' | 'assistant';
   /** The configured flag; disabled nodes never contribute instructions. */
   enabled: boolean;
   included: boolean;
   reason: 'included' | 'disabled' | 'empty';
-  source: 'preset';
+  source: 'agent';
   /** Zero-based positions in the final model request, not log line numbers. */
   messageIndexes: number[];
 };
@@ -38,19 +38,4 @@ export type ContextDiagnostics = {
   messageCount: number;
 };
 
-export type MessageSource = 'system' | 'input' | 'history' | 'summary' | 'material';
-
-/** UTF-8 content bytes plus conventional framing, independent of billed tokens. */
-export function measureContext(rows: Iterable<{ source: MessageSource; content: unknown }>) {
-  const bytes = { systemBytes: 0, historyBytes: 0, summaryBytes: 0 };
-  for (const { source, content } of rows) {
-    const size = Buffer.byteLength(typeof content === 'string' ? content : JSON.stringify(content));
-    if (source === 'summary') bytes.summaryBytes += size + 16;
-    else if (source === 'history') bytes.historyBytes += size + 16;
-    else if (source === 'input') {
-      bytes.historyBytes += size;
-      bytes.systemBytes += 16;
-    } else bytes.systemBytes += size + 16;
-  }
-  return bytes;
-}
+export {measureContext,type MessageSource} from '../../shared/composition.js';

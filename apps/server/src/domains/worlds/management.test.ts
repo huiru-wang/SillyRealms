@@ -7,7 +7,7 @@ import {openDatabase} from '../../infrastructure/database/connection.js';
 import {createServices} from '../../app/services.js';
 import {worldCardFixture} from '../../testing/world-archive.js';
 import {cardToWorld,parseCard} from './parser.js';
-import {narrativePreset} from '../../testing/fixtures.js';
+import {narrativeAgent} from '../../testing/fixtures.js';
 let db:DatabaseSync,root:string,services:ReturnType<typeof createServices>;
 beforeEach(async()=>{db=openDatabase(':memory:');root=await mkdtemp(join(tmpdir(),'sr-world-management-'));services=createServices(db,root);});
 afterEach(async()=>{vi.restoreAllMocks();db.close();await rm(root,{recursive:true,force:true});});
@@ -62,17 +62,18 @@ describe('world management functions',()=>{
  it('rejects malformed extension definitions before any content is changed',()=>{
   const world=services.worlds.create({...content(),extensions:{author:'keep'}});
   for(const extensions of [[],true,'text',{cover_mosaic_enabled:1},{cover_mosaic_enabled:'true'}]){
-   expect(()=>services.worlds.update(world.id,{name:'Lost',extensions})).toThrow('INVALID_WORLD_CARD');
+   expect(()=>services.worlds.update(world.id,{name:'Lost',extensions: extensions as never})).toThrow('INVALID_WORLD_CARD');
    expect(services.worlds.require(world.id)).toEqual(world);
-   expect(()=>services.worlds.create({...content(),extensions})).toThrow('INVALID_WORLD_CARD');
+   expect(()=>services.worlds.create({...content(),extensions: extensions as never})).toThrow('INVALID_WORLD_CARD');
   }
  });
  it('retains presentation content while clearing defaults and rejects missing references atomically',()=>{
-  const preset=services.presets.create(narrativePreset()),world=services.worlds.create({...content(),defaultPresetId:preset.id,presentation:{type:'markdown',text:'Public introduction'}});
-  expect(()=>services.worlds.updateManagement(world.id,{name:'lost',tags:['lost'],defaultPresetId:'missing',expectedRevision:1})).toThrow('PRESET_NOT_FOUND');
+  const agent=narrativeAgent(); services.agents.register(agent);
+  const world=services.worlds.create({...content(),defaultAgentId:agent.id,presentation:{type:'markdown',text:'Public introduction'}});
+  expect(()=>services.worlds.updateManagement(world.id,{name:'lost',tags:['lost'],defaultAgentId:'missing',expectedRevision:1})).toThrow('INVALID_REQUEST');
   expect(services.worlds.require(world.id)).toMatchObject({name:world.name,tags:world.tags,revision:1});
-  const updated=services.worlds.updateManagement(world.id,{defaultPresetId:null,expectedRevision:1});
-  expect(updated.presentation).toEqual({type:'markdown',text:'Public introduction'});expect(updated.defaultPresetId).toBeNull();
+  const updated=services.worlds.updateManagement(world.id,{defaultAgentId:null,expectedRevision:1});
+  expect(updated.presentation).toEqual({type:'markdown',text:'Public introduction'});expect(updated.defaultAgentId).toBeNull();
  });
  it('validates new definitions before persistence',()=>{
   expect(()=>services.worlds.create({...content(),characters:[]})).toThrow('INVALID_WORLD_CARD');

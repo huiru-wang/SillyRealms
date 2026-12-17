@@ -15,6 +15,6 @@ export type SRPluginManifest = {
   minHostVersion?: string;
   locales?: Record<string, string>;
   specVersion: 4;
-  presets?: {id: string; path: string}[];
+  agents?: {id: string; path: string}[];
   ui?: PackageUI & {settings?: string};
 };

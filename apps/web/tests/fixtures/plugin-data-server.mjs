@@ -17,16 +17,16 @@ export async function startPluginDataServer(initial) {
     const services = {plugins: new PluginService(db, join(root,'plugins'), distribution.plugins),
       sessions: {exists: id => !!db.prepare('SELECT id FROM sessions WHERE id=?').get(id)}};
     await services.plugins.initialize();
-    db.exec(`INSERT INTO presets(id,type,name,config_json,created_at,updated_at) VALUES('p','narrative','Preset','{}',1,1);
+    db.exec(`INSERT INTO threads(id,created_at,updated_at) VALUES('s',1,1);
       INSERT INTO worlds(id,spec_version,publication_json,name,characters_json,openings_json,state,created_at,updated_at)
       VALUES('w','0.8','{}','World','[]','[]','{}',1,1);
-      INSERT INTO sessions(id,world_id,runtime_config,user_character_id,state,created_at,updated_at)
-      VALUES('s','w','{"narrative_preset_id":"p"}','c','{}',1,1);
-      INSERT INTO runs(id,session_id,status,created_at,finished_at) VALUES('r','s','completed',1,2)`);
+      INSERT INTO sessions(thread_id,id,world_id,runtime_config,user_character_id,state,created_at,updated_at)
+      VALUES('s','s','w','{"agent_id":"narrative","opening_id":"start"}','c','{}',1,1);
+      INSERT INTO runs(id,thread_id,agent_id,status,created_at,finished_at) VALUES('r','s','narrative','completed',1,2)`);
     const app = new (server('hono').Hono)();
     const {createPluginRoutes} = load('./src/domains/plugins/routes.ts');
     const usecases = load('./src/domains/plugins/operations/index.ts').createPluginUsecases({
-      plugins: services.plugins, presets: new (load('./src/domains/presets/service.ts').PresetService)(db),
+      plugins: services.plugins,
     }, load('./src/infrastructure/database/transaction.ts').bindTransaction(db));
     const access = load('./src/app/session-access.ts').bindSessionAccess(services.sessions, (_id, req) => !req.headers.has('x-test-deny'));
     app.route('/api/v1/plugins', createPluginRoutes(services.plugins,usecases,access));

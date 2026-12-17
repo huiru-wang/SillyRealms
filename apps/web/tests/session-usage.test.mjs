@@ -27,7 +27,7 @@ test('context composition uses only recorded bytes and never derives categories 
     {key:'system',ratio:.2},{key:'summary',ratio:.3},{key:'history',ratio:.5},
   ]);
 });
-test('context usage compares the measured input with the preset limit and handles missing measurements',()=>{
+test('context usage compares the measured input with the model context limit and handles missing measurements',()=>{
   assert.equal(contextSummary(null),'暂无');
   const context={inputTokens:8000,contextWindowTokens:1000000,maxContextTokens:64000,modelId:'m',stale:false};
   assert.equal(contextRatio(context),.125);

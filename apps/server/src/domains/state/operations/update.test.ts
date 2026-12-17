@@ -1,4 +1,3 @@
-import { seedMessage } from '../../../testing/run-fixtures.js';
 import { worldPublication } from '../../../testing/fixtures.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -9,7 +8,6 @@ import { EventHub, type SessionEvent } from '../../../infrastructure/events/even
 import { openDatabase } from '../../../infrastructure/database/connection.js';
 import { bindTransaction } from '../../../infrastructure/database/transaction.js';
 import { createServices, type Services } from '../../../app/services.js';
-import { narrativePreset } from '../../../testing/fixtures.js';
 import { createStateUsecase, type StateUsecase } from './update.js';
 
 let db: DatabaseSync, services: Services, stateUsecase: StateUsecase, dataRoot: string, events: EventHub;
@@ -19,36 +17,26 @@ beforeEach(() => {
   dataRoot = mkdtempSync(join(tmpdir(), 'sr-state-usecase-'));
   services = createServices(db, dataRoot);
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'credential-ref' });
-  services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
     id: 'world', specVersion: '0.8', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
     stateDefinition: {  }, state: { day: 1, weather: 'rain' },
   });
   for (const id of ['one', 'two']) services.sessions.create({
-    id, worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler',
+    id, worldId: 'world', runtimeConfig: { agentId: 'narrative', apiModelConfigId: 'model' }, userCharacterId: 'traveler',
     state: { reputation: 0, coins: 1 },
   });
   stateUsecase = createStateUsecase({ worlds: services.worlds, sessions: services.sessions, state: services.state, cache: services.cache, transaction: bindTransaction(db), events });
 });
 afterEach(() => { vi.restoreAllMocks(); db.close(); rmSync(dataRoot, { recursive: true, force: true }); });
 
-function append(id: string) {
-  return seedMessage(services, 'one', {
-    id, runId: id + '-run', type: 'message', role: 'assistant', payload: { message: { role: 'assistant', content: id, timestamp: 1 } },
-  }, db);
-}
-
-
-it('queries multiple fields of the specified run with one snapshot read', () => {
-  append('root');
-  services.sessions.setRunState('one', 'root-run', [{ id: 'coins', value: 8 }]);
-  append('child');
-  const read = vi.spyOn(services.sessions, 'getRunState');
-  expect(stateUsecase.query({ scope: 'run', sessionId: 'one', runId: 'child-run' }, ['coins', 'other', 'coins'])).toEqual([
+it('queries multiple fields of the specified session with one snapshot read', () => {
+  services.sessions.setState('one', {coins: 8});
+  const read = vi.spyOn(services.sessions, 'getState');
+  expect(stateUsecase.query({ scope: 'session', sessionId: 'one' }, ['coins', 'other', 'coins'])).toEqual([
     { path: 'coins', value: 8 }, { path: 'other' }, { path: 'coins', value: 8 },
   ]);
   expect(read).toHaveBeenCalledTimes(1);
-  expect(read).toHaveBeenCalledWith('one', 'child-run');
+  expect(read).toHaveBeenCalledWith('one');
 });
 
 describe('independent state field writes', () => {
@@ -71,7 +59,6 @@ describe('independent state field writes', () => {
           { id: "reputation", ...number('reputation', 0) },
           { id: "profile", ...profile },
         ],
-        run: [{ id: "coins", ...number('coins', 1) }, { id: "profile", ...profile }],
       },
     });
   });
@@ -116,14 +103,10 @@ describe('independent state field writes', () => {
     expect(services.state.requireSession('one')).toEqual({ coins: 4, reputation: 'invalid old value', extra: true });
   });
 
-  it('ignores missing paths in every scope without rewriting the run snapshot', () => {
-    append('root');
-    services.sessions.setRunState('one', 'root-run', [{ id: 'profile', value: { name: 'Alice', score: 0 } }]);
-    append('child');
+  it('ignores missing paths in every scope without rewriting a snapshot', () => {
     services.sessions.setState('one', { coins: 1, profile: { name: 'Alice', score: 0 } });
     const globalWrite = vi.spyOn(services.worlds, 'setState');
     const sessionWrite = vi.spyOn(services.sessions, 'setState');
-    const runWrite = vi.spyOn(services.sessions, 'setRunState');
     const updates = [
       { path: 'missing', value: 1 },
       { path: 'profile.missing', value: 2 },
@@ -132,47 +115,12 @@ describe('independent state field writes', () => {
     for (const results of [
       stateUsecase.update({ scope: 'global', worldId: 'world' }, updates),
       stateUsecase.update({ scope: 'session', sessionId: 'one' }, updates),
-      stateUsecase.update({ scope: 'run', sessionId: 'one', runId: 'child-run' }, updates),
     ]) {
       expect(results).toHaveLength(3);
       expect(results.every(result => result.success && result.errorCode === null && result.errorMessage === '')).toBe(true);
     }
     expect(globalWrite).not.toHaveBeenCalled();
     expect(sessionWrite).not.toHaveBeenCalled();
-    expect(runWrite).not.toHaveBeenCalled();
-    expect(services.sessions.getRunState('one', 'child-run')).toEqual(services.sessions.getRunState('one', 'root-run'));
-    expect(services.state.requireRun('one', 'child-run')).toEqual([{ id: 'profile', value: { name: 'Alice', score: 0 } }]);
-  });
-
-  it('writes a changed inherited value only to the selected run and preserves the predecessor', () => {
-    append('root');
-    const previous = [{ id: 'profile', value: { name: 'Alice', score: 0 } }];
-    services.sessions.setRunState('one', 'root-run', previous);
-    append('child');
-    stateUsecase.update({ scope: 'run', sessionId: 'one', runId: 'child-run' }, [{ path: 'profile.name', value: 'Alice' }]);
-    expect(services.sessions.getRunState('one', 'child-run')).toEqual(services.sessions.getRunState('one', 'root-run'));
-    expect(stateUsecase.update({ scope: 'run', sessionId: 'one', runId: 'child-run' }, [{ path: 'profile.name', value: 'Bob' }])[0]?.success).toBe(true);
-    expect(services.sessions.getRunState('one', 'root-run')).toEqual(previous);
-    expect(services.sessions.getRunState('one', 'child-run')).toEqual([{ id: 'profile', value: { name: 'Bob', score: 0 } }]);
-    services.sessions.setRunState('one', 'child-run', null);
-    expect(services.state.requireRun('one', 'child-run')).toEqual([]);
-    services.sessions.setRunState('one', 'child-run', []);
-    stateUsecase.update({ scope: 'run', sessionId: 'one', runId: 'child-run' }, [{ path: 'profile.name', value: 'Carol' }]);
-    expect(services.sessions.getRunState('one', 'child-run')).toEqual([]);
-  });
-
-  it('updates the run snapshot without changing its message or session timestamp', () => {
-    vi.spyOn(Date, 'now').mockReturnValue(100);
-    const entry = seedMessage(services, 'one', {
-      id: 'root', runId: 'run', type: 'message', role: 'assistant',
-      payload: { message: { role: 'assistant', content: 'Story', timestamp: 100 } },
-      state: [{ id: 'coins', value: 1 }],
-    }, db);
-    vi.mocked(Date.now).mockReturnValue(200);
-    expect(stateUsecase.update({ scope: 'run', sessionId: 'one', runId: entry.runId }, [{ path: 'coins', value: 7 }])[0]?.success).toBe(true);
-    expect(services.sessions.getEntry('one', entry.id)).toEqual(entry);
-    expect(services.sessions.getRunState('one', entry.runId)).toEqual([{ id: 'coins', value: 7 }]);
-    expect(services.sessions.require('one').updatedAt).toBe(100);
   });
 
   it('discards the change and event if the transaction cannot commit', () => {
@@ -207,35 +155,24 @@ describe('independent state field writes', () => {
     expect(other).not.toHaveBeenCalled();
   });
 
-  it('isolates historical edits from the current snapshot and its subscribers', () => {
-    append('root');
-    services.sessions.setRunState('one', 'root-run', [{ id: 'profile', value: { name: 'Alice', score: 0 } }]);
-    append('child');
-    const received: SessionEvent[] = [];
-    events.subscribe('one', event => received.push(event));
-    stateUsecase.update({ scope: 'run', sessionId: 'one', runId: 'root-run' }, [{ path: 'profile.name', value: 'Bob' }]);
-    expect(received).toEqual([]);
-    expect(services.state.getCurrentRun('one')).toEqual({ profile: { name: 'Alice', score: 0 } });
-    services.sessions.setRunState('one', 'child-run', [{ id: 'profile', value: { name: 'Carol', score: 0 } }]);
-    received.length = 0;
-    expect(stateUsecase.update({ scope: 'run', sessionId: 'one', runId: 'root-run' }, [{ path: 'profile.name', value: 'Dave' }])[0]?.success).toBe(true);
-    expect(received).toEqual([]);
-    expect(services.state.getCurrentRun('one')).toEqual({ profile: { name: 'Carol', score: 0 } });
+  it('rejects run targets without notifying or redirecting to session state', () => {
+    const listener = vi.fn();
+    events.subscribe('one', listener);
+    const invalid = { scope: 'run', sessionId: 'one' } as unknown as Parameters<StateUsecase['query']>[0];
+    expect(() => stateUsecase.query(invalid)).toThrow('INVALID_REQUEST');
+    expect(() => stateUsecase.update(invalid, [{path:'coins',value:8}])).toThrow('INVALID_REQUEST');
+    expect(services.state.requireSession('one').coins).toBe(1);
+    expect(listener).not.toHaveBeenCalled();
   });
 
   it('does not publish ignored, equal or rejected fields in any scope', () => {
-    append('root');
-    services.sessions.setRunState('one', 'root-run', [{ id: 'coins', value: 1 }]);
     const listener = vi.fn();
     events.subscribe('one', listener);
     expect(stateUsecase.update({ scope: 'global', worldId: 'world' }, [{ path: 'day', value: 1 }, { path: 'missing', value: 2 }]).every(result => result.success)).toBe(true);
-    for (const patch of [
-      (updates: Parameters<StateUsecase['update']>[1]) => stateUsecase.update({ scope: 'session', sessionId: 'one' }, updates),
-      (updates: Parameters<StateUsecase['update']>[1]) => stateUsecase.update({ scope: 'run', sessionId: 'one', runId: 'root-run' }, updates),
-    ]) {
-      expect(patch([{ path: 'coins', value: 1 }, { path: 'missing', value: 2 }, { path: 'coins', value: 99 }, { path: '', value: 1 }])
-        .map(result => result.success)).toEqual([true, true, false, false]);
-    }
+    const patch = (updates: Parameters<StateUsecase['update']>[1]) =>
+      stateUsecase.update({ scope: 'session', sessionId: 'one' }, updates);
+    expect(patch([{ path: 'coins', value: 1 }, { path: 'missing', value: 2 }, { path: 'coins', value: 99 }, { path: '', value: 1 }])
+      .map(result => result.success)).toEqual([true, true, false, false]);
     expect(listener).not.toHaveBeenCalled();
   });
 
@@ -249,16 +186,11 @@ describe('independent state field writes', () => {
     expect(services.state.requireSession('one')).toEqual({ coins: 2, profile: { name: 'Bob', score: 1, unknown: true } });
   });
 
-  it('rejects absent owners and foreign messages even for an empty update list', () => {
-    append('root');
+  it('rejects absent owners even for an empty update list', () => {
     expect(() => stateUsecase.update({ scope: 'global', worldId: 'missing' }, [])).toThrow('WORLD_NOT_FOUND');
     expect(() => stateUsecase.update({ scope: 'session', sessionId: 'missing' }, [])).toThrow('SESSION_NOT_FOUND');
-    expect(() => stateUsecase.update({ scope: 'run', sessionId: 'missing', runId: 'root-run' }, [])).toThrow('SESSION_NOT_FOUND');
-    expect(() => stateUsecase.update({ scope: 'run', sessionId: 'one', runId: 'missing' }, [])).toThrow('RUN_NOT_FOUND');
-    expect(() => stateUsecase.update({ scope: 'run', sessionId: 'two', runId: 'root-run' }, [])).toThrow('RUN_NOT_FOUND');
     expect(stateUsecase.update({ scope: 'global', worldId: 'world' }, [])).toEqual([]);
     expect(stateUsecase.update({ scope: 'session', sessionId: 'one' }, [])).toEqual([]);
-    expect(stateUsecase.update({ scope: 'run', sessionId: 'one', runId: 'root-run' }, [])).toEqual([]);
   });
 });
 
@@ -269,10 +201,10 @@ describe('effective state events', () => {
     for (let index = 0; index < 101; index++) {
       const id = 'extra-' + index;
       ids.push(id);
-      services.sessions.create({ id, worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler' });
+      services.sessions.create({ id, worldId: 'world', runtimeConfig: { agentId: 'narrative', apiModelConfigId: 'model' }, userCharacterId: 'traveler' });
     }
     services.worlds.create({ id: 'other', specVersion: '0.8', publication: worldPublication(), name: 'Other', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }] });
-    services.sessions.create({ id: 'foreign', worldId: 'other', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler' });
+    services.sessions.create({ id: 'foreign', worldId: 'other', runtimeConfig: { agentId: 'narrative', apiModelConfigId: 'model' }, userCharacterId: 'traveler' });
     const foreign = vi.fn();
     events.subscribe('foreign', foreign);
     for (const id of ids) events.subscribe(id, event => received.push({ id, event }));
@@ -281,18 +213,5 @@ describe('effective state events', () => {
     expect(received.map(item => item.id).sort()).toEqual(ids.sort());
     for (const { event } of received) expect(event).toEqual({ event: 'state.changed', data: { scope: 'global', path: 'day', value: 2 } });
     expect(foreign).not.toHaveBeenCalled();
-  });
-
-  it('inherits and clears run state across committed runs and rejects a stale parent', () => {
-    const appendEntry = (id: string, entry: Parameters<typeof seedMessage>[2]) => seedMessage(services, id, { ...entry, runId: entry.id + '-run' }, db);
-    const input = { runId: 'run', type: 'message', role: 'assistant', payload: { message: { role: 'assistant', content: 'State', timestamp: 1 } } } as const;
-    appendEntry('one', { ...input, id: 'first', state: [{ id: 'coins', value: 4 }] });
-    appendEntry('one', { ...input, id: 'inherited', state: null });
-    appendEntry('one', { ...input, id: 'same', state: [{ id: 'coins', value: 4 }] });
-    appendEntry('one', { ...input, id: 'clear', state: [] });
-    appendEntry('one', { ...input, id: 'empty-inherited' });
-    expect(services.state.getCurrentRun('one')).toEqual({});
-    expect(() => appendEntry('one', { ...input, id: 'conflict', parentId: 'first', state: [{ id: 'coins', value: 9 }] })).toThrow('TIP_CONFLICT');
-    expect(services.sessions.getEntry('one', 'conflict')).toBeNull();
   });
 });

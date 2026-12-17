@@ -12,7 +12,7 @@ import '../../src/styles/components.css';
 function session(model: string | null, thinkingLevel: Session['runtimeConfig']['thinkingLevel']=null): Session {
   return {id:'s', worldId:'w', worldName:'World', cover:null, title:null, updatedAt:0,
     userCharacterId:'user', tipEntryId:null,
-    runtimeConfig:{thinkingLevel,apiModelConfigId:model, narrativePresetId:'preset', fontSize:16}};
+    runtimeConfig:{thinkingLevel,apiModelConfigId:model, agentId:'narrative',openingId:'start', fontSize:16}};
 }
 
 function Picker({initial, port}:{initial:string|null; port:MessagePort}) {
@@ -43,7 +43,7 @@ async function run() {
     const url = new URL(String(input), 'http://localhost');
     let data;
     if (url.pathname.endsWith('/app-settings')) {
-      data = {item:{defaultApiModelConfigId:defaultId, locale:'zh-CN', defaultPresetId:null, coverMosaicDensity:24}};
+      data = {item:{defaultApiModelConfigId:defaultId, locale:'zh-CN',  coverMosaicDensity:24}};
     } else if (url.pathname.endsWith('/options/text')) {
       const second = url.searchParams.has('cursor');
       if (second) await lastPage;
@@ -64,9 +64,7 @@ async function run() {
       data={item:{id,name:id==='saved'?savedName:id,thinkingLevels:id==='saved'?['off','medium','high']:['off']}};
     } else if(url.pathname.endsWith('/sessions/s')){
       const item = session(binding);
-      data={item:{...item,runtimeConfig:{...item.runtimeConfig,narrativePreset:{
-        id:'preset',source:null,type:'narrative',name:'Preset',description:null,revision:1,
-      }}}};
+      data={item};
     } else {
       throw Error('Unexpected URL '+url.pathname);
     }

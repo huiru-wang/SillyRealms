@@ -12,60 +12,8 @@ export const sessionGroupPageSchema = z.object({
 }).strict();
 const jsonObject = z.custom<JsonObject>(value => value !== null && typeof value === 'object' && !Array.isArray(value));
 
-const tokenCount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-const duration = z.number().nonnegative().finite();
-
-const usageSchema = z.object({
-  // inputTokens already includes cached input. Cache counters are a breakdown, not extra input.
-  inputTokens: tokenCount, outputTokens: tokenCount, totalTokens: tokenCount,
-  cacheReadTokens: tokenCount, cacheWriteTokens: tokenCount,
-}).strict().refine(value => value.cacheReadTokens + value.cacheWriteTokens <= value.inputTokens, {
-  message: 'Cache tokens must be included in inputTokens',
-});
-
-export const metricsSchema = z.object({
-  budgetFailure: z.object({
-    kind: z.enum(['fixed', 'boundary', 'summary']), estimatedInput: tokenCount, inputLimit: tokenCount.positive(),
-    fixedTokens: tokenCount, nodes: z.array(z.object({ name: z.string(), tokens: tokenCount }).strict()),
-  }).strict().optional(),
-  legacyMaxInputTokens: tokenCount.positive().optional(),
-  requests: z.array(z.object({
-    requestId: identifier,
-    modelId: identifier,
-    provider: identifier,
-    usage: usageSchema.nullable(),
-    effectiveInputLimit: tokenCount.positive().optional(),
-    durationMs: duration.optional(),
-    firstTextMs: duration.optional(),
-  }).strict()),
-  // Main-request compilation metadata only; missing historical snapshots stay unknown.
-  context: z.object({
-    requestId: identifier,
-    apiModelConfigId: identifier,
-    contextWindowTokens: tokenCount.positive(),
-    baseline: z.object({ throughEntryId: identifier, digest: z.string().length(64) }).strict().optional(),
-    contextComposition: z.object({
-      systemBytes: tokenCount, summaryBytes: tokenCount, historyBytes: tokenCount,
-    }).strict(),
-  }).strict().optional(),
-}).strict().superRefine((value, ctx) => {
-  const seen = new Set<string>();
-  value.requests.forEach((request, index) => {
-    if (seen.has(request.requestId)) ctx.addIssue({
-      code: 'custom', path: ['requests', index, 'requestId'], message: 'Duplicate requestId',
-    });
-    seen.add(request.requestId);
-    if (request.durationMs !== undefined && request.firstTextMs !== undefined && request.firstTextMs > request.durationMs) {
-      ctx.addIssue({ code: 'custom', path: ['requests', index, 'firstTextMs'], message: 'First text cannot arrive after request completion' });
-    }
-  });
-  if (value.context && !seen.has(value.context.requestId)) {
-    ctx.addIssue({ code: 'custom', path: ['context', 'requestId'], message: 'Context must reference a recorded request' });
-  }
-});
-
 export const runtimeConfigSchema = z.object({
-  narrativePresetId: identifier,
+  agentId: identifier, openingId: identifier.nullable().default(null),
   apiModelConfigId: identifier.nullable(),
   thinkingLevel: z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).nullable(),
   fontSize: z.number().int().min(13).max(21),
@@ -83,7 +31,7 @@ export const createSessionSchema = z.object({
 export const updateSessionSchema = z.object({
   expectedModelConfigId: identifier.optional(),
   onlyIfModelUnset: z.literal(true).optional(),
-  runtimeConfig: runtimeConfigSchema.partial().optional(),
+  runtimeConfig: runtimeConfigSchema.omit({openingId:true}).partial().optional(),
   title: z.string().nullable().optional(),
 }).strict().refine(patch => patch.runtimeConfig?.thinkingLevel === undefined
   ? patch.expectedModelConfigId === undefined

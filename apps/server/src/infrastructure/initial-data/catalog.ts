@@ -14,11 +14,10 @@ const pluginEntry = z.object({
   official: z.boolean().default(false),
 }).strict();
 const manifestSchema = z.object({
-  defaultPresetId: id,
   plugins: z.array(pluginEntry).optional(),
   interfaceThemes: z.array(id).optional(),
   themes: z.array(z.object({ id, file: filename.endsWith('.zip') }).strict()).optional(),
-  presets: z.array(z.object({ id, file: filename.endsWith('.json') }).strict()).min(1),
+  agents: z.array(z.object({ id, file: filename.endsWith('.json') }).strict()).min(1),
   worlds: z.array(z.object({ id, name: z.string().trim().min(1).optional(), file: filename.endsWith('.zip') }).strict()),
 }).strict();
 
@@ -26,11 +25,10 @@ type Entry = { id: string; file: string };
 export type InitialWorld = Entry & { name?: string; readBytes: () => Promise<Uint8Array> };
 export type InitialPlugin = z.infer<typeof pluginEntry> & { readBytes: () => Promise<Uint8Array> };
 export type InitialData = {
-  defaultPresetId: string;
   basicThemeColors?: BasicColors;
   plugins?: InitialPlugin[];
   themes?: (Entry & { readBytes: () => Promise<Uint8Array> })[];
-  presets: (Entry & { document: unknown })[];
+  agents: (Entry & { document: unknown })[];
   worlds: InitialWorld[];
 };
 
@@ -50,9 +48,6 @@ export function loadInitialData(root = bundledRoot): InitialData {
   try {
     const manifestPath = checkedFile(root, 'manifest.json');
     const manifest = manifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
-    if (!manifest.presets.some(preset => preset.id === manifest.defaultPresetId)) {
-      throw new Error('unknown defaultPresetId ' + manifest.defaultPresetId);
-    }
 
     function loadEntries<E extends Entry, T>(group: string, entries: readonly E[], load: (entry: E, path: string) => T): T[] {
       const seen = new Set<string>();
@@ -85,8 +80,7 @@ export function loadInitialData(root = bundledRoot): InitialData {
       plugins: loadEntries('plugins', manifest.plugins ?? [], entry => ({
         ...entry, readBytes: async () => readFile(checkedFile(join(root, 'plugins'), entry.file)),
       })),
-      defaultPresetId: manifest.defaultPresetId,
-      presets: loadEntries('presets', manifest.presets, (entry, path) => ({
+      agents: loadEntries('agents', manifest.agents, (entry, path) => ({
         ...entry, document: JSON.parse(readFileSync(path, 'utf8')) as unknown,
       })),
       worlds: loadEntries('worlds', manifest.worlds, entry => ({

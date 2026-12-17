@@ -17,7 +17,6 @@ import {WorldPresentation} from './WorldPresentation';
 import {presentationPreview} from './preview-cache';
 import {useSRAssetBaseUrl} from '../../../../../packages/sr-sdk/src/asset-context';
 import {WorldAssetsProvider} from '../../world-assets';
-import {Modal} from '../../components/ui/Modal';
 import type {Character,WorldDetail,WorldVersionsView} from './api/worlds';
 import {WorldPublication} from './WorldPublication';
 import {worldReleaseIdentity} from './versions';
@@ -30,7 +29,7 @@ import {WorldDefaultsForm as WorldConfig} from './WorldForms';
 import {WorldActions} from './WorldActions';
 import {libraryReturn} from './management';
 import {LoreList} from './LoreList';
-import {OpeningState,WorldState} from './StateInspector';
+import {WorldState} from './WorldState';
 import styles from './WorldDetailPage.module.css';
 
 const sections=['overview','characters','lore','state','openings','configuration'] as const;
@@ -95,7 +94,6 @@ const WorldDetailContent=memo(function WorldDetailContent(props:DetailContentPro
 });
 function SectionContent({section,world,roles,character,onChoose,onInspect,inspectedCharacter,onSaved,openingIndex,moveOpening}:DetailContentProps&{roles:Character[];character?:Character;onChoose:(id:string)=>void;openingIndex:number;moveOpening:(step:-1|1)=>void}){
   const {t} = useTranslation('worlds');
-  const [stateOpen,setStateOpen]=useState(false);
   const data=world,opening=data.openings[openingIndex];
   if(section==='characters')return <>
    <div className={styles.roles} role="group" aria-label={t('worldCharacters')}>{world.characters.map(item=>
@@ -110,7 +108,6 @@ function SectionContent({section,world,roles,character,onChoose,onInspect,inspec
     <div className={styles.openingToolbar}>
      <OpeningRole options={roles} selected={character} onChoose={onChoose}/>
      <div className={styles.openingActions}>
-      <Button data-action="view-initial-state" size="compact" onClick={()=>setStateOpen(true)}>{t('viewInitialState')}</Button>
       <StartSession world={world} opening={opening} character={character}/>
      </div>
     </div>
@@ -123,7 +120,7 @@ function SectionContent({section,world,roles,character,onChoose,onInspect,inspec
      </div>}
     </div>
     <WorldPresentation presentation={opening.presentation} title={opening.name} fallbackText={opening.content}/>
-    {stateOpen&&<Modal title={t('openingState')} size="editor" onClose={()=>setStateOpen(false)}><OpeningState key={opening.id} state={data.stateDefinition??undefined} override={opening.state}/></Modal>}</>:<p>{t('thisWorldHasNoOpenings')}</p>;
+    </>:<p>{t('thisWorldHasNoOpenings')}</p>;
   if(section==='configuration')return <WorldConfig world={world} onSaved={onSaved}/>;
   return <WorldPresentation presentation={data.presentation} title={t('worldIntroduction')} emptyText={t('thisWorldHasNoIntroductionYet')}/>;
 }

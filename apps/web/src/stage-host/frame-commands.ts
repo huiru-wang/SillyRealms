@@ -21,12 +21,16 @@ export function frameCommands(port1:MessagePort, signal:AbortSignal, sessionId:s
       const maxBytes = 2 * 1024 * 1024;
       if (pending.size > 100 || new TextEncoder().encode(JSON.stringify(data)).byteLength > maxBytes)
         throw Error('REQUEST_LIMIT');
-      const result = data.method==='session.calibrate' && calibrate ? await calibrate() : await ops.dispatch(data.method,data.data,ac.signal);
+      const result = data.method==='session.calibrate' && calibrate ? await calibrate() : await ops.dispatch(data.method,data.data,ac.signal, runId => {
+        if (!ac.signal.aborted) port1.postMessage({type:'accepted',id:data.id,data:runId});
+      }, event => {
+        if (!ac.signal.aborted) port1.postMessage({type:'progress',id:data.id,data:event});
+      });
       if (!ac.signal.aborted) port1.postMessage({ type: 'response', id: data.id, data: result });
     } catch (error) {
       if (ac.signal.aborted) return;
       const code = error instanceof ApiError ? error.errorCode : String(error instanceof Error ? error.message : error);
-      port1.postMessage({ type: 'response', id: data.id, error: code, status: error instanceof ApiError ? error.status : undefined });
+      port1.postMessage({ type: 'response', id: data.id, error: code, usage: error instanceof ApiError ? (error.data as {usage?:unknown})?.usage : undefined, status: error instanceof ApiError ? error.status : undefined });
       onError?.(data.method,code);
     } finally {
       if (pending.get(data.id) === ac) pending.delete(data.id);

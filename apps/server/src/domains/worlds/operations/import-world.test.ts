@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../../../infrastructure/database/connection.js';
 import { AppError } from '../../../platform/errors.js';
 import { createServices } from '../../../app/services.js';
-import { narrativePreset } from '../../../testing/fixtures.js';
+import { narrativeAgent } from '../../../testing/fixtures.js';
 import { worldCardFixture, zipBytes } from '../../../testing/world-archive.js';
 import { createImportWorld, type ImportWorld } from './import-world.js';
 
@@ -23,8 +23,8 @@ beforeEach(async () => {
   db = openDatabase(':memory:');
   root = await mkdtemp(join(tmpdir(), 'sr-v2-import-world-'));
   services = createServices(db, root);
-  services.settings.ensure({ defaultPresetId: null, defaultApiModelConfigId: null });
-  importWorld = createImportWorld({ worlds: services.worlds, settings: services.settings });
+  services.settings.ensure({ defaultApiModelConfigId: null });
+  importWorld = createImportWorld({ worlds: services.worlds });
 });
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -61,13 +61,30 @@ describe('import world use case', () => {
     expect(services.worlds.require(world.id).characters[0]).toMatchObject({ prompt: prompt });
   });
 
-  it('imports a no-spec JSON card, retains exact source bytes and applies current settings defaults', async () => {
-    const preset = services.presets.create(narrativePreset());
+  it('keeps an inline definition and recommended ID scoped to its world', async () => {
+    const agent = narrativeAgent();
+    const card = worldCardFixture();
+    Object.assign(card.data, { extensions: { agents: [agent], defaultAgentId: agent.id } });
+    const world = await importWorld({ format: 'json', bytes: json(card) });
+    expect(world.defaultAgentId).toBe(agent.id);
+    expect(services.agents.require(agent.id, world.extensions?.agents)).toEqual(agent);
+    expect(() => services.agents.require(agent.id)).toThrow('Unavailable agent');
+    for (const agents of [[], [agent, agent], [{ ...agent, nodes: [] }]]) {
+      Object.assign(card.data, { extensions: { agents, defaultAgentId: agent.id } });
+      await expect(importWorld({ format: 'json', bytes: json(card) }, 'invalid-card')).rejects.toThrow();
+      expect(services.worlds.exists('invalid-card')).toBe(false);
+      expect(services.worlds.require(world.id)).toEqual(world);
+    }
+  });
+
+  it('imports a JSON card with exact source bytes without attaching local agent or model settings', async () => {
+    const agent = narrativeAgent();
+    services.agents.register(agent);
     const model = services.models.create({ name: 'Model', providerId: 'test', modelId: 'test', credentialRef: 'keychain' });
-    services.settings.update({ defaultPresetId: preset.id, defaultApiModelConfigId: model.id });
+    services.settings.update({ defaultApiModelConfigId: model.id });
     const bytes = Buffer.from(JSON.stringify(worldCardFixture(), null, 2) + '\n');
     const world = await importWorld({ format: 'json', bytes });
-    expect(world).toMatchObject({ name: '雾港', tags: ['冒险'], state: { coins: 3 }, defaultPresetId: preset.id });
+    expect(world).toMatchObject({ name: '雾港', tags: ['冒险'], state: { coins: 3 }, defaultAgentId: null });
     expect(world).not.toHaveProperty('defaultApiModelConfigId');
     expect(await services.worlds.readOriginal(world.id)).toEqual({ format: 'json', bytes });
     expect(await names('staging')).toEqual([]);

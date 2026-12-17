@@ -1,6 +1,6 @@
 /** Browser-safe state validation shared by authoring and the server. */
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
-export type StateScope = 'global' | 'session' | 'run';
+export type StateScope = 'global' | 'session';
 export type StateDefinition = {
   type: 'string' | 'number' | 'boolean' | 'json';
   id: string;
@@ -11,7 +11,6 @@ export type StateDefinition = {
   max?: number;
 };
 export type StateSchema = Partial<Record<StateScope, StateDefinition[]>>;
-export type StateItem = { id: string; value: Json };
 export type StateValidationCode =
   | 'INVALID_STATE' | 'INVALID_STATE_KEY' | 'INVALID_STATE_TYPE'
   | 'STATE_VALUE_REQUIRED' | 'INVALID_STATE_RANGE' | 'INVALID_STATE_VALUE'
@@ -32,7 +31,7 @@ export class StateValidationError extends Error {
   readonly rulePath?: string;
   readonly details: StateDiagnostic;
 
-  constructor(code: StateValidationCode, scope: StateScope = 'run', path = '', rulePath?: string) {
+  constructor(code: StateValidationCode, scope: StateScope = 'session', path = '', rulePath?: string) {
     super(code + ': ' + scope + (path ? '.' + path : ''));
     this.name = 'StateValidationError';
     this.code = code;
@@ -46,7 +45,7 @@ export class StateValidationError extends Error {
 export const STATE_MAX_BYTES = 1024 * 1024;
 export const STATE_MAX_DEPTH = 32;
 const unsafeKeys = new Set(['__proto__', 'prototype', 'constructor']);
-const scopes: readonly StateScope[] = ['global', 'session', 'run'];
+const scopes: readonly StateScope[] = ['global', 'session'];
 const encoder = new TextEncoder();
 
 export function isSafeStateKey(key: string): boolean {
@@ -116,7 +115,7 @@ function checkJson(value: unknown, depth: number, scope: StateScope, path: strin
 }
 
 /** Root depth is zero; each object property or array element adds one level. */
-export function validateStateJson(value: unknown, depth = 0, scope: StateScope = 'run', path = ''): asserts value is Json {
+export function validateStateJson(value: unknown, depth = 0, scope: StateScope = 'session', path = ''): asserts value is Json {
   checkJson(value, depth, scope, path);
 }
 
@@ -147,7 +146,7 @@ function checkRules(root: string, rules: unknown, scope: StateScope): asserts ru
 }
 
 /** Validate the complete root after every replacement, never just the submitted leaf. */
-export function validateStateValue(definition: StateDefinition, value: unknown, root: string, scope: StateScope = 'run'): asserts value is Json {
+export function validateStateValue(definition: StateDefinition, value: unknown, root: string, scope: StateScope = 'session'): asserts value is Json {
   if (!isSafeStateKey(root)) fail('INVALID_STATE_KEY', scope, root);
   checkJson(value, 0, scope, root);
   if (!['string', 'number', 'boolean', 'json'].includes(definition.type)) fail('INVALID_STATE_TYPE', scope, root);
@@ -159,7 +158,7 @@ export function validateStateValue(definition: StateDefinition, value: unknown, 
   checkSize(value, scope, root);
 }
 
-export function validateStateDefinition(root: string, definition: unknown, scope: StateScope = 'run',
+export function validateStateDefinition(root: string, definition: unknown, scope: StateScope = 'session',
   source: 'author' | 'stored' = 'author'): asserts definition is StateDefinition {
   if (!isSafeStateKey(root)) fail('INVALID_STATE_KEY', scope, root);
   if (!isRecord(definition) || definition.id !== root) fail('INVALID_STATE', scope, root);
@@ -180,8 +179,8 @@ export function validateStateDefinition(root: string, definition: unknown, scope
 }
 
 export function validateStateSchema(value: unknown, source: 'author' | 'stored' = 'author'): asserts value is StateSchema {
-  if (!isRecord(value)) fail('INVALID_STATE', 'run', 'state');
-  strictKeys(value, scopes, 'run', 'state');
+  if (!isRecord(value)) fail('INVALID_STATE', 'session', 'state');
+  strictKeys(value, scopes, 'session', 'state');
   for (const scope of scopes) {
     if (!Object.hasOwn(value, scope)) continue;
     const definitions = value[scope];
@@ -195,47 +194,5 @@ export function validateStateSchema(value: unknown, source: 'author' | 'stored' 
       validateStateDefinition(definition.id, definition, scope, source);
     }
   }
-  checkSize(value, 'run', 'state');
-}
-
-export function validateStateItems(items: unknown): asserts items is StateItem[] {
-  if (!Array.isArray(items)) fail('INVALID_STATE_VALUE', 'run', 'state');
-  const seen = new Set<string>();
-  for (const [i, item] of items.entries()) {
-    const path = 'state[' + i + ']';
-    if (!isRecord(item)) fail('INVALID_STATE_VALUE', 'run', path);
-    strictKeys(item, ['id', 'value'], 'run', path);
-    if (typeof item.id !== 'string' || !isSafeStateKey(item.id)) fail('INVALID_STATE_KEY', 'run', path + '.id');
-    if (seen.has(item.id)) fail('STATE_SCHEMA_MISMATCH', 'run', path + '.id: ' + item.id);
-    if (!Object.hasOwn(item, 'value')) fail('STATE_VALUE_REQUIRED', 'run', path);
-    validateStateJson(item.value, 0, 'run', item.id);
-    checkSize(item.value, 'run', item.id);
-    seen.add(item.id);
-  }
-}
-
-/** Check a card's overrides without copying every default value for every opening. */
-export function openingStateOverrides(definitions: readonly StateDefinition[], overrides: readonly StateItem[]) {
-  const values = new Map<string, Json>();
-  if (overrides.length) {
-    const byId = new Map(definitions.map(field => [field.id, field]));
-    for (const { id, value } of overrides) {
-      const field = byId.get(id);
-      if (!field) fail('STATE_NOT_FOUND', 'run', id);
-      validateStateValue(field, value, id);
-      values.set(id, value);
-    }
-  }
-  return values;
-}
-
-export function openingStateValues(definitions: readonly StateDefinition[], overrides: unknown) {
-  const items = overrides === undefined ? [] : overrides;
-  validateStateItems(items);
-  const values = openingStateOverrides(definitions, items);
-  return definitions.map(field => ({
-    id: field.id,
-    value: structuredClone(values.has(field.id) ? values.get(field.id)! : field.value),
-    overridden: values.has(field.id),
-  }));
+  checkSize(value, 'session', 'state');
 }

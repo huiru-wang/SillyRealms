@@ -33,14 +33,14 @@ function isEmpty(info: ReturnType<typeof inspectDatabase>) {
 function assertCompatible(info: ReturnType<typeof inspectDatabase>) {
   const version = DATABASE_VERSION, schema = expectedSchema;
   if (info.version !== version || info.applicationId !== DATABASE_APPLICATION_ID) {
-    throw new Error('SERVER_DATABASE_INCOMPATIBLE: expected an independent V2 database at version '
+    throw new Error('SERVER_DATABASE_INCOMPATIBLE: expected an Agent Runtime database at version '
       + version + ', found version ' + info.version + ' (application_id=' + info.applicationId
-      + '). Choose a V2 data directory; the existing database was not migrated or reset.');
+      + '). Choose an empty data directory; the existing database was not migrated or reset.');
   }
   if (info.objects.length !== schema.size || info.objects.some(row =>
     !schema.has(String(row.name))
     || normalizeSql(String(row.sql)) !== normalizeSql(schema.get(String(row.name))!))) {
-    throw new Error('SERVER_DATABASE_SCHEMA_MISMATCH: the V2 schema is incomplete or different; no automatic repair was performed');
+    throw new Error('SERVER_DATABASE_SCHEMA_MISMATCH: the runtime schema is incomplete or different; no automatic repair was performed');
   }
 }
 

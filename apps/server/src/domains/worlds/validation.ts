@@ -9,8 +9,8 @@ import { isReleaseVersion } from '@sillyrealms/sdk/release-version';
 import type { WorldPublication } from './types.js';
 import { parseSRAssetUri, validateExternalAsset } from '@sillyrealms/sdk/assets';
 import {
-  openingStateOverrides, validateStateItems, validateStateSchema,
-  type StateSchema, type StateItem,
+  validateStateSchema,
+  type StateSchema,
 } from '@sillyrealms/sdk/state-validation';
 import { AppError } from '../../platform/errors.js';
 import { invalidUserNameReference, userNameReferenceHint } from '../../shared/prompt-template.js';
@@ -95,14 +95,7 @@ const presentationSchema=z.discriminatedUnion('type', [
 const character=z.object({id,name:nonblank,presentation:presentationSchema.optional(),prompt:authorContent.optional(),avatar:z.string().optional(),user_selectable:z.boolean().optional(),load:load.optional()}).strict().superRefine((item, ctx) => {
   if (item.load?.mode === 'on_demand' && !item.prompt?.trim()) ctx.addIssue({code:'custom', path:['prompt'], message:'Expected on-demand material content'});
 });
-const openingItems = z.unknown().transform((value, ctx): StateItem[] => {
-  try { validateStateItems(value); return value; }
-  catch (error) {
-    ctx.addIssue({ code: 'custom', message: error instanceof Error ? error.message : 'Invalid opening state' });
-    return z.NEVER;
-  }
-});
-export const openingSchema=z.object({id,name:nonblank,user_character_ids:z.array(id).min(1).optional(),content:nonblank.refine(value => !invalidUserNameReference.test(value), userNameReferenceHint),state:openingItems.optional(),presentation:presentationSchema.optional()}).strict();
+export const openingSchema=z.object({id,name:nonblank,user_character_ids:z.array(id).min(1).optional(),content:nonblank.refine(value => !invalidUserNameReference.test(value), userNameReferenceHint),presentation:presentationSchema.optional()}).strict();
 const lore=z.object({id,title:z.string().optional(),prompt:authorLoreContent,enabled:z.boolean().optional(),load:load.optional()}).strict();
 function unique(items:{id:string}[],ctx:z.RefinementCtx) {
   const seen=new Set<string>();
@@ -163,7 +156,7 @@ function location(parts: PropertyKey[]): string {
 export function validateWorldStateDefinition(value: unknown): asserts value is StateSchema {
   try {
     validateStateSchema(value);
-    for (const scope of ['global', 'session', 'run'] as const) {
+    for (const scope of ['global', 'session'] as const) {
       for (const [index, definition] of (value[scope] ?? []).entries()) {
         const path = '$.data.state.' + scope + '[' + index + ']';
         if (invalidUserNameReference.test(definition.description)) throw new CardError(path + '.description', userNameReferenceHint);
@@ -208,9 +201,6 @@ export function validateCard(raw: unknown): WorldCard {
       if (seen.has(id)) throw new CardError(field, 'Duplicate character ID');
       seen.add(id);
     });
-    if (!opening.state?.length) return;
-    try { openingStateOverrides(card.data.state?.run ?? [], opening.state); }
-    catch (error) { throw new CardError(path + '.state', error instanceof Error ? error.message : 'Invalid opening state'); }
   });
   return card;
 }

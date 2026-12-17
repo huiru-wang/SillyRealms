@@ -6,29 +6,29 @@ import tseslint from 'typescript-eslint';
 const sourceRoot = fileURLToPath(new URL('./src/', import.meta.url));
 const tables = {
   plugins: ['plugins','plugin_data'],
-  presets: ['presets'],
   models: ['api_model_configs'],
   settings: ['app_settings'],
   worlds: ['worlds', 'world_tags', 'tags'],
-  sessions: ['sessions', 'entries', 'runs'],
+  sessions: ['sessions'],
+  threads: ['threads','runs','entries','run_data'],
   state: [],
 };
 const businessTables = new Set(Object.values(tables).flat());
 const sourcePath = file => relative(sourceRoot, file).split(sep).join('/');
 const domainOwner = path => /^domains\/([^/]+)(?:\/|$)/.exec(path)?.[1] ?? null;
-const flowDomains = new Set(['narrative', 'context', 'capabilities', 'initialize']);
+const flowDomains = new Set(['context', 'capabilities', 'initialize']);
 const isOperation = path => flowDomains.has(domainOwner(path)) || path.startsWith('domains/worlds/updates/') || /^domains\/[^/]+\/operations\//.test(path);
 const isRoutes = path => /^(?:domains|module)\/[^/]+\/routes\.ts$/.test(path);
-const isHttp = path => path.startsWith('platform/http/') || isRoutes(path) || path === 'domains/sessions/run-query.ts';
+const isHttp = path => path.startsWith('platform/http/') || isRoutes(path) || path === 'domains/threads/run-query.ts';
 // Named public contracts that a service may consume without acquiring a writer.
 // Readers are structural interfaces with compile-time negative tests in testing/reader-contracts.
 const pureExports = new Set(['worlds:narrativeResourceVariables']);
-const readerTypes = new Set(['models:ModelReader', 'models:ModelThinkingReader', 'presets:PresetReader', 'settings:SettingsReader',
-  'sessions:SessionReader', 'worlds:WorldReader', 'worlds:World', 'worlds:WorldCard', 'sessions:Session']);
+const readerTypes = new Set(['models:ModelReader', 'models:ModelThinkingReader', 'settings:SettingsReader',
+  'threads:RunMessage','threads:RunUsage','threads:RunOptions','threads:ThreadLifecycle', 'threads:MessageInput','threads:LoadedMaterial','threads:SessionEntry','sessions:SessionReader', 'worlds:WorldReader', 'worlds:World', 'worlds:WorldCard', 'sessions:Session']);
 const contextValues = new Set(['worlds:narrativeResourceVariables', 'models:supportsMidConversationSystemMessages']);
 const contextTypes = new Set([
-  'models:ChatModel', 'models:ModelConfig', 'models:ModelService', 'presets:Preset', 'presets:PresetNode', 'presets:PresetReader', 'presets:PresetService',
-  'sessions:LoadedMaterial', 'sessions:ContextActivation', 'sessions:RequestMetrics', 'sessions:Session', 'sessions:SessionEntry', 'sessions:SessionService',
+  'models:ChatModel', 'models:ModelConfig', 'models:ModelService',
+  'threads:ThreadHistoryReader', 'sessions:LoadedMaterial', 'sessions:Session', 'sessions:SessionEntry', 'sessions:SessionService',
   'settings:SettingsReader', 'state:StateService', 'state:StateViews', 'worlds:World', 'worlds:WorldCard', 'worlds:WorldService',
 ]);
 const composition = path => path.startsWith('app/');
@@ -81,10 +81,10 @@ const boundaries = {
     const isPlatform = localPath.startsWith('platform/');
     const isDatabase = localPath.startsWith('infrastructure/database/');
     const isInfrastructure = localPath.startsWith('infrastructure/');
-    const isNarrativeRuntime = owner === 'narrative' && !isTransport;
-    const isNarrativeTool = localPath.startsWith('domains/narrative/tools/');
-    const agentRuntime = localPath.startsWith('module/agent/') || ['domains/capabilities/agent.ts', 'domains/capabilities/agent.test.ts'].includes(localPath);
-    const readsPiModels = agentRuntime || isNarrativeRuntime || owner === 'models' || localPath === 'app/usecases.ts'
+    const threadExecution = localPath.startsWith('domains/threads/operations/');
+    const isContextTool = localPath.startsWith('domains/context/tools/');
+    const agentRuntime = localPath.startsWith('module/agent/');
+    const readsPiModels = agentRuntime || threadExecution || owner === 'models' || localPath === 'app/usecases.ts'
       || localPath === 'domains/capabilities/stage-plugin.test.ts';
     const isServer = localPath === 'app/server.ts';
     const privateImports = new Set();
@@ -93,10 +93,10 @@ const boundaries = {
       if (typeof source !== 'string') return;
       const typesOnly = explicitTypes !== undefined || typeOnly(node);
       const names = explicitTypes ?? node.specifiers?.map(importedName) ?? [];
-      const transcriptTypes = typesOnly && ['domains/sessions/repository.ts', 'domains/context/stages/render/index.ts'].includes(localPath);
+      const transcriptTypes = typesOnly && ['domains/threads/repository.ts', 'domains/context/stages/render/index.ts'].includes(localPath);
       if ((!readsPiModels && !transcriptTypes && /^@earendil-works\/pi-ai(?:\/|$)/.test(source))
-        || (!isNarrativeRuntime && /^@earendil-works\/pi-coding-agent(?:\/|$)/.test(source))
-        || (!isNarrativeRuntime && !agentRuntime && !(isNarrativeTool && typesOnly) && /^@earendil-works\/pi-agent-core(?:\/|$)/.test(source))) {
+        || (!agentRuntime && /^@earendil-works\/pi-coding-agent(?:\/|$)/.test(source))
+        || (!threadExecution && !agentRuntime && !(isContextTool && typesOnly) && /^@earendil-works\/pi-agent-core(?:\/|$)/.test(source))) {
         context.report({ node, messageId: 'sdk' });
         return;
       }
@@ -156,7 +156,10 @@ const boundaries = {
         context.report({ node, messageId });
         return;
       }
-      const usesAgentRuntime = target.startsWith('module/agent/') && (isNarrativeRuntime || owner === 'capabilities');
+      const usesAgentRuntime = target.startsWith('module/agent/') && (threadExecution ||
+        (owner === 'threads' && target==='module/agent/usage.ts') ||
+        (isContextTool && target==='module/agent/index.ts') ||
+        (target==='module/agent/definitions.ts' && (typesOnly || localPath==='domains/plugins/package.ts')));
       if (!isTest && ((target.startsWith('module/') && !usesAgentRuntime && (owner || isShared || isPlatform || isInfrastructure)) ||
           (localPath.startsWith('module/') && composition(target)))) {
         context.report({ node, messageId: 'reverse' });

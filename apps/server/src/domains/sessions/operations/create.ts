@@ -11,7 +11,11 @@ import type { ModelService } from '../../models/index.js';
 import type { SettingsReader } from '../../settings/index.js';
 import type { WorldService } from '../../worlds/index.js';
 
-const inputSchema = createSessionSchema.omit({ state: true }).extend({ openingId: createSessionSchema.shape.worldId });
+const initialConfig = createSessionSchema.shape.runtimeConfig;
+const inputSchema = createSessionSchema.omit({ state: true }).extend({
+  openingId: createSessionSchema.shape.worldId,
+  runtimeConfig: initialConfig.omit({ openingId: true }).extend({ agentId: initialConfig.shape.agentId.optional() }).prefault({}),
+});
 export type CreateSessionInput = z.input<typeof inputSchema>;
 export type SessionCreatedEvent = {
   event: 'session.created';
@@ -24,7 +28,7 @@ export function createSessionUsecase({ worlds, sessions, state, models, settings
   sessions: Pick<SessionService, 'create' | 'require' | 'createOpening'>;
   models: Pick<ModelService, 'initialTextModelId'>;
   settings: Pick<SettingsReader, 'getOptional'>;
-  state: Pick<StateService, 'prepareInitialSnapshots'>;
+  state: Pick<StateService, 'prepareSessionState'>;
   transaction: TransactionRunner;
   events: EventHub;
 }) {
@@ -39,18 +43,19 @@ export function createSessionUsecase({ worlds, sessions, state, models, settings
         || (opening.user_character_ids && !opening.user_character_ids.includes(value.userCharacterId))) {
         throw new AppError('INVALID_SESSION_CHARACTER');
       }
-      let snapshots;
-      try { snapshots = state.prepareInitialSnapshots(world.stateDefinition, opening.state); }
+      let sessionState;
+      try { sessionState = state.prepareSessionState(world.stateDefinition); }
       catch (error) {
         if (error instanceof StateValidationError) throw new AppError(error.code, error.scope + (error.path ? '.' + error.path : ''));
         throw error;
       }
       const apiModelConfigId = value.runtimeConfig.apiModelConfigId
         ?? models.initialTextModelId(settings.getOptional()?.defaultApiModelConfigId ?? null);
+      const agentId = value.runtimeConfig.agentId ?? world.defaultAgentId ?? 'narrative';
       const session = sessions.create({
         id: value.id, worldId: world.id, userCharacterId: value.userCharacterId,
-        runtimeConfig: { ...value.runtimeConfig, apiModelConfigId },
-        title: value.title === undefined ? opening.name : value.title, state: snapshots.session,
+        runtimeConfig: { ...value.runtimeConfig, apiModelConfigId, agentId, openingId: opening.id },
+        title: value.title === undefined ? opening.name : value.title, state: sessionState,
       });
       const timestamp = Date.now();
       const content = renderUserName(opening.content, character.name);
@@ -58,7 +63,7 @@ export function createSessionUsecase({ worlds, sessions, state, models, settings
       const message = sessions.createOpening(session.id, runId, {
         id: randomUUID(), parentId: null, timestamp,
         payload: { message: replayAssistant(content, timestamp) },
-      }, snapshots.run);
+      });
       return { item: sessions.require(session.id), opening: { runId, message } };
     });
     const event: SessionCreatedEvent = { event: 'session.created', data: {

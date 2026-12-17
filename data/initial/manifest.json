@@ -1,11 +1,4 @@
 {
-  "defaultPresetId": "sr-default-preset",
-  "presets": [
-    {
-      "id": "sr-default-preset",
-      "file": "标准叙事.json"
-    }
-  ],
   "worlds": [
     {
       "id": "sr-world-xiaofanguan",
@@ -33,6 +26,12 @@
       "id": "sillyrealms/action-suggestions",
       "file": "action-suggestions-1.4.1.zip",
       "version": "1.4.1"
+    }
+  ],
+  "agents": [
+    {
+      "id": "narrative",
+      "file": "标准叙事.json"
     }
   ]
 }

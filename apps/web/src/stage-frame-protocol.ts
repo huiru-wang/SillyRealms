@@ -5,13 +5,15 @@ import { isAppLocale, type AppLocale } from '@sillyrealms/sdk/locale';
 import type { Command } from '../../../packages/sr-sdk/src/stage-contract.js';
 
 const capabilityDeadlines = new Map<string, [number, number]>([
-  ['capabilities.runAgent', [agentDefaultTimeoutMs, agentMaxTimeoutMs]],
+  ['agent.execute', [agentDefaultTimeoutMs, agentMaxTimeoutMs]],
+  ['thread.run', [agentDefaultTimeoutMs, agentMaxTimeoutMs]],
+  ['runs.start', [agentDefaultTimeoutMs, agentMaxTimeoutMs]],
   ['capabilities.tts', [ttsDefaultTimeoutMs, ttsMaxTimeoutMs]],
   ['capabilities.generateImages', [imageDefaultTimeoutMs, imageMaxTimeoutMs]],
 ]);
 
 type Port = Pick<MessagePort, 'postMessage' | 'close'>;
-type Pending = { resolve(value: unknown): void; reject(error: Error): void; cleanup(): void };
+type Pending = { resolve(value: unknown): void; reject(error: Error): void; cleanup(): void; onAccepted?: Parameters<Command>[3], onEvent?: Parameters<Command>[4] };
 
 /** Frame command transport. It has no API access and does not own feature state. */
 export class StageBridge {
@@ -28,7 +30,7 @@ export class StageBridge {
     this.port = port;
   }
 
-  command: Command = <T>(method: string, input: object, signal?: AbortSignal): Promise<T> => {
+  command: Command = <T>(method: string, input: object, signal?: AbortSignal, onAccepted?: Parameters<Command>[3], onEvent?: Parameters<Command>[4]): Promise<T> => {
     const port = this.port;
     if (!port) return Promise.reject(Error('SESSION_CLOSED'));
     if (this.pending.size >= 100) return Promise.reject(Error('PENDING_LIMIT'));
@@ -57,7 +59,7 @@ export class StageBridge {
         clearTimeout(timer);
         signal?.removeEventListener('abort', abort);
       };
-      this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, cleanup });
+      this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, cleanup, onAccepted, onEvent });
       signal?.addEventListener('abort', abort, { once: true });
       try {
         port.postMessage({ type: 'request', id, method, data: input });
@@ -72,7 +74,25 @@ export class StageBridge {
   receive(payload: unknown): boolean {
     if (!payload || typeof payload !== 'object') return false;
     const response = payload as { type?: unknown; id?: unknown; data?: unknown; error?: unknown };
-    if (response.type !== 'response' || !Number.isSafeInteger(response.id)) return false;
+    if (!Number.isSafeInteger(response.id)) return false;
+    if (response.type === 'progress') {
+      const notify = this.pending.get(response.id as number)?.onEvent;
+      if (notify) {
+        try { notify(response.data as Parameters<typeof notify>[0]); }
+        catch (error) { console.error('Agent event callback', error); }
+      }
+      return true;
+    }
+    if (response.type === 'accepted' && typeof response.data === 'string') {
+      const pending = this.pending.get(response.id as number);
+      if (pending?.onAccepted) {
+        const notify = pending.onAccepted;
+        pending.onAccepted = undefined;
+        try { notify(response.data); } catch (error) { console.error('Run accepted callback', error); }
+      }
+      return true;
+    }
+    if (response.type !== 'response') return false;
     const request = this.pending.get(response.id as number);
     if (!request) return false;
     this.pending.delete(response.id as number);
@@ -81,6 +101,7 @@ export class StageBridge {
       request.reject(
         Object.assign(Error(response.error), {
           code: response.error,
+          usage: (payload as {usage?:unknown}).usage,
           status: (payload as { status?: number }).status,
         })
       );

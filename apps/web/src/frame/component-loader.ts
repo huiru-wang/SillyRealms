@@ -1,7 +1,6 @@
 import {boundPlugin} from '../../../../packages/sr-sdk/src/stage/component-api';
 import {useBoundAssets} from '../../../../packages/sr-sdk/src/stage/asset-write';
 import {bindCommandHook, type CommandDirectory} from '../../../../packages/sr-sdk/src/stage/commands';
-import {randomId} from '../random-id';
 import React from 'react';
 import * as ReactDOMClient from 'react-dom/client';
 import * as JSXRuntime from 'react/jsx-runtime';
@@ -45,7 +44,7 @@ export function componentLoader(modules:CompiledComponents,command:Command,store
           const view = plugin && scopes[id] ? boundPlugin(command, scopes[id]) : undefined;
           const useSRCommand = session ? bindCommandHook(session.commands,
             plugin ? {kind:'plugin',id:plugin} : {kind:'world',id:session.worldId},
-            (commandId, signal) => createCapabilities(command,scopes[id],{commandId,commandExecutionId:randomId(),signal})
+            (_commandId, signal) => createCapabilities(command,scopes[id],{signal})
           ) : SDK.useSRCommand;
           return {...sdk as typeof SDK, useSRPlugin: view ? () => view : SDK.useSRPlugin, useSRCapabilities: () => useComponentCapabilities(command,scopes[id]), useSRAssets: () => useBoundAssets(command, scopes[id]), useSRCommand};
         },

@@ -1,14 +1,12 @@
-import { seedMessage } from '../../testing/run-fixtures.js';
 import { worldPublication } from '../../testing/fixtures.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { openDatabase, type JsonValue } from '../../infrastructure/database/connection.js';
+import { openDatabase } from '../../infrastructure/database/connection.js';
 import { createServices, type Services } from '../../app/services.js';
 import type { SessionService } from '../sessions/index.js';
-import { narrativePreset } from '../../testing/fixtures.js';
 import type { StateService, StateUpdate } from './service.js';
 
 let db: DatabaseSync, services: Services, sessions: SessionService, state: StateService, dataRoot: string;
@@ -17,7 +15,6 @@ beforeEach(() => {
   dataRoot = mkdtempSync(join(tmpdir(), 'sr-state-service-'));
   services = createServices(db, dataRoot);
   services.models.create({ id: 'model', name: 'Model', providerId: 'provider', modelId: 'model', credentialRef: 'credential-ref' });
-  services.presets.create({ ...narrativePreset(), id: 'preset' });
   services.worlds.create({
     id: 'world', specVersion: '0.8', publication: worldPublication(), name: 'World', characters: [{ id: 'traveler', name: 'Traveler', user_selectable: true }], openings: [{ id: 'start', name: 'Start', content: 'Begin' }],
     stateDefinition: {  }, state: { day: 1 },
@@ -25,19 +22,12 @@ beforeEach(() => {
   sessions = services.sessions;
   state = services.state;
   for (const id of ['one', 'two']) sessions.create({
-    id, worldId: 'world', runtimeConfig: { narrativePresetId: 'preset', apiModelConfigId: 'model' }, userCharacterId: 'traveler', state: { reputation: 0 },
+    id, worldId: 'world', runtimeConfig: { agentId: 'narrative', apiModelConfigId: 'model' }, userCharacterId: 'traveler', state: { reputation: 0 },
   });
 });
 afterEach(() => { vi.restoreAllMocks(); db.close(); rmSync(dataRoot, { recursive: true, force: true }); });
 
-function append(id: string, parentId?: string, sessionId = 'one') {
-  return seedMessage(services, sessionId, {
-    id, parentId, runId: id + '-run', type: 'message', role: 'assistant',
-    payload: { message: { role: 'assistant', content: id, timestamp: 1 } },
-  }, db);
-}
-
-describe('read-only scope snapshots and inheritance', () => {
+describe('read-only scope snapshots', () => {
   it('keeps global runtime state separate from definitions and session state', () => {
     services.worlds.setState('world', { day: 2 });
     sessions.setState('one', { reputation: 10 });
@@ -51,57 +41,18 @@ describe('read-only scope snapshots and inheritance', () => {
     expect(() => state.requireSession('missing')).toThrow('SESSION_NOT_FOUND');
   });
 
-  it('copies the last run snapshot independently of intervening compaction', () => {
-    append('root');
-    sessions.setRunState('one', 'root-run', [{ id: 'coins', value: 3 }]);
-    seedMessage(services, 'one', { id: 'summary', runId: 'compact', type: 'compaction', role: null, payload: { summary: 'Summary' } }, db);
-    append('answer');
-    expect(sessions.getRunState('one', 'answer-run')).toEqual([{ id: 'coins', value: 3 }]);
-    sessions.setRunState('one', 'answer-run', [{ id: 'coins', value: 99 }]);
-    append('continuation');
-    expect(sessions.getRunState('one', 'root-run')).toEqual([{ id: 'coins', value: 3 }]);
-    expect(sessions.getRunState('one', 'continuation-run')).toEqual([{ id: 'coins', value: 99 }]);
-    expect(sessions.getRunState('one', 'continuation-run')).toEqual([{ id: 'coins', value: 99 }]);
-    expect(sessions.getRunState('one', 'answer-run')).toEqual([{ id: 'coins', value: 99 }]);
+  it('captures isolated global and session views without reading any Run', () => {
+    const input = { worldId: 'world', sessionId: 'one' };
+    const prepare = vi.spyOn(db, 'prepare');
+    const views = state.getViews(input);
+    expect(views).toEqual({ global: { day: 1 }, session: { reputation: 0 } });
+    views.session.reputation = 12;
+    expect(state.getViews(input).session.reputation).toBe(0);
+    expect(prepare.mock.calls.map(([sql]) => sql).join(' ')).not.toMatch(/\b(?:runs|entries|run_data)\b/iu);
   });
 
-  it('treats SQL NULL and [] as empty and copies only the immediate predecessor', () => {
-    append('root');
-    sessions.setRunState('one', 'root-run', [{ id: 'nullable', value: null }]);
-    append('child');
-    expect(state.requireRun('one', 'child-run')).toEqual([{ id: 'nullable', value: null }]);
-    db.prepare('UPDATE runs SET state=NULL WHERE id=?').run('child-run');
-    append('next');
-    expect(state.requireRun('one', 'child-run')).toEqual([]);
-    expect(state.requireRun('one', 'next-run')).toEqual([]);
-    expect(db.prepare('SELECT state FROM runs WHERE id=?').get('next-run')?.state).toBe('[]');
-    expect(() => state.requireRun('two', 'root-run')).toThrow('RUN_NOT_FOUND');
-    expect(sessions.getRunState('one', 'missing')).toBeUndefined();
-    expect(state.requireRun('one', 'root-run')).toEqual([{ id: 'nullable', value: null }]);
-  });
-
-  it('builds read-only views at an explicit predecessor and never initializes missing run state', () => {
-    expect(state.getViews({ worldId: 'world', sessionId: 'one' })).toEqual({
-      global: { day: 1 }, session: { reputation: 0 }, run: {},
-    });
-    append('root');
-    sessions.setRunState('one', 'root-run', [{ id: 'coins', value: 3 }]);
-    append('child');
-    const views = state.getViews({ worldId: 'world', sessionId: 'one', runId: 'child-run' });
-    expect(views.run).toEqual({ coins: 3 });
-    views.run.coins = 99;
-    expect(state.getViews({ worldId: 'world', sessionId: 'one', runId: 'child-run' }).run).toEqual({ coins: 3 });
-    expect(sessions.getRunState('one', 'child-run')).toEqual(sessions.getRunState('one', 'root-run'));
-    sessions.setRunState('one', 'child-run', []);
-    expect(state.getViews({ worldId: 'world', sessionId: 'one', runId: 'child-run' }).run).toEqual({});
-  });
-
-  it('rejects malformed or duplicate message-state roots instead of interpreting them', () => {
-    append('root');
-    for (const invalid of [[{ id: 'coins', value: 1 }, { id: 'coins', value: 2 }], [1], [{ key: 'coins', value: 3 }]]) {
-      expect(() => sessions.setRunState('one', 'root-run', invalid as JsonValue[])).toThrow();
-      expect(sessions.getRunState('one', 'root-run')).toEqual([]);
-    }
+  it('rejects obsolete Run definitions even when empty', () => {
+    expect(() => state.prepareSessionState({ run: [] })).toThrow();
   });
 });
 
@@ -121,22 +72,14 @@ describe('read-only field preparation with state v2 definitions', () => {
     services.worlds.update('world', { stateDefinition: {
       global: Object.entries(definitions).map(([id, field]) => ({ id, ...field })),
       session: Object.entries(definitions).map(([id, field]) => ({ id, ...field })),
-      run: Object.entries(definitions).map(([id, field]) => ({ id, ...field })),
     } });
     services.worlds.setState('world', { count: 1, profile: profile.value });
     sessions.setState('one', { count: 1, profile: profile.value });
-    append('root');
-    sessions.setRunState('one', 'root-run', [{ id: 'count', value: 1 }, { id: 'profile', value: profile.value }]);
-    append('child');
   });
 
   function prepareObject(scope: 'global' | 'session', update: StateUpdate) {
     const world = services.worlds.require('world');
     return state.prepareObjectPatch(scope, scope === 'global' ? world.state : state.requireSession('one'), world.stateDefinition, update);
-  }
-
-  function prepareRunPatch(update: StateUpdate) {
-    return state.prepareRunPatch(state.requireRun('one', 'child-run'), services.worlds.require('world').stateDefinition, update);
   }
 
   it('selects native root values and distinguishes missing paths from explicit null', () => {
@@ -181,10 +124,9 @@ describe('read-only field preparation with state v2 definitions', () => {
   it('checks type and range without requiring rules for replacement fields or array elements', () => {
     expect(() => prepareObject('global', { path: 'count', value: 11 })).toThrow('STATE_OUT_OF_RANGE');
     expect(() => prepareObject('session', { path: 'count', value: 'invalid' })).toThrow('INVALID_STATE_VALUE');
-    expect(prepareRunPatch({ path: 'profile', value: { coins: 9, unruled: true } }).changed).toBe(true);
+    expect(prepareObject('session', { path: 'profile', value: { coins: 9, unruled: true } }).changed).toBe(true);
     expect(prepareObject('global', { path: 'profile.items', value: [{ name: 'key', extra: true }] }).changed).toBe(true);
     expect(state.getGlobal('world')).toEqual({ count: 1, profile: profile.value });
-    expect(sessions.getRunState('one', 'child-run')).toEqual(sessions.getRunState('one', 'root-run'));
   });
 
   it('rejects unsafe or unsupported paths even when the root is absent', () => {
@@ -209,45 +151,26 @@ describe('read-only field preparation with state v2 definitions', () => {
     });
   });
 
-  it('copies inherited run state while leaving the owner and predecessor untouched', () => {
-    const prepared = prepareRunPatch({ path: 'profile.coins', value: 8 });
-    expect(prepared).toEqual({
-      changed: true,
-      snapshot: [{ id: 'count', value: 1 }, { id: 'profile', value: { ...profile.value, coins: 8 } }],
+  it('preserves unrelated fields during a nested session update', () => {
+    sessions.setState('one', { count: 'invalid number', profile: profile.value });
+    expect(prepareObject('session', { path: 'profile.coins', value: 8 })).toEqual({
+      changed: true, snapshot: { count: 'invalid number', profile: { ...profile.value, coins: 8 } },
     });
-    expect(sessions.getRunState('one', 'root-run')).toEqual([{ id: 'count', value: 1 }, { id: 'profile', value: profile.value }]);
-    expect(sessions.getRunState('one', 'child-run')).toEqual(sessions.getRunState('one', 'root-run'));
-  });
-
-  it('retains the run snapshot for ignored or unchanged writes', () => {
-    for (const [path, value] of [['missing', 8], ['profile.optional.child', 8], ['profile.coins', 1]] as const) {
-      expect(prepareRunPatch({ path, value })).toEqual({ changed: false, snapshot: state.requireRun('one', 'child-run') });
-    }
-    sessions.setRunState('one', 'child-run', []);
-    expect(prepareRunPatch({ path: 'count', value: 3 })).toEqual({ changed: false, snapshot: [] });
-    expect(sessions.getRunState('one', 'child-run')).toEqual([]);
-  });
-
-  it('preserves unrelated run values without validating their definitions', () => {
-    sessions.setRunState('one', 'child-run', [{ id: 'count', value: 'invalid number' }, { id: 'profile', value: profile.value }]);
-    expect(prepareRunPatch({ path: 'profile.coins', value: 8 })).toEqual({
-      changed: true,
-      snapshot: [{ id: 'count', value: 'invalid number' }, { id: 'profile', value: { ...profile.value, coins: 8 } }],
-    });
+    expect(state.requireSession('one').profile).toEqual(profile.value);
   });
 });
 
 describe('nested state paths', () => {
-  it('updates an existing restaurant dish without changing siblings or the inherited snapshot', () => {
+  it('updates an existing restaurant dish without changing siblings or the session snapshot', () => {
     const id = '饭馆营业', path = '饭馆营业.客单[0].菜饭[1].待上';
     const value = { 客单: [{ 菜饭: [{ 待上: 2 }, { 待上: 1 }] }] };
-    const definition = {run: [{id, type:'json', value, description:'饭馆'}]};
-    const result = state.prepareRunPatch([{id, value}], definition, {path, value:0});
+    const definition = {session: [{id, type:'json', value, description:'饭馆'}]};
+    const result = state.prepareObjectPatch('session', {[id]: value}, definition, {path, value:0});
     const updated = { 客单: [{ 菜饭: [{ 待上: 2 }, { 待上: 0 }] }] };
-    expect(result.snapshot).toEqual([{id, value:updated}]);
+    expect(result.snapshot).toEqual({[id]: updated});
     expect(state.selectPaths(result.snapshot, [path])).toEqual([{path, value:0}]);
-    expect(state.describeChange('run', {[id]:value}, {[id]:updated}, path)?.data)
-      .toEqual({scope:'run', path, value:0});
+    expect(state.describeChange('session', {[id]:value}, {[id]:updated}, path)?.data)
+      .toEqual({scope:'session', path, value:0});
     expect(value.客单[0]!.菜饭[1]!.待上).toBe(1);
   });
 

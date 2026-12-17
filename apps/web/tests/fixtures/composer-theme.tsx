@@ -30,7 +30,7 @@ const rules = `
   .sr-command-option {border-radius:3px}
   .sr-command-option[aria-selected="true"] {background-color:#557799}
   .sr-command-option[aria-disabled="true"] {color:#987654}
-  .sr-preset-section {border-radius:7px}
+  .sr-world-content {border-radius:7px}
 `;
 function appearance(css: string) {
   const {definition,sheet} = readThemeDirectory({
@@ -60,7 +60,7 @@ async function run() {
       <ComposerButton key="one" pressed>SDK</ComposerButton>,
       <ComposerButton key="two" pressed style={{borderColor:'tomato'}}>作者</ComposerButton>,
     ]}/>
-    <div className="author sr-command-menu sr-preset-section" style={{width:88}}>
+    <div className="author sr-command-menu sr-world-content" style={{width:88}}>
       <Badge overflow="wrap">{names}</Badge><Badge overflow="truncate">{names}</Badge>
     </div>
   </>));

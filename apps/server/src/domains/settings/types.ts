@@ -4,7 +4,6 @@ export type SettingsValues = {
   proxyUrl: string | null;
   locale: AppLocale;
   coverMosaicDensity: number;
-  defaultPresetId: string | null;
   defaultApiModelConfigId: string | null;
 };
 export type SettingsDefaults = Omit<SettingsValues, 'locale' | 'coverMosaicDensity' | 'proxyUrl'> & { locale?: AppLocale; coverMosaicDensity?: number };

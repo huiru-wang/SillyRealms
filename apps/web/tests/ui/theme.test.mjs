@@ -138,7 +138,7 @@ test('independent light and dark themes restore by ID and scope and clear their 
    const base=basic[mode==='dark'?'neutral-gray':'warm-white'];
    const css=base.css+`
      [data-model-list] .sr-workspace-item{border-color:var(--stroke)}
-     [data-preset-list] .sr-workspace-item[aria-current="page"]{border-color:var(--accent)}
+     [data-model-list] .sr-workspace-item[aria-current="page"]{border-color:var(--accent)}
      [data-plugin-list] .sr-workspace-item[aria-current="page"]{border-color:var(--accent)}
      .sr-composer{border-color:var(--stroke)}`;
    return {file,theme:{manifest:{...base.manifest,id:file},css}};
@@ -179,7 +179,7 @@ test('independent light and dark themes restore by ID and scope and clear their 
    assert.equal(host.classes.has('theme-'+definition.baseMode),true);
    assert.equal(host.colors.get('--canvas'),definition.colors.canvas);
    assert.match(host.sheet(),/\[data-model-list\] \.sr-workspace-item\{/);
-   assert.match(host.sheet(),/\[data-preset-list\] \.sr-workspace-item\[aria-current="page"\]/);
+   assert.match(host.sheet(),/\[data-model-list\] \.sr-workspace-item\[aria-current="page"\]/);
    assert.ok(host.sheet().includes('[data-plugin-list] .sr-workspace-item[aria-current="page"]'));
    const appearance=readAppearance();
    globalThis.document=frame.doc;
@@ -253,7 +253,7 @@ test('scene rules and bounded material values survive normalization and frame re
  const source = `.theme-dark {--composer-material:glass;--radius-composer:0}
  body {--composer-material:solid;--radius-composer:32px}
  .sr-command-option[aria-selected="true"],.sr-composer-button[aria-pressed="true"]{color:var(--text)}
- .sr-session-toolbar,.sr-world-content,.sr-preset-section{border-radius:2px}
+ .sr-session-toolbar,.sr-world-content{border-radius:2px}
  [data-world-viewport] .sr-button[aria-current="page"]{color:var(--accent)}`;
  const normalized = parseThemeStyle(source).sheet;
  const host = parseThemeStyle(normalized,false,'dark'), frame = parseThemeStyle(normalized,true,'dark');
@@ -262,7 +262,7 @@ test('scene rules and bounded material values survive normalization and frame re
  assert.equal(host.material,'solid');
  assert.equal(frame.material,'solid');
  assert.match(frame.sheet,/\.sr-command-option\[aria-selected="true"\]:where\(\[data-sr-composer-surface\] \*\)/);
- assert.doesNotMatch(frame.sheet,/sr-session-toolbar|sr-world-content|sr-preset-section|data-world-viewport/);
+ assert.doesNotMatch(frame.sheet,/sr-session-toolbar|sr-world-content|data-world-viewport/);
  for (const rule of ['body{--composer-material:inherit}','body{--radius-composer:33px}',
    'body{--radius-composer:-1px}', '.sr-command-menu{backdrop-filter:blur(4px)}',
    '.sr-composer-editor::placeholder{color:#fff}']) assert.throws(()=>parseThemeStyle(rule));

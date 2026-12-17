@@ -48,9 +48,6 @@
 .facts { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: var(--space-3); margin: 0; }
 .facts { font-size: var(--font-13); line-height: var(--line-body); }
 .facts dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
-.preset { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); font-size: var(--font-13); }
-.preset code { overflow-wrap: anywhere; min-width: 0; }
-.preset span { color: var(--text-muted); }
 .identifier { flex-wrap: wrap; }
 .identifier code { min-width: 0; user-select: all; }
 .empty { margin: auto; text-align: center; }

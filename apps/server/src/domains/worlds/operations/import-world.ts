@@ -1,18 +1,17 @@
+import { z } from 'zod';
 import { AppError } from '../../../platform/errors.js';
-import type { SettingsReader } from '../../settings/index.js';
 import type { PreparedWorldImport, World, WorldImportInput, WorldService } from '../service.js';
 
 export type ImportWorld = (input: WorldImportInput, targetId?: string) => Promise<World>;
 type ImportWorldServices = {
   worlds: Pick<WorldService, 'prepareImport' | 'publishImport' | 'create' | 'discardImport' | 'finishImport' | 'delete' | 'importCandidates'>;
-  settings: SettingsReader;
 };
 
 /** Publish prepared files before the short world+tags write; failures compensate only this import. */
-export function createImportWorld({ worlds, settings }: ImportWorldServices) {
+export function createImportWorld({ worlds }: ImportWorldServices) {
   return async (input: WorldImportInput, targetId?: string): Promise<World> => {
     const stage = await worlds.prepareImport(input, targetId);
-    return publishNewWorld({ worlds, settings }, stage, targetId !== undefined);
+    return publishNewWorld({ worlds }, stage, targetId !== undefined);
   };
 }
 
@@ -30,16 +29,15 @@ export function createInstallInitialWorld(services: ImportWorldServices) {
   };
 }
 
-export async function publishNewWorld({ worlds, settings }: ImportWorldServices, stage: PreparedWorldImport,
+export async function publishNewWorld({ worlds }: ImportWorldServices, stage: PreparedWorldImport,
   replaceOrphan: boolean, beforeCreate?: () => void): Promise<World> {
   let created: World | undefined;
   try {
-    const defaults = settings.get();
     const world = await worlds.publishImport(stage, () => {
       beforeCreate?.();
       return worlds.create({
         ...stage.content, id: stage.id,
-        defaultPresetId: defaults.defaultPresetId,
+        defaultAgentId: z.string().trim().min(1).nullable().parse(stage.content.extensions?.defaultAgentId ?? null),
       }, stage.content.id);
     }, replaceOrphan);
     created = world;

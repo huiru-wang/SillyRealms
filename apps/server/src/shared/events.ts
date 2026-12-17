@@ -32,8 +32,7 @@ export type AppEventData = {
     revision: number;
     timestamp: number;
   };
-  'run.state_update.requested': { sessionId: string; runId: string; tipEntryId: string };
-  'state.changed': { runId?: string; scope: StateScope; path: string; value: Json };
+  'state.changed': { scope: StateScope; path: string; value: Json };
   'session.created': {
     sessionId: string;
     tipEntryId: string;
@@ -41,7 +40,6 @@ export type AppEventData = {
     opening: { runId: string; message: CompletedMessage<'assistant'> };
   };
   'session.configuration.updated': { sessionId: string };
-  'session.context_activation.updated': { sessionId: string; runId: string };
   'run.created': RunEventFields & {
     messages: readonly [CompletedMessage<'user'>];
     tipEntryId: string | null;
@@ -61,17 +59,7 @@ export type AppEventData = {
     }];
   };
   'run.usage': RunEventFields & {
-    usage: {
-      knownUsage: {
-        inputTokens: number;
-        outputTokens: number;
-        totalTokens: number;
-        cacheReadTokens: number;
-        cacheWriteTokens: number;
-      };
-      recordedRequestCount: number;
-      unknownUsageRequestCount: number;
-    };
+    usage: {inputTokens:number;outputTokens:number;totalTokens:number;cacheReadTokens:number;cacheWriteTokens:number;complete:boolean};
   };
   'run.completed': SettledRun;
   'run.stopped': SettledRun & { stop_reason: NarrativeStopReason };

@@ -101,8 +101,8 @@ test('Japanese keeps native labels, formatting, and literal author diagnostics t
   await applyLocale('ja');
   assert.equal(currentLocale(), 'ja');
   assert.equal(i18n.t('sessions:sendMessage'), 'メッセージを送信');
-  assert.equal(i18n.t('sessions:unknownRequests', {count: 1}), '記録されたモデルリクエストのうち1件の使用量が不明なため、合計は不完全です。');
-  assert.equal(i18n.t('sessions:unknownRequests', {count: 3}), '記録されたモデルリクエストのうち3件の使用量が不明なため、合計は不完全です。');
+  assert.equal(i18n.t('sessions:unknownRequests', {count: 1}), '一部の使用量が不明なため、合計は不完全です。');
+  assert.equal(i18n.t('sessions:unknownRequests', {count: 3}), '一部の使用量が不明なため、合計は不完全です。');
   assert.equal(formatNumber(1234567), '1,234,567');
   assert.equal(formatNumber(64000, {notation: 'compact', maximumFractionDigits: 1}), '6.4万');
   assert.equal(formatDate('2026-11-24T12:00:00Z', {year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC'}), '2026年11月24日');

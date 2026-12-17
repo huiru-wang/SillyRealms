@@ -54,7 +54,7 @@ export async function bundleRuntime({content, entry, target}) {
   const initialOutput = join(content, 'data/initial');
   const manifest = await json(join(initial, 'manifest.json'));
   await copy(join(initial, 'manifest.json'), join(initialOutput, 'manifest.json'));
-  for (const group of ['worlds', 'presets', 'plugins', 'themes']) {
+  for (const group of ['worlds', 'agents', 'plugins', 'themes']) {
     for (const { file } of manifest[group] ?? []) {
       if (!file || /[/\\:\x00]/.test(file) || file === '..') throw Error('Invalid initial resource: ' + file);
       await copy(join(initial, group, file), join(initialOutput, group, file));

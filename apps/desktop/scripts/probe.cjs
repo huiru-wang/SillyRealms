@@ -28,7 +28,7 @@ if (!process.versions.electron) {
       db.close();
       const resources = join(content, 'data', 'initial');
       const manifest = JSON.parse(await readFile(join(resources, 'manifest.json')));
-      for (const group of ['worlds', 'presets']) {
+      for (const group of ['worlds', 'agents', 'plugins', 'themes']) {
         for (const { file } of manifest[group]) await readFile(join(resources, group, file));
       }
       for (const file of ['dist/index.html', 'dist-preview/frame.html']) {

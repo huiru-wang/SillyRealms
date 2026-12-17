@@ -10,7 +10,7 @@ import { openDatabase } from '../../../infrastructure/database/connection.js';
 import { bindTransaction } from '../../../infrastructure/database/transaction.js';
 import { EventHub, type SessionEvent } from '../../../infrastructure/events/event-hub.js';
 import { createServices } from '../../../app/services.js';
-import { narrativePreset } from '../../../testing/fixtures.js';
+import { narrativeAgent } from '../../../testing/fixtures.js';
 import { worldCardFixture } from '../../../testing/world-archive.js';
 import type { World, WorldImportInput } from '../index.js';
 import { createImportWorld } from '../index.js';
@@ -55,7 +55,7 @@ beforeEach(async () => {
   db = openDatabase(':memory:');
   root = await mkdtemp(join(tmpdir(), 'sr-world-updates-'));
   services = createServices(db, root);
-  services.settings.ensure({ defaultPresetId: null, defaultApiModelConfigId: null });
+  services.settings.ensure({ defaultApiModelConfigId: null });
   events = new EventHub();
   downloads.getIndex.mockReset().mockResolvedValue(indexText());
   downloads.getArtifact.mockReset().mockImplementation(async release => artifact(release.version));
@@ -205,25 +205,26 @@ describe('world update orchestration', () => {
   });
 
   it('upgrades and rolls back the same world while retaining local management, all sessions and state', async () => {
-    const preset = services.presets.create(narrativePreset());
+    const agent = narrativeAgent();
+    services.agents.register(agent);
     const model = services.models.create({ name: 'Model', providerId: 'test', modelId: 'test', credentialRef: 'never-used' });
-    world = services.worlds.updateManagement(world.id, { expectedRevision: world.revision, name: '本地名称', tags: ['本地标签'], coverMosaicEnabled: true, defaultPresetId: preset.id });
+    world = services.worlds.updateManagement(world.id, { expectedRevision: world.revision, name: '本地名称', tags: ['本地标签'], coverMosaicEnabled: true, defaultAgentId: agent.id });
     services.worlds.setState(world.id, { coins: 99, extra: true });
-    const session = services.sessions.create({ worldId: world.id, userCharacterId: 'traveler', runtimeConfig: { narrativePresetId: preset.id, apiModelConfigId: model.id }, state: { personal: 'keep' } });
+    const session = services.sessions.create({ worldId: world.id, userCharacterId: 'traveler', runtimeConfig: { agentId: agent.id, apiModelConfigId: model.id }, state: { personal: 'keep' } });
     const entry = seedMessage(services, session.id, { type: 'message', role: 'user', runId: 'run', payload: { message: { role: 'user', content: 'keep history', timestamp: 1 } } }, db);
     const messages: SessionEvent[] = [];
     events.subscribe(session.id, event => { services.cache.assertWorldRead(world.id); messages.push(event); });
     const originalSession = services.sessions.require(session.id);
-    const originalRun = services.sessions.getRun(session.id,entry.runId);
+    const originalRun = services.threads.getRun(session.id,entry.runId);
     await updates.refresh(world.id);
     const cached = await services.worlds.readReleaseIndex(world.id);
     const upgraded = await apply();
     expect(upgraded).toMatchObject({ id: world.id, revision: world.revision + 1, name: '本地名称', tags: ['本地标签'], coverMosaicEnabled: true,
-      defaultPresetId: preset.id, state: { coins: 99, extra: true }, publication: { release: { version: '2.0.0' }, update_url: updateUrl } });
+      defaultAgentId: agent.id, state: { coins: 99, extra: true }, publication: { release: { version: '2.0.0' }, update_url: updateUrl } });
     expect(upgraded.characters[0]).toMatchObject({ prompt: 'Prompt 2.0.0' });
     expect(services.sessions.require(session.id)).toEqual(originalSession);
-    expect(services.sessions.getRun(session.id,entry.runId)).toEqual(originalRun);
-    expect(services.sessions.getEntry(session.id, entry.id)).toEqual(entry);
+    expect(services.threads.getRun(session.id,entry.runId)).toEqual(originalRun);
+    expect(services.threads.getEntry(session.id, entry.id)).toEqual(entry);
     expect(await services.worlds.readReleaseIndex(world.id)).toEqual(cached);
     expect((await services.worlds.readOriginal(world.id))!.bytes).toEqual(Buffer.from(artifact('2.0.0').bytes));
     expect(messages).toEqual([{ event: 'world.updated', data: { sessionId: session.id, worldId: world.id, version: '2.0.0', revision: upgraded.revision, timestamp: expect.any(Number) } }]);
@@ -286,8 +287,10 @@ describe('world update orchestration', () => {
 
   it('blocks all same-world writes while replacing, then releases the admission before publishing', async () => {
     await updates.refresh(world.id);
-    const preset = services.presets.create(narrativePreset()), model = services.models.create({ name: 'm', providerId: 'p', modelId: 'm', credentialRef: 'unused' });
-    const session = services.sessions.create({ worldId: world.id, userCharacterId: 'traveler', runtimeConfig: { narrativePresetId: preset.id, apiModelConfigId: model.id } });
+    const agent = narrativeAgent();
+    services.agents.register(agent);
+    const model = services.models.create({ name: 'm', providerId: 'p', modelId: 'm', credentialRef: 'unused' });
+    const session = services.sessions.create({ worldId: world.id, userCharacterId: 'traveler', runtimeConfig: { agentId: agent.id, apiModelConfigId: model.id } });
     const entered = deferred<void>(), resume = deferred<void>();
     const replace = services.worlds.applyPreparedReplacement.bind(services.worlds);
     vi.spyOn(services.worlds, 'applyPreparedReplacement').mockImplementationOnce(async (stage, options) => { entered.resolve(); await resume.promise; return replace(stage, options); });

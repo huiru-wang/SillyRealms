@@ -5,11 +5,10 @@ import {AppShell} from '../../src/app/AppShell';
 import {ManagementProvider} from '../../src/app/ManagementData';
 import {NotificationProvider} from '../../src/components/ui/Notifications';
 import {SidebarToggle} from '../../src/components/ui/SidebarToggle';
-import {PresetProvider} from '../../src/features/presets/PresetStore';
 import {CreateSessionDialog} from '../../src/features/sessions/CreateSessionDialog';
 import type {WorldDetail} from '../../src/features/worlds/api/worlds';
 
-const world={id:'world',defaultPresetId:'preset',openings:[{id:'start'}],
+const world={id:'world',openings:[{id:'start'}],
   characters:[{id:'player',name:'Player',user_selectable:true}]} as WorldDetail;
 function Opening(){
   const [open,setOpen]=useState(false);
@@ -31,19 +30,18 @@ async function run(){
       return Response.json({success:false,errorCode:'INVALID_INPUT',errorMessage:'Rejected',data:null},{status:400});
     const page=(item:unknown)=>({items:[item],hasMore:false,nextCursor:null});
     const data=path==='/api/v1/app-settings'?{item:{locale:'zh-CN'}}:
-      path.startsWith('/api/v1/presets?')?page({id:'preset',name:'Preset'}):
       path.startsWith('/api/v1/sessions/groups/')?page({worldId:'world',worldName:'World',sessionCount:1,
         sessions:[{id:'existing',title:'Existing',updatedAt:1}]}):{item:{id:'created'}};
     return Response.json({success:true,errorCode:null,errorMessage:'',data});
   };
   const root=createRoot(document.querySelector('#root')!);
   await act(async()=>root.render(<MemoryRouter initialEntries={['/worlds/world']}>
-    <NotificationProvider><ManagementProvider><PresetProvider><Routes>
+    <NotificationProvider><ManagementProvider><Routes>
       <Route element={<AppShell/>}>
         <Route path="/worlds/:worldId" element={<Opening/>}/>
         <Route path="/sessions/:sessionId" element={<Session/>}/>
       </Route>
-    </Routes></PresetProvider></ManagementProvider></NotificationProvider>
+    </Routes></ManagementProvider></NotificationProvider>
   </MemoryRouter>));
   async function click(selector:string){
     const button=document.querySelector<HTMLElement>(selector);

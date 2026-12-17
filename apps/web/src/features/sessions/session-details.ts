@@ -3,7 +3,7 @@ import {readSession, type SessionDetail} from './client.ts';
 import type {Session, SessionRuntimeConfig} from './types.ts';
 
 function sameSelection(a: SessionRuntimeConfig, b: SessionRuntimeConfig) {
-  return a.narrativePresetId === b.narrativePresetId && a.apiModelConfigId === b.apiModelConfigId
+  return a.agentId === b.agentId && a.openingId === b.openingId && a.apiModelConfigId === b.apiModelConfigId
     && a.thinkingLevel === b.thinkingLevel && a.fontSize === b.fontSize;
 }
 
@@ -33,8 +33,7 @@ export class SessionDetails {
   }
   private publish(next: StageSessionConfig | null) {
     const current = this.config;
-    if (current === next || (current && next && sameSelection(current, next)
-      && current.narrativePreset.revision === next.narrativePreset.revision)) return;
+    if (current === next || (current && next && sameSelection(current, next))) return;
     this.config = next;
     for (const listener of this.listeners) listener();
   }
@@ -62,8 +61,6 @@ export class SessionDetails {
       return;
     }
     if (this.latest && item.updatedAt < this.latest.updatedAt) return;
-    const preset = this.config?.narrativePreset;
-    if (preset && preset.id === item.runtimeConfig.narrativePresetId && preset.revision > item.runtimeConfig.narrativePreset.revision) return;
     this.latest = item;
     this.onItem(item);
     this.onError('');
@@ -74,7 +71,6 @@ export class SessionDetails {
     if (item.id !== this.id || (this.latest && item.updatedAt < this.latest.updatedAt)) return;
     this.latest = item;
     this.onItem(item);
-    // PATCH has no preset metadata. Only an authorized detail read may publish a new snapshot.
     if (this.config && !sameSelection(this.config, item.runtimeConfig)) this.publish(null);
   }
 

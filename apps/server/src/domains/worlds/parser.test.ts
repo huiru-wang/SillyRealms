@@ -32,23 +32,23 @@ describe('world card protocol', () => {
     const raw = worldCardFixture();
     const root = { id: '天气', type: 'json', value: { key: 0, initial: false }, description: '天气' };
     const withState = (state: unknown) => ({ ...raw, data: { ...raw.data, state } });
-    expect(parseCard(withState({ global: [root], run: [root] })).data.state?.run).toEqual([root]);
-    for (const scope of ['global', 'session', 'run']) {
+    expect(parseCard(withState({ global: [root], session: [root] })).data.state?.session).toEqual([root]);
+    for (const scope of ['global', 'session']) {
       for (const load of [{}, { mode: 'always' }, { mode: 'never' }, { when: 'true' }]) {
         expect(() => parseCard(withState({ [scope]: [{ ...root, load }] }))).toThrow(scope + '.天气.load');
       }
     }
     for (const state of [
-      { schema_version: 2, scopes: {} }, { message: [root] }, { run: { 天气: root } },
-      { run: [root, root] }, { run: [{ ...root, scope: 'run' }] },
-      { run: [{ ...root, initial: null }] }, { run: [{ ...root, id: '天气.当前' }] },
+      { schema_version: 2, scopes: {} }, { message: [root] }, { run: [root] }, { session: { 天气: root } },
+      { session: [root, root] }, { session: [{ ...root, scope: 'run' }] },
+      { session: [{ ...root, initial: null }] }, { session: [{ ...root, id: '天气.当前' }] },
     ]) expect(() => parseCard(withState(state))).toThrow('$.data.state');
     expect(() => parseCard({ ...raw, spec_version: '0.4' })).toThrow('$.spec_version');
     for (const patch of [
-      { initial_state: {} }, { state: [{ key: '天气', value: null }] },
+      { state: [{ id: '天气', value: null }] }, { initial_state: {} }, { state: [{ key: '天气', value: null }] },
       { state: [{ id: '天气', value: null }, { id: '天气', value: false }] },
     ]) {
-      const card = withState({ run: [root] });
+      const card = withState({ session: [root] });
       expect(() => parseCard({ ...card, data: { ...card.data, openings: [{ ...raw.data.openings[0], ...patch }] } }))
         .toThrow('$.data.openings[0]');
     }
@@ -147,11 +147,10 @@ describe('world card protocol', () => {
   it('accepts optional and partial rule maps and rejects malformed entries at import', () => {
     const raw = worldCardFixture();
     const parse = (fields: object) => parseCard({ ...raw, data: { ...raw.data,
-      state: { run: [{ id: "bag", type: 'json', value: { items: [], gold: 5 }, description: 'Bag', ...fields }] },
-      openings: [{ ...raw.data.openings[0], state: [{ id: "bag", value: { items: [{ extra: 1 }] } }] }],
+      state: { session: [{ id: "bag", type: 'json', value: { items: [], gold: 5 }, description: 'Bag', ...fields }] },
     } });
     for (const fields of [{}, { rules: {} }, { rules: { 'bag.gold': 'Gold' } }]) {
-      expect(parse(fields).data.state?.run?.[0]).toMatchObject(fields);
+      expect(parse(fields).data.state?.session?.[0]).toMatchObject(fields);
     }
     for (const rules of [null, [], 'text', { bag: 1 }, { bag: ' ' }, { 'other.gold': 'Gold' }, { 'bag.items[0]': 'Item' }]) {
       expect(() => parse({ rules })).toThrow('INVALID_WORLD_CARD');
@@ -194,7 +193,7 @@ describe('world card protocol', () => {
     expect(() => parseCard({ ...raw, data: { ...raw.data, description: 'plain text' } })).toThrow('INVALID_WORLD_CARD');
   });
 
-  it('validates state definitions and opening values without executing when expressions', () => {
+  it('validates state definitions and rejects opening overrides without executing when expressions', () => {
     const raw = worldCardFixture();
     expect(() => parseCard({
       ...raw, data: { ...raw.data, state: { global: [{ id: "coins", type: 'number', value: 'invalid', description: '金币', rules: { coins: '按叙事中的交易变化' } }] } },
@@ -207,7 +206,7 @@ describe('world card protocol', () => {
     expect(() => parseCard(poisoned)).toThrow('INVALID_WORLD_CARD');
     expect(() => parseCard({
       ...raw, data: { ...raw.data, openings: [{ ...raw.data.openings[0], state: [{ id: "absent", value: 1 }] }] },
-    })).toThrow('STATE_NOT_FOUND');
+    })).toThrow('Unrecognized key: "state"');
   });
 });
 
@@ -217,9 +216,9 @@ describe('author conditional template import', () => {
     const raw = worldCardFixture();
     const source = [
       '{{user.name}} / {{custom.note}}',
-      "{% if state.run['not_declared'].value >= 60 %}",
-      'Trusted {{state.run[\"not_declared\"].value}}',
-      "{% elif state.run['not_declared'].value >= 30 %}",
+      "{% if state.session['not_declared'].value >= 60 %}",
+      'Trusted {{state.session[\"not_declared\"].value}}',
+      "{% elif state.session['not_declared'].value >= 30 %}",
       '{% if true %}Cautious{% else %}Unused{% endif %}',
       '{% else %}Stranger{% endif %}',
     ].join('\n');

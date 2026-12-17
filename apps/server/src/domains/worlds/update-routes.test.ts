@@ -75,7 +75,7 @@ beforeEach(async () => {
   db = openDatabase(':memory:');
   root = await mkdtemp(join(tmpdir(), 'sr-world-update-routes-'));
   services = createServices(db, root);
-  services.settings.ensure({ defaultPresetId: null, defaultApiModelConfigId: null });
+  services.settings.ensure({ defaultApiModelConfigId: null });
   artifacts = new Map(await Promise.all(['1.0.0', '2.0.0'].map(async version => [version, {
     format: 'zip' as const, bytes: await zipBytes([
       { name: 'world.json', data: JSON.stringify(card(version)) },

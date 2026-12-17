@@ -16,14 +16,13 @@ import {useTheme} from '../../hooks/useTheme';
 import {ErrorNotice,Loading} from '../../app/ui';
 import {useManagement,type AppSettings} from '../../app/ManagementData';
 import {usePagedResource} from '../../data';
-import {usePresetStore} from '../presets/PresetStore';
 import {supportsTextBinding, type ModelConfig} from '../models/types';
 import {MIN_MOSAIC_DENSITY,MAX_MOSAIC_DENSITY} from '../worlds/cover-mosaic';
 import styles from './SettingsPage.module.css';
 import {DEFAULT_LOCALE,SUPPORTED_LOCALES,isAppLocale,languageNames} from '@sillyrealms/sdk/locale';
 
-type Defaults=Pick<AppSettings,'defaultPresetId'|'defaultApiModelConfigId'>;
-const defaults=(value:AppSettings):Defaults=>({defaultPresetId:value.defaultPresetId,defaultApiModelConfigId:value.defaultApiModelConfigId});
+type Defaults=Pick<AppSettings,'defaultApiModelConfigId'>;
+const defaults=(value:AppSettings):Defaults=>({defaultApiModelConfigId:value.defaultApiModelConfigId});
 export function SettingsPage(){
  const notify=useNotify();
  const {t}=useTranslation('settings');
@@ -44,7 +43,7 @@ export function SettingsPage(){
  }
  const {settings,saveSettings,saveLocale,localeSaving,modelsRevision,
   coverMosaicDensity,setCoverMosaicDensity,saveCoverMosaicDensity,coverMosaicSaving,coverMosaicError}=useManagement();
- const presets=usePresetStore(),models=usePagedResource<ModelConfig>('v1/api-model-configs?limit=100',modelsRevision,true);
+ const models=usePagedResource<ModelConfig>('v1/api-model-configs?limit=100',modelsRevision,true);
  const [baseline,setBaseline]=useState<Defaults|null>(null),[draft,setDraft]=useState<Defaults|null>(null);
  const [saving,setSaving]=useState(false);
  const [proxyDraft,setProxyDraft]=useState<string|null>(null);
@@ -63,7 +62,6 @@ export function SettingsPage(){
  const save=async()=>{
   if(!draft||!baseline||pending.current)return;
   const patch:Partial<Defaults>={};
-  if(draft.defaultPresetId!==baseline.defaultPresetId)patch.defaultPresetId=draft.defaultPresetId;
   if(draft.defaultApiModelConfigId!==baseline.defaultApiModelConfigId)patch.defaultApiModelConfigId=draft.defaultApiModelConfigId;
   if(!Object.keys(patch).length)return;
   pending.current=true;setSaving(true);
@@ -112,12 +110,8 @@ export function SettingsPage(){
     </div>
    </Panel>
    <Panel className="settings-group"><div className="settings-group-title"><span className="settings-group-icon"><SlidersHorizontal size={18}/></span><h2>{t('defaults')}</h2></div>
-    {presets.error&&<ErrorNotice message={presets.error} onRetry={presets.reload}/>}
     {models.error&&<ErrorNotice message={models.error} onRetry={models.reload}/>}
     {!draft?(settings.loading?<Loading text={t('loading')}/>:null):<div className="settings-rows">
-     <SelectField fieldClassName="settings-row" labelClassName="settings-select-label" label={t('sessions:narrativePreset')} disabled={saving||localeSaving} value={draft.defaultPresetId??''} onChange={event=>set({defaultPresetId:event.target.value||null})}>
-      <option value="">{t('unset')}</option>{draft.defaultPresetId&&!presets.presets.some(p=>p.id===draft.defaultPresetId)&&<option value={draft.defaultPresetId}>{t('currentPreset')}</option>}{presets.presets.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
-     </SelectField>
      <SelectField fieldClassName="settings-row" labelClassName="settings-select-label" label={t('defaultModel')} disabled={saving||localeSaving} value={draft.defaultApiModelConfigId??''} onChange={event=>set({defaultApiModelConfigId:event.target.value||null})}>
       <option value="">{t('unset')}</option>{draft.defaultApiModelConfigId&&!models.page?.items.some(m=>m.id===draft.defaultApiModelConfigId)&&<option value={draft.defaultApiModelConfigId}>{t('currentModel')}</option>}{models.page?.items.filter(supportsTextBinding).map(m=><option key={m.id} value={m.id}>{m.name} · {m.modelId}</option>)}
      </SelectField>

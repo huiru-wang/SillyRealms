@@ -77,10 +77,16 @@ function renderJob({ nodes, data, bodies, scope }) {
       vm.runtime.setMaxStackSize(512 * 1024);
       vm.runtime.setInterruptHandler(() => Date.now() >= deadline);
       evaluate(vm, bootstrap, 'EJS').dispose();
-      const keys = Object.keys(data);
-      // Only platform-owned root names enter the declaration. Card data is JSON.
-      evaluate(vm, 'const {' + keys.join(',') + '} = JSON.parse('
-        + JSON.stringify(JSON.stringify(data)) + '); Object.defineProperty(globalThis,"__srLine",{get:()=>__line});', 'EJS').dispose();
+      // Install variables as JSON properties, never interpolate provider keys into code.
+      const variables = vm.newString(JSON.stringify(data));
+      try { vm.setProp(vm.global, '__variables', variables); } finally { variables.dispose(); }
+      evaluate(vm, `const __data = JSON.parse(__variables);
+        delete globalThis.__variables;
+        for (const [key, value] of Object.entries(__data)) {
+          if (key in globalThis) throw Error('Reserved template key');
+          Object.defineProperty(globalThis, key, {value});
+        }
+        Object.defineProperty(globalThis,"__srLine",{get:()=>__line});`, 'EJS').dispose();
       installYaml(vm);
       if (bodies.length) {
         const getBody = vm.newFunction('material', key => {
@@ -103,7 +109,7 @@ function renderJob({ nodes, data, bodies, scope }) {
             {enumerable:true, get: () => get(i)}));
         })(__material, ${JSON.stringify(slots)})`, 'EJS').dispose();
       }
-      evaluate(vm, '__deepFreeze([' + keys.join(',') + ']);', 'EJS').dispose();
+      evaluate(vm, '__deepFreeze(__data);', 'EJS').dispose();
       return segments.map(({ id, prompt }) => {
         if (Date.now() >= deadline) throw Error(id + ': 模板执行超时');
         let code;

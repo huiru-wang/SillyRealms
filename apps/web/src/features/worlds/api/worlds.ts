@@ -33,15 +33,15 @@ type ContentLoad = {
  exclude_keywords?: string[];
 };
 export type Character={id:string;name:string;presentation?:Presentation;prompt?:string;avatar?:string;user_selectable?:boolean;load?:ContentLoad};
-export type Opening={user_character_ids?:string[];presentation?:Presentation;id:string;name:string;content:string;state?:Array<{id:string;value:unknown}>};
+export type Opening={user_character_ids?:string[];presentation?:Presentation;id:string;name:string;content:string};
 export type LoreEntry={id:string;title?:string;prompt:string;enabled?:boolean;load?:ContentLoad};
 export type WorldDetail=WorldVersionSummary & {id:string;contentKey:string;revision:number;specVersion:string;publication:WorldPublication;name:string;cover:string|null;coverMosaicEnabled:boolean;tags:string[];
  presentation:Presentation|null;characters:Character[];openings:Opening[];
  resources:ResourceGroup[]|null;
  lorebook:{entries:LoreEntry[]}|null;stateDefinition:StateSchema|null;
  ui:WorldUI|null;extensions:unknown;
- defaultPresetId:string|null;createdAt:number;updatedAt:number};
-export type WorldPatch=Partial<Pick<WorldDetail,'name'|'tags'|'defaultPresetId'|'coverMosaicEnabled'>>;
+ defaultAgentId:string|null;createdAt:number;updatedAt:number};
+export type WorldPatch=Partial<Pick<WorldDetail,'name'|'tags'|'coverMosaicEnabled'>>;
 export type Session={id:string;worldId:string;title:string|null;updatedAt:number;cover:string|null};
 
 function object(value: unknown): value is Record<string, unknown> {

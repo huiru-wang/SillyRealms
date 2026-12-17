@@ -16,7 +16,7 @@ beforeEach(() => {
   db = openDatabase(':memory:');
   dataRoot = mkdtempSync(join(tmpdir(), 'sr-config-http-'));
   services = createServices(db, dataRoot, memoryCredentials());
-  services.settings.ensure({ defaultPresetId: null, defaultApiModelConfigId: null });
+  services.settings.ensure({ defaultApiModelConfigId: null });
   const events = new EventHub();
   app = createApp({ events, services, usecases: createUsecases({ services, transaction: bindTransaction(db), events }) });
 });

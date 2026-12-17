@@ -39,7 +39,7 @@ export async function startServer({
     const services = createServices(database, root, openCredentialStore ? await openCredentialStore() : credentialStore,
       loadInitialData(bundledDataRoot && join(bundledDataRoot, 'initial')));
     const usecases = createUsecases({ services, transaction: bindTransaction(database), events });
-    services.sessions.recoverInterruptedRuns();
+    services.threads.recoverInterruptedRuns();
     await usecases.initialize();
     const app = createApp({ events, services, usecases, canAccessSession, webOrigin, stageOrigin, debug });
     const api = getRequestListener(app.fetch, { overrideGlobalObjects: false });

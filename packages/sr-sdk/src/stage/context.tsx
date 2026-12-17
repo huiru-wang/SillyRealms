@@ -57,17 +57,15 @@ export function useSRStateAPI() {
   return state;
 }
 const noWatch = () => () => {};
-export function useSRState(path: string, target: Target = { scope: 'run' }) {
+export function useSRState(path: string, target: Target) {
   const runtime = useContext(RuntimeContext),
     state = useSRStateAPI();
-  const { scope } = target,
-    runId = target.scope === 'run' ? target.runId : undefined;
+  const { scope } = target;
   const identity = useSyncExternalStore(runtime?.watch ?? noWatch, () =>
     runtime
       ? JSON.stringify([
           runtime.connected,
           runtime.stateRevision,
-          scope === 'run' && !runId ? runtime.latestRunId : null,
         ])
       : ''
   );
@@ -77,7 +75,7 @@ export function useSRState(path: string, target: Target = { scope: 'run' }) {
     value: undefined,
   });
   const pending = useRef<AbortController | null>(null);
-  const owner: Target = useMemo(() => (scope === 'run' ? { scope, runId } : { scope }), [scope, runId]);
+  const owner: Target = useMemo(() => ({scope}), [scope]);
   const refresh = useCallback(async () => {
     pending.current?.abort();
     const read = new AbortController();
@@ -94,7 +92,6 @@ export function useSRState(path: string, target: Target = { scope: 'run' }) {
     const off = runtime?.events.subscribe(['state.changed'], (e) => {
       if (
         e.data.scope === scope &&
-        (!e.data.runId || e.data.runId === (runId ?? runtime.latestRunId)) &&
         (!e.data.path ||
           e.data.path === path ||
           path.startsWith(e.data.path + '.') ||

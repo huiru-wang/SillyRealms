@@ -27,7 +27,7 @@ function worldDetail(world: World) {
     presentation: world.presentation, cover: world.cover, coverMosaicEnabled: world.coverMosaicEnabled, tags: world.tags, characters: world.characters,
     openings: world.openings, resources: world.resources, lorebook: world.lorebook, stateDefinition: world.stateDefinition,
     ui: world.ui,
-    extensions: world.extensions, defaultPresetId: world.defaultPresetId,
+    extensions: world.extensions, defaultAgentId: world.defaultAgentId,
     createdAt: world.createdAt, updatedAt: world.updatedAt,
   };
 }

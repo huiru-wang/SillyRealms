@@ -11,7 +11,7 @@ import {bindTransaction} from '../../infrastructure/database/transaction.js';
 import {EventHub,type SessionEvent} from '../../infrastructure/events/event-hub.js';
 import {memoryCredentials} from '../../testing/credentials.js';
 import {fixtureOfficialId,testPluginDistribution} from '../../testing/plugin-distribution.js';
-import {narrativePreset} from '../../testing/fixtures.js';
+import {narrativeAgent} from '../../testing/fixtures.js';
 import {worldCardFixture, unzipBytes, zipBytes} from '../../testing/world-archive.js';
 import {createWorldUpdates} from '../worlds/index.js';
 import {imageBatchLimit, imageFileLimit} from '@sillyrealms/sdk/image-contract';
@@ -47,10 +47,10 @@ beforeEach(async () => {
   vi.stubGlobal('fetch',fetchModel.mockReset());
   boot();
   await services.plugins.initialize();
-  services.settings.ensure({defaultPresetId:null,defaultApiModelConfigId:null});
+  services.settings.ensure({defaultApiModelConfigId:null});
   await usecases.importWorld(await artifact('1.0.0'));
-  services.presets.create({...narrativePreset(),id:'story'});
-  services.sessions.create({id:'s',worldId,userCharacterId:'traveler',runtimeConfig:{apiModelConfigId:null,narrativePresetId:'story'}});
+  services.agents.register({...narrativeAgent(),id:'story'});
+  services.sessions.create({id:'s',worldId,userCharacterId:'traveler',runtimeConfig:{apiModelConfigId:null,agentId:'story'}});
   const credentialRef = services.credentials.referenceFor(modelId);
   services.models.create({id:modelId,name:modelId,providerId:'minimax-cn',modelId,credentialRef,taskTags:['text-to-image','image-text-to-image']});
   await services.credentials.set(credentialRef,'test');
@@ -86,7 +86,7 @@ function url(path:string) {
 const source = (assetPath:string) => ({role:'source',assetPath});
 
 it('publishes ordered batches for both owners, reuses paths and keeps them readable after restart',async () => {
-  const history = services.sessions.getHistory('s');
+  const history = services.threads.getHistory('s');
   const paths:string[] = [];
   for (const binding of [world,plugin()]) {
     const response = await submit({binding, directory:'portraits',options:{count:2,size:{width:1024,height:1024}},
@@ -104,7 +104,7 @@ it('publishes ordered batches for both owners, reuses paths and keeps them reada
     paths.push(...result.images);
   }
   expect((await submit({references:[source(paths.at(-1)!)]})).ok).toBe(true);
-  expect(services.sessions.getHistory('s')).toEqual(history);
+  expect(services.threads.getHistory('s')).toEqual(history);
   const archive = await usecases.exportWorld(worldId);
   const files = await unzipBytes(new Uint8Array(await new Response(archive.body).arrayBuffer()));
   expect(files[paths[0]!.slice('sr-asset://'.length)]?.toString('base64')).toBe(png);

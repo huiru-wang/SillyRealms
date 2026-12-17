@@ -16,7 +16,8 @@ test('driving stage shows each passenger caption once and removes it after the a
   await writeFile(join(folder,'driving.cjs'),files['assets/sr-stage-npm.cjs']);
   const entry=world.ui.components.find(item=>item.id===world.ui.stage_main);
   const file = path => fileURLToPath(new URL(path,import.meta.url));
-  await runBrowserFixture(file('./driving-dialogue.fixture.tsx'), {
+  for (const {id} of world.openings) await runBrowserFixture(file('./driving-dialogue.fixture.tsx'), {
+    define:{ OPENING_ID:JSON.stringify(id) },
     loader:{'.css':'text','.module.css':'local-css'},
     nodePaths:[file('../node_modules')],
     alias:{

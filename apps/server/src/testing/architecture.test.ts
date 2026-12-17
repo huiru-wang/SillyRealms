@@ -21,14 +21,14 @@ async function boundaryMessages(file: string, source: string) {
 }
 
 describe('Server architecture boundaries', () => {
-  const flow = 'domains/narrative/execute.ts';
+  const flow = 'domains/threads/operations/runs.ts';
   const service = 'domains/state/service.ts';
   const repo = 'domains/worlds/repository.ts';
   const routes = 'domains/state/routes.ts';
 
   it('allows only the mount to assemble production routes', async () => {
     expect(await boundaryMessages('app/mount.ts', "import { createStateRoutes } from '../domains/state/routes.js';")).toEqual([]);
-    for (const file of ['domains/state/index.ts', service, flow, 'domains/worlds/routes.ts']) {
+    for (const file of ['domains/state/index.ts', service, 'domains/threads/index.ts', 'domains/worlds/routes.ts']) {
       expect(await boundaryMessages(file, "export { createStateRoutes } from '../state/routes.js';")).toContain('routeEntry');
     }
     expect(await boundaryMessages(routes, "import { Hono } from 'hono';")).toEqual([]);
@@ -38,23 +38,23 @@ describe('Server architecture boundaries', () => {
   });
 
   it('requires explicit public entries for all consumers including external tests', async () => {
-    for (const file of [flow, 'domains/narrative/execute.test.ts']) {
+    for (const file of [flow, 'domains/threads/operations/runs.test.ts']) {
       for (const [domain, reason] of [['context', 'contextEntry'], ['worlds', 'module'], ['sessions', 'module']]) {
         for (const statement of [
-          `import { fn } from '../${domain}/internal.js';`, `export type { T } from '../${domain}/types.js';`,
-          `const target = import('../${domain}/internal.js');`, `type T = import('../${domain}/internal.js').T;`,
-          `const target = require('../${domain}/internal.js');`, `import '../${domain}';`,
+          `import { fn } from '../../${domain}/internal.js';`, `export type { T } from '../../${domain}/types.js';`,
+          `const target = import('../../${domain}/internal.js');`, `type T = import('../../${domain}/internal.js').T;`,
+          `const target = require('../../${domain}/internal.js');`, `import '../../${domain}';`,
         ]) expect(await boundaryMessages(file, statement)).toContain(reason);
-        expect(await boundaryMessages(file, `import type { T } from '../${domain}/index.js';`)).toEqual([]);
+        expect(await boundaryMessages(file, `import type { T } from '../../${domain}/index.js';`)).toEqual([]);
       }
     }
-    for (const file of [flow, 'domains/narrative/execute.test.ts']) {
+    for (const file of [flow, 'domains/threads/operations/runs.test.ts']) {
       for (const path of ['index', 'types', 'apply']) {
-        expect(await boundaryMessages(file, `import type { T } from '../worlds/updates/${path}.js';`)).toContain('worldUpdatesEntry');
+        expect(await boundaryMessages(file, `import type { T } from '../../worlds/updates/${path}.js';`)).toContain('worldUpdatesEntry');
       }
     }
     expect(await boundaryMessages('domains/worlds/service.ts', "import { fn } from './updates/check.js';")).toContain('reverse');
-    expect(await boundaryMessages('domains/context/prepare.test.ts', "import { projectHistory } from './stages/history/index.js';")).toEqual([]);
+    expect(await boundaryMessages('domains/context/prepare.test.ts', "import { readHistoryAt } from './stages/history/index.js';")).toEqual([]);
   });
 
   it('keeps repositories private and ordinary service dependencies read-only', async () => {
@@ -71,7 +71,7 @@ describe('Server architecture boundaries', () => {
     expect(await boundaryMessages(service, "import { narrativeResourceVariables } from '../worlds/index.js';")).toEqual([]);
     for (const [file, path] of [
       ['domains/worlds/routes.ts', './repository.js'], ['domains/worlds/index.ts', './repository.js'],
-      ['domains/worlds/operations/delete-world.ts', '../repository.js'], [flow, '../worlds/repository.js'],
+      ['domains/worlds/operations/delete-world.ts', '../repository.js'], [flow, '../../worlds/repository.js'],
     ] as const) expect(await boundaryMessages(file, `import { WorldRepository } from '${path}';`)).toContain('repository');
     expect(await boundaryMessages('domains/worlds/service.ts', "import { WorldRepository as R } from './repository.js'; const Alias = R; export { Alias };")).toContain('repository');
     expect(await boundaryMessages('domains/worlds/service.ts', "import { WorldRepository } from './repository.js';")).toEqual([]);
@@ -82,22 +82,25 @@ describe('Server architecture boundaries', () => {
     expect(await boundaryMessages('infrastructure/database/example.ts', "import { DatabaseSync } from 'node:sqlite'; const db = new DatabaseSync(':memory:'); db.exec('CREATE TABLE example(id TEXT)');")).toEqual([]);
     expect(await boundaryMessages(repo, "import { transaction } from '../../infrastructure/database/transaction.js';")).toEqual([]);
     expect(await boundaryMessages(service, "import type { JsonObject } from '../../infrastructure/database/connection.js';")).toEqual([]);
-    expect(await boundaryMessages(flow, "import type { TransactionRunner } from '../../infrastructure/database/transaction.js';")).toEqual([]);
-    expect(await boundaryMessages(flow, "import { openDatabase } from '../../infrastructure/database/connection.js';")).toContain('lifecycle');
+    expect(await boundaryMessages(flow, "import type { TransactionRunner } from '../../../infrastructure/database/transaction.js';")).toEqual([]);
+    expect(await boundaryMessages(flow, "import { openDatabase } from '../../../infrastructure/database/connection.js';")).toContain('lifecycle');
     for (const file of [routes, service, flow]) {
-      expect(await boundaryMessages(file, "import { transaction } from '../../infrastructure/database/transaction.js';")).toContain('storage');
+      expect(await boundaryMessages(file, `import { transaction } from '${file===flow?'../':''}../../infrastructure/database/transaction.js';`)).toContain('storage');
       expect(await boundaryMessages(file, "db.prepare('SELECT * FROM entries');")).toContain('sqlLayer');
     }
-    for (const table of ['entries', 'runs', 'plugins', 'plugin_data']) {
+    for (const table of ['entries', 'runs','run_data','threads', 'plugins', 'plugin_data']) {
       expect(await boundaryMessages(repo, `db.prepare('SELECT * FROM ${table}');`)).toContain('table');
     }
-    expect(await boundaryMessages('domains/sessions/repository.ts', "db.prepare('DELETE FROM tags');")).toContain('table');
+    for (const name of ['tags','threads','entries','runs','run_data']) {
+      expect(await boundaryMessages('domains/sessions/repository.ts', `db.prepare('DELETE FROM ${name}');`)).toContain('table');
+    }
+    expect(await boundaryMessages('domains/threads/repository.ts', "db.prepare('SELECT * FROM sessions');")).toContain('table');
     expect(await boundaryMessages(repo, "db.prepare('SELECT * FROM tags');")).toEqual([]);
   });
 
   it('isolates context from orchestration and events, including through public entries', async () => {
     for (const source of [
-      "import { createNarrativeUsecases } from '../narrative/index.js';",
+      "import { createRuntime } from '../threads/index.js';",
       "import { createSessionUsecase } from '../sessions/index.js';",
       "import type { CreateSession } from '../sessions/operations/create.js';",
       "import type { EventHub } from '../../infrastructure/events/event-hub.js';",
@@ -115,7 +118,8 @@ describe('Server architecture boundaries', () => {
     const model = "import type { Model } from '@earendil-works/pi-ai';";
     const compact = "import { compact } from '@earendil-works/pi-coding-agent';";
     for (const source of [agent, model, compact]) {
-      expect(await boundaryMessages(flow, source)).toEqual([]);
+      expect(await boundaryMessages('module/agent/execute.ts', source)).toEqual([]);
+      expect(await boundaryMessages(flow,source)).toEqual(source===compact ? ['sdk'] : []);
       for (const file of [routes, service, 'infrastructure/events/event-hub.ts']) {
         expect(await boundaryMessages(file, source)).toContain('sdk');
       }

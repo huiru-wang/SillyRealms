@@ -1,10 +1,8 @@
 /** Platform-owned text used by the isolated stage and world previews. Author content stays literal. */
 export const stageZh = {
   turn: {
-    actions: '本轮操作', copy: '复制本轮正文', noText: '本轮暂无助手正文', copied: '已复制', state: '消息状态',
+    actions: '本轮操作', copy: '复制本轮正文', noText: '本轮暂无助手正文', copied: '已复制',
     manual: '手动复制正文', body: '本轮正文', selectCopy: '已选中正文，可使用系统复制。', close: '关闭',
-    readFailed: '读取消息状态失败', retry: '重新读取', offline: '等待连接…', empty: '本轮暂无消息状态',
-    missing: '未设置', null: '空值', emptyText: '空文本', yes: '是', no: '否', emptyList: '空列表', emptyObject: '空对象',
   },
   common: {retry: '重试', loading: '正在加载…', errorSeparator: '；'},
   host: {
@@ -46,7 +44,7 @@ export const stageZh = {
   },
   reasoning: {thinking: '思考中', complete: '思考完成', label: '模型思考内容'},
   state: {
-    title: '会话状态', global: '世界状态', session: '会话状态', run: '轮次状态',
+    title: '会话状态', global: '世界状态', session: '会话状态',
     collapse: '收起', collapseLabel: '收起状态', loading: '正在加载状态…', empty: '暂无状态',
   },
   notices: {
@@ -62,7 +60,7 @@ export const stageZh = {
     cancelled: '已停止生成。', server_shutdown: '服务已关闭，本轮生成已停止。',
     provider_error: '模型服务返回错误，本轮生成已停止。', provider_aborted: '模型服务中断了本轮生成。',
     provider_context_window_exceeded: '本轮内容超过模型上下文容量。',
-    output_limit_reached: '本轮已达到输出长度上限。请调高当前预设的「最大输出长度」，保存后重试。',
+    output_limit_reached: '本轮已达到输出长度上限。可以发送新消息让模型继续。',
     output_incomplete: '模型输出未完整结束。', model_output_invalid: '模型未返回有效正文。',
     model_not_found: '当前模型不可用。', model_capability_unsupported: '当前模型不支持所需能力。',
     credential_not_configured: '当前模型尚未配置密钥。', credential_unavailable: '当前模型密钥暂不可用。',
@@ -91,10 +89,8 @@ type Translated<T> = {[K in keyof T]: T[K] extends string ? string : Translated<
 
 export const stageEn: Translated<typeof stageZh> = {
   turn: {
-    actions: 'Turn actions', copy: 'Copy reply', noText: 'No reply to copy', copied: 'Copied', state: 'Message state',
+    actions: 'Turn actions', copy: 'Copy reply', noText: 'No reply to copy', copied: 'Copied',
     manual: 'Copy reply manually', body: 'Reply text', selectCopy: 'Text selected. Use the system copy action.', close: 'Close',
-    readFailed: 'Could not load message state', retry: 'Reload', offline: 'Waiting for connection…', empty: 'No state for this turn',
-    missing: 'Unset', null: 'Null', emptyText: 'Empty text', yes: 'Yes', no: 'No', emptyList: 'Empty list', emptyObject: 'Empty object',
   },
   common: {retry: 'Retry', loading: 'Loading…', errorSeparator: '; '},
   host: {
@@ -140,7 +136,7 @@ export const stageEn: Translated<typeof stageZh> = {
   },
   reasoning: {thinking: 'Thinking', complete: 'Thinking complete', label: 'Model reasoning'},
   state: {
-    title: 'Session state', global: 'World state', session: 'Session state', run: 'Run state',
+    title: 'Session state', global: 'World state', session: 'Session state',
     collapse: 'Collapse', collapseLabel: 'Collapse state', loading: 'Loading state…', empty: 'No state available',
   },
   notices: {
@@ -157,7 +153,7 @@ export const stageEn: Translated<typeof stageZh> = {
     provider_error: 'The model service returned an error and generation stopped.',
     provider_aborted: 'The model service interrupted generation.',
     provider_context_window_exceeded: 'This turn exceeds the model context window.',
-    output_limit_reached: 'This turn reached the output limit. Increase “Maximum output length” in the current preset, save, and retry.',
+    output_limit_reached: 'This turn reached the output limit. Send a new message to continue.',
     output_incomplete: 'The model output did not finish completely.', model_output_invalid: 'The model returned no valid story text.',
     model_not_found: 'The current model is unavailable.', model_capability_unsupported: 'The current model does not support the required capability.',
     credential_not_configured: 'No API key is configured for the current model.',
@@ -190,10 +186,8 @@ export const stageEn: Translated<typeof stageZh> = {
 
 export const stageJa: Translated<typeof stageZh> = {
   turn: {
-    actions: 'ターンの操作', copy: 'このターンの本文をコピー', noText: 'コピーできる本文がありません', copied: 'コピーしました', state: 'メッセージ状態',
+    actions: 'ターンの操作', copy: 'このターンの本文をコピー', noText: 'コピーできる本文がありません', copied: 'コピーしました',
     manual: '本文を手動でコピー', body: 'このターンの本文', selectCopy: '本文を選択しました。端末のコピー操作を使用できます。', close: '閉じる',
-    readFailed: 'メッセージ状態を読み込めませんでした', retry: '再読み込み', offline: '接続を待っています…', empty: 'このターンには状態がありません',
-    missing: '未設定', null: 'null', emptyText: '空の文字列', yes: 'はい', no: 'いいえ', emptyList: '空のリスト', emptyObject: '空のオブジェクト',
   },
   common: {retry: '再試行', loading: '読み込み中…', errorSeparator: ' '},
   host: {
@@ -239,7 +233,7 @@ export const stageJa: Translated<typeof stageZh> = {
   },
   reasoning: {thinking: '思考中', complete: '思考完了', label: 'モデルの思考内容'},
   state: {
-    title: 'セッションの状態', global: 'ワールドの状態', session: 'セッションの状態', run: 'ラン状態',
+    title: 'セッションの状態', global: 'ワールドの状態', session: 'セッションの状態',
     collapse: '折りたたむ', collapseLabel: '状態を折りたたむ', loading: '状態を読み込み中…', empty: '状態がありません',
   },
   notices: {
@@ -256,7 +250,7 @@ export const stageJa: Translated<typeof stageZh> = {
     provider_error: 'モデルサービスがエラーを返したため、今回の生成を停止しました。',
     provider_aborted: 'モデルサービスが今回の生成を中断しました。',
     provider_context_window_exceeded: '今回の内容がモデルのコンテキスト容量を超えています。',
-    output_limit_reached: '今回の出力が長さの上限に達しました。現在のプリセットの「最大出力長」を増やして保存し、もう一度お試しください。',
+    output_limit_reached: '今回の出力が長さの上限に達しました。続けるには新しいメッセージを送信してください。',
     output_incomplete: 'モデルの出力が最後まで完了しませんでした。', model_output_invalid: 'モデルが有効な本文を返しませんでした。',
     model_not_found: '現在のモデルを利用できません。', model_capability_unsupported: '現在のモデルは必要な機能をサポートしていません。',
     credential_not_configured: '現在のモデルに API キーが設定されていません。',

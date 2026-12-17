@@ -20,7 +20,6 @@ const runtime = new SessionRuntime(async <T,>(method: string): Promise<T> => {
   if (method === 'runs.query') return { items: [{id:'run',status:'running',finishedAt:null,tools:[],messages:[
     {id:'a',role:'assistant',status:'streaming',content:'门开',timestamp:1},
   ]}], activeRunId:'run',tipEntryId:'a',hasMore:false,nextCursor:null } as T;
-  if (method === 'state.query') return [{ path: '饭馆营业', value: {营业阶段:'营业中'} }] as T;
   throw Error(method);
 });
 function check(value: unknown, message: string) { if (!value) throw Error(message); }

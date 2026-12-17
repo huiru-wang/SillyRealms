@@ -39,7 +39,6 @@ export function failureReason(error: unknown, attempted: boolean): NarrativeStop
     case 'INVALID_MODEL_BUDGET':
     case 'INVALID_PARENT_CHAIN':
     case 'MODEL_CONFIG_NOT_FOUND':
-    case 'PRESET_NOT_FOUND':
     case 'WORLD_NOT_FOUND': return 'invalid_context';
     default: return 'internal_error';
   }
