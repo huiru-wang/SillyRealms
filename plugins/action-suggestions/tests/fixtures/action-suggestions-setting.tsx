@@ -1,10 +1,10 @@
-import {pluginDataBridge} from './plugin-data-bridge';
-import '../../src/styles/tokens.css';
+import {pluginDataBridge} from '../../../../apps/web/tests/fixtures/plugin-data-bridge';
+import '../../../../apps/web/src/styles/tokens.css';
 import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {EditorView} from '@codemirror/view';
-import {applyLocale} from '../../src/i18n/instance';
-import {componentRoot} from '../../src/frame/ComponentRoot';
+import {applyLocale} from '../../../../apps/web/src/i18n/instance';
+import {componentRoot} from '../../../../apps/web/src/frame/ComponentRoot';
 
 async function test() {
   Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});

@@ -1,0 +1,10 @@
+{
+  "name": "@sillyrealms/action-suggestions",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "pack": "node scripts/pack.mts",
+    "check": "node scripts/pack.mts --check",
+    "test": "node --test tests/unit/*.test.mjs tests/integration/*.test.mjs"
+  }
+}

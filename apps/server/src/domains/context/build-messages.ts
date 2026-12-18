@@ -33,13 +33,13 @@ type Build = {
 type GroupName = 'instructions' | 'summary' | 'history' | 'materials' | 'input';
 const groups: readonly GroupName[] = ['instructions', 'summary', 'history', 'materials', 'input'];
 function createAssembly(prepared: PreparedContext, request: Build) {
-  const { definition, history, tools } = prepared;
+  const { definition, history, toolDeclarations } = prepared;
   const { agent, stats, options, signal, onSummary, onCut } = request;
   const model = agent.state.model;
   const stream = agent.streamFunction;
   const budget = requestBudget(model, definition.context, options);
   const meter = createInputMeter();
-  const toolTokens = meter.declarations(tools);
+  const toolTokens = meter.declarations(toolDeclarations);
   const entries = new Map<AgentMessage, string>();
   const instructions: AgentMessage[] = prepared.instructions
     .filter((x) => x.text.trim())

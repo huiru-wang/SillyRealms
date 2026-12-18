@@ -17,15 +17,31 @@ import type { ResolveStageCaller, StageBinding } from '../../../shared/stage-bin
 import { AppError } from '../../../platform/errors.js';
 import { requireNarrativeModelId } from '../../../shared/narrative-model.js';
 import { cancellationReason, failureReason, type NarrativeStopReason } from '../../../shared/turn-outcome.js';
-import type { ContextService } from '../../context/index.js';
+import type { PreparedContext, buildMessages } from '../../context/index.js';
 import type { SessionService } from '../../sessions/index.js';
 import type { PluginService } from '../../plugins/index.js';
 import type { ThreadService } from '../service.js';
 import type { ThreadRef } from '../types.js';
 import { recordRun, type PublishProgress } from './record-run.js';
 
+export type TurnRequest = {
+  session: ReturnType<SessionService['configuration']> | null;
+  threadId?: string;
+  throughEntryId?: string | null;
+  definition: ReturnType<AgentCatalog['require']>;
+  input: string;
+  pluginId?: string;
+  runId?: string;
+  signal: AbortSignal;
+};
+
 type Dependencies = {
-  context: ContextService;
+  context: {
+    prepareTurn(
+      request: TurnRequest,
+    ): Promise<{ prepared: PreparedContext; binding: ReturnType<AgentCatalog['prepareTools']> }>;
+    buildMessages: typeof buildMessages;
+  };
   createAgent: (modelConfigId: string) => Agent;
   threads: ThreadService;
   sessions: SessionService;
@@ -123,7 +139,7 @@ export function createRuntime({
       ),
     });
     const throughEntryId = target ? threads.tip(target) : null;
-    const prepared = await context.prepareTurn({
+    const { binding, prepared } = await context.prepareTurn({
       definition,
       input: request.input,
       session,
@@ -135,8 +151,9 @@ export function createRuntime({
     });
     if (signal.aborted) throw aborted(signal);
     if (request.binding) caller(session?.id, request.binding);
-    agent.state.tools = prepared.tools;
-    return { agent, options, modelConfigId, prepared, definition, throughEntryId };
+    const { tools, displays } = binding.bind();
+    agent.state.tools = tools;
+    return { agent, options, modelConfigId, prepared, displays, definition, throughEntryId };
   }
 
   async function infer(
@@ -166,7 +183,7 @@ export function createRuntime({
     });
     if (record)
       stats.progress = (usage, adopt) => threads.progress(record.permit, usage, adopt ? built.checkpoint() : undefined);
-    const recorder = recordRun(threads, record?.permit, built.entries, publish, signal, prepared.displays);
+    const recorder = recordRun(threads, record?.permit, built.entries, publish, signal, state.displays);
     return execute({ ...built, agent, signal, stats, options, modelConfigId, recorder });
   }
 
@@ -213,19 +230,14 @@ export function createRuntime({
       if (!request.agentId || (request.threadId !== undefined && !session)) throw new AppError('INVALID_REQUEST');
       const target =
         session && request.threadId !== undefined ? { sessionId: session.id, threadId: request.threadId } : undefined;
-      const permit = target ? threads.acquire({ ...target, worldId: session!.worldId }) : undefined;
+      const state = await prepare(request, session, signal, target);
+      model = state.agent.state.model;
+      const log = TurnLog.open(randomUUID(), request.sessionId ?? 'temporary', state.definition.id, model);
+      const work = () => infer(state, signal, stats, publish);
       try {
-        const state = await prepare(request, session, signal, target);
-        model = state.agent.state.model;
-        const log = TurnLog.open(randomUUID(), request.sessionId ?? 'temporary', state.definition.id, model);
-        const work = () => infer(state, signal, stats, publish);
-        try {
-          return await (log ? log.run(work) : work());
-        } finally {
-          log?.finish();
-        }
+        return await (log ? log.run(work) : work());
       } finally {
-        if (permit) threads.release(permit);
+        log?.finish();
       }
     } catch (error) {
       throw Object.assign(
@@ -243,7 +255,7 @@ export function createRuntime({
     if (signal.aborted) throw aborted(signal);
     const session = sessions.configuration(target.sessionId);
     const runId = randomUUID();
-    const permit = threads.acquire({ ...target, worldId: session.worldId, runId });
+    const permit = threads.acquireRun({ ...target, worldId: session.worldId, runId });
     let state: Awaited<ReturnType<typeof prepare>>;
     let receipt: ReturnType<ThreadService['createRun']>;
     try {
@@ -257,7 +269,7 @@ export function createRuntime({
         state.throughEntryId,
       );
     } catch (error) {
-      threads.release(permit);
+      threads.releaseRun(permit);
       throw signal.aborted ? aborted(signal) : error;
     }
 
@@ -288,7 +300,7 @@ export function createRuntime({
         return;
       } finally {
         active.delete(runId);
-        threads.release(permit);
+        threads.releaseRun(permit);
       }
       const common = fields();
       for (const tool of settled.interrupted) emit({ event: 'run.tool', data: { ...common, tool } });

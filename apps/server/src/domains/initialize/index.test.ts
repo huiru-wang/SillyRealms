@@ -1,5 +1,5 @@
 import { emptyUsage } from '../agent/index.js';
-import { createMaterialReader } from '../context/index.js';
+import { createMaterialReader } from '../worlds/index.js';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -50,10 +50,42 @@ describe('application initialization', () => {
     expect(first.defaultApiModelConfigId).toBeNull();
     const builtin = services.agents.require('narrative');
     expect(builtin.instructions.length).toBeGreaterThan(0);
+    const stored = () => database.prepare("SELECT * FROM agent_definitions WHERE id='narrative'").get();
+    const original = stored();
+    expect(original).toMatchObject({ revision: 1, document: expect.any(String) });
     clock.mockReturnValue(2000);
     expect(await initialize()).toEqual(first);
-    expect(services.agents.require('narrative')).toBe(builtin);
+    expect(stored()).toEqual(original);
+    expect(services.agents.require('narrative')).toEqual(builtin);
     expect(services.models.list()).toEqual([]);
+  });
+
+  it('seeds standard narration once and preserves user settings and the original instructions on restart', async () => {
+    await initialize();
+    const before = services.agents.detail('narrative');
+    expect(() => services.agents.register(before.definition)).toThrow('Reserved agent ID');
+    expect(before.definition.context.summaryPrompt).toMatch(/previousSummary/);
+    expect(before.definition.context.summaryPrompt).not.toMatch(/\p{Script=Han}/u);
+    const definition = {
+      ...before.definition,
+      name: 'My story',
+      context: { maxContextTokens: 8192, maxOutputTokens: 512, summaryPrompt: 'Remember our choices.' },
+      tools: [],
+    };
+    services.agents.update('narrative', definition, before.revision);
+    const saved = services.agents.detail('narrative');
+    expect(saved).toMatchObject({ definition, revision: 2, editable: true, instructionsEditable: false, deletable: false });
+    const distribution = loadInitialData();
+    distribution.agents[0]!.document = { ...before.definition, name: 'New distribution name' };
+    database.close();
+    database = openDatabase(join(dataRoot, 'database.sqlite'));
+    services = createServices(database, dataRoot, memoryCredentials(), distribution);
+    await initialize();
+    expect(services.agents.detail('narrative')).toEqual(saved);
+    expect(services.agents.require('narrative')).toEqual(definition);
+    expect(services.agents.summaries('narrative', 5)).toEqual([
+      expect.objectContaining({id: 'narrative', name: definition.name, updatedAt: saved.updatedAt, editable: true}),
+    ]);
   });
 
   it('loads the distributed theme and reading style once and respects deletion after restart', async () => {
@@ -101,13 +133,13 @@ describe('application initialization', () => {
     const settings = services.settings.update({ defaultApiModelConfigId: chosen.id });
     expect(await initialize()).toEqual(settings);
     expect(services.agents.require('local').name).toBe(builtin.name);
-    expect(services.agents.require('narrative')).toBe(builtin);
+    expect(services.agents.require('narrative')).toEqual(builtin);
     release();
     expect(() => services.agents.require('local')).toThrow('Unavailable agent');
     database.prepare('DELETE FROM app_settings WHERE id=1').run();
     expect((await initialize()).defaultApiModelConfigId).toBeNull();
     expect(services.models.get(chosen.id)).toEqual(chosen);
-    expect(services.agents.require('narrative')).toBe(builtin);
+    expect(services.agents.require('narrative')).toEqual(builtin);
   });
 
   it('rolls back settings on failure and can retry the whole initialization', async () => {
@@ -220,7 +252,7 @@ describe('application initialization', () => {
         throughEntryId: session.opening.message.id,
         input: entryId ? '有人听说过龙左剑吗？' : '',
         signal: new AbortController().signal,
-      });
+      }).then(({ prepared }) => prepared);
     const narrative = await prepare();
     const prompt = narrative.instructions.map((i) => i.text).join('\n');
     expect(narrative.instructions.some((node) => node.id === 'messageState')).toBe(false);

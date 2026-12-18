@@ -8,7 +8,7 @@ export function instruction(items: AgentDefinition['instructions'], id:string) {
 
 export function narrativeAgent(name = 'Story'): AgentDefinition {
   return {
-    id: 'story', name, contextProviders: ['world'], tools: ['read_materials'],
+    id: 'story', name, tools: ['read_materials'],
     instructions: ['main', 'characterInfo', 'worldInfo', 'worldResources'].map(id => ({id, enabled: true, content:''})),
     context: { maxContextTokens:30000, maxOutputTokens:4096, summaryPrompt:'Summarize earlier history' }
   };

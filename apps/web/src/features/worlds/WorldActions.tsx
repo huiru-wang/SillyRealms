@@ -1,6 +1,5 @@
 import {useNotify} from '../../components/ui/Notifications';
 import {Trans,useTranslation} from 'react-i18next';
-import {Download,FileOutput,History,Pencil,Trash2} from 'lucide-react';
 import {Menu} from '../../components/ui/Menu';
 import {WorldMetadataForm} from './WorldForms';
 import {useEffect,useRef,useState} from 'react';
@@ -64,11 +63,11 @@ export function WorldActions({world,onSaved,onShowVersions}:{world:WorldDetail;o
   }finally{pending.current=false;setBusy(false);}
  };
  return <><Menu context="world" label={t('moreWorldActions')} disabled={busy} items={[
-   {label:t('editNameAndTags'),icon:<Pencil size={15}/>,onSelect:()=>setEditing(true)},
-   {label:t('publication.versions'),icon:<History size={15}/>,onSelect:onShowVersions},
-   {label:t('exportWorld'),icon:<FileOutput size={15}/>,onSelect:()=>void download('export')},
-   {label:t('downloadOriginalFile'),icon:<Download size={15}/>,onSelect:()=>void download('original')},
-   {label:t('deleteWorld'),icon:<Trash2 size={15}/>,danger:true,separatorBefore:true,onSelect:()=>void openConfirmation()}
+   {label:t('editNameAndTags'),onSelect:()=>setEditing(true)},
+   {label:t('publication.versions'),onSelect:onShowVersions},
+   {label:t('exportWorld'),onSelect:()=>void download('export')},
+   {label:t('downloadOriginalFile'),onSelect:()=>void download('original')},
+   {label:t('deleteWorld'),danger:true,separatorBefore:true,onSelect:()=>void openConfirmation()}
   ]}/>
   {editing&&<Modal title={t('nameAndTags')} onClose={()=>setEditing(false)}><WorldMetadataForm world={world} onSaved={item=>{onSaved(item);setEditing(false);}}/></Modal>}
   {sessionCount!==null&&<Modal title={t('deleteWorld')} onBeforeClose={()=>!pending.current} onClose={closeConfirmation} footer={<>

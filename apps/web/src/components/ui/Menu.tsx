@@ -1,11 +1,11 @@
 import {useId,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
-import {Check,Ellipsis} from 'lucide-react';
+import {Ellipsis} from 'lucide-react';
 import {Button,IconButton} from './Button';
 import {menuPlacement} from './menu-placement';
 import {restoreDialogFocus} from './focus';
 
-export type MenuItem={id?:string;label:string;icon?:ReactNode;disabled?:boolean;checked?:boolean;danger?:boolean;separatorBefore?:boolean;onSelect?:()=>void;href?:string};
+export type MenuItem={id?:string;label:string;disabled?:boolean;checked?:boolean;danger?:boolean;separatorBefore?:boolean;onSelect?:()=>void;href?:string};
 
 export function Menu({label,items,triggerContent,context,disabled=false}:{label:string;items:MenuItem[];context?:'world'|'node'|'session';triggerContent?:ReactNode;disabled?:boolean}){
  const trigger=useRef<HTMLButtonElement>(null),panel=useRef<HTMLDivElement>(null);
@@ -57,7 +57,7 @@ export function Menu({label,items,triggerContent,context,disabled=false}:{label:
     choices[next]?.focus();
    }}>
    {items.map(item=>{
-    const content=<>{item.icon}<span>{item.label}</span>{item.checked&&<Check size={14}/>}</>;
+    const content=<span>{item.label}</span>;
     const attrs={className:"sr-menu-item",role:item.checked===undefined?'menuitem':'menuitemradio','aria-checked':item.checked,tabIndex:-1,'data-danger':item.danger,'data-divider':item.separatorBefore,onClick:()=>{close(true);item.onSelect?.();}};
     return item.href?<a key={item.id??item.label} {...attrs} href={item.href}>{content}</a>:<button key={item.id??item.label} {...attrs} type="button" disabled={item.disabled}>{content}</button>;
    })}

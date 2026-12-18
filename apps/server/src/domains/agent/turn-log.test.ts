@@ -14,7 +14,7 @@ import { createServices } from '../../app/services.js';
 import { openDatabase } from '../../infrastructure/database/connection.js';
 import { EventHub } from '../../infrastructure/events/event-hub.js';
 import { narrativeAgent, worldPublication } from '../../testing/fixtures.js';
-import { createContextService } from '../../domains/context/index.js';
+import { createTurnService } from '../../app/turn.js';
 import { createRuntime } from '../../domains/threads/index.js';
 import { createAgent } from './index.js';
 import { TurnLog } from './turn-log.js';
@@ -41,7 +41,7 @@ it('prints the exact Pi inputs for a tool call, compaction and continuation alon
     resolveStageCaller: () => {
       throw Error('No binding');
     },
-    context: createContextService(services),
+    context: createTurnService(services),
     createAgent: () => createAgent(registry, model, async () => 'test-credential'),
   });
   try {

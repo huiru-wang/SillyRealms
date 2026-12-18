@@ -16,7 +16,7 @@ export { TurnLog } from './turn-log.js';
 export { execute } from './execute.js';
 export { complete } from './complete.js';
 export { summarize } from './summarize.js';
-export type { ContextProvider, ExecutionScope } from './providers.js';
+export type { ExecutionScope, ToolSource } from './definitions.js';
 export { AgentCatalog } from './service.js';
 export { createPresetOperations } from './operations/presets.js';
 export type AgentReader = Pick<import('./service.js').AgentCatalog, 'require'>;

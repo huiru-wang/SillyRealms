@@ -16,7 +16,6 @@ it('executes a tool continuation with only an in-memory model, definition and to
     name: 'Read notes',
     instructions: [],
     tools: ['lookup'],
-    contextProviders: [],
     context: { maxContextTokens: 4000, maxOutputTokens: 300 },
   });
   const lookup = vi.fn(async () => ({ content: [{ type: 'text' as const, text: 'North' }], details: 'direction' }));
@@ -35,7 +34,7 @@ it('executes a tool continuation with only an in-memory model, definition and to
   );
   const definition = registry.require('notes');
   const agent = createAgent(models, provider.getModel(), async () => 'test');
-  agent.state.tools = registry.bindTools(definition, {});
+  agent.state.tools = registry.prepareTools(definition, {}).bind().tools;
   const tools: string[][] = [];
   let continuation = '';
   provider.setResponses([
@@ -69,7 +68,7 @@ it('executes a tool continuation with only an in-memory model, definition and to
   expect(provider.state.callCount).toBe(2);
   expect(continuation).toContain('North');
   detach();
-  expect(registry.bindTools(definition, {})).toEqual([]);
+  expect(() => registry.prepareTools(definition, {})).toThrow('Unavailable tool');
   release();
   expect(() => registry.require('notes')).toThrow();
 });

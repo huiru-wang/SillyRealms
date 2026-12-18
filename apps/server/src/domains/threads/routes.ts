@@ -194,7 +194,7 @@ export function createRuntimeRoutes(
     const target = targetOf(c);
     const request = conversation.parse(await readJson(c));
     assertAccepting(shutdown);
-    threads.assertAvailable(target);
+    threads.assertRunAvailable(target);
     return respond(c, { kind: 'run', target, request });
   });
   routes.get(path + '/runs', (c) => {
@@ -232,7 +232,7 @@ export function createRuntimeRoutes(
     if (request.sessionId) await access(request.sessionId, c.req.raw);
     if (request.threadId) {
       if (!request.sessionId) throw new AppError('INVALID_REQUEST');
-      threads.assertAvailable({ sessionId: request.sessionId, threadId: request.threadId });
+      threads.require({ sessionId: request.sessionId, threadId: request.threadId });
     }
     assertAccepting(shutdown);
     return respond(c, { kind: 'execute', request });

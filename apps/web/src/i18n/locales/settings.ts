@@ -28,8 +28,7 @@ export const settingsZh = {
   "defaultModel": "默认模型",
   "unset": "未设置",
   "currentModel": "当前模型（列表尚未加载）",
-  "saveDefaults": "保存叙事配置",
-  "defaultsSaved": "叙事配置已保存。新建会话使用默认模型。"
+  "defaultsSaved": "叙事配置已保存。"
 };
 
 export const settingsEn = {
@@ -62,8 +61,7 @@ export const settingsEn = {
   "defaultModel": "Default model",
   "unset": "Not set",
   "currentModel": "Current model (not loaded yet)",
-  "saveDefaults": "Save narrative settings",
-  "defaultsSaved": "Narrative settings saved. New sessions use the default model."
+  "defaultsSaved": "Narrative settings saved."
 };
 
 export const settingsJa = {
@@ -96,6 +94,5 @@ export const settingsJa = {
   "defaultModel": "既定のモデル",
   "unset": "未設定",
   "currentModel": "現在のモデル（一覧は未読み込み）",
-  "saveDefaults": "物語設定を保存",
-  "defaultsSaved": "物語設定を保存しました。モデルは新しいセッションに適用されます。"
+  "defaultsSaved": "物語設定を保存しました。"
 };

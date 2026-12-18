@@ -16,7 +16,8 @@ import { createServices, type Services } from '../../../app/services.js';
 import { openDatabase } from '../../../infrastructure/database/connection.js';
 import { EventHub } from '../../../infrastructure/events/event-hub.js';
 import { narrativeAgent, worldPublication } from '../../../testing/fixtures.js';
-import { createContextService, renderHistory } from '../../context/index.js';
+import { createTurnService } from '../../../app/turn.js';
+import { renderHistory } from '../../context/index.js';
 import { createInputMeter } from '../../context/index.js';
 import { createAgent } from '../../agent/index.js';
 import { createRuntime, type Runtime } from './runs.js';
@@ -29,7 +30,7 @@ describe('session narrative commands', () => {
   const target = { sessionId: 'session', threadId: 'main' };
   const submit = (input: string) => narrative.start({ input }, target);
   async function reconstruct(input: string) {
-    const prepared = await createContextService(services).prepareTurn({
+    const { prepared } = await createTurnService(services).prepareTurn({
       session: services.sessions.configuration('session'),
       threadId: 'main',
       throughEntryId: services.threads.tip(target),
@@ -90,7 +91,7 @@ describe('session narrative commands', () => {
         throw Error('unexpected binding');
       },
       events,
-      context: createContextService(services),
+      context: createTurnService(services),
       createAgent: () => createAgent(registry, model, async () => 'fixture'),
     });
   });

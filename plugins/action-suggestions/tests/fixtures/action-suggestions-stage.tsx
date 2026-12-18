@@ -1,12 +1,12 @@
-import {pluginDataBridge} from './plugin-data-bridge';
-import '../../src/styles/tokens.css';
+import {pluginDataBridge} from '../../../../apps/web/tests/fixtures/plugin-data-bridge';
+import '../../../../apps/web/src/styles/tokens.css';
 import {EditorView} from '@codemirror/view';
 import {undo,redo} from '@codemirror/commands';
 import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
-import {stageRoot} from '../../src/frame/StageRoot';
-import {FrameStartup} from '../../src/frame-startup';
-import {applyLocale} from '../../src/i18n/instance';
+import {stageRoot} from '../../../../apps/web/src/frame/StageRoot';
+import {FrameStartup} from '../../../../apps/web/src/frame-startup';
+import {applyLocale} from '../../../../apps/web/src/i18n/instance';
 import {ErrorReporterContext} from '../../../../packages/sr-sdk/src/error-notification';
 
 async function test() {
@@ -18,20 +18,25 @@ async function test() {
   const fourSuggestions = ['问掌柜。','去后厨。','收拾行李。','次日去码头。'];
   let answer = ['```json', JSON.stringify(fourSuggestions, null, 2), '```'].join('\n');
   let next:((signal:AbortSignal)=>Promise<void>)|undefined;
-  let source = 'opening';
-  const page={items:[],hasMore:false,nextCursor:null,activeRunId:null,tipEntryId:null};
-  async function command(method:string,data:any,signal?:AbortSignal) {
+  const config = {agentId:'personal',apiModelConfigId:'model',thinkingLevel:'low',fontSize:16,openingId:'start'};
+  const page={items:[{id:'opening',threadId:'main',status:'completed',messages:[]}],hasMore:false,nextCursor:null,activeRunId:null,tipEntryId:null};
+  async function command(method:string,data:any,signal?:AbortSignal,accepted?:(id:string)=>void) {
     if (method==='session.calibrate'||method==='runs.query') return page;
     if (method==='plugin.data.get') return bridge.command(method,data);
-    if (method==='thread.getContext') return {threadId:'s',runId:source};
     if (method==='agent.execute') {
       calls.push(data);await next?.(signal!);
       return {text:answer,finishReason:'stop'};
     }
-    if (method==='session.send') { sends.push(data.text);return {runId:'new-run'}; }
+    if (method==='agent.run') {
+      check(data.scope===token && data.request.threadId==='main' && !data.request.agentId,'formal send uses component scope and session preset');
+      sends.push(data.request.input);
+      accepted?.('new-run');
+      stage.receive({type:'event',event:{event:'run.created',data:{threadId:'main',runId:'new-run',messages:[]}}});
+      return {runId:'new-run',status:'completed'};
+    }
     throw Error(method);
   }
-  const world=`
+  const world=CUSTOM ? 'exports.default = function World() { return null; };' : `
     const {SR,useSRCommand,useSRSession}=require('@sillyrealms/sdk');
     exports.default=function World(){
       const session=useSRSession();
@@ -40,7 +45,7 @@ async function test() {
     };`;
   const {port1,port2}=new MessageChannel();
   const stage=stageRoot({main:'World',world:INN,modules:{...empty,code:{World:world}},imports:[],
-    rules:[],assetBaseUrl:null,debug:false},true,new FrameStartup(),port1,command,null);
+    rules:[],assetBaseUrl:null,debug:false},true,new FrameStartup(),port1,command,config);
   const root=createRoot(document.querySelector('#root')!);
   await act(async()=>root.render(<ErrorReporterContext.Provider value={s=>notices.push(s)}>{stage.element}</ErrorReporterContext.Provider>));
   const editor=()=>document.querySelector<HTMLElement>('[role=combobox]')!;
@@ -66,6 +71,21 @@ async function test() {
     stage.receive({type:'plugins',modules,componentScopes});
   });
   const check=(ok:unknown,msg:string)=>{if(!ok)throw Error(msg+' '+JSON.stringify(notices));};
+  if (CUSTOM) {
+    await enable(true);
+    await input('/suggest');
+    check(!document.querySelector('[role=option]'),'no hidden command when the story slot is missing');
+    await input('');
+    answer='我看看门外。';
+    for (const name of ['run.created','run.completed']) {
+      await act(async()=>stage.receive({type:'event',event:{event:name,data:{threadId:'main',runId:'custom',timestamp:1}}}));
+      await act(async()=>bridge.settle());
+      await act(async()=>bridge.settle());
+    }
+    check(calls.length===1 && editor().getAttribute('aria-placeholder')===answer,'floating prediction works without WorldStory');
+    await act(async()=>root.unmount());bridge.close();stage.close();port1.close();port2.close();
+    return;
+  }
   const badge=()=>document.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!;
   await click(badge());
   check(value()==='/' && badge().getAttribute('aria-controls')===document.querySelector('[role=listbox]')?.id && view().hasFocus,'command shortcut');
@@ -111,7 +131,7 @@ async function test() {
   check(!chip()&&!value(),'clear accepted command');await input('next draft');
   await act(async()=>release());next=undefined;
   check(value()==='next draft'&&calls[0].request.input==='A快进$&{{args}}B快进$&{{args}}','literal substitution and draft preservation');
-  check(calls[0].request.agentId==='action-suggestions'&&calls[0].request.context.runId==='opening'&&calls[0].scope===token,'bound command');
+  check(calls[0].request.agentId==='personal'&&calls[0].request.threadId==='main'&&calls[0].request.options.maxOutputTokens===512&&!('context' in calls[0].request)&&calls[0].scope===token,'bound command');
   check(document.querySelectorAll('.suggestion-results li').length===4 && byText('次日去码头。'),'all four suggestions are visible');
   await click(byText('问掌柜。'));check(value()==='问掌柜。'&&!sends.length,'fill without sending');
   answer = JSON.stringify(fourSuggestions);
@@ -134,7 +154,7 @@ async function test() {
   await act(async()=>applyLocale('en'));await click(document.querySelector('[aria-label="Send now: 去后厨。"]')!);
   check(sends.join('')==='去后厨。'&&!byText('问掌柜。')&&value()==='keep my draft','direct send');
   await input('/suggest while busy');await submit();check(value()==='/suggest while busy','disabled command');
-  await act(async()=>stage.receive({type:'event',event:{event:'run.completed',data:{runId:'new-run'}}}));
+  await act(async()=>stage.receive({type:'event',event:{event:'run.completed',data:{threadId:'main',runId:'new-run',timestamp:0,tipEntryId:'new-tip'}}}));
   let aborted=false;
   next=signal=>new Promise(resolve=>signal.addEventListener('abort',()=>{aborted=true;resolve();},{once:true}));
   await input('/suggest');await submit();await enable(false);check(aborted,'abort on unmount');
@@ -143,12 +163,12 @@ async function test() {
   await submit();check(calls.length===count&&chip(),'stale binding');
   select(0);await key('Backspace');await input('');
   next=undefined;
-  const event=async(event:string,runId:string,timestamp=1)=>{
+  const event=async(event:string,runId:string,timestamp=1,threadId='main')=>{
     await act(async()=>{
-      if (event === "run.completed") source=runId;
-      stage.receive({type:'event',event:{event,data:{runId,tipEntryId:'tip-'+timestamp,timestamp}}});
+      stage.receive({type:'event',event:{event,data:{threadId,runId,messages:[],tipEntryId:'tip-'+timestamp,timestamp}}});
       await bridge.settle();
     });
+    await act(async()=>bridge.settle());
     // After the model resolves the component checks the setting revision again.
     await act(async()=>bridge.settle());
   };
@@ -169,9 +189,11 @@ async function test() {
   answer='我向掌柜打听渡口的位置。';
   await complete('turn');
   await event('run.completed','turn');
-  check(calls.length===count+1 && calls.at(-1).request.context.runId==='turn' &&
+  check(calls.length===count+1 && calls.at(-1).request.agentId==='personal' && calls.at(-1).request.threadId==='main' && calls.at(-1).request.options.maxOutputTokens===256 &&
     calls.at(-1).request.input.includes('first person') && !calls.at(-1).trace,'one component call per completion');
   check(hint()===answer && !value() && editor().getAttribute('aria-placeholder')===answer,'only a placeholder');
+  for (const name of ['run.created','run.completed','run.stopped','message.deleted']) await event(name,'other',1,'side');
+  check(hint()===answer && calls.length===count+1,'side threads never affect the main prediction');
   const hintOpacity=getComputedStyle(editor().querySelector('.cm-placeholder')!).opacity;
   check(hintOpacity===getComputedStyle(document.documentElement).getPropertyValue('--composer-placeholder-opacity').trim() &&
     getComputedStyle(editor()).opacity==='1','only the placeholder is muted');
@@ -222,6 +244,21 @@ async function test() {
   next=undefined;
   await event('run.completed','fresh');
   check(hint()===answer,'fresh result');
+  await event('run.completed','old',3);
+  check(hint()===answer,'late completion from a different turn does not withdraw the current result');
+  const configure=async(value:unknown)=>act(async()=>stage.receive({type:'session-config',value}));
+  await configure({...config,fontSize:18});
+  check(hint()===answer,'font size does not invalidate a prediction');
+  await configure({...config,thinkingLevel:'high'});
+  check(hint()===normal,'thinking level change withdraws prediction');
+  await configure(null);
+  const previous=calls.length;
+  await complete('no-config');
+  await configure(config);
+  await act(async()=>bridge.settle());
+  check(calls.length===previous && hint()===normal,'a missing configuration skips a completion permanently');
+  await complete('final');
+  check(hint()===answer,'a new completion can offer a new candidate');
   await enable(false);
   check(hint()===normal && sends.length===1,'unmount withdraws prediction');
   await act(async()=>root.unmount());bridge.close();stage.close();port1.close();port2.close();

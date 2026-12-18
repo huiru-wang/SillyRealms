@@ -2,7 +2,7 @@ import {requestWorldDetail} from './api/worlds';
 import {useTranslation} from 'react-i18next';
 import {useLayoutEffect,useRef,useState} from 'react';
 import {useNavigate,useSearchParams} from 'react-router-dom';
-import {Info,Upload} from 'lucide-react';
+import {Info} from 'lucide-react';
 import {PageHeader} from '../../components/ui/PageHeader';
 import {Button,UploadButton} from '../../components/ui/Button';
 import {useNotify} from '../../components/ui/Notifications';
@@ -108,7 +108,7 @@ export function WorldLibraryPage(){
   finally{pending.current=false;setImporting(false);}
  }
  return <section className={styles.page} data-world-viewport>
-  <PageHeader title={t('worlds')} actions={<UploadButton variant="primary" icon={<Upload size={16}/>} loading={importing} aria-label={t('importWorld')} accept=".json,.zip,application/json,application/zip,application/x-zip-compressed" onChange={e=>{const file=e.target.files?.[0];if(file)void importWorld(file);}}>{t('importWorld')}</UploadButton>}/>
+  <PageHeader title={t('worlds')} actions={<UploadButton variant="primary" loading={importing} aria-label={t('importWorld')} accept=".json,.zip,application/json,application/zip,application/x-zip-compressed" onChange={e=>{const file=e.target.files?.[0];if(file)void importWorld(file);}}>{t('importWorld')}</UploadButton>}/>
   {confirmation && <WorldImportDialog key={confirmation.conflict.token} conflict={confirmation.conflict} busy={importing}
     onClose={()=>setConfirmation(undefined)} onChoose={choice=>void importWorld(confirmation.file,choice)}/>}
   <WorldCleanupNotice/>

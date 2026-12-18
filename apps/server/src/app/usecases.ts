@@ -7,7 +7,7 @@ import type { ResolveStageCaller } from '../shared/stage-binding.js';
 import { requireNarrativeModelId } from '../shared/narrative-model.js';
 import { createImage, createTts } from '../domains/capabilities/index.js';
 import { createRuntime } from '../domains/threads/index.js';
-import { createContextService } from '../domains/context/index.js';
+import { createTurnService } from './turn.js';
 import { AppError } from '../platform/errors.js';
 import {
   createModelConfigUsecases,
@@ -16,6 +16,7 @@ import {
   resolveModelProxy,
 } from '../domains/models/index.js';
 import {
+  worldVariables,
   createWorldUpdates,
   createDeleteWorld,
   createExportWorld,
@@ -42,7 +43,7 @@ export function createUsecases({
   const { worlds, sessions, settings } = services;
   const installWorld = createInstallInitialWorld({ worlds });
   const worldUpdates = createWorldUpdates({ worlds, sessions, cache: services.cache, events });
-  const context = createContextService(services);
+  const context = createTurnService(services);
   const readProxyUrl = () => settings.getOptional()?.proxyUrl ?? null;
   function createAgent(modelConfigId: string) {
     const config = services.models.require(modelConfigId, 'text-generation');
@@ -65,7 +66,7 @@ export function createUsecases({
     const definition = services.agents.validateDraft(document);
     const agent = createAgent(requireNarrativeModelId(session.runtimeConfig.apiModelConfigId));
     const throughEntryId = services.threads.previewTip({ sessionId, threadId: 'main' });
-    const prepared = await context.prepareTurn({
+    const { prepared } = await context.prepareTurn({
       definition,
       input,
       session,
@@ -73,7 +74,6 @@ export function createUsecases({
       throughEntryId,
       signal,
     });
-    agent.state.tools = prepared.tools;
     const result = await context.preview(prepared, { agent });
     return { ...result, remainingTokens: result.inputLimit - result.totalTokens };
   }
@@ -87,7 +87,10 @@ export function createUsecases({
   return {
     presets,
     previewPreset,
-    extensions: () => services.agents.extensions(),
+    extensions: () => ({
+      ...services.agents.extensions(),
+      variables: [...new Set([...worldVariables, ...services.providers.variables])].sort(),
+    }),
     modelConfigs,
     modelOps,
     image: createImage({ ...services, modelOps, events, resolveStageCaller: stageCaller }),

@@ -1,10 +1,10 @@
-import { worldPublication } from '../../../../testing/fixtures.js';
+import { worldPublication } from '../../../../../testing/fixtures.js';
 import { describe, expect, it } from 'vitest';
 import { prepareStateMaterial } from '../capture/state-material.js';
-import type { StateViews } from '../../../state/index.js';
-import { renderTemplates } from '../../../../infrastructure/template-runtime/index.js';
-function renderMaterialNodes(materials: ReturnType<typeof select>, nodes: {id:string; prompt:string}[], user: {input:string}) {
-  return renderTemplates({nodes, data:{...materials.data, user:{...materials.data.user,...user}}, bodies:materials.bodies});
+import type { StateViews } from '../../../../state/index.js';
+import { renderTemplates } from '../../../../../infrastructure/template-runtime/index.js';
+function renderMaterialNodes(materials: ReturnType<typeof select>, nodes: {id:string; prompt:string}[]) {
+  return renderTemplates({nodes, data:materials.data, bodies:materials.bodies});
 }
 import { selectContextMaterials as select, type MaterialSources as PreparedSources } from './index.js';
 
@@ -69,7 +69,7 @@ describe('narrative material selection', () => {
     input.views.session.orphan = 17;
     input.world.characters = [{ id: 'traveler', name: 'Robin', user_selectable: true, prompt: "Read=<%- state.session.find(r => r.id === 'orphan')?.value %>" }];
     const materials = selectContextMaterials(input);
-    expect(await renderMaterialNodes(materials, [{ id: 'role', prompt: '<%- characters[0].prompt %>' }], { input: '' })).toEqual(['Read=']);
+    expect(await renderMaterialNodes(materials, [{ id: 'role', prompt: '<%- characters[0].prompt %>' }])).toEqual(['Read=']);
     expect(materials.state.records.session).toMatchObject([{id:'coins',value:5}]);
   });
 
@@ -84,7 +84,7 @@ describe('narrative material selection', () => {
     input.world.characters = [{ id: 'traveler', name: 'Robin', user_selectable: true, prompt: '<%- JSON.stringify(state.session) %>' }];
     const rows = await renderMaterialNodes(selectContextMaterials(input), [
       { id: 'role', prompt: '<%- characters[0].prompt %>' }, { id: 'state', prompt: '<%- JSON.stringify(state.session) %>' },
-    ], { input: '' });
+    ]);
     expect(rows[0]).toBe(rows[1]);
     expect(JSON.parse(rows[0]!)[0].value).toBe(5);
   });
@@ -102,7 +102,7 @@ describe('narrative material selection', () => {
     const [roles, lore] = await renderMaterialNodes(material, [
       { id: 'roles', prompt: '<%- JSON.stringify(characters) %>' },
       { id: 'lore', prompt: '<%- lorebook.entries.map(e => e.prompt).join("/") %>' },
-    ], { input: '' });
+    ]);
     expect(roles).not.toContain('sprites');
     expect(roles).not.toContain('PRIVATE');
     expect(material.dynamic.map(item => item.id)).toEqual(['a','mention']);
@@ -117,6 +117,6 @@ it('makes only public model fields available when rendering whole records', asyn
   input.world.characters = [{ id: 'traveler', name: 'Robin', user_selectable: true,
     presentation: { type: 'markdown', text: 'DISPLAY_ONLY' }, prompt: '<%- user.name %>' }];
   const [text] = await renderMaterialNodes(selectContextMaterials(input),
-    [{ id: 'characters', prompt: '<%- JSON.stringify(characters) %>' }], { input: '' });
+    [{ id: 'characters', prompt: '<%- JSON.stringify(characters) %>' }]);
   expect(JSON.parse(text!)).toEqual([{ id: 'traveler', name: 'Robin', prompt: 'Robin' }]);
 });

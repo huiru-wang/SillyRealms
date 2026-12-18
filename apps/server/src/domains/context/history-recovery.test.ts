@@ -19,7 +19,7 @@ import { replayAssistant } from '../../shared/transcript.js';
 import { worldPublication } from '../../testing/fixtures.js';
 import { createAgent } from '../agent/index.js';
 import { createRuntime } from '../threads/index.js';
-import { createContextService } from './index.js';
+import { createTurnService } from '../../app/turn.js';
 
 const target = { sessionId: 'session', threadId: 'main' };
 const rule = 'RULE_'.repeat(50),
@@ -44,7 +44,6 @@ function store(root: string, fresh: boolean, backlog = false) {
     name: 'Test',
     instructions: backlog ? [] : [{ id: 'rule', content: rule }],
     context: { maxContextTokens: 1800, maxOutputTokens: 250, summaryPrompt: prompt },
-    contextProviders: backlog ? [] : ['world'],
     tools: backlog ? [] : ['read_materials'],
   });
   if (fresh) {
@@ -77,7 +76,7 @@ function store(root: string, fresh: boolean, backlog = false) {
     });
   }
   const events = new EventHub();
-  const context = createContextService(services);
+  const context = createTurnService(services);
   const runtime = createRuntime({
     ...services,
     events,
@@ -370,7 +369,7 @@ it('A34/A36/A37 prepares once across tool continuation, compaction and retry, pe
     expect(db.prepare("SELECT type FROM entries WHERE type='compaction'").get()).toBeUndefined();
     const current = services.agents.require('definition');
     const resolve = vi.fn(() => ({ note: 'progress' }));
-    services.agents.registerProvider({ id: 'notes', resolve });
+    services.providers.registerProvider({ id: 'notes', resolve });
     services.agents.register({
       ...current,
       id: 'custom',
@@ -379,11 +378,12 @@ it('A34/A36/A37 prepares once across tool continuation, compaction and retry, pe
         { id: 'extra', content: '<%- note %>' },
         { id: 'off', enabled: false, content: 'not rendered' },
       ],
-      contextProviders: ['world', 'notes'],
     });
     const input = 'station ' + 'Z'.repeat(1300);
     const initial = db.prepare('SELECT total_changes() AS count').get();
     const event = vi.spyOn(app.events, 'publish');
+    const readState = vi.spyOn(services.state, 'getViews');
+    const tools = vi.spyOn(services.agents,'prepareTools');
     const prepare = vi.spyOn(context, 'prepareTurn');
     const accept = vi.spyOn(services.threads, 'createRun');
     const render = vi.spyOn(templates, 'renderTemplates');
@@ -457,6 +457,8 @@ it('A34/A36/A37 prepares once across tool continuation, compaction and retry, pe
       expect(calls[2]).toContain(result);
       expect(calls.join('')).not.toContain(material);
       expect(cuts).toBeGreaterThanOrEqual(2);
+      expect(readState).toHaveBeenCalledOnce();
+      expect(tools).toHaveBeenCalledOnce();
       expect(prepare).toHaveBeenCalledOnce();
       expect(build).toHaveBeenCalledOnce();
       expect(resolve).toHaveBeenCalledOnce();

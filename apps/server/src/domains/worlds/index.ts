@@ -7,3 +7,8 @@ export type { PreparedWorldImport, ReleaseIndexSnapshot, World, WorldCard, World
 export { projectStage } from './projection.js';
 export { createWorldUpdates, releaseIndexLimits, validateReleaseIndex } from './updates/index.js';
 export type { WorldUpdates, WorldReleaseRecord, WorldVersionIndex } from './updates/index.js';
+export { readSessionSources } from './operations/context/capture/index.js';
+export { prepareWorldContext, worldVariables } from './operations/context/world-provider.js';
+export { createMaterialReader } from './operations/context/materials.js';
+export { worldToolSource } from './operations/tools/context.js';
+export { worldMaterialTool } from './operations/tools/read-materials.js';

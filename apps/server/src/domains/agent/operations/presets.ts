@@ -8,7 +8,9 @@ export function createPresetOperations(
   transaction: TransactionRunner,
 ) {
   function detail(id: string) {
-    return { ...agents.detail(id), referenceCount: count(id) };
+    const item = agents.detail(id);
+    const referenceCount = count(id);
+    return { ...item, referenceCount, deletable: item.deletable && referenceCount === 0 };
   }
   return {
     detail,

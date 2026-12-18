@@ -1,13 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AgentRegistry, type AgentDefinition, parseAgent } from './definitions.js';
 import { loadInitialData } from '../../infrastructure/initial-data/catalog.js';
-import { renderTemplates } from '../../infrastructure/template-runtime/index.js';
 
 function definition(): AgentDefinition {
   return {
     id: 'reader',
     name: 'Notes',
-    contextProviders: ['notes'],
     tools: ['lookup'],
     instructions: [{ id: 'query', content: '<%- note.title %>' }],
     context: { maxContextTokens: 4000, maxOutputTokens: 512 },
@@ -72,7 +70,7 @@ describe('agent contributions', () => {
       ],
     },
     { tools: ['lookup', 'lookup'] },
-    { contextProviders: ['notes', 'notes'] },
+    { contextProviders: ['world'] },
     { contextStrategy: { ...definition().context, strategy: 'rolling_summary' } },
     { contextStrategy: { ...definition().context, maxContextTokens: 1 } },
     { contextStrategy: { ...definition().context, maxOutputTokens: 0 } },
@@ -82,58 +80,8 @@ describe('agent contributions', () => {
     expect(() => parseAgent({ ...definition(), ...patch })).toThrow('Invalid AgentDefinition');
   });
 
-  it('resolves only selected providers, once per invocation, and freezes JSON template values', async () => {
-    const registry = new AgentRegistry();
-    const selected = vi.fn(() => ({ note: { title: 'Read' } }));
-    const unrelated = vi.fn(() => ({ other: 1 }));
-    const release = registry.registerProvider({ id: 'notes', resolve: selected });
-    registry.registerProvider({ id: 'other', resolve: unrelated });
-    await expect(registry.resolveProviders({ ...definition(), contextProviders: ['missing'] }, {})).rejects.toThrow(
-      'Unavailable',
-    );
-    expect(selected).not.toHaveBeenCalled();
-    const data = await registry.resolveProviders(definition(), { pluginId: 'owner' });
-    expect(selected).toHaveBeenCalledOnce();
-    expect(unrelated).not.toHaveBeenCalled();
-    expect(
-      await renderTemplates({
-        data,
-        bodies: [],
-        nodes: [{ id: 'note', prompt: '<%- note.title %> <%- Object.isFrozen(note) %>' }],
-      }),
-    ).toEqual(['Read true']);
-    release();
-    await expect(registry.resolveProviders(definition(), { pluginId: 'owner' })).rejects.toThrow('Unavailable');
-  });
-
-  it('rejects colliding variables, non JSON values and executable keys without invoking accessors', async () => {
-    const registry = new AgentRegistry();
-    registry.registerProvider({ id: 'notes', resolve: () => ({ key: 'first' }) });
-    const getter = vi.fn(() => 'unsafe');
-    const cases: Record<string, string | number>[] = [
-      { key: 'second' },
-      { yaml: 1 },
-      { 'x); throw Error();//': 2 },
-      { bad: NaN },
-      {
-        get x() {
-          return getter();
-        },
-      },
-    ];
-    for (const data of cases) {
-      await expect(
-        registry.resolveProviders({ ...definition(), contextProviders: ['notes', 'extra'] }, {}, [
-          { id: 'extra', resolve: () => data },
-        ]),
-      ).rejects.toThrow();
-    }
-    expect(getter).not.toHaveBeenCalled();
-  });
-
   it('binds selected tools to this invocation and exposes only their public display', async () => {
     const registry = new AgentRegistry();
-    const display = new Map();
     const resolve = vi.fn(({ sessionId }: { sessionId?: string }) => sessionId);
     const release = registry.registerTool<object, string, string>(
       {
@@ -153,14 +101,17 @@ describe('agent contributions', () => {
       },
       resolve,
     );
-    expect(registry.bindTools({ ...definition(), tools: [] }, { sessionId: 'permitted' })).toEqual([]);
+    expect(registry.prepareTools({ ...definition(), tools: [] }, { sessionId: 'permitted' }).bind().tools).toEqual([]);
     expect(resolve).not.toHaveBeenCalled();
-    expect(registry.bindTools(definition(), {})).toEqual([]);
-    const [tool] = registry.bindTools(definition(), { sessionId: 'permitted' }, [], display);
+    expect(() => registry.prepareTools(definition(), {})).toThrow('Unavailable tool');
+    const {
+      tools: [tool],
+      displays: display,
+    } = registry.prepareTools(definition(), { sessionId: 'permitted' }).bind();
     const result = await tool!.execute('call', {});
     expect(result.details).toBe('permitted');
-    expect(display.get('lookup')(result)).toEqual({ label: 'Note', summary: 'Found' });
+    expect(display.get('lookup')!(result)).toEqual({ label: 'Note', summary: 'Found' });
     release();
-    expect(registry.bindTools(definition(), { sessionId: 'permitted' })).toEqual([]);
+    expect(() => registry.prepareTools(definition(), { sessionId: 'permitted' })).toThrow('Unavailable tool');
   });
 });

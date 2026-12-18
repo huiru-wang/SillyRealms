@@ -1,6 +1,13 @@
 import { replayAssistant } from '../../../shared/transcript.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getCurrentTools, createModels, fauxProvider, fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
+import {
+  getCurrentTools,
+  createModels,
+  fauxProvider,
+  fauxAssistantMessage,
+  fauxToolCall,
+  type TranscriptContext,
+} from '@earendil-works/pi-ai';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -36,7 +43,6 @@ async function setup() {
     ...story,
     id: 'suggest',
     tools: [],
-    contextProviders: [],
     instructions: [],
   });
   services.worlds.create({
@@ -220,17 +226,19 @@ it('uses the same live stream for all three paths, restores the current tool exc
       ],
     },
   });
-  const supplied: string[] = [];
+  const supplied: TranscriptContext['messages'][] = [];
+  const capture = (reply: string) => (ctx: TranscriptContext) => {
+    supplied.push(ctx.messages.slice());
+    return fauxAssistantMessage(reply);
+  };
   faux.setResponses([
     fauxAssistantMessage(fauxToolCall('read_materials', { ids: ['menu'] }, { id: 'menu-call' }), {
       stopReason: 'toolUse',
     }),
     fauxAssistantMessage('Try the noodles.'),
-    fauxAssistantMessage('Next chapter.'),
-    ...[1, 2].map(() => (ctx: { messages: unknown[] }) => {
-      supplied.push(JSON.stringify(ctx.messages));
-      return fauxAssistantMessage('Look up.');
-    }),
+    capture('Next chapter.'),
+    capture('Look up.'),
+    capture('Look up.'),
   ]);
   const first = await frames(await post('sessions/s/threads/main/runs', { input: 'Examine the door.' }, true));
   expect(first[0]?.event).toBe('accepted');
@@ -267,8 +275,13 @@ it('uses the same live stream for all three paths, restores the current tool exc
     expect(stream.at(-1)?.event).toBe('result');
     expect(stream.at(-1)?.data.data.usage.totalTokens).toBeGreaterThan(0);
   }
-  expect(supplied).toHaveLength(2);
-  for (const row of supplied) {
+  expect(supplied).toHaveLength(3);
+  const prefix = supplied[0]!;
+  const content = ({ role, content }: TranscriptContext['messages'][number]) => ({ role, content });
+  for (const messages of supplied.slice(1)) {
+    expect(getCurrentTools(messages)).toEqual(getCurrentTools(prefix));
+    expect(messages.slice(0, prefix.length).map(content)).toEqual(prefix.map(content));
+    const row = JSON.stringify(messages);
     for (const needle of [
       'Examine the door.',
       'A map hangs here.',
@@ -279,7 +292,7 @@ it('uses the same live stream for all three paths, restores the current tool exc
     ])
       expect(row.split(needle)).toHaveLength(2);
     expect(row).toContain('Next chapter.');
-    expect(JSON.parse(row).filter((m: { role: string }) => m.role === 'toolResult')).toHaveLength(1);
+    expect(messages.filter((m) => m.role === 'toolResult')).toHaveLength(1);
   }
   expect({
     runs: check(),
@@ -294,6 +307,98 @@ it('uses the same live stream for all three paths, restores the current tool exc
   services.sessions.delete('s');
   expect(check()).toEqual([]);
   expect((await post('agent/execute', body)).ok).toBe(false);
+});
+
+it('allows a formal run to finish while a bound execute is continuing after a tool call', async () => {
+  const { services, db, faux, events, usecases } = fixture;
+  services.worlds.update('world', {
+    lorebook: {
+      entries: [
+        { id: 'menu', title: 'Menu', prompt: 'Beef noodles', load: { mode: 'on_demand', description: 'Daily menu' } },
+      ],
+    },
+  });
+  let resume!: () => void;
+  const paused = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  let continuation = '';
+  faux.setResponses([
+    fauxAssistantMessage(fauxToolCall('read_materials', { ids: ['menu'] }, { id: 'temp-call' }), {
+      stopReason: 'toolUse',
+    }),
+    async (ctx) => {
+      continuation = JSON.stringify(ctx.messages.at(-1));
+      await paused;
+      return fauxAssistantMessage('Temporary reply');
+    },
+    fauxAssistantMessage('Formal reply'),
+  ]);
+  const changes = () => db.prepare('SELECT total_changes() n').get()!.n;
+  const before = changes();
+  const observed: string[] = [];
+  const pending = usecases.runtime.execute({ ...main, agentId: 'story', input: 'Check menu' }, undefined, (event) =>
+    observed.push(event),
+  );
+  try {
+    await vi.waitFor(() => expect(continuation).toContain('Beef noodles'));
+    expect(services.cache.hasActiveRun('s')).toBe(false);
+    expect(changes()).toBe(before);
+    expect(events).toEqual([]);
+    const formal = await frames(await post('sessions/s/threads/main/runs', { input: 'Continue' }, true));
+    expect(formal.at(-1)?.data.data.status).toBe('completed');
+    expect(formal.some((frame) => frame.event === 'run.tool')).toBe(false);
+  } finally {
+    resume();
+  }
+  const written = changes();
+  const published = events.length;
+  expect(await pending).toMatchObject({ text: 'Temporary reply' });
+  expect(observed.filter((event) => event === 'run.tool')).toHaveLength(2);
+  expect(observed.at(-1)).toBe('run.usage');
+  expect(changes()).toBe(written);
+  expect(events).toHaveLength(published);
+  expect(services.threads.listRuns(main).items).toHaveLength(2);
+});
+
+it('keeps temporary compaction and usage local even when the subsequent model call fails', async () => {
+  const { services, db, faux, hub } = fixture;
+  const story = narrativeAgent();
+  services.agents.register({
+    ...story,
+    id: 'short',
+    context: { ...story.context, maxContextTokens: 600, maxOutputTokens: 700 },
+  });
+  const sessionId = 'long';
+  const events: SessionEvent[] = [];
+  hub.subscribe(sessionId, (event) => events.push(event));
+  services.sessions.create({
+    id: sessionId,
+    worldId: 'world',
+    userCharacterId: 'p',
+    runtimeConfig: { apiModelConfigId: 'default', agentId: 'short' },
+  });
+  services.sessions.createOpening(sessionId, 'start', {
+    id: 'long-entry',
+    parentId: null,
+    timestamp: 1,
+    payload: { message: replayAssistant('旧'.repeat(3300), 1) },
+  });
+  const before = db.prepare('SELECT total_changes() n').get();
+  faux.setResponses([
+    fauxAssistantMessage('Brief summary'),
+    fauxAssistantMessage('', { stopReason: 'error', errorMessage: 'failed' }),
+  ]);
+  const stream = await frames(
+    await post('agent/execute', { sessionId, threadId: 'main', agentId: 'short', input: 'Continue' }, true),
+  );
+  expect(stream.map((frame) => frame.event)).toContain('run.summarized');
+  expect(stream.at(-2)?.event).toBe('run.usage');
+  expect(stream.at(-1)?.event).toBe('error');
+  expect(faux.state.callCount).toBe(2);
+  expect(db.prepare('SELECT total_changes() n').get()).toEqual(before);
+  expect(services.cache.hasActiveRun(sessionId)).toBe(false);
+  expect(events).toEqual([]);
 });
 
 it('isolates three namespaces including null, conflict, deletion and cascading cleanup', async () => {
@@ -492,6 +597,71 @@ it('keeps bound plugin tasks out of the public list and rejects obsolete filters
   expect((await post('agent/execute', { ...plain, agentId: 'internal' })).status).toBe(400);
 });
 
+it('protects standard instructions and deletion by stable ID while copies are fully editable', async () => {
+  const { services } = fixture;
+  services.settings.ensure({ defaultApiModelConfigId: null });
+  expect((await api('app-settings', 'PATCH', { defaultAgentId: 'story' })).status).toBe(200);
+  const url = 'agent-definitions/items/narrative';
+  const original = (await api(url)).data;
+  expect(original).toMatchObject({
+    editable: true,
+    instructionsEditable: false,
+    deletable: false,
+    isDefault: false,
+    referenceCount: 0,
+  });
+  const { definition, revision } = original;
+  const [first, ...rest] = definition.instructions;
+  const put = (instructions: unknown[]) =>
+    api(url, 'PUT', { definition: { ...definition, instructions }, expectedRevision: revision });
+  for (const change of [
+    [{ ...first, content: 'rewritten' }, ...rest],
+    [{ ...first, enabled: false }, ...rest],
+    [{ ...first, name: 'other' }, ...rest],
+    [{ ...first, id: 'replacement' }, ...rest],
+    [...rest, first],
+    rest,
+    [...definition.instructions, { id: 'extra', content: 'extra' }],
+  ])
+    expect((await put(change)).status).toBe(400);
+  expect((await api(url)).data).toEqual(original);
+  const edited = {
+    ...definition,
+    name: 'Renamed',
+    tools: [],
+    context: { ...definition.context, maxOutputTokens: 137, summaryPrompt: 'Custom' },
+  };
+  expect((await api(url, 'PUT', { definition: edited, expectedRevision: revision })).data).toMatchObject({
+    definition: edited,
+    revision: 2,
+  });
+  expect((await put(definition.instructions)).status).toBe(409);
+  expect((await api(url, 'DELETE', { expectedRevision: 2 })).status).toBe(409);
+  const copy = (await api(url + '/copy', 'POST', {})).data;
+  expect(copy).toMatchObject({ editable: true, instructionsEditable: true, deletable: true, revision: 1 });
+  expect(copy.definition.id).not.toBe('narrative');
+  const copyUrl = 'agent-definitions/items/' + copy.definition.id;
+  const update = { ...copy.definition, instructions: [{ ...first, content: 'Changed on copy' }] };
+  expect((await api(copyUrl, 'PUT', { definition: update, expectedRevision: 1 })).data.definition).toEqual(update);
+  expect((await api(copyUrl, 'DELETE', { expectedRevision: 2 })).status).toBe(200);
+  expect(services.agents.require('narrative')).toEqual(edited);
+
+  services.worlds.update('world', {
+    lorebook: {
+      entries: [{ id: 'key', title: 'Key', prompt: 'Hidden', load: { mode: 'on_demand', description: 'Clue' } }],
+    },
+  });
+  const requests: unknown[] = [];
+  fixture.faux.setResponses([
+    (ctx, options) => {
+      requests.push({ maxTokens: options?.maxTokens, tools: getCurrentTools(ctx.messages).map((tool) => tool.name) });
+      return fauxAssistantMessage('ok');
+    },
+  ]);
+  expect((await api('agent/execute', 'POST', { agentId: 'narrative', sessionId: 's', input: 'Look' })).status).toBe(200);
+  expect(requests).toEqual([{ maxTokens: 137, tools: [] }]);
+});
+
 it('keeps defaults separate from current selection and protects revisions, current references and selection', async () => {
   const { services, usecases } = fixture;
   services.settings.ensure({ defaultApiModelConfigId: null });
@@ -544,7 +714,7 @@ it('keeps defaults separate from current selection and protects revisions, curre
 
 it('previews a draft with the main history without writing or invoking a model, even under a thread lock', async () => {
   const { services, faux, db, events } = fixture;
-  const permit = services.threads.acquire({ ...main, worldId: 'world' });
+  const permit = services.threads.acquireRun({ ...main, worldId: 'world', runId: 'held' });
   const before = db.prepare('SELECT total_changes() changes').get();
   const definition = { ...narrativeAgent(), instructions: [{ id: 'draft', content: 'Hello <%= user.name %>' }] };
   try {
@@ -567,10 +737,11 @@ it('previews a draft with the main history without writing or invoking a model, 
     expect(events).toEqual([]);
     expect(db.prepare('SELECT total_changes() changes').get()).toEqual(before);
   } finally {
-    services.threads.release(permit);
+    services.threads.releaseRun(permit);
   }
   for (const bad of [
     { nodes: [] },
+    { contextProviders: ['world'] },
     { source: { kind: 'builtin' } },
     { context: { ...definition.context, enabled: true } },
     { tools: ['unknown'] },
@@ -579,23 +750,46 @@ it('previews a draft with the main history without writing or invoking a model, 
   }
 });
 
+it('lists variable names without evaluating providers or attaching a source to the definition', async () => {
+  const resolve = vi.fn(() => ({ note: { title: 'private' } }));
+  const remove = fixture.services.providers.registerProvider({ id: 'notes', variables: ['note.title'], resolve });
+  const { data } = await api('agent-definitions/extensions', 'GET');
+  expect(data.variables).toEqual(expect.arrayContaining(['user.name', 'note.title']));
+  expect(data.variables).not.toContain('user.input');
+  expect(data).not.toHaveProperty('providers');
+  expect(resolve).not.toHaveBeenCalled();
+  remove();
+  expect((await api('agent-definitions/extensions', 'GET')).data.variables).not.toContain('note.title');
+});
+
 it('does not look up conversation data on unbound execute or complete and rejects cross-entry control fields', async () => {
   const { services, faux, db } = fixture;
   const sql = vi.spyOn(db, 'prepare'),
-    lock = vi.spyOn(services.threads, 'acquire');
+    lock = vi.spyOn(services.threads, 'acquireRun');
   const history = vi.spyOn(services.threads, 'getContextHistory');
+  const resolve = vi.fn(() => ({ note: 'private' }));
+  services.providers.registerProvider({ id: 'notes', resolve });
   const direct = { sessionId: 's', messages: [{ role: 'user', content: '<%= user.name %>' }] };
   faux.setResponses([fauxAssistantMessage('task'), fauxAssistantMessage('answer')]);
   expect((await api('agent/execute', 'POST', { sessionId: 's', agentId: 'story', input: 'task' })).data.text).toBe(
     'task',
   );
+  expect(resolve).toHaveBeenCalledOnce();
   expect((await api('agent/complete', 'POST', direct)).data.text).toBe('answer');
+  expect(resolve).toHaveBeenCalledOnce();
   expect(lock).not.toHaveBeenCalled();
   expect(history).not.toHaveBeenCalled();
   expect(sql.mock.calls.map(([text]) => text).filter((q) => /\b(?:threads|runs|entries|run_data)\b/i.test(q))).toEqual(
     [],
   );
-  const forbidden = [{ definition: narrativeAgent() }, { source: 's' }, { context: {} }, { options: { messages: [] } }];
+  const forbidden = [
+    { definition: narrativeAgent() },
+    { source: 's' },
+    { context: {} },
+    { options: { messages: [] } },
+    { toolChoice: 'none' },
+    { options: { toolChoice: 'none' } },
+  ];
   for (const [endpoint, body, extra] of [
     ['agent/execute', plain, [{ messages: [] }, { threadId: 'main' }, { agentId: undefined }]],
     [
@@ -730,10 +924,12 @@ it('merges read-only and editable presets by modification time before pagination
 
 it('A38 streams a direct completion and reports timeout usage without acquiring a conversation', async () => {
   const { faux, events, db, services } = fixture;
+  const resolve = vi.fn(() => ({ note: 'private' }));
+  services.providers.registerProvider({ id: 'notes', resolve });
   const direct = { sessionId: 's', messages: [{ role: 'user', content: 'literal' }] };
   const before = db.prepare('SELECT total_changes() n').get();
   const lookup = vi.spyOn(services.agents, 'require');
-  const lock = vi.spyOn(services.threads, 'acquire');
+  const lock = vi.spyOn(services.threads, 'acquireRun');
   faux.setResponses([
     fauxAssistantMessage('reply'),
     async (_, options) => {
@@ -761,4 +957,98 @@ it('A38 streams a direct completion and reports timeout usage without acquiring 
   expect(lock).not.toHaveBeenCalled();
   expect(events).toEqual([]);
   expect(db.prepare('SELECT total_changes() n').get()).toEqual(before);
+});
+
+it('isolates automatic variables and matched materials across concurrent worlds using the same preset', async () => {
+  const { services, faux } = fixture;
+  services.worlds.create({
+    id: 'sea',
+    name: 'Sea',
+    specVersion: '0.8',
+    publication: worldPublication(),
+    characters: [{ id: 'p', name: 'Sailor', user_selectable: true }],
+    openings: [{ id: 'start', name: 'Start', content: 'Dock' }],
+    lorebook: {
+      entries: [
+        {
+          id: 'port',
+          title: 'Port',
+          prompt: 'Harbor <%- user.name %>',
+          load: { mode: 'on_mention', keywords: ['water'] },
+        },
+      ],
+    },
+  });
+  services.sessions.create({
+    id: 'boat',
+    worldId: 'sea',
+    userCharacterId: 'p',
+    runtimeConfig: { apiModelConfigId: 'default', agentId: 'story' },
+  });
+  const captured: string[] = [];
+  faux.setResponses(
+    [0, 1].map(() => (ctx) => {
+      captured.push(JSON.stringify(ctx.messages));
+      return fauxAssistantMessage('ok');
+    }),
+  );
+  const responses = await Promise.all(
+    ['s', 'boat'].map((sessionId) => api('agent/execute', 'POST', { sessionId, input: 'water', agentId: 'story' })),
+  );
+  expect(responses.map((r) => r.status)).toEqual([200, 200]);
+  expect(captured).toHaveLength(2);
+  const home = captured.find((text) => text.includes('Reader Player'));
+  const sea = captured.find((text) => text.includes('Reader Sailor'));
+  expect(home).toBeDefined();
+  expect(home).not.toMatch(/Sailor|Harbor/);
+  expect(sea).toContain('Harbor Sailor');
+  expect(sea).not.toContain('Player');
+});
+
+it('keeps the current input literal, matching materials even with no instructions or tools', async () => {
+  const { services, faux } = fixture;
+  services.worlds.update('world', {
+    lorebook: {
+      entries: [
+        {
+          id: 'matched',
+          title: 'Key',
+          prompt: 'Clue for <%- user.name %>',
+          load: { mode: 'on_mention', keywords: ['door'] },
+        },
+        { id: 'unused', title: 'Unused', prompt: 'Hidden', load: { mode: 'always' } },
+      ],
+    },
+  });
+  const input = 'door <%- user.name %>';
+  let messages: unknown[] = [];
+  faux.setResponses([
+    (ctx) => {
+      messages = ctx.messages;
+      return fauxAssistantMessage('ok');
+    },
+  ]);
+  expect((await api('agent/execute', 'POST', { sessionId: 's', agentId: 'suggest', input })).status).toBe(200);
+  expect(messages).toMatchObject([
+    { content: expect.stringContaining('Clue for Player') },
+    { role: 'user', content: input },
+  ]);
+  expect(JSON.stringify(messages)).not.toContain('Hidden');
+});
+
+it('rejects a provider conflict before admission and releases the formal thread for the next run', async () => {
+  const { services, faux } = fixture;
+  const remove = services.providers.registerProvider({ id: 'shadow', resolve: () => ({ user: { input: 'private' } }) });
+  const start = () => post('sessions/s/threads/main/runs', { input: 'read' });
+  const failure = await start();
+  expect(failure.status).toBe(400);
+  expect(await failure.text()).not.toContain('private');
+  expect(services.threads.listRuns(main).items).toHaveLength(1);
+  expect(faux.state.callCount).toBe(0);
+  remove();
+  faux.setResponses([fauxAssistantMessage('ok')]);
+  const ok = await start();
+  expect(ok.ok).toBe(true);
+  await ok.text();
+  expect(services.threads.listRuns(main).items).toHaveLength(2);
 });

@@ -6,7 +6,6 @@ export type Definition = {
   name: string;
   instructions: Instruction[];
   context: { maxContextTokens: number; maxOutputTokens: number; summaryPrompt?: string };
-  contextProviders: string[];
   tools: string[];
 };
 export type Summary = { id: string; name: string; updatedAt: number; isDefault: boolean; editable: boolean };
@@ -14,8 +13,10 @@ export type Detail = Omit<Summary, 'id' | 'name'> & {
   definition: Definition;
   revision: number;
   referenceCount: number;
+  instructionsEditable: boolean;
+  deletable: boolean;
 };
-export type Extensions = { providers: { id: string; variables: string[] }[]; tools: { id: string }[] };
+export type Extensions = { variables: string[]; tools: { id: string }[] };
 export type Preview = {
   groups: { name: string; messages: { role: string; content: string }[]; tokens: number }[];
   toolTokens: number;

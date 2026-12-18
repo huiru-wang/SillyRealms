@@ -2,7 +2,7 @@ import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core';
 import { z } from 'zod';
 import { compileTemplate } from '../../infrastructure/template-runtime/compiler.mjs';
 import { AppError } from '../../platform/errors.js';
-import { register, resolveProviders, type ContextProvider, type ExecutionScope } from './providers.js';
+import { register } from '../../platform/register.js';
 import { bindTool, type SRToolDefinition } from './tools.js';
 
 const id = z
@@ -22,7 +22,6 @@ const schema = z
     id,
     name: id,
     instructions: z.array(instruction),
-    contextProviders: ids,
     tools: ids,
     context: z.strictObject({
       maxContextTokens: z.number().int().positive().safe(),
@@ -58,10 +57,27 @@ export function parseAgent(value: unknown, expectedId?: string): AgentDefinition
 
 /** Contributions are scoped to an invocation, never installed into another package's registry. */
 export type ToolDisplays = Map<string, (result: AgentToolResult) => { label: string; summary: string }>;
+export type ExecutionScope = Readonly<{ sessionId?: string; pluginId?: string; signal?: AbortSignal }>;
+export type ToolSource = {
+  id: string;
+  // An available source with an empty catalog contributes no declaration.
+  resolve(scope: ExecutionScope, prepare: typeof toolBinding): ReturnType<typeof toolBinding> | null | undefined;
+};
+
+function toolBinding<S extends object, D, C>(definition: SRToolDefinition<S, D, C>, context: C) {
+  const { name, description, parameters } = definition;
+  return {
+    declaration: { name, description, parameters },
+    bind(displays: ToolDisplays): AgentTool {
+      displays.set(name, (result) => definition.display(result as AgentToolResult<D>));
+      return bindTool(definition, context);
+    },
+  };
+}
+
 export class AgentRegistry {
   readonly #agents = new Map<string, AgentDefinition>();
-  readonly #providers = new Map<string, ContextProvider>();
-  readonly #tools = new Map<string, (scope: ExecutionScope, displays?: ToolDisplays) => AgentTool | undefined>();
+  readonly #tools = new Map<string, ToolSource>();
 
   constructor(entries: readonly { id: string; document: unknown }[] = []) {
     for (const entry of entries) this.register(entry.document, entry.id);
@@ -91,42 +107,39 @@ export class AgentRegistry {
     return definition;
   }
 
-  get providerDescriptions() {
-    return [...this.#providers.values()].map(({ id, variables = [] }) => ({ id, variables }));
-  }
   get toolIds() {
     return [...this.#tools.keys()];
-  }
-
-  registerProvider(provider: ContextProvider) {
-    return register(this.#providers, provider.id, provider);
-  }
-
-  resolveProviders(definition: AgentDefinition, scope: ExecutionScope, local: ContextProvider[] = []) {
-    return resolveProviders(definition.contextProviders, this.#providers, scope, local);
   }
 
   registerTool<S extends object, D, C>(
     definition: SRToolDefinition<S, D, C>,
     resolve: (scope: ExecutionScope) => C | undefined,
   ) {
-    return register(this.#tools, definition.name, (scope, displays) => {
-      const context = resolve(scope);
-      if (context === undefined) return undefined;
-      displays?.set(definition.name, (result) => definition.display(result as AgentToolResult<D>));
-      return bindTool(definition, context);
+    return register(this.#tools, definition.name, {
+      id: definition.name,
+      resolve(scope, prepare) {
+        const context = resolve(scope);
+        return context === undefined ? undefined : prepare(definition, context);
+      },
     });
   }
 
-  bindTools(
-    definition: AgentDefinition,
-    scope: ExecutionScope,
-    local: readonly AgentTool[] = [],
-    displays?: ToolDisplays,
-  ): AgentTool[] {
+  prepareTools(definition: AgentDefinition, scope: ExecutionScope, local: readonly ToolSource[] = []) {
     const available = new Map(this.#tools);
-    for (const tool of local) register(available, tool.name, () => tool);
+    for (const source of local) register(available, source.id, source);
     const execution = Object.freeze({ ...scope });
-    return definition.tools.flatMap((id) => available.get(id)?.(execution, displays) ?? []);
+    const selected = definition.tools.flatMap((id) => {
+      const binding = available.get(id)?.resolve(execution, toolBinding);
+      if (binding === undefined) throw new AppError('INVALID_REQUEST', 'Unavailable tool: ' + id);
+      return binding === null ? [] : [binding];
+    });
+    return {
+      declarations: selected.map((item) => item.declaration),
+      bind() {
+        const displays: ToolDisplays = new Map();
+        const tools = selected.map((item) => item.bind(displays));
+        return { tools, displays };
+      },
+    };
   }
 }

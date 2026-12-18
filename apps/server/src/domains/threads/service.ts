@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { RuntimeCache, ExecutionPermit, RunWritePermit } from '../../infrastructure/cache/index.js';
+import type { RuntimeCache, RunWritePermit } from '../../infrastructure/cache/index.js';
 import { AppError } from '../../platform/errors.js';
 import { ThreadRepository } from './repository.js';
 import { identifier } from './schema.js';
@@ -74,15 +74,15 @@ export class ThreadService {
   hasUnsettledRun(sessionId: string) {
     return this.#repository.hasUnsettledRun(sessionId);
   }
-  assertAvailable(target: ThreadRef) {
+  assertRunAvailable(target: ThreadRef) {
     this.require(target);
     if (this.cache.hasExecution(target) || this.#repository.activeId(target)) throw new AppError('RUN_ALREADY_ACTIVE');
   }
-  acquire<T extends ExecutionPermit>(owner: T): Readonly<T> {
-    this.assertAvailable(owner);
+  acquireRun(owner: RunWritePermit): RunWritePermit {
+    this.assertRunAvailable(owner);
     return this.cache.acquireRun(owner);
   }
-  release(permit: ExecutionPermit) {
+  releaseRun(permit: RunWritePermit) {
     this.cache.releaseRun(permit);
   }
   #assertRunWrite(permit: RunWritePermit) {

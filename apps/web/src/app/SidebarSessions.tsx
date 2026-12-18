@@ -4,7 +4,7 @@ import {ErrorNotice} from './ui';
 import {useId,useLayoutEffect,useRef,useState} from 'react';
 import {NavLink, useMatch} from 'react-router-dom';
 import {useTranslation} from 'react-i18next';
-import {ChevronRight,Folder,FolderOpen,MessageCircleMore,Pencil,Trash2} from 'lucide-react';
+import {ChevronRight,Folder,FolderOpen,MessageCircleMore} from 'lucide-react';
 import {usePagedResourceByKey} from '../data';
 import {Button} from '../components/ui/Button';
 import {Menu} from '../components/ui/Menu';
@@ -86,8 +86,8 @@ function SessionFolder({group, currentId, today, onAction}: {
             return <div key={session.id} className={styles.sessionRow+' '+themeClass('session-row')} data-active={currentId === session.id}>
               <NavLink to={'/sessions/' + encodeURIComponent(session.id)} title={title} aria-label={title}><span>{title}</span></NavLink>
               <Menu context="session" label={t('sessions:moreSessionActions', {name: title})} items={[
-                {label: t('sessions:rename'), icon: <Pencil size={15}/>, onSelect: () => onAction({kind: 'rename', session})},
-                {label: t('delete'), icon: <Trash2 size={15}/>, danger: true, onSelect: () => onAction({kind: 'delete', session})},
+                {label: t('sessions:rename'), onSelect: () => onAction({kind: 'rename', session})},
+                {label: t('delete'), danger: true, onSelect: () => onAction({kind: 'delete', session})},
               ]}/>
               <time dateTime={updated.toISOString()}>{stamp}</time>
             </div>;

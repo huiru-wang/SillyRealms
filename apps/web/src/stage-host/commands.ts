@@ -220,7 +220,6 @@ export function sessionOperations(
           throw Error('INVALID_REQUEST');
         const { threadId, ...payload } = args;
         const formal = method === 'agent.run';
-        const target = formal || threadId !== undefined ? threadPath(threadId) : undefined;
         let receipt: string | undefined;
         const stream = (frame: WireEvent) => {
           controls.throwIfAborted();
@@ -236,17 +235,19 @@ export function sessionOperations(
           receipt = runId;
         };
         if (formal) {
+          const target = threadPath(threadId);
           const result = await submit(target + '/runs', { ...payload, binding, timeoutMs }, controls, stream, target);
           if (!receipt || result?.runId !== receipt || result.threadId !== (threadId ?? 'main'))
             throw Error('INVALID_RESPONSE');
           return result;
         }
+        // Binding history requires a session, but only a formal run reserves a submission slot.
+        if (threadId !== undefined) threadPath(threadId);
         return submit(
           complete ? 'v1/agent/complete' : 'v1/agent/execute',
           { ...args, ...(complete ? {} : { binding }), sessionId: sessionId ?? undefined, timeoutMs },
           controls,
           stream,
-          target,
         );
       }
       if (!sessionId && !(typeof method === 'string' && method.startsWith('state.')))

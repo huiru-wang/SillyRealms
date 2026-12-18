@@ -3,7 +3,7 @@ import { load as loadYaml } from 'js-yaml';
 import { renderTemplates, type MaterialBody } from './index.js';
 
 const data = {
-  user: { id: 'keeper', name: '<阿青>', input: '<%- missing %>' },
+  user: { id: 'keeper', name: '<阿青>', bio: '<%- missing %>' },
   state: { global: [], session: [{ id: '钱', value: 3 }] },
   characters: [{ id: 'keeper' }], lorebook: { entries: [{ id: 'hall' }] },
 };
@@ -25,8 +25,8 @@ describe('context EJS execution', () => {
 
   it('exposes yaml to agent and material nodes and reads material prompts lazily', async () => {
     const bodies: MaterialBody[] = [
-      { group: 'characters', position: 0, id: 'keeper', prompt: '正文\n<%- typeof yaml %>' },
-      { group: 'lore', position: 0, id: 'hall', prompt: '<% throw Error("not selected for output") %>' },
+      { path: ['characters',0,'prompt'], id: 'keeper', prompt: '正文\n<%- typeof yaml %>' },
+      { path: ['lorebook','entries',0,'prompt'], id: 'hall', prompt: '<% throw Error("not selected for output") %>' },
     ];
     expect(await render(['<%- yaml(characters) %>', '<%- yaml(lorebook.entries.map(e => e.id)) %>'], bodies))
       .toEqual(['- id: keeper\n  prompt: |-\n    正文\n    function\n', '- hall\n']);
@@ -36,7 +36,7 @@ describe('context EJS execution', () => {
 
   it('shares declarations while collecting each node and discards them after the candidate', async () => {
     expect(await render(['<% const coins = state.session[0].value; let total = 0; %>',
-      '<% for (let i = 1; i <= coins; i++) { total += i; } %><%- total %>', '<%= user.name %> / <%- user.input %>']))
+      '<% for (let i = 1; i <= coins; i++) { total += i; } %><%- total %>', '<%= user.name %> / <%- user.bio %>']))
       .toEqual(['', '6', '&lt;阿青&gt; / <%- missing %>']);
     expect(await render(['<%- typeof coins %>:{{user.name}}'])).toEqual(['undefined:{{user.name}}']);
     await expect(render(['<% const a = 1 %>', '<% const a = 2 %>'])).rejects.toThrow('node-1');
@@ -44,8 +44,8 @@ describe('context EJS execution', () => {
 
   it('evaluates each selected material on demand with its own locals and caches its output', async () => {
     const bodies: MaterialBody[] = [
-      { group: 'characters', position: 0, id: 'keeper', prompt: '<% const local = Math.random(); %><%- local %>' },
-      { group: 'lore', position: 0, id: 'hall', prompt: '<% const local = typeof preset; %><%- local %>/<%- typeof user.input %>' },
+      { path: ['characters',0,'prompt'], id: 'keeper', prompt: '<% const local = Math.random(); %><%- local %>' },
+      { path: ['lorebook','entries',0,'prompt'], id: 'hall', prompt: '<% const local = typeof preset; %><%- local %>/<%- typeof user.bio %>' },
     ];
     expect(await render(['<% const preset = characters[0].prompt; %><%- preset === characters[0].prompt %>',
       '<%- lorebook.entries[0].prompt %>'], bodies)).toEqual(['true', 'undefined/string']);
@@ -56,12 +56,20 @@ describe('context EJS execution', () => {
 
   it('renders nested materials and reports a cycle with the material identifiers', async () => {
     const bodies: MaterialBody[] = [
-      { group: 'characters', position: 0, id: 'keeper', prompt: '<%- lorebook.entries[0].prompt %>' },
-      { group: 'lore', position: 0, id: 'hall', prompt: '<%- user.input %>' },
+      { path: ['characters',0,'prompt'], id: 'keeper', prompt: '<%- lorebook.entries[0].prompt %>' },
+      { path: ['lorebook','entries',0,'prompt'], id: 'hall', prompt: '<%- user.bio %>' },
     ];
     expect(await render(['<%- characters[0].prompt %>'], bodies)).toEqual(['&lt;%- missing %&gt;']);
     bodies[1]!.prompt = '<%- characters[0].prompt %>';
     await expect(render(['<%- characters[0].prompt %>'], bodies)).rejects.toThrow('keeper -> hall -> keeper');
+  });
+
+  it('resolves generic lazy fields only on existing own records and never overwrites variables',async()=>{
+    const body = {id:'custom',prompt:'<%- user.id %>',path:['state','session',0,'extra']};
+    expect(await render(['<%- state.session[0].extra %>'],[body])).toEqual(['keeper']);
+    for(const path of [['user','name'],['user','__proto__','x'],['constructor','x'],['state','session',-1,'extra'],['state','session',99,'extra'],['state','session','extra'],['user']]){
+      await expect(render(['<%- user.name %>'],[{...body,path}])).rejects.toMatchObject({code:'INVALID_NARRATIVE_TEMPLATE'});
+    }
   });
 
   it('restricts host access and keeps supplied data read-only', async () => {

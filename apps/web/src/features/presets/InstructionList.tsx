@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Copy, GripVertical, Plus, Trash2 } from 'lucide-react';
+import { FileText, GripVertical, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button, IconButton, RowButton } from '../../components/ui/Button';
+import { Menu } from '../../components/ui/Menu';
 import { Switch } from '../../components/ui/Switch';
 import { randomId } from '../../random-id';
 import type { Instruction } from './client';
@@ -22,7 +23,11 @@ export function InstructionList({
   const { t } = useTranslation('presets');
   const list = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState<Instruction>();
-  const [drop, setDrop] = useState<number>();
+  const [drag, setDrag] = useState<{ from: number; to: number }>();
+  function targetAt(x: number, y: number) {
+    const row = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-row]');
+    return row && list.current?.contains(row) ? Number(row.dataset.row) : undefined;
+  }
   function move(from: number, to: number) {
     if (to < 0 || to >= items.length || from === to) return;
     const ordered = items.slice();
@@ -34,21 +39,30 @@ export function InstructionList({
     <section>
       <div className={styles.heading}>
         <h3>{t('instructions')}</h3>
+        {readonly && <small>{t('lockedInstructions')}</small>}
         {!readonly && (
           <Button size="compact" icon={<Plus size={15} />} onClick={() => setEditing({ id: randomId(), content: '' })}>
             {t('addInstruction')}
           </Button>
         )}
       </div>
-      <div ref={list} className={styles.list}>
+      <div ref={list} className={styles.nodeStack}>
         {items.map((item, index) => {
           const label = item.name || item.id;
           const update = (next: Instruction) => onChange(items.map((v) => (v === item ? next : v)));
           return (
-            <div key={item.id} className={styles.row} data-row={index} data-drop={drop === index || undefined}>
-              {!readonly && (
+            <div
+              key={item.id}
+              className={styles.nodeRow}
+              data-row={index}
+              data-disabled={item.enabled === false || undefined}
+              data-dragging={drag?.from === index || undefined}
+              data-drop={drag?.to === index ? (drag.from < index ? 'after' : 'before') : undefined}
+            >
+              {readonly ? (
+                <FileText className={styles.nodeIcon} size={16} aria-hidden />
+              ) : (
                 <IconButton
-                  size="compact"
                   className={styles.grip}
                   aria-label={t('drag') + ' ' + label}
                   data-grip
@@ -63,20 +77,22 @@ export function InstructionList({
                   }}
                   onPointerMove={(e) => {
                     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-                    const row = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-row]');
-                    if (row && list.current?.contains(row)) setDrop(Number(row.dataset.row));
+                    const to = targetAt(e.clientX, e.clientY);
+                    setDrag(to !== undefined && to !== index ? { from: index, to } : undefined);
                   }}
-                  onPointerUp={() => {
-                    if (drop !== undefined) move(index, drop);
-                    setDrop(undefined);
+                  onPointerUp={(e) => {
+                    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                    const to = targetAt(e.clientX, e.clientY);
+                    if (to !== undefined) move(index, to);
+                    setDrag(undefined);
                   }}
-                  onLostPointerCapture={() => setDrop(undefined)}
+                  onLostPointerCapture={() => setDrag(undefined)}
                 >
                   <GripVertical size={16} />
                 </IconButton>
               )}
               <RowButton className={styles.instruction} onClick={() => setEditing(item)}>
-                <strong>{label}</strong>
+                <strong title={label}>{label}</strong>
                 <small>{item.content}</small>
               </RowButton>
               <Switch
@@ -86,44 +102,37 @@ export function InstructionList({
                 onChange={(enabled) => update({ ...item, enabled })}
               />
               {!readonly && (
-                <div className={styles.actions}>
-                  <IconButton
-                    size="compact"
-                    disabled={!index}
-                    aria-label={t('moveUp') + ' ' + label}
-                    onClick={() => move(index, index - 1)}
-                  >
-                    <ArrowUp size={14} />
-                  </IconButton>
-                  <IconButton
-                    size="compact"
-                    disabled={index === items.length - 1}
-                    aria-label={t('moveDown') + ' ' + label}
-                    onClick={() => move(index, index + 1)}
-                  >
-                    <ArrowDown size={14} />
-                  </IconButton>
-                  <IconButton
-                    size="compact"
-                    aria-label={t('copy') + ' ' + label}
-                    onClick={() =>
-                      onChange([
-                        ...items.slice(0, index + 1),
-                        { ...item, id: randomId(), name: t('copyName', { name: label }) },
-                        ...items.slice(index + 1),
-                      ])
-                    }
-                  >
-                    <Copy size={14} />
-                  </IconButton>
-                  <IconButton
-                    size="compact"
-                    aria-label={t('delete') + ' ' + label}
-                    onClick={() => onChange(items.filter((v) => v !== item))}
-                  >
-                    <Trash2 size={14} />
-                  </IconButton>
-                </div>
+                <Menu
+                  context="node"
+                  label={t('more') + ' ' + label}
+                  items={[
+                    {
+                      label: t('moveUp'),
+                      disabled: !index,
+                      onSelect: () => move(index, index - 1),
+                    },
+                    {
+                      label: t('moveDown'),
+                      disabled: index === items.length - 1,
+                      onSelect: () => move(index, index + 1),
+                    },
+                    {
+                      label: t('copy'),
+                      onSelect: () =>
+                        onChange([
+                          ...items.slice(0, index + 1),
+                          { ...item, id: randomId(), name: t('copyName', { name: label }) },
+                          ...items.slice(index + 1),
+                        ]),
+                    },
+                    {
+                      label: t('delete'),
+                      separatorBefore: true,
+                      danger: true,
+                      onSelect: () => onChange(items.filter((v) => v !== item)),
+                    },
+                  ]}
+                />
               )}
             </div>
           );

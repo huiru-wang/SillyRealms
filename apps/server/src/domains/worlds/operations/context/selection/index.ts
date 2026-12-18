@@ -1,8 +1,8 @@
-import type { MaterialBody } from '../../../../infrastructure/template-runtime/index.js';
+import type { MaterialBody } from '../../../../../infrastructure/template-runtime/index.js';
 import { languageNames, type AppLocale } from '@sillyrealms/sdk/locale';
-import type { LoadedMaterial } from '../../../sessions/index.js';
-import { narrativeResourceVariables, type World, type WorldCard } from '../../../worlds/index.js';
-import type { ContextMaterialDiagnostic } from '../../diagnostics.js';
+import type { LoadedMaterial } from '../../../../sessions/index.js';
+import { narrativeResourceVariables, type World, type WorldCard } from '../../../service.js';
+import type { ContextMaterialDiagnostic } from '../diagnostics.js';
 import type { PreparedState } from '../capture/state-material.js';
 
 export type MaterialSources = {
@@ -12,7 +12,6 @@ export type MaterialSources = {
   userCharacterId: string;
   scanMessages: readonly string[];
 };
-export type ContextMaterials = ReturnType<typeof selectContextMaterials>;
 type Character = WorldCard['data']['characters'][number] & { enabled?: boolean };
 type LoreEntry = NonNullable<WorldCard['data']['lorebook']>['entries'][number];
 type LoadRule = NonNullable<Character['load']>;
@@ -85,7 +84,7 @@ export function selectContextMaterials(input: MaterialSources) {
       return [];
     }
     const position = bodies.length;
-    bodies.push({ group: 'lore', position, id: 'lorebook.entries[' + index + '].prompt (id: ' + JSON.stringify(entry.id) + ')', prompt: entry.prompt });
+    bodies.push({ path: ['lorebook', 'entries', position, 'prompt'], id: 'lorebook.entries[' + index + '].prompt (id: ' + JSON.stringify(entry.id) + ')', prompt: entry.prompt });
     return [{ id: entry.id, ...(entry.title === undefined ? {} : { title: entry.title }) }];
   });
   const roster: {id:string; name:string; avatar?:string}[] = [];
@@ -97,7 +96,7 @@ export function selectContextMaterials(input: MaterialSources) {
     if (character.load?.mode === 'on_mention') {
       if (prompt) dynamic.push({ kind: 'character', id, label: name, prompt, order: character.load?.order ?? 0 });
     } else {
-      if (prompt !== undefined) bodies.push({ group: 'characters', position: roster.length, id: 'characters[' + index + '].prompt (id: ' + JSON.stringify(id) + ')', prompt });
+      if (prompt !== undefined) bodies.push({ path: ['characters', roster.length, 'prompt'], id: 'characters[' + index + '].prompt (id: ' + JSON.stringify(id) + ')', prompt });
       roster.push({ id, name, ...(avatar === undefined ? {} : { avatar }) });
     }
   }

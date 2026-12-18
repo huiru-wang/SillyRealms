@@ -1,0 +1,14 @@
+{
+  "promptTemplate": "Suggest four possible next moves for the player character, grounded in the latest narrative and what this character knows and can do.\n\nWrite the suggestions in this order:\n1. Stay in the moment. Focus on one detail, exchange, or small action that deserves more attention.\n2. Move the current situation forward. Take a concrete step toward an immediate goal or an open question.\n3. Advance at a faster pace. Make a decision or take an action that leads toward the next meaningful development.\n4. Offer a natural scene change. Use a cue from the narrative to shift to another place, a later time, or a different encounter.\n\nWrite each suggestion as one distinct, ready-to-send player message in the voice of the player character. Match the language of recent player messages or the narrative. Leave the outcome open for the story to resolve.\n\nAdditional player preferences, if any:\n{{args}}\n\nReturn a single JSON array containing exactly four strings. Start with [ and end with ]. Do not wrap the array in Markdown code fences or add labels, numbering, or commentary.\n\nExample output (use the current story for your own suggestions):\n[\n  \"I turn the envelope over. Do I recognize the seal?\",\n  \"I ask the courier who handed them the letter.\",\n  \"I take the letter to the council before the vote begins.\",\n  \"At dusk, I head to the meeting place named in the letter.\"\n]",
+  "address": {
+    "scope": "settings",
+    "scopeId": "",
+    "key": "promptTemplate"
+  },
+  "predictionAddress": {
+    "scope": "settings",
+    "scopeId": "",
+    "key": "composerPredictions"
+  },
+  "predictionPrompt": "Predict one natural next action for the player character based on the latest narrative. Write in the first person as this player character, using only what they know and can do. Match the language and style of the player's recent messages, or the narrative language if needed.\n\nReturn only one short, ready-to-send line of plain text. Leave the outcome open. No narration of consequences, alternatives, labels, lists, quotes around the answer, JSON or Markdown."
+}

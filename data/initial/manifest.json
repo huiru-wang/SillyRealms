@@ -7,7 +7,7 @@
     },
     {
       "id": "sr-world-driving-lesson",
-      "file": "教妹妹开车-1.1.0.zip",
+      "file": "教妹妹开车-1.1.1.zip",
       "name": "教妹妹开车"
     }
   ],
@@ -21,7 +21,14 @@
       "file": "cream-wild-pixel-classic.zip"
     }
   ],
-  "plugins": [],
+  "plugins": [
+    {
+      "id": "sillyrealms/action-suggestions",
+      "version": "1.5.0",
+      "file": "action-suggestions-1.5.0.zip",
+      "official": false
+    }
+  ],
   "agents": [
     {
       "id": "narrative",

@@ -1,4 +1,3 @@
-import {PresetSelect} from '../presets/PresetSelect';
 import {Modal} from '../../components/ui/Modal';
 import {useTranslation} from 'react-i18next';
 import {i18n} from '../../i18n/instance.ts';
@@ -7,7 +6,7 @@ import {Input} from '../../components/ui/Field';
 import {Range} from '../../components/ui/Range';
 
 type Props={
-  title:string;agentId:string;onAgentChange:(id:string)=>void;
+  title:string;
   fontSize:number;saving:boolean;disabled:boolean;canSave:boolean;
   onTitleChange:(value:string)=>void;
   onFontSizeChange:(value:number)=>void;onCancel:()=>void;onSave:()=>void;
@@ -22,7 +21,6 @@ export function SessionSettingsDialog(props:Props){
       <fieldset className="host-settings-fields">
         <legend>{i18n.t("sessions:groupGeneral")}</legend>
         <label>{i18n.t("sessions:title")}<Input value={props.title} onChange={event=>props.onTitleChange(event.target.value)} maxLength={120} disabled={props.disabled}/></label>
-        <div className="sr-field"><span className="sr-field-caption">{i18n.t("presets:preset")}</span><PresetSelect value={props.agentId} onChange={props.onAgentChange} disabled={props.disabled}/></div>
       </fieldset>
       <fieldset className="host-settings-fields">
         <legend>{i18n.t("sessions:groupReading")}</legend>

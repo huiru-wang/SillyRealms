@@ -4,13 +4,14 @@ import {ManagementProvider} from '../../src/app/ManagementData';
 import {NotificationProvider} from '../../src/components/ui/Notifications';
 import type {Session} from '../../src/features/sessions/types';
 import type {SessionPatch} from '../../src/features/sessions/client';
+import {SessionConfiguration} from '../../src/features/sessions/SessionConfiguration';
 import {ComposerModelSelect} from '../../src/stage-host/ComposerModelSelect';
 import '../../src/styles/reset.css';
 import '../../src/styles/tokens.css';
 import '../../src/styles/components.css';
 
 function session(model: string | null, thinkingLevel: Session['runtimeConfig']['thinkingLevel']=null): Session {
-  return {id:'s', worldId:'w', worldName:'World', cover:null, title:null, updatedAt:0,
+  return {id:'s', worldId:'w', worldName:'World', cover:null, title:null, updatedAt:0, busy:false,
     userCharacterId:'user', tipEntryId:null,
     runtimeConfig:{thinkingLevel,apiModelConfigId:model, agentId:'narrative',openingId:'start', fontSize:16}};
 }
@@ -64,9 +65,10 @@ async function run() {
         rejectNext=false;
         return Response.json({success:false,errorCode:'SESSION_WRITE_LOCKED',errorMessage:'Busy',data:null},{status:409});
       }
-      binding=patch.runtimeConfig!.apiModelConfigId??binding;
-      const item=session(binding,patch.runtimeConfig!.thinkingLevel);
-      item.runtimeConfig.agentId=patch.runtimeConfig!.agentId??'narrative';
+      binding=patch.runtimeConfig?.apiModelConfigId??binding;
+      const item=session(binding);
+      item.title=patch.title??null;
+      Object.assign(item.runtimeConfig,patch.runtimeConfig);
       data = {item};
     } else if(url.pathname.includes('/api-model-configs/')){
       const id=url.pathname.split('/').at(-1);
@@ -104,7 +106,7 @@ async function run() {
   }
 
   await enter('saved');
-  await waitFor(()=>trigger().textContent===savedName+'默认','saved capability');
+  await waitFor(()=>trigger().textContent===savedName+'关闭','first supported depth');
   if(patches.length)throw Error('Rewrote saved model');
   await click(trigger());
   const bounds=document.querySelector('[role="dialog"]')!.getBoundingClientRect();
@@ -117,21 +119,21 @@ async function run() {
   }
   checkName(trigger());
   checkName(link);
-  const reset=document.querySelector<HTMLButtonElement>('button[aria-label="恢复模型默认"]')!;
+  const panel=link.closest('[role="dialog"]')!;
+  if(panel.querySelectorAll('button').length!==1)throw Error('Only model selection belongs in the depth panel header');
   const value=slider().parentElement!.nextElementSibling!;
-  if(value.textContent!=='默认')throw Error('Unexpected default depth label');
+  if(value.lastElementChild?.textContent!=='关闭'||slider().min!=='0'||slider().max!=='2')throw Error('Expected only supported depth levels');
   const track=slider().getBoundingClientRect();
-  if(link.getBoundingClientRect().right>reset.getBoundingClientRect().left ||
-    reset.getBoundingClientRect().right>bounds.right || reset.getBoundingClientRect().bottom>track.top ||
+  if(link.getBoundingClientRect().right>bounds.right || link.getBoundingClientRect().bottom>track.top ||
     track.right>value.getBoundingClientRect().left)throw Error('Long name displaced a composer control');
-  const drag=async(index:number)=>{
+  const changeInput=async(input:HTMLInputElement,value:string)=>{
     await act(async()=>{
-      const input=slider();
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,String(index));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,value);
       input.dispatchEvent(new Event('input',{bubbles:true}));
     });
   };
-  await drag(3);
+  const drag=(index:number)=>changeInput(slider(),String(index));
+  await drag(2);
   await waitFor(()=>!modelAvailable,'send disabled during drag');
   if(slider().getBoundingClientRect().width!==track.width)throw Error('Track width changed during drag');
   if(patches.length||slider().getAttribute('aria-valuetext')!=='高')throw Error('Drag must only preview');
@@ -143,13 +145,16 @@ async function run() {
   slowPatch=undefined;
   await waitFor(()=>patches.length===1&&trigger().textContent===savedName+'高'&&modelAvailable,'committed depth');
   if(patches[0].expectedModelConfigId!=='saved'||patches[0].runtimeConfig?.thinkingLevel!=='high')throw Error('Wrong depth patch');
-  await click(document.querySelector('button[aria-label="恢复模型默认"]')!);
-  await waitFor(()=>patches.length===2&&trigger().textContent===savedName+'默认','reset depth');
+  if(panel.querySelectorAll('button').length!==1)throw Error('Selecting a depth exposed a reset action');
+  await drag(0);
+  await act(async()=>{slider().dispatchEvent(new KeyboardEvent('keyup',{key:'Home',bubbles:true}));});
+  await waitFor(()=>patches.length===2&&trigger().textContent===savedName+'关闭','first depth selected');
+  if(patches[1].runtimeConfig?.thinkingLevel!=='off')throw Error('Explicit off lost');
   rejectNext=true;
   await drag(1);
   await act(async()=>{slider().dispatchEvent(new KeyboardEvent('keyup',{key:'ArrowRight',bubbles:true}));});
   await waitFor(()=>patches.length===3&&slider()?.value==='0','failed update rollback');
-  if(patches[2].runtimeConfig?.thinkingLevel!=='off')throw Error('Explicit off lost');
+  if(patches[2].runtimeConfig?.thinkingLevel!=='medium')throw Error('Wrong intermediate depth');
   await click(document.querySelector('button[data-model-link]')!);
   checkName(document.querySelector<HTMLButtonElement>('button[aria-current="true"]')!);
   const latest=[...document.querySelectorAll<HTMLButtonElement>('button[aria-current]')].find(b=>b.textContent==='latest')!;
@@ -188,6 +193,27 @@ async function run() {
   list=[];
   await enter(null);
   if(!trigger().disabled)throw Error('Empty picker must be disabled');
+
+  let closed=false;
+  const renderSettings=async(agentId:string)=>{
+    const item=session(null);
+    item.runtimeConfig.agentId=agentId;
+    await act(async()=>root.render(<NotificationProvider><ManagementProvider>
+      <SessionConfiguration session={item} disabled={false} onClose={()=>{closed=true;}} onSaved={()=>{}}/>
+    </ManagementProvider></NotificationProvider>));
+  };
+  await renderSettings('poetry');
+  await waitFor(()=>!!document.querySelector('[role="dialog"]'),'session settings');
+  const dialog=document.querySelector<HTMLElement>('[role="dialog"]')!;
+  if(dialog.textContent?.includes('预设')||dialog.querySelector('[aria-haspopup]'))throw Error('Unexpected preset picker in session settings');
+  await changeInput(dialog.querySelector<HTMLInputElement>('input:not([type="range"])')!,'  New title  ');
+  await changeInput(slider(),'19');
+  // The preset may change elsewhere while the settings draft remains open.
+  await renderSettings('narrative');
+  await click([...dialog.querySelectorAll('footer button')].find(button=>button.textContent==='保存设置') as HTMLButtonElement);
+  await waitFor(()=>closed,'settings saved and closed');
+  if(JSON.stringify(patches)!==JSON.stringify([{title:'New title',runtimeConfig:{fontSize:19}}]))
+    throw Error('Session settings must save only the title and font size, got '+JSON.stringify(patches));
   await act(async () => root.unmount());
   port1.close();
   port2.close();

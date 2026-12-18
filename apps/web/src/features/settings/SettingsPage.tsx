@@ -1,9 +1,9 @@
 import {ApiError} from '../../api';
 import {ReadingStyleField} from './ReadingStyleField';
 import {useNotify} from '../../components/ui/Notifications';
-import {useEffect,useRef,useState} from 'react';
+import {useState} from 'react';
 import {useTranslation} from 'react-i18next';
-import {Network,MonitorCog,SlidersHorizontal,Upload} from 'lucide-react';
+import {Network,MonitorCog,SlidersHorizontal} from 'lucide-react';
 import {Field,Input,Panel} from '../../components/ui/Field';
 import {builtinTheme} from '../../styles/theme';
 import {deleteInterfaceTheme,importInterfaceTheme} from '../../styles/load-themes';
@@ -14,15 +14,13 @@ import {PageHeader} from '../../components/ui/PageHeader';
 import {currentLocale} from '../../i18n/instance.ts';
 import {useTheme} from '../../hooks/useTheme';
 import {ErrorNotice,Loading} from '../../app/ui';
-import {useManagement,type AppSettings} from '../../app/ManagementData';
+import {useManagement} from '../../app/ManagementData';
 import {usePagedResource} from '../../data';
 import {supportsTextBinding, type ModelConfig} from '../models/types';
 import {MIN_MOSAIC_DENSITY,MAX_MOSAIC_DENSITY} from '../worlds/cover-mosaic';
 import styles from './SettingsPage.module.css';
 import {DEFAULT_LOCALE,SUPPORTED_LOCALES,isAppLocale,languageNames} from '@sillyrealms/sdk/locale';
 
-type Defaults=Pick<AppSettings,'defaultApiModelConfigId'>;
-const defaults=(value:AppSettings):Defaults=>({defaultApiModelConfigId:value.defaultApiModelConfigId});
 export function SettingsPage(){
  const notify=useNotify();
  const {t}=useTranslation('settings');
@@ -44,7 +42,7 @@ export function SettingsPage(){
  const {settings,saveSettings,saveLocale,localeSaving,modelsRevision,
   coverMosaicDensity,setCoverMosaicDensity,saveCoverMosaicDensity,coverMosaicSaving,coverMosaicError}=useManagement();
  const models=usePagedResource<ModelConfig>('v1/api-model-configs?limit=100',modelsRevision,true);
- const [baseline,setBaseline]=useState<Defaults|null>(null),[draft,setDraft]=useState<Defaults|null>(null);
+ const defaultModel=settings.value?.item.defaultApiModelConfigId;
  const [saving,setSaving]=useState(false);
  const [proxyDraft,setProxyDraft]=useState<string|null>(null);
  const [proxySaving,setProxySaving]=useState(false);
@@ -56,20 +54,14 @@ export function SettingsPage(){
   catch(error){notify({error:error instanceof ApiError&&error.errorCode==='INVALID_REQUEST'?'settings:invalidProxyUrl':error});}
   finally{setProxySaving(false);}
  };
- const pending=useRef(false);
- const dirty=JSON.stringify(baseline)!==JSON.stringify(draft);
- useEffect(()=>{if(settings.value&&!dirty){const value=defaults(settings.value.item);setBaseline(value);setDraft(value);}},[settings.value,dirty]);
- const save=async()=>{
-  if(!draft||!baseline||pending.current)return;
-  const patch:Partial<Defaults>={};
-  if(draft.defaultApiModelConfigId!==baseline.defaultApiModelConfigId)patch.defaultApiModelConfigId=draft.defaultApiModelConfigId;
-  if(!Object.keys(patch).length)return;
-  pending.current=true;setSaving(true);
-  try{const next=defaults(await saveSettings(patch));setBaseline(next);setDraft(next);notify({key:'settings:defaultsSaved'});}
-  catch(reason){notify({error:reason});}
-  finally{pending.current=false;setSaving(false);}
+ const changeDefaultModel=async(value:string)=>{
+  const defaultApiModelConfigId=value||null;
+  if(!settings.value||saving||defaultApiModelConfigId===defaultModel)return;
+  setSaving(true);
+  try{await saveSettings({defaultApiModelConfigId});notify({key:'settings:defaultsSaved'});}
+  catch(error){notify({error});}
+  finally{setSaving(false);}
  };
- const set=(patch:Partial<Defaults>)=>{setDraft(current=>current?{...current,...patch}:current);};
  const changeLanguage=async(value:string)=>{
   if(!isAppLocale(value)||localeSaving||value===settings.value?.item.locale)return;
   try{await saveLocale(value);}catch(reason){notify({error:reason});}
@@ -84,7 +76,7 @@ export function SettingsPage(){
      </SelectField>
     {localeSaving&&<span role="status">{t('savingLanguage')}</span>}
     <SelectField id="settings-theme" fieldClassName="settings-row" labelClassName={"settings-select-label "+styles.readingLabel}
-      label={t('theme')} disabled={importingTheme} labelAction={<UploadButton icon={<Upload size={16}/>} aria-label={t('importTheme')} title={t('importTheme')}
+      label={t('theme')} disabled={importingTheme} labelAction={<UploadButton aria-label={t('importTheme')} title={t('importTheme')}
         accept=".zip,.json,application/zip,application/json" disabled={importingTheme} onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void importTheme(file);}}/>}
       getDeleteConfirmation={(id,name)=>{
         if(id===builtinTheme('dark').id||id===builtinTheme('light').id)return;
@@ -111,11 +103,10 @@ export function SettingsPage(){
    </Panel>
    <Panel className="settings-group"><div className="settings-group-title"><span className="settings-group-icon"><SlidersHorizontal size={18}/></span><h2>{t('defaults')}</h2></div>
     {models.error&&<ErrorNotice message={models.error} onRetry={models.reload}/>}
-    {!draft?(settings.loading?<Loading text={t('loading')}/>:null):<div className="settings-rows">
-     <SelectField fieldClassName="settings-row" labelClassName="settings-select-label" label={t('defaultModel')} disabled={saving||localeSaving} value={draft.defaultApiModelConfigId??''} onChange={event=>set({defaultApiModelConfigId:event.target.value||null})}>
-      <option value="">{t('unset')}</option>{draft.defaultApiModelConfigId&&!models.page?.items.some(m=>m.id===draft.defaultApiModelConfigId)&&<option value={draft.defaultApiModelConfigId}>{t('currentModel')}</option>}{models.page?.items.filter(supportsTextBinding).map(m=><option key={m.id} value={m.id}>{m.name} · {m.modelId}</option>)}
+    {!settings.value?(settings.loading?<Loading text={t('loading')}/>:null):<div className="settings-rows">
+     <SelectField fieldClassName="settings-row" labelClassName="settings-select-label" label={t('defaultModel')} disabled={saving||localeSaving} value={defaultModel??''} onChange={event=>void changeDefaultModel(event.target.value)}>
+      <option value="">{t('unset')}</option>{defaultModel&&!models.page?.items.some(m=>m.id===defaultModel)&&<option value={defaultModel}>{t('currentModel')}</option>}{models.page?.items.filter(supportsTextBinding).map(m=><option key={m.id} value={m.id}>{m.name} · {m.modelId}</option>)}
      </SelectField>
-     <div className="settings-row settings-row-action"><Button variant="primary" loading={saving} disabled={!dirty||localeSaving} onClick={()=>void save()}>{t('saveDefaults')}</Button></div>
     </div>}
    </Panel>
    <Panel className="settings-group">

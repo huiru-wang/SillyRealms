@@ -38,3 +38,21 @@ it('bounds the serialized summary request including escaped payloads and indivis
   expect(cut.maxTokens + meter.estimate(cut.messages)).toBeLessThanOrEqual(request.contextWindow);
   expect(selectCompaction({ ...request, contextWindow: 220 })).toBeNull();
 });
+
+it('uses the English rolling summary instructions only when the preset supplies no prompt', () => {
+  const meter = createInputMeter();
+  const messages = [{ role: 'user' as const, timestamp: 0, content: 'Continue' }];
+  const request = {
+    meter,
+    units: [{ firstId: 'a', lastId: 'a', messages }],
+    unitTokens: meter.estimate(messages),
+    room: 1000,
+    contextWindow: 2048,
+    output: 300,
+    previousSummary: 'Earlier',
+  };
+  const system = selectCompaction(request)!.messages[0];
+  expect(system).toMatchObject({ role: 'system', content: expect.stringContaining('previousSummary') });
+  expect(selectCompaction({ ...request, prompt: '  ' })!.messages[0]).toEqual(system);
+  expect(selectCompaction({ ...request, prompt: '用户提示词' })!.messages[0]).toMatchObject({ content: '用户提示词' });
+});

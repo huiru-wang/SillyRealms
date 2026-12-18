@@ -39,6 +39,14 @@ export class DefinitionRepository {
       }));
   }
 
+  seed({ id, ...document }: AgentDefinition) {
+    const now = Date.now();
+    this.db
+      .prepare(`INSERT INTO agent_definitions(id,document,created_at,updated_at) VALUES(?,?,?,?)
+                ON CONFLICT(id) DO NOTHING`)
+      .run(id, JSON.stringify(document), now, now);
+  }
+
   create({ id, ...document }: AgentDefinition) {
     const now = Date.now();
     this.db

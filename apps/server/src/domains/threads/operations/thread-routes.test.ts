@@ -38,7 +38,7 @@ async function setup() {
   const credentialRef = services.credentials.referenceFor('model');
   services.models.create({ id: 'model', name: 'Model', providerId: model.provider, modelId: model.id, credentialRef });
   await services.credentials.set(credentialRef, 'test');
-  services.agents.register({ ...narrativeAgent(), contextProviders: [], tools: [], instructions: [] });
+  services.agents.register({ ...narrativeAgent(), tools: [], instructions: [] });
   services.worlds.create({
     id: 'world',
     name: 'World',
@@ -95,6 +95,14 @@ async function read(response: Response, status = 200) {
   expect(response.status, JSON.stringify(body)).toBe(status);
   expect(body.success).toBe(status < 300);
   return body.success ? body.data : body.errorCode;
+}
+
+async function waitForAbort(_context: unknown, options?: { signal?: AbortSignal }) {
+  const signal = options?.signal;
+  if (!signal) throw Error('Expected a cancellable request');
+  if (!signal.aborted)
+    await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+  return fauxAssistantMessage('late');
 }
 
 it('creates empty chats once per session, safely encodes local IDs and scopes cursors', async () => {
@@ -173,13 +181,8 @@ it('shares a chat between extensions while isolating RunData and scoped stop ide
   await read(await post(root, { id: 'chat' }), 201);
   expect(await frame()).toContain('event: thread.created');
   provider.setResponses([
-    async (_context, options) => {
-      if (!options?.signal?.aborted)
-        await new Promise<void>((resolve) =>
-          options?.signal?.addEventListener('abort', () => resolve(), { once: true }),
-        );
-      return fauxAssistantMessage('late');
-    },
+    waitForAbort,
+    fauxAssistantMessage('concurrent read'),
     fauxAssistantMessage('world reply'),
   ]);
   const run = await read(await post(chat + '/runs', { binding: plugin, input: 'hello' }), 202);
@@ -192,7 +195,7 @@ it('shares a chat between extensions while isolating RunData and scoped stop ide
     expect(await read(await request(method, url), 404)).toBe('RUN_NOT_FOUND');
   }
   expect(await read(await post(chat + '/runs', { input: 'again' }), 409)).toBe('RUN_ALREADY_ACTIVE');
-  expect(await read(await post('/agent/execute', execute), 409)).toBe('RUN_ALREADY_ACTIVE');
+  expect(await read(await post('/agent/execute', execute))).toMatchObject({ text: 'concurrent read' });
   expect(await read(await request('DELETE', chat), 409)).toBe('RUN_ALREADY_ACTIVE');
   expect(await read(await post(path + '/stop', {}))).toMatchObject({ runId: run.runId, stopping: true });
   await vi.waitFor(() => expect(services.threads.getRun(target, run.runId).status).toBe('stopped'));
@@ -256,58 +259,107 @@ it('shares a chat between extensions while isolating RunData and scoped stop ide
   expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
 });
 
-it('locks the target throughout bound execute while other work and reads stay available', async () => {
-  const { services, provider, request, post } = f;
+it('allows concurrent execute and unrelated work without claiming a run or blocking edits and deletion', async () => {
+  const { services, provider, request, post, db } = f;
   await read(await post(root, { id: 'chat' }), 201);
   const abort = new AbortController();
   provider.setResponses([
-    async (_, options) => {
-      if (!options?.signal?.aborted)
-        await new Promise<void>((resolve) =>
-          options?.signal?.addEventListener('abort', () => resolve(), { once: true }),
-        );
-      return fauxAssistantMessage('late');
-    },
+    waitForAbort,
+    fauxAssistantMessage('same thread'),
     fauxAssistantMessage('other'),
     fauxAssistantMessage('temporary'),
     fauxAssistantMessage('direct'),
   ]);
+  const changes = () => db.prepare('SELECT total_changes() n').get()!.n;
+  const before = changes();
   const executing = post('/agent/execute', execute, abort.signal);
   try {
     await vi.waitFor(() => expect(provider.state.callCount).toBe(1));
-    expect(services.cache.hasExecution(target)).toBe(true);
-    expect(await read(await post('/agent/execute', execute), 409)).toBe('RUN_ALREADY_ACTIVE');
-    expect(await read(await post(chat + '/runs', { input: 'busy' }), 409)).toBe('RUN_ALREADY_ACTIVE');
-    expect(await read(await request('DELETE', chat), 409)).toBe('RUN_ALREADY_ACTIVE');
-    expect(await read(await request('DELETE', '/sessions/one'), 409)).toBe('SESSION_WRITE_LOCKED');
+    expect(services.cache.hasExecution(target)).toBe(false);
+    expect(services.cache.hasActiveRun('one')).toBe(false);
+    expect(await read(await post('/agent/execute', execute))).toMatchObject({ text: 'same thread' });
+    expect(changes()).toBe(before);
     expect(await read(await request('GET', chat + '/runs'))).toMatchObject({ activeRunId: null, items: [] });
-    expect(provider.state.callCount).toBe(1);
     const accepted = await read(await post(root + '/main/runs', { input: 'concurrent' }), 202);
     await vi.waitFor(() =>
       expect(services.threads.getRun({ ...target, threadId: 'main' }, accepted.runId).status).toBe('completed'),
     );
-    expect(() => services.cache.assertGlobalStateWrite('world')).toThrow('STATE_WRITE_LOCKED');
-    expect(() => services.sessions.setState('one', {})).toThrow('STATE_WRITE_LOCKED');
-    expect(await read(await request('PATCH', '/sessions/one', { title: 'test' }), 409)).toBe('SESSION_WRITE_LOCKED');
+    expect(() => services.cache.assertGlobalStateWrite('world')).not.toThrow();
+    expect(() => services.cache.assertWorldUpdateAvailable('world')).not.toThrow();
+    services.sessions.setState('one', {});
+    expect(await read(await request('PATCH', '/sessions/one', { title: 'test' }))).toMatchObject({
+      item: { title: 'test' },
+    });
     expect(await read(await post('/agent/execute', { ...execute, threadId: undefined }))).toMatchObject({
       text: 'temporary',
     });
     expect(
       await read(await post('/agent/complete', { sessionId: 'one', messages: [{ role: 'user', content: 'text' }] })),
     ).toMatchObject({ text: 'direct' });
-    expect(provider.state.callCount).toBe(4);
+    expect(provider.state.callCount).toBe(5);
+    expect(services.threads.recordedUsage(target)).toEqual(emptyUsage());
+    expect(services.threads.tip(target)).toBeNull();
+    expect(services.threads.listRuns(target).items).toEqual([]);
+    expect(await read(await request('DELETE', chat))).toEqual({ deleted: true });
+    expect(await read(await request('DELETE', '/sessions/one'))).toEqual({ id: 'one' });
   } finally {
     abort.abort();
   }
   expect(await read(await executing, 409)).toBe('RUN_STOPPED');
-  expect(services.cache.hasActiveRun('one')).toBe(false);
-  expect(services.threads.recordedUsage(target)).toEqual(emptyUsage());
-  expect(services.threads.tip(target)).toBeNull();
-  expect(services.threads.listRuns(target).items).toEqual([]);
-  expect(await read(await request('DELETE', chat))).toEqual({ deleted: true });
+  expect(services.sessions.exists('one')).toBe(false);
+  expect(services.threads.exists(target)).toBe(false);
 });
 
-it('blocks both entry points during preparation and releases the lock on rejection, timeout and rollback', async () => {
+it('cancels only the selected execute and drains the remaining invocation on shutdown', async () => {
+  const { services, provider, usecases, db } = f;
+  services.threads.create(target);
+  const before = db.prepare('SELECT total_changes() n').get();
+  const abort = new AbortController();
+  const observed: string[] = [];
+  provider.setResponses([waitForAbort, waitForAbort]);
+  const first = usecases.runtime.execute(execute, abort.signal);
+  const second = usecases.runtime.execute(execute, undefined, (event) => observed.push(event));
+  await vi.waitFor(() => expect(provider.state.callCount).toBe(2));
+  abort.abort();
+  await expect(first).rejects.toThrow('RUN_STOPPED');
+  expect(observed).not.toContain('run.usage');
+  const stopped = expect(second).rejects.toThrow('SERVER_SHUTTING_DOWN');
+  await usecases.runtime.shutdown();
+  expect(observed.at(-1)).toBe('run.usage');
+  await stopped;
+  expect(services.cache.hasActiveRun('one')).toBe(false);
+  expect(db.prepare('SELECT total_changes() n').get()).toEqual(before);
+});
+
+it('admits a run during execute and cancelling execute cannot release the run lock', async () => {
+  const { services, provider, request, post } = f;
+  await read(await post(root, { id: 'chat' }), 201);
+  const abort = new AbortController();
+  provider.setResponses([waitForAbort, waitForAbort]);
+  const executing = post('/agent/execute', execute, abort.signal);
+  try {
+    await vi.waitFor(() => expect(provider.state.callCount).toBe(1));
+    const run = await read(await post(chat + '/runs', { input: 'continue' }), 202);
+    await vi.waitFor(() => expect(provider.state.callCount).toBe(2));
+    abort.abort();
+    expect(await read(await executing, 409)).toBe('RUN_STOPPED');
+    expect(services.cache.hasExecution(target)).toBe(true);
+    expect(await read(await post(chat + '/runs', { input: 'busy' }), 409)).toBe('RUN_ALREADY_ACTIVE');
+    expect(await read(await request('DELETE', chat), 409)).toBe('RUN_ALREADY_ACTIVE');
+    expect(await read(await request('DELETE', '/sessions/one'), 409)).toBe('SESSION_WRITE_LOCKED');
+    expect(await read(await request('PATCH', '/sessions/one', { title: 'test' }), 409)).toBe('SESSION_WRITE_LOCKED');
+    expect(() => services.cache.assertGlobalStateWrite('world')).toThrow('STATE_WRITE_LOCKED');
+    expect(() => services.sessions.setState('one', {})).toThrow('STATE_WRITE_LOCKED');
+    await read(await post(chat + '/runs/' + run.runId + '/stop', {}));
+    await vi.waitFor(() => expect(services.threads.getRun(target, run.runId).status).toBe('stopped'));
+    expect(services.cache.hasActiveRun('one')).toBe(false);
+    expect(services.threads.listRuns(target).items).toHaveLength(1);
+  } finally {
+    abort.abort();
+  }
+});
+
+it('locks only formal runs during preparation and handles rejection, timeout and rollback', async () => {
   const { services, provider, post, usecases, db } = f;
   await read(await post(root, { id: 'chat' }), 201);
   const prepare = usecases.context.prepareTurn;
@@ -324,7 +376,10 @@ it('blocks both entry points during preparation and releases the lock on rejecti
   try {
     await vi.waitFor(() => expect(services.cache.hasExecution(target)).toBe(true));
     expect(services.threads.listRuns(target).items).toEqual([]);
-    expect(await read(await post('/agent/execute', execute), 409)).toBe('RUN_ALREADY_ACTIVE');
+    expect(await read(await post(chat + '/runs', { input: 'again' }), 409)).toBe('RUN_ALREADY_ACTIVE');
+    provider.setResponses([fauxAssistantMessage('while preparing')]);
+    expect(await read(await post('/agent/execute', execute))).toMatchObject({ text: 'while preparing' });
+    expect(services.cache.hasExecution(target)).toBe(true);
   } finally {
     abort.abort();
     unblock();
@@ -336,17 +391,8 @@ it('blocks both entry points during preparation and releases the lock on rejecti
   db.exec('DROP TRIGGER reject_entry');
   expect(services.cache.hasExecution(target)).toBe(false);
   expect(services.threads.listRuns(target).items).toEqual([]);
-  expect(provider.state.callCount).toBe(0);
-  provider.setResponses([
-    async (_, options) => {
-      if (!options?.signal?.aborted)
-        await new Promise<void>((resolve) =>
-          options?.signal?.addEventListener('abort', () => resolve(), { once: true }),
-        );
-      return fauxAssistantMessage('late');
-    },
-    fauxAssistantMessage('retry'),
-  ]);
+  expect(provider.state.callCount).toBe(1);
+  provider.setResponses([waitForAbort, fauxAssistantMessage('retry')]);
   expect(await read(await post('/agent/execute', { ...execute, timeoutMs: 50 }), 504)).toBe('AGENT_TIMEOUT');
   expect(services.cache.hasExecution(target)).toBe(false);
   expect(await read(await post('/agent/execute', execute))).toMatchObject({ text: 'retry' });
@@ -358,7 +404,7 @@ it('restores a retained material and input exactly once across closed tool batch
     services: { threads },
   } = f;
   threads.create(target);
-  const permit = threads.acquire({ ...target, worldId: 'world', runId: 'tools' });
+  const permit = threads.acquireRun({ ...target, worldId: 'world', runId: 'tools' });
   const receipt = threads.createRun(permit, 'input', 'story', [{ kind: 'lorebook', id: 'map', text: 'A map' }], null);
   const diagnostics = { inputTokens: 20, maxContextTokens: 2048, maxOutputTokens: 80, budgetFailure: null };
   const usage = emptyUsage();
@@ -421,7 +467,7 @@ it('restores a retained material and input exactly once across closed tool batch
   threads.saveCompaction(permit, cut, usage);
   threads.progress(permit, usage, { compactionId: 'cut', throughEntryId: two, diagnostics });
   threads.settleRun(permit, 'cancelled', { usage });
-  threads.release(permit);
+  threads.releaseRun(permit);
   expect(threads.previewTip(target)).toBe('cut');
   const restore = () => threads.getContextHistory(target, threads.tip(target)!);
   expect([...restore().pages].flat().map((e) => e.id)).toEqual([
@@ -431,7 +477,7 @@ it('restores a retained material and input exactly once across closed tool batch
     two,
   ]);
   expect(restore().materials).toEqual([{ kind: 'lorebook', id: 'map' }]);
-  const next = threads.acquire({ ...permit, runId: 'next' });
+  const next = threads.acquireRun({ ...permit, runId: 'next' });
   const latest = threads.createRun(next, 'continue', 'story', [], 'cut');
   threads.saveCompaction(
     next,
@@ -449,7 +495,7 @@ it('restores a retained material and input exactly once across closed tool batch
   expect([...restore().pages].flat().map((e) => e.id)).toEqual(['two', two, latest.userEntryId]);
   expect(restore().summary?.extData.coveredThroughEntryId).toBe(one);
   threads.settleRun(next, null, { usage });
-  threads.release(next);
+  threads.releaseRun(next);
 });
 
 it('selects a registered preset without changing conversation identity or accepting stale edits', async () => {
@@ -502,7 +548,7 @@ it('selects a registered preset without changing conversation identity or accept
   expect(services.sessions.require('new').runtimeConfig.agentId).toBe('narrative');
 });
 
-it('settles interrupted chats independently and never repeats an earlier commit when recovery resumes', () => {
+it('settles interrupted chats independently and never repeats an earlier commit when recovery resumes', async () => {
   const {
     db,
     services: { threads },
@@ -510,12 +556,12 @@ it('settles interrupted chats independently and never repeats an earlier commit 
   for (const sessionId of ['one', 'two']) {
     const ref = { ...target, sessionId };
     threads.create(ref);
-    const permit = threads.acquire({ ...ref, worldId: 'world', runId: sessionId });
+    const permit = threads.acquireRun({ ...ref, worldId: 'world', runId: sessionId });
     threads.createRun(permit, 'hello', 'story', [], null);
     const n = sessionId === 'one' ? 9 : 10;
     threads.progress(permit, { ...emptyUsage(), inputTokens: n, totalTokens: n });
     if (sessionId === 'two') threads.markStopping(ref, sessionId);
-    threads.release(permit);
+    threads.releaseRun(permit);
   }
   db.exec(`CREATE TEMP TRIGGER reject_finish BEFORE UPDATE OF usage ON threads WHEN NEW.session_id='two'
     BEGIN SELECT RAISE(ABORT,'cannot settle'); END`);
@@ -524,7 +570,12 @@ it('settles interrupted chats independently and never repeats an earlier commit 
   expect(threads.recordedUsage(target)).toMatchObject({ totalTokens: 9, complete: false });
   expect(threads.recordedUsage(other)).toEqual(emptyUsage());
   expect(() => threads.delete(other)).toThrow('RUN_ALREADY_ACTIVE');
-  expect(() => threads.acquire({ ...other, worldId: 'world' })).toThrow('RUN_ALREADY_ACTIVE');
+  expect(() => threads.acquireRun({ ...other, worldId: 'world', runId: 'retry' })).toThrow('RUN_ALREADY_ACTIVE');
+  f.provider.setResponses([fauxAssistantMessage('read during recovery')]);
+  expect(await read(await f.post('/agent/execute', { ...execute, ...other }))).toMatchObject({
+    text: 'read during recovery',
+  });
+  expect(threads.getRun(other, 'two').status).toBe('stopping');
   db.exec('DROP TRIGGER reject_finish');
   threads.recoverInterruptedRuns();
   threads.recoverInterruptedRuns();

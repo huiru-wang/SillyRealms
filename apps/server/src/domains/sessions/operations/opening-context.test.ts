@@ -7,7 +7,7 @@ import { createServices } from '../../../app/services.js';
 import { openDatabase } from '../../../infrastructure/database/connection.js';
 import { bindTransaction } from '../../../infrastructure/database/transaction.js';
 import { EventHub } from '../../../infrastructure/events/event-hub.js';
-import { createContextService } from '../../context/index.js';
+import { createTurnService } from '../../../app/turn.js';
 import { createImportWorld } from '../../worlds/index.js';
 import { createSessionUsecase } from './create.js';
 
@@ -38,11 +38,11 @@ it('binds each driving scene to its opening, then uses the saved lesson across r
     db.close();
     db = openDatabase(path);
     const restored = createServices(db, root);
-    const context = createContextService(restored);
+    const context = createTurnService(restored);
     const prompt=async(id:string)=>{
       const signal=new AbortController().signal;
       const session=restored.sessions.require(id);
-      const prepared=await context.prepareTurn({session,threadId:'main',throughEntryId:session.tipEntryId,input:'向右看。',
+      const { prepared } = await context.prepareTurn({session,threadId:'main',throughEntryId:session.tipEntryId,input:'向右看。',
         definition:restored.agents.require(session.runtimeConfig.agentId),signal});
       const agent=createAgent(restored.registry,restored.catalog.requireChat('openai','gpt-4o'),async()=>'test');
       const {messages}=await context.buildMessages(prepared,{agent,signal,stats:{usage:emptyUsage()}});

@@ -5,6 +5,13 @@ import { RuntimeCache } from './index.js';
 const owner = { threadId:'main', sessionId: 'one', worldId: 'world', runId: 'run-one' };
 
 describe('in-memory run write ownership', () => {
+  it('requires a formal run ID before claiming a thread', () => {
+    const cache = new RuntimeCache();
+    expect(() => cache.acquireRun({ ...owner, runId: '' })).toThrow('INVALID_REQUEST');
+    expect(cache.hasExecution(owner)).toBe(false);
+    expect(cache.hasActiveRun(owner.sessionId)).toBe(false);
+  });
+
   it('blocks external writes and rejects forged, foreign and expired permits', () => {
     const cache = new RuntimeCache();
     const permit = cache.acquireRun(owner);

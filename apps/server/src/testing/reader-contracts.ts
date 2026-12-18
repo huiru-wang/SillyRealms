@@ -34,8 +34,8 @@ export function readerContracts(world: WorldReader, session: SessionReader, agen
   session.delete('session');
   // @ts-expect-error A reader cannot install agents.
   agents.register({});
-  // @ts-expect-error A reader cannot register providers.
-  agents.registerProvider({});
+  // @ts-expect-error A reader cannot register tools.
+  agents.registerTool({});
   // @ts-expect-error A ModelReader cannot change connection metadata.
   model.update('model', { name: 'Changed' });
   // @ts-expect-error A ModelReader cannot delete a model.

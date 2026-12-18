@@ -1,0 +1,32 @@
+{
+  "specVersion": 4,
+  "id": "sillyrealms/action-suggestions",
+  "version": "1.5.0",
+  "name": "行动建议",
+  "description": "用 /suggest 生成多条行动建议，或开启输入预测，在叙事结束后按空格接收一条预测。",
+  "ui": {
+    "components": [
+      {
+        "id": "ActionSuggestions",
+        "path": "sr-asset://components/ActionSuggestions.tsx"
+      },
+      {
+        "id": "ComposerPredictions",
+        "path": "sr-asset://components/ComposerPredictions.tsx"
+      }
+    ],
+    "stage_slots": [
+      {
+        "id": "suggestions",
+        "slot": "story.after",
+        "component": "ActionSuggestions"
+      },
+      {
+        "id": "predictions",
+        "slot": "floating",
+        "component": "ComposerPredictions"
+      }
+    ],
+    "settings": "sr-asset://components/Setting.tsx"
+  }
+}

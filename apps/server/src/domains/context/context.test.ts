@@ -10,7 +10,8 @@ import type { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from '../../infrastructure/database/connection.js';
 import { createServices, type Services } from '../../app/services.js';
 import { narrativeAgent } from '../../testing/fixtures.js';
-import { createContextService, createMaterialReader } from './index.js';
+import { createTurnService } from '../../app/turn.js';
+import { createMaterialReader } from '../worlds/index.js';
 
 let db: DatabaseSync, services: Services, dataRoot: string;
 beforeEach(() => {
@@ -79,14 +80,15 @@ function invocation() {
   const agent = createAgent(models, provider.getModel(), async () => 'test');
   const stats: ExecutionStats = { usage: emptyUsage() };
   const signal = new AbortController().signal;
-  const context = createContextService(services);
+  const context = createTurnService(services);
   const build = { agent, stats, signal };
-  const prepare = (
+  const turn = (
     definition = narrativeAgent(),
     input = '继续',
     throughEntryId = services.sessions.require('session').tipEntryId,
   ) => context.prepareTurn({ definition, input, session, signal, throughEntryId, threadId: 'main' });
-  return { session, provider, agent, context, build, prepare };
+  const prepare = async (...args: Parameters<typeof turn>) => (await turn(...args)).prepared;
+  return { session, provider, agent, context, build, prepare, turn };
 }
 
 describe('structured context', () => {
@@ -94,13 +96,13 @@ describe('structured context', () => {
     append('u', 'user', '继续');
     append('a', 'assistant', '掌柜点头。');
     const { context, prepare, build } = invocation();
-    const definition = template('输入：<%- user.input %>');
+    const definition = template('<%- typeof user.input %> / <%- typeof input %>');
     definition.instructions.push({ id: 'second', content: 'Before' });
     const prepared = await prepare(definition);
     append('later', 'user', 'stale');
     const result = await context.buildMessages(prepared, build);
     expect(result.messages).toMatchObject([
-      { role: 'system', content: '输入：继续' },
+      { role: 'system', content: 'undefined / undefined' },
       { role: 'system', content: 'Before' },
       { role: 'user', content: '继续' },
       { role: 'assistant', content: [{ type: 'text', text: '掌柜点头。' }] },
@@ -117,10 +119,10 @@ describe('structured context', () => {
     services.settings.ensure({ locale, defaultApiModelConfigId: null });
     const { context, prepare, build } = invocation();
     const text = '<%- user.name %>';
-    const prepared = await prepare(template('<%- system.language %> <%- user.name %> <%- user.input %>'), text);
+    const prepared = await prepare(template('<%- system.language %> <%- user.name %>'), text);
     services.settings.update({ locale: 'zh-CN' });
     const { messages } = await context.buildMessages(prepared, build);
-    expect(messages).toMatchObject([{ content: language + ' Traveler ' + text }, { content: text }]);
+    expect(messages).toMatchObject([{ content: language + ' Traveler' }, { content: text }]);
     expect(services.sessions.require('session').tipEntryId).toBeNull();
   });
 
@@ -128,10 +130,10 @@ describe('structured context', () => {
     append('u', 'user', 'question');
     append('a', 'assistant', 'answer');
     const { context, prepare, build } = invocation();
-    services.agents.register({ ...template('Alternate <%- user.input %>'), id: 'alternate' });
+    services.agents.register({ ...template('Alternate <%- user.name %>'), id: 'alternate' });
     const { messages } = await context.buildMessages(await prepare(services.agents.require('alternate'), 'New'), build);
     expect(messages).toMatchObject([
-      { content: 'Alternate New' },
+      { content: 'Alternate Traveler' },
       { content: 'question' },
       { content: [{ text: 'answer' }] },
       { content: 'New' },
@@ -159,7 +161,7 @@ describe('structured context', () => {
   });
 
   it('skips all history reads without a binding and still loads current world materials and tools', async () => {
-    const prompt = '<%- characters[0].name %> / <%- user.input %> / <%- yaml(resources).trim() %>';
+    const prompt = '<%- characters[0].name %> / <%- typeof user.input %> / <%- yaml(resources).trim() %>';
     services.worlds.update('world', {
       lorebook: {
         entries: [
@@ -170,7 +172,7 @@ describe('structured context', () => {
     });
     const { context, session, build } = invocation();
     const history = vi.spyOn(services.threads, 'getContextHistory');
-    const prepared = await context.prepareTurn({
+    const { prepared } = await context.prepareTurn({
       definition: narrativeAgent(),
       input: 'Traveler',
       session,
@@ -178,24 +180,23 @@ describe('structured context', () => {
     });
     const { messages } = await context.buildMessages(prepared, build);
     expect(messages).toHaveLength(2);
-    expect(prepared.loadedMaterials[0]?.text).toContain('Traveler / Traveler / []');
+    expect(prepared.loadedMaterials[0]?.text).toContain('Traveler / undefined / []');
     const reader = createMaterialReader({ world: services.worlds.require('world') }, prepared.environment);
-    expect((await reader.read(['lookup']))[0]?.material?.text).toContain('Traveler / Traveler / []');
-    expect(prepared.tools.map((tool) => tool.name)).toEqual(['read_materials']);
+    expect((await reader.read(['lookup']))[0]?.material?.text).toContain('Traveler / undefined / []');
+    expect(prepared.toolDeclarations.map((tool) => tool.name)).toEqual(['read_materials']);
     expect(history).not.toHaveBeenCalled();
   });
 
   it('isolates local declarations, preserves order in partial preview and resolves providers once', async () => {
     const { context, prepare, build } = invocation();
     const resolve = vi.fn(() => ({ note: { text: 'data' } }));
-    services.agents.registerProvider({ id: 'notes', resolve });
+    services.providers.registerProvider({ id: 'notes', resolve });
     const definition = template('<% const n=1 %><%- n %> <%- note.text %>');
     definition.instructions = [
       definition.instructions[0]!,
       { id: 'two', content: '<% const n=2 %><%- n %> <%- Object.isFrozen(note) %>' },
       { id: 'off', enabled: false, content: '<%- notDefined %>' },
     ];
-    definition.contextProviders = ['notes'];
     definition.tools = [];
     const prepared = await prepare(definition);
     const { messages } = await context.buildMessages(prepared, build);
@@ -257,9 +258,8 @@ it('rejects unavailable tools and stops a stalled Provider during preparation', 
   definition.tools = ['missing-tool'];
   await expect(prepare(definition)).rejects.toThrow('Unavailable tool');
   definition.tools = [];
-  definition.contextProviders = ['stalled'];
   const abort = new AbortController();
-  services.agents.registerProvider({ id: 'stalled', resolve: () => new Promise(() => {}) });
+  services.providers.registerProvider({ id: 'stalled', resolve: () => new Promise(() => {}) });
   const result = context.prepareTurn({ session, definition, input: 'hi', signal: abort.signal });
   abort.abort();
   await expect(result).rejects.toMatchObject({ name: 'AbortError' });
@@ -300,9 +300,8 @@ it('A24 refreshes variables, model limits and instructions without invalidating 
   append('question', 'user', 'a'.repeat(2200));
   let label = 'first';
   const resolve = vi.fn(() => ({ note: label }));
-  services.agents.registerProvider({ id: 'notes', resolve });
+  services.providers.registerProvider({ id: 'notes', resolve });
   const definition = template('old <%- note %>');
-  definition.contextProviders = ['notes'];
   definition.tools = [];
   const { prepare, context, build, provider } = invocation();
   const first = await context.buildMessages(await prepare(definition), build);
@@ -339,8 +338,8 @@ it('A24 refreshes variables, model limits and instructions without invalidating 
 });
 
 it('A29 runs a registered Provider and Tool through the same instruction and tool loop and detaches both', async () => {
-  const { prepare, context, build, agent, provider } = invocation();
-  const releaseProvider = services.agents.registerProvider({ id: 'map', resolve: () => ({ town: 'Riverbend' }) });
+  const { prepare, turn, context, build, agent, provider } = invocation();
+  const releaseProvider = services.providers.registerProvider({ id: 'map', resolve: () => ({ town: 'Riverbend' }) });
   const releaseTool = services.agents.registerTool<object, string, object>(
     {
       name: 'bearing',
@@ -356,9 +355,8 @@ it('A29 runs a registered Provider and Tool through the same instruction and too
   );
   const definition = template('Travel to <%- town %>');
   definition.tools = ['bearing'];
-  definition.contextProviders = ['map'];
-  const prepared = await prepare(definition);
-  agent.state.tools = prepared.tools;
+  const { prepared, binding } = await turn(definition);
+  agent.state.tools = binding.bind().tools;
   const built = await context.buildMessages(prepared, build);
   let last: unknown;
   provider.setResponses([
@@ -375,7 +373,7 @@ it('A29 runs a registered Provider and Tool through the same instruction and too
   releaseTool();
   await expect(prepare(definition)).rejects.toThrow('Unavailable tool');
   releaseProvider();
-  await expect(prepare(definition)).rejects.toThrow('Unavailable provider');
+  await expect(prepare(definition)).rejects.toMatchObject({ code: 'INVALID_NARRATIVE_TEMPLATE' });
 });
 
 it('A30 keeps a structural summary, history, material, input and tool suffix across reordered and empty instructions', async () => {
@@ -446,4 +444,47 @@ it('A33 accepts an exact fit and reports protected tool costs on continuation wi
   expect(failure.excessTokens).toBe(failure.nodes.find((item) => item.name === 'requiredTools')?.tokens);
   expect(failure.excessTokens).toBeGreaterThan(150);
   expect(provider.state.callCount).toBe(0);
+});
+
+it('uses plain instructions without a session and never supplies implicit world data or tools', async () => {
+  const { context, build } = invocation();
+  const resolve = vi.fn(() => ({ note: 'ignored' }));
+  services.providers.registerProvider({ id: 'notes', resolve });
+  const history = vi.spyOn(services.threads, 'getContextHistory');
+  const world = vi.spyOn(services.worlds, 'require');
+  const request = { session: null, signal: build.signal, input: 'text' };
+  const definition = { ...template('Translate'), tools: [] };
+  const { prepared } = await context.prepareTurn({ ...request, definition });
+  expect(prepared.environment.data).toEqual({});
+  expect(prepared.instructions[0]?.text).toBe('Translate');
+  await expect(
+    context.prepareTurn({ ...request, definition: { ...template('<%- user.name %>'), tools: [] } }),
+  ).rejects.toMatchObject({ code: 'INVALID_NARRATIVE_TEMPLATE' });
+  await expect(context.prepareTurn({ ...request, definition: template('Translate') })).rejects.toThrow(
+    'Unavailable tool',
+  );
+  expect(resolve).not.toHaveBeenCalled();
+  expect(history).not.toHaveBeenCalled();
+  expect(world).not.toHaveBeenCalled();
+});
+
+it('previews only tool declarations and builds identical input without reloading the world', async () => {
+  const { turn, context, build } = invocation();
+  services.worlds.update('world', {
+    lorebook: {
+      entries: [{ id: 'port', title: 'Port', prompt: 'Harbor', load: { mode: 'on_demand', description: 'Guide' } }],
+    },
+  });
+  const world = vi.spyOn(services.worlds, 'require');
+  const { prepared, binding } = await turn(template('Hello <%- user.name %>'));
+  const bind = vi.spyOn(binding, 'bind');
+  const preview = await context.preview(prepared, build);
+  expect(preview.toolTokens).toBeGreaterThan(0);
+  expect(bind).not.toHaveBeenCalled();
+  expect(prepared).not.toHaveProperty('binding');
+  expect(prepared.toolDeclarations[0]).not.toHaveProperty('execute');
+  build.agent.state.tools = binding.bind().tools;
+  const actual = await context.buildMessages(prepared, build);
+  expect(actual.messages).toMatchObject(preview.groups.flatMap((group) => group.messages));
+  expect(world).toHaveBeenCalledOnce();
 });

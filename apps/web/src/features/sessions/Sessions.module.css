@@ -147,15 +147,13 @@
 .modelPopover{position:fixed;inset:auto;margin:0;padding:var(--space-2);width:292px;overflow:auto;overscroll-behavior:contain;font:var(--font-14)/1.5 var(--font-ui)}
 .modelPopover::backdrop{background:transparent;pointer-events:none}
 .depthPanel{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-1);padding-inline:var(--space-1)}
-.depthHeading,.depthAdjustment{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-2)}
-.depthModel,.depthReset,.modelOption{border:0;background:transparent;color:var(--text-secondary);cursor:pointer}
+.depthAdjustment{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-2)}
+.depthModel,.modelOption{border:0;background:transparent;color:var(--text-secondary);cursor:pointer}
 .depthModel{display:inline-flex;align-items:center;justify-self:start;gap:var(--space-1);max-inline-size:100%;min-width:0;min-height:var(--control-compact-height);padding:0;border-radius:var(--radius-control);font:inherit;color:var(--text)}
 .depthModel svg{flex:none;color:var(--text-muted)}
-.depthReset{display:grid;width:var(--touch-target);height:var(--touch-target);place-items:center;border-radius:var(--radius-control)}
-.depthReset:disabled{opacity:.45}
 .depthValue{grid-column:2;display:grid;text-align:center;white-space:nowrap;font-weight:var(--weight-strong);color:var(--text)}
-.depthValue>span,.depthValue::before{grid-area:1/1}
-.depthValue::before{content:attr(data-reserve);visibility:hidden}
+.depthValue>span{grid-area:1/1}
+.depthValue>[aria-hidden]{visibility:hidden}
 .depthTrack{position:relative;height:var(--touch-target);--thumb:20px}
 .depthTrack input{appearance:none;position:relative;width:100%;height:100%;margin:0;padding:0;border:0;background:transparent;touch-action:pan-y}
 .depthTrack input::-webkit-slider-runnable-track{height:var(--thumb);background:transparent}
@@ -170,7 +168,7 @@
 .modelOption small{display:block;overflow-wrap:anywhere;white-space:normal}
 .modelOption svg{flex:none}
 .modelOption[aria-current=true]{color:var(--selection-fg);background:var(--selection-bg)}
-@media(hover:hover){.modelOption:hover,.depthReset:enabled:hover,.depthModel:enabled:hover{background:var(--surface-hover)}}
+@media(hover:hover){.modelOption:hover,.depthModel:enabled:hover{background:var(--surface-hover)}}
 .modelSelect{gap:var(--space-1);container-type:inline-size}
 .modelSelect>.modelChip{min-width:0}
 .modelChip svg{flex-shrink:0}

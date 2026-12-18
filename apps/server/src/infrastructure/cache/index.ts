@@ -1,16 +1,16 @@
 import { AppError } from '../../platform/errors.js';
 
 /** Identity-based capabilities remain inside the server process. */
-export type ExecutionPermit = Readonly<{ sessionId: string; threadId: string; worldId: string }>;
-export type RunWritePermit = ExecutionPermit & Readonly<{ runId: string }>;
-function key(target: Pick<ExecutionPermit, 'sessionId' | 'threadId'>) {
+export type RunWritePermit = Readonly<{ sessionId: string; threadId: string; worldId: string; runId: string }>;
+type RunTarget = Pick<RunWritePermit, 'sessionId' | 'threadId'>;
+function key(target: RunTarget) {
   return JSON.stringify([target.sessionId, target.threadId]);
 }
 export type WorldUpdatePermit = Readonly<{ worldId: string }>;
 
 /** Application-wide, single-process admission. No persisted or distributed locks. */
 export class RuntimeCache {
-  readonly #runs = new Map<string, ExecutionPermit>();
+  readonly #runs = new Map<string, RunWritePermit>();
   readonly #worldUpdates = new Map<string, WorldUpdatePermit>();
   readonly #worldReadEpochs = new Map<string, number>();
 
@@ -18,11 +18,12 @@ export class RuntimeCache {
     return [...this.#runs.values()].some((p) => p.sessionId === sessionId);
   }
 
-  hasExecution(target: Pick<ExecutionPermit, 'sessionId' | 'threadId'>) {
+  hasExecution(target: RunTarget) {
     return this.#runs.has(key(target));
   }
 
-  acquireRun<T extends ExecutionPermit>(owner: T): Readonly<T> {
+  acquireRun(owner: RunWritePermit): RunWritePermit {
+    if (!owner.runId) throw new AppError('INVALID_REQUEST');
     this.assertWorldWrite(owner.worldId);
     if (this.hasExecution(owner)) throw new AppError('RUN_ALREADY_ACTIVE');
     const permit = Object.freeze({ ...owner });
@@ -30,7 +31,7 @@ export class RuntimeCache {
     return permit;
   }
 
-  releaseRun(permit: ExecutionPermit): void {
+  releaseRun(permit: RunWritePermit): void {
     if (this.#runs.get(key(permit)) === permit) this.#runs.delete(key(permit));
   }
 

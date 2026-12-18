@@ -16,14 +16,14 @@
 | 调用 | 如何构建输入 | 对话影响 |
 | --- | --- | --- |
 | `agent.run({ input })` | 默认采用会话预设和 `main` 的有效历史，可指定 `agentId`、`threadId` | 占用目标，创建 Run，保存资料、消息、工具结果和摘要，结算用量 |
-| `agent.execute({ agentId, input, threadId })` | 必须指定预设。显式提供 `threadId` 时带上对应历史，省略时仅使用本次指令、资料、输入和工具 | 绑定时占用目标，摘要留在内存，返回本次结果和用量，零对话写入 |
+| `agent.execute({ agentId, input, threadId })` | 必须指定预设。显式提供 `threadId` 时带上对应历史，省略时仅使用本次指令、资料、输入和工具 | 不占用对话，摘要留在内存，返回本次结果和用量，不写入对话历史 |
 | `agent.complete({ messages })` | 直接发送非空消息数组，仅接受 `system`、`user`、`assistant` 和字符串正文 | 不占用对话，不加载预设、历史、变量、模板和工具，超出容量直接失败 |
 
 三个方法都可在请求中指定 `modelConfigId` 和 `options`。有会话时省略模型沿用会话选择。无会话时只能临时调用，并须显式提供模型。生成选项包括 `maxOutputTokens`、`temperature` 和 `thinkingLevel`，实际可用值取决于模型。
 
 `run` 和 `execute` 只接受已注册的定义，拒绝内联定义、外部上下文、消息数组和来源轮引用。`input` 是玩家或任务的原文，写入 EJS 片段也不会求值。指定预设或模型只作用于本次调用。绑定对话后，正式执行和临时推理按相同规则组装消息。模型收到系统指令、已有摘要、有效历史、本轮动态资料和当前输入。后续工具交互由 Runtime 追加。
 
-下面的片段在舞台组件中使用。发送后读取正式结果。需要行动建议时，在同一对话空闲后直接调用一次 `execute`。
+下面的舞台组件示例选择在主线空闲时生成行动建议，以便包含上一轮回复。这个时机由组件决定。复用相同的预设、模型和主线历史有助于保持输入前缀一致。模板变量、工具目录或摘要边界变化都可能改变前缀，实际缓存命中取决于模型服务。
 
 ```ts
 const agent = useSRAgent()
@@ -37,12 +37,14 @@ async function play(signal: AbortSignal) {
 
 async function suggest(signal: AbortSignal) {
   const agentId = session.runtimeConfig?.agentId
-  if (!agentId || session.status !== 'idle') return
-  return agent.execute({
+  const sourceRunId = session.latestRunId
+  if (!agentId || !sourceRunId || session.status !== 'idle') return
+  const result = await agent.execute({
     agentId,
     threadId: 'main',
     input: '根据当前剧情生成三个行动建议。'
   }, { signal })
+  if (!signal.aborted) return { sourceRunId, result }
 }
 
 async function translate(text: string, modelConfigId: string) {
@@ -56,7 +58,9 @@ async function translate(text: string, modelConfigId: string) {
 }
 ```
 
-`execute` 以取得执行锁时的对话为准。要将业务结果附在某个 Run 上，请在业务流程中保留原始 `threadId` 和 `runId`，并在结果返回时核对当前目标，不能从临时推理结果推断来源。
+`execute` 读取准备时的当前历史，可能包含未完成的正式轮次。平台不保证并发读取的一致性。调用方负责保存来源、取消旧请求和处理过期结果。上例返回的 `sourceRunId` 由组件记录。展示或保存前，应在最新的组件状态中核对会话、对话、来源轮次和请求是否仍然有效。切换目标或开始新一轮时，使用 `AbortController` 取消过期请求。
+
+`execute` 和 `run` 使用相同的工具规则。预设和当前上下文决定可用工具，模型决定是否请求调用，Runtime 执行工具。工具自身可能产生副作用，取消请求不会回滚已经完成的操作。
 
 ## 管理会话内对话
 
@@ -78,12 +82,12 @@ const totals = await session.usage({ threadId })
 - `threads.list({ cursor, limit })` 列出含空对话在内的当前会话对话，默认每页 20 条，上限 100 条。用 `nextCursor` 继续，值为 `null` 时结束。
 - `runs.query({ threadId, cursor, limit })` 从最近的 Run 开始分页，每页 1 至 5 轮，SDK 在页内按时间正序返回。游标仅适用于原会话和对话。重载后从 `activeRunId` 和 `items` 恢复正式运行状态，临时任务没有 Run ID。
 - `session.stop({ threadId, runId })` 只停止匹配的活动 Run。临时调用通过 `AbortSignal` 取消。
-- `threads.delete(id)` 清理空闲附加对话的 Run、Entry 和 RunData。正在执行或仍有未结算 Run 时拒绝删除。删除整个会话才会清理主线。
+- `threads.delete(id)` 清理附加对话的 Run、Entry 和 RunData。正式 Run 准备中或尚未结算时拒绝删除。临时推理不阻止删除。删除整个会话才会清理主线。
 - 历史、停止、用量和 RunData 省略 `threadId` 都指向 `main`。临时推理需要读取主线时务必显式传入 `threadId: 'main'`。
 
 ## 受理、事件和用量
 
-同一 Thread 只允许一个正式或临时 Agent 任务执行，准备、压缩、推理、工具与收尾期间均占用。客户端应防止连续提交，服务端对冲突返回 HTTP 409。其他对话可以并行，历史和只读预览仍可访问。
+同一 Thread 同时只允许一个 `run`，从准备到结算期间再次提交正式请求会返回 HTTP 409 `RUN_ALREADY_ACTIVE`。绑定同一 Thread 的多个 `execute` 可以彼此并行，也可以与 `run` 并行。临时推理不占用正式执行名额，不影响 `activeRunId`。其他对话可以并行，历史和只读预览仍可访问。
 
 三个方法的第二个参数都支持 `signal`、`timeoutMs` 和 `onEvent`。默认超时 120 秒，上限 300 秒。`run` 另支持 `onAccepted(runId)`，受理后可保存 ID 并清理本次提交的草稿。断线时按已受理的 ID 和历史恢复，避免重发。正式调用返回 `{ threadId, runId, status, stopReason, text, usage }`，状态为 `completed` 或 `stopped`。两种临时调用返回 `{ text, finishReason, usage }`。
 

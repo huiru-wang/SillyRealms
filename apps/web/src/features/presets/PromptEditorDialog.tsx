@@ -77,7 +77,7 @@ export function PromptEditorDialog({
             ))}
           </Select>
         )}
-        <Field label={t('content')}>
+        <Field label={t('content')} description={!readonly && variables.length ? t('variableHint') : undefined}>
           <Textarea
             className={styles.editor}
             spellCheck={false}

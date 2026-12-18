@@ -3,7 +3,7 @@ import { Worker } from 'node:worker_threads';
 import { AppError } from '../../platform/errors.js';
 
 export type TextNode = { id: string; prompt: string };
-export type MaterialBody = TextNode & { group: 'characters' | 'lore'; position: number };
+export type MaterialBody = TextNode & { path: readonly (string | number)[] };
 type RenderInput = { nodes: TextNode[]; data: Record<string, unknown>; bodies: MaterialBody[]; scope?: 'isolated' | 'material' };
 
 const workerURL = new URL('./worker.mjs', import.meta.url);
@@ -87,6 +87,14 @@ async function dispatch(input: RenderInput, signal?: AbortSignal): Promise<strin
 }
 
 export async function renderTemplates(input: RenderInput, signal?: AbortSignal): Promise<string[]> {
+  for (const { path } of input.bodies) {
+    if (path.length < 2 || typeof path[0] !== 'string' || typeof path.at(-1) !== 'string' ||
+      path.some(key => typeof key === 'string'
+        ? !key || ['__proto__', 'constructor', 'prototype'].includes(key)
+        : !Number.isSafeInteger(key) || key < 0)) {
+      throw new AppError('INVALID_NARRATIVE_TEMPLATE', 'Invalid template path');
+    }
+  }
   if (signal?.aborted) throw new AppError('RUN_STOPPED');
   if (input.scope !== 'material' && input.nodes.every(node => !node.prompt.includes('<%'))) {
     const bytes = input.nodes.reduce((sum, node) => sum + Buffer.byteLength(node.prompt), 0);

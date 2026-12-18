@@ -258,7 +258,7 @@ test('a Session view scopes explicit thread operations, metadata, and history to
   ]);
 });
 
-test('multiple bound tasks protect configuration without blocking another conversation or unbound inferences', async () => {
+test('only formal submissions reserve a thread and mark the session busy', async () => {
   const lifetime = new AbortController();
   const scopes = new ComponentScopes('world', lifetime.signal);
   const keys = scopes.bind({ code: { Card: '' }, errors: {} });
@@ -277,23 +277,31 @@ test('multiple bound tasks protect configuration without blocking another conver
   );
   const { agent } = createBindings((method, args) => host.dispatch(method, args, lifetime.signal), keys.Card);
   const chat = agent.execute({ ...input, threadId: 'chat' });
+  const parallel = agent.execute({ ...input, threadId: 'chat' });
+  assert.deepEqual(busy, []);
+  const formal = agent.run({ ...input, threadId: 'chat' });
   const main = agent.run({ input: 'main' });
-  await assert.rejects(agent.run({ ...input, threadId: 'chat' }), /SESSION_NOT_IDLE/);
-  await assert.rejects(agent.execute({ ...input, threadId: 'main' }), /SESSION_NOT_IDLE/);
+  const read = agent.execute({ ...input, threadId: 'main' });
   const direct = agent.execute(input);
   const raw = agent.complete({ messages: [{ role: 'user', content: 'raw' }] });
-  assert.equal(requests[2].request.threadId, undefined);
-  assert.equal(requests[3].request.threadId, undefined);
-  assert.equal(requests[1].request.agentId, undefined);
-  requests[2].resolve({});
-  requests[3].resolve({});
-  requests[1].emit({ event: 'accepted', data: { sessionId: 's', threadId: 'main', runId: 'r' } });
-  requests[1].resolve({ runId: 'r', threadId: 'main' });
-  await Promise.all([direct, raw, main]);
-  assert.equal(busy.at(-1), true);
+  assert.equal(requests.length, 7);
+  assert.deepEqual(busy, [true]);
+  assert.deepEqual(requests.map(r => r.request.threadId), ['chat', 'chat', undefined, undefined, 'main', undefined, undefined]);
+  assert.equal(requests[3].request.agentId, undefined);
   requests[0].reject(Error('cancelled'));
-  await assert.rejects(chat);
-  assert.equal(busy.at(-1), false);
+  await assert.rejects(chat, /cancelled/);
+  await assert.rejects(agent.run({ ...input, threadId: 'chat' }), /SESSION_NOT_IDLE/);
+  await assert.rejects(agent.run(input), /SESSION_NOT_IDLE/);
+  for (const [index, threadId] of [[2, 'chat'], [3, 'main']]) {
+    const receipt = { sessionId: 's', threadId, runId: 'run-' + threadId };
+    requests[index].emit({ event: 'accepted', data: receipt });
+    requests[index].resolve(receipt);
+    await (index === 2 ? formal : main);
+    assert.deepEqual(busy, index === 2 ? [true] : [true, false]);
+  }
+  for (const index of [1, 4, 5, 6]) requests[index].resolve({});
+  await Promise.all([parallel, read, direct, raw]);
+  assert.deepEqual(busy, [true, false]);
 });
 
 test('a completion subscriber can submit after acceptance before the previous POST finishes', async () => {
@@ -316,12 +324,13 @@ test('a completion subscriber can submit after acceptance before the previous PO
   const { agent } = createBindings((method, args) => host.dispatch(method, args, life.signal), keys.Card);
   const first = agent.run(input);
   requests[0].emit({ event: 'accepted', data: { sessionId: 's', threadId: 'main', runId: 'a' } });
-  const next = agent.execute({ ...input, threadId: 'main' });
+  const next = agent.run({ ...input, threadId: 'main' });
   assert.equal(requests.length, 2);
   requests[0].resolve({ runId: 'a', threadId: 'main' });
   await first;
   await assert.rejects(agent.run(input), /SESSION_NOT_IDLE/);
-  requests[1].resolve({});
+  requests[1].emit({ event: 'accepted', data: { sessionId: 's', threadId: 'main', runId: 'b' } });
+  requests[1].resolve({ runId: 'b', threadId: 'main' });
   await next;
   assert.deepEqual(busy, [true, false]);
 });

@@ -1,3 +1,4 @@
+import {Download} from 'lucide-react';
 import {useTranslation} from 'react-i18next';
 import {i18n} from '../../i18n/instance.ts';
 import {useRef,type ButtonHTMLAttributes,type AnchorHTMLAttributes,type InputHTMLAttributes,type Ref,type ReactNode} from 'react';
@@ -17,7 +18,7 @@ export function IconButton({children,icon,variant='ghost',className='',inset=fal
 export function ActionLink({children,variant='secondary',intent='neutral',size='standard',className='',...props}:AnchorHTMLAttributes<HTMLAnchorElement>&Appearance){
  return <a {...props} className={'sr-button '+className} data-variant={variant} data-intent={intent} data-size={size}>{children}</a>;
 }
-export function UploadButton({children,accept,onChange,disabled,loading,...props}:Omit<Props,'onChange'>&Pick<InputHTMLAttributes<HTMLInputElement>,'accept'|'onChange'>){
+export function UploadButton({children,accept,onChange,disabled,loading,...props}:Omit<Props,'onChange'|'icon'>&Pick<InputHTMLAttributes<HTMLInputElement>,'accept'|'onChange'>){
   useTranslation();
  const input=useRef<HTMLInputElement>(null);
  const openPicker:ButtonHTMLAttributes<HTMLButtonElement>['onClick']=event=>{
@@ -25,8 +26,8 @@ export function UploadButton({children,accept,onChange,disabled,loading,...props
     document.documentElement.dataset.srFilePicker=String(performance.now());
   input.current?.click();
  };
- const trigger={...props,disabled,loading,onClick:openPicker};
- return <>{children==null && props.icon
+ const trigger={...props,icon:<Download size={16}/>,disabled,loading,onClick:openPicker};
+ return <>{children==null
   ? <IconButton {...trigger} aria-label={props['aria-label']??i18n.t("common:chooseImportFile")}/>
   : <Button {...trigger}>{children}</Button>}
  <input ref={input} type="file" hidden disabled={disabled||loading} accept={accept} aria-label={props['aria-label']??i18n.t("common:chooseImportFile")} onChange={event=>{onChange?.(event);event.currentTarget.value='';}}/></>;

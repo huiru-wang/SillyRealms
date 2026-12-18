@@ -16,7 +16,7 @@
 | `ui` | 注册组件、舞台和插槽 |
 | `extensions` | 可保留其他扩展数据。导入和更新时拒绝 `agents`、`defaultAgentId` |
 
-世界卡不注册预设，也不指定推荐项。会话创建时依次采用用户明确选择的预设、用户的全局默认值、内置标准叙事 `narrative`。后续更改全局默认值只影响新会话。要调整消息行为，请在「预设管理」中编辑自定义定义。会话与输入框只能从可选目录中切换。
+世界卡不注册预设，也不指定推荐项。会话创建时依次采用用户明确选择的预设、用户的全局默认值、内置标准叙事 `narrative`。后续更改全局默认值只影响新会话。要调整消息行为，请在「预设」中编辑自定义定义。会话与输入框只能从可选目录中切换。
 
 在开局正文里，`{{user.name}}` 会在创建会话时替换为玩家角色名。开局的 `presentation` 只用于预览，进入历史的是正文。服务端同时建立主对话 `main`，写入已完成的开局 Run 及一条 assistant 消息。开局不调用模型。开局选择保存在会话的 `runtimeConfig.openingId`，创建后不能通过编辑运行配置改写。舞台组件可用 `useSRSession().runtimeConfig?.openingId` 读取，首次加载和断线期间应等配置就绪。
 
@@ -32,7 +32,7 @@ const target = { harbor: "泊入 03 号位", "s-course": "通过 S 弯" }
 
 ## 资料读取
 
-角色与世界书条目共用 `load`，两类资料的 ID 不能互相重复。预设声明 `contextProviders: ["world"]` 后可以使用这些资料。内置标准叙事已选择该提供方和 `read_materials` 工具。
+角色与世界书条目共用 `load`，两类资料的 ID 不能互相重复。会话会自动装配所属世界的资料和变量。World 根据会话的玩家角色提供 `user.id` 和 `user.name`。用户输入可触发关键词匹配，不能作为变量在模板中读取。按需读取仍需预设声明 `read_materials` 工具，内置标准叙事已声明。
 
 | `load.mode` | 行为 |
 | --- | --- |
@@ -79,7 +79,6 @@ const target = { harbor: "泊入 03 号位", "s-course": "通过 S 弯" }
     { "id": "guide", "content": "请用两句话向 <%- user.name %> 介绍港口，只透露玩家已经知道的线索。" }
   ],
   "context": { "maxContextTokens": 8192, "maxOutputTokens": 512 },
-  "contextProviders": ["world"],
   "tools": []
 }
 ```

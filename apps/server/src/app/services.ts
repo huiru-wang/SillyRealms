@@ -8,13 +8,13 @@ import { RuntimeCache } from '../infrastructure/cache/index.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { CredentialService, type CredentialStore } from '../domains/credentials/index.js';
 import { projectModels, ModelCatalog, ModelService } from '../domains/models/index.js';
-import { contextExtensions } from '../domains/context/index.js';
+import { ProviderRegistry } from '../domains/context/index.js';
 import { AgentCatalog } from '../domains/agent/index.js';
 import { ThreadService } from '../domains/threads/index.js';
 import { SessionService } from '../domains/sessions/index.js';
 import { SettingsService } from '../domains/settings/index.js';
 import { StateService } from '../domains/state/index.js';
-import { WorldService } from '../domains/worlds/index.js';
+import { WorldService, worldMaterialTool } from '../domains/worlds/index.js';
 
 /** Explicit composition of the business services; storage stays inside each module. */
 export function createServices(
@@ -32,7 +32,7 @@ export function createServices(
     database,
     initialData.agents,
     () => settings.getOptional()?.defaultAgentId ?? 'narrative',
-    contextExtensions,
+    { tools: [worldMaterialTool] },
   );
   const threads = new ThreadService(database, cache);
   const settings = new SettingsService(database, { models, requireAgent: (id) => agents.require(id) });
@@ -54,6 +54,7 @@ export function createServices(
     cache,
     credentials,
     agents,
+    providers: new ProviderRegistry(),
     threads,
     models,
     settings,

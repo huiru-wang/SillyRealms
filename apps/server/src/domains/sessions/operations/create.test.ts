@@ -233,7 +233,7 @@ describe('create a ready session', () => {
   it('uses the saved first message and session state in the first user turn', async () => {
     const result = usecases.createSession(input);
     const signal=new AbortController().signal;
-    const prepared=await usecases.context.prepareTurn({session:result.item,threadId:'main',throughEntryId:result.item.tipEntryId,
+    const { prepared } = await usecases.context.prepareTurn({session:result.item,threadId:'main',throughEntryId:result.item.tipEntryId,
       input:'进门',definition:services.agents.require('narrative'),signal});
     const agent=createAgent(services.registry,services.catalog.requireChat('openai','gpt-4o'),async()=>'test');
     const {messages}=await usecases.context.buildMessages(prepared,{agent,signal,stats:{usage:emptyUsage()}});

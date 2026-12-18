@@ -1,8 +1,8 @@
-import { AppError } from '../../../../platform/errors.js';
-import type { World, WorldCard } from '../../../worlds/index.js';
-import { renderUserName } from '../../../../shared/prompt-template.js';
+import { AppError } from '../../../../../platform/errors.js';
+import type { World, WorldCard } from '../../../service.js';
+import { renderUserName } from '../../../../../shared/prompt-template.js';
 import { StateValidationError, validateStateSchema, type StateScope, type StateDefinition } from '@sillyrealms/sdk/state-validation';
-import type { StateViews } from '../../../state/index.js';
+import type { StateViews } from '../../../../state/index.js';
 
 function stateRecord(field: StateDefinition, snapshot: StateViews[keyof StateViews], userName: string) {
   return {

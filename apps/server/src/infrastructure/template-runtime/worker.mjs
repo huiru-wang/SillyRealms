@@ -101,13 +101,24 @@ function renderJob({ nodes, data, bodies, scope }) {
           } catch (error) { materialFailure = error; throw error; }
         });
         try { vm.setProp(vm.global, '__material', getBody); } finally { getBody.dispose(); }
-        const slots = bodies.map(({ group, position }) => [group, position]);
+        const slots = vm.newString(JSON.stringify(bodies.map(({path}) => path)));
+        try { vm.setProp(vm.global, '__slots', slots); } finally { slots.dispose(); }
         evaluate(vm, `((get, slots) => {
           delete globalThis.__material;
-          slots.forEach(([group, pos], i) => Object.defineProperty(
-            (group === 'characters' ? characters : lorebook.entries)[pos], 'prompt',
-            {enumerable:true, get: () => get(i)}));
-        })(__material, ${JSON.stringify(slots)})`, 'EJS').dispose();
+          delete globalThis.__slots;
+          slots.forEach((path, i) => {
+            let parent = __data;
+            for (const key of path.slice(0, -1)) {
+              const descriptor = Object.getOwnPropertyDescriptor(parent, key);
+              if (!descriptor || !descriptor.value || typeof descriptor.value !== 'object')
+                throw Error('Invalid template path');
+              parent = descriptor.value;
+            }
+            const key = path[path.length - 1];
+            if (Array.isArray(parent) || Object.hasOwn(parent, key)) throw Error('Invalid template field');
+            Object.defineProperty(parent, key, {enumerable:true, get: () => get(i)});
+          });
+        })(__material, JSON.parse(__slots))`, 'EJS').dispose();
       }
       evaluate(vm, '__deepFreeze(__data);', 'EJS').dispose();
       return segments.map(({ id, prompt }) => {

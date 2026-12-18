@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useBlocker } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft, Download, Plus, Star, Upload } from 'lucide-react';
+import { ArrowLeft, Plus, Star } from 'lucide-react';
 import { api, ApiError, json } from '../../api';
 import { useManagement } from '../../app/ManagementData';
 import { ErrorNotice, Loading } from '../../app/ui';
-import { Button, IconButton, RowButton, UploadButton } from '../../components/ui/Button';
+import { useLibraryWorkspace, WorkspaceItem } from '../../components/ui/WorkspaceItem';
+import { Button, IconButton, UploadButton } from '../../components/ui/Button';
 import { Badge, Field, Input, Textarea } from '../../components/ui/Field';
 import { Menu } from '../../components/ui/Menu';
 import { PageHeader } from '../../components/ui/PageHeader';
@@ -24,7 +25,6 @@ function createDraft(): Definition {
     name: '',
     instructions: [],
     context: { maxContextTokens: 65536, maxOutputTokens: 8192 },
-    contextProviders: [],
     tools: [],
   };
 }
@@ -37,7 +37,12 @@ function exportFile(definition: Definition) {
   setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
 export function PresetLibraryPage() {
-  const { t } = useTranslation('presets');
+  const { t, i18n } = useTranslation('presets');
+  const { workspace, wide } = useLibraryWorkspace();
+  const modified = useMemo(
+    () => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }),
+    [i18n.language],
+  );
   const { settings, saveSettings } = useManagement();
   const notify = useNotify();
   const [revision, refresh] = useState(0);
@@ -54,6 +59,7 @@ export function PresetLibraryPage() {
   const controller = useRef<AbortController | null>(null);
   const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(detail?.definition);
   const readonly = !!detail && !detail.editable;
+  const instructionsReadonly = !!detail && !detail.instructionsEditable;
   const defaultId = settings.value?.item.defaultAgentId;
   const blocker = useBlocker(dirty || busy);
   useEffect(() => {
@@ -101,18 +107,9 @@ export function PresetLibraryPage() {
   const initialId = list.page?.items[0]?.id;
   const removed = useRef<string | null>(null);
   useEffect(() => {
-    if (
-      !draft &&
-      !loading &&
-      !busy &&
-      !list.loading &&
-      !error &&
-      initialId &&
-      initialId !== removed.current &&
-      window.matchMedia('(min-width:761px)').matches
-    )
+    if (!draft && !loading && !busy && !list.loading && !error && initialId && initialId !== removed.current && wide)
       void read(initialId, false);
-  }, [initialId, draft, loading, list.loading, error, busy]);
+  }, [wide, initialId, draft, loading, list.loading, error, busy]);
   async function write(operation: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -166,8 +163,7 @@ export function PresetLibraryPage() {
     });
   }
   const options = extensions.value;
-  const variables =
-    options?.providers.filter((p) => draft?.contextProviders.includes(p.id)).flatMap((p) => p.variables) ?? [];
+  const variables = options?.variables ?? [];
   const selected = detail?.definition.id;
   return (
     <section className={styles.page} data-detail={show} data-preset-workspace>
@@ -177,40 +173,50 @@ export function PresetLibraryPage() {
           <>
             <UploadButton
               aria-label={t('import')}
-              icon={<Upload size={16} />}
               accept=".json,application/json"
               disabled={busy}
               onChange={(e) => {
                 const file = e.currentTarget.files?.[0];
                 if (file) importFile(file);
               }}
-            />
+            >
+              {t('import')}
+            </UploadButton>
             <Button variant="primary" disabled={busy} onClick={start} icon={<Plus size={16} />}>
               {t('add')}
             </Button>
           </>
         }
       />
-      <div className={styles.workspace}>
+      <div ref={workspace} className={styles.workspace}>
         <aside className={styles.library}>
           <div className={styles.scroll}>
             {list.page?.items.map((item) => (
-              <RowButton
+              <WorkspaceItem
                 key={item.id}
-                className="sr-workspace-item"
+                selected={item.id === selected}
                 disabled={busy}
-                aria-current={item.id === selected ? 'page' : undefined}
                 onClick={() => (item.id === selected ? setShow(true) : void read(item.id))}
               >
-                <span className={styles.heading}>
-                  <strong>
-                    {item.id === selected && dirty ? '● ' : ''}
-                    {item.name}
-                  </strong>
-                  {!item.editable && <small>{t('readonly')}</small>}
-                  {item.isDefault && <Star size={15} aria-label={t('default')} />}
+                <span className={styles.itemHeading}>
+                  <strong title={item.name}>{item.name}</strong>
+                  {item.id === selected && dirty && (
+                    <span className={styles.dirtyDot} role="img" aria-label={t('unsaved')} />
+                  )}
+                  {item.isDefault && (
+                    <Badge className={styles.defaultLabel} data-status="default">
+                      <Star size={13} aria-label={t('default')} />
+                      {t('default')}
+                    </Badge>
+                  )}
                 </span>
-              </RowButton>
+                <span className={styles.itemMeta}>
+                  {item.updatedAt > 0 && (
+                    <time dateTime={new Date(item.updatedAt).toISOString()}>{modified.format(item.updatedAt)}</time>
+                  )}
+                  {!item.editable && <small>{t('readonly')}</small>}
+                </span>
+              </WorkspaceItem>
             ))}
             {list.error ? (
               <ErrorNotice message={list.error} onRetry={list.reload} />
@@ -240,7 +246,7 @@ export function PresetLibraryPage() {
             >
               <ArrowLeft size={18} />
             </IconButton>
-            <strong>{draft?.name || t('add')}</strong>
+            {draft && <h2 title={draft.name}>{draft.name || t('add')}</h2>}
             {!!detail?.referenceCount && <small>{t('references', { count: detail.referenceCount })}</small>}
             {readonly && <Badge>{t('readonly')}</Badge>}
             {dirty && <small>{t('unsaved')}</small>}
@@ -255,8 +261,8 @@ export function PresetLibraryPage() {
                   label={t('more')}
                   disabled={busy}
                   items={[
-                    ...(detail ? [{ label: t(readonly ? 'copy' : 'saveAs'), onSelect: () => save(true, true) }] : []),
-                    { label: t('export'), icon: <Download size={14} />, onSelect: () => exportFile(draft) },
+                    ...(detail ? [{ label: t(instructionsReadonly ? 'copy' : 'saveAs'), onSelect: () => save(true, true) }] : []),
+                    { label: t('export'), onSelect: () => exportFile(draft) },
                     ...(detail
                       ? [
                           {
@@ -271,7 +277,7 @@ export function PresetLibraryPage() {
                     ...(detail && dirty
                       ? [{ label: t('reload'), onSelect: () => void read(detail.definition.id) }]
                       : []),
-                    ...(detail?.editable
+                    ...(detail?.deletable
                       ? [
                           {
                             label: t('delete'),
@@ -318,7 +324,7 @@ export function PresetLibraryPage() {
                   </Field>
                   <InstructionList
                     items={draft.instructions}
-                    readonly={readonly}
+                    readonly={instructionsReadonly}
                     variables={variables}
                     onChange={(instructions) => setDraft({ ...draft, instructions })}
                   />
@@ -355,27 +361,25 @@ export function PresetLibraryPage() {
                     </Field>
                   </section>
                   {extensions.error && <ErrorNotice message={extensions.error} onRetry={extensions.reload} />}
-                  {(['contextProviders', 'tools'] as const).map((key) => (
-                    <section key={key}>
-                      <h3>{t(key)}</h3>
-                      {(key === 'tools' ? options?.tools : options?.providers)?.map(({ id }) => (
-                        <div className={styles.row} key={id}>
-                          <span>{id}</span>
-                          <Switch
-                            label={id}
-                            checked={draft[key].includes(id)}
-                            disabled={readonly}
-                            onChange={(on) =>
-                              setDraft({
-                                ...draft,
-                                [key]: on ? [...draft[key], id] : draft[key].filter((v) => v !== id),
-                              })
-                            }
-                          />
-                        </div>
-                      ))}
-                    </section>
-                  ))}
+                  <section>
+                    <h3>{t('tools')}</h3>
+                    {options?.tools?.map(({ id }) => (
+                      <div className={styles.row} key={id}>
+                        <span>{id}</span>
+                        <Switch
+                          label={id}
+                          checked={draft.tools.includes(id)}
+                          disabled={readonly}
+                          onChange={(on) =>
+                            setDraft({
+                              ...draft,
+                              tools: on ? [...draft.tools, id] : draft.tools.filter((v) => v !== id),
+                            })
+                          }
+                        />
+                      </div>
+                    ))}
+                  </section>
                   <PresetPreview definition={draft} />
                 </fieldset>
               </div>

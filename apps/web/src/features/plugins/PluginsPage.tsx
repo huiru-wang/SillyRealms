@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Copy, Upload } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Copy } from 'lucide-react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useNotify } from '../../components/ui/Notifications';
@@ -9,7 +9,7 @@ import { Modal } from '../../components/ui/Modal';
 import { Button, IconButton, UploadButton } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Field';
 import { Switch } from '../../components/ui/Switch';
-import { WorkspaceItem } from '../../components/ui/WorkspaceItem';
+import { useLibraryWorkspace, WorkspaceItem } from '../../components/ui/WorkspaceItem';
 import { ErrorNotice, Loading } from '../../app/ui';
 import { useResource } from '../../data';
 import { api, ApiError } from '../../api';
@@ -77,17 +77,8 @@ export function PluginsPage() {
   const { publisher, name } = useParams();
   const catalog = useResource<{ items: PluginItem[] }>('v1/plugins');
   const notify = useNotify();
-  const workspace = useRef<HTMLDivElement>(null);
-  const [wide, setWide] = useState(false);
+  const {workspace, wide} = useLibraryWorkspace();
   const [busy, setBusy] = useState(false);
-  useLayoutEffect(() => {
-    const element = workspace.current!;
-    const measure = () => setWide(element.getBoundingClientRect().width > 744);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
   const locale = currentLocale();
   const items = (catalog.value?.items ?? []).map(plugin => ({ ...plugin, ...pluginDisplayText(plugin, locale) }));
   const selected = publisher ? items.find(p => p.id === publisher + '/' + name) : wide ? items[0] : undefined;
@@ -143,7 +134,7 @@ export function PluginsPage() {
 
   return <section className={styles.page}>
     <PageHeader title={!wide && publisher && title ? title : t('plugins')} actions={
-      <UploadButton icon={<Upload size={16}/>} accept=".zip,application/zip" loading={installing} disabled={busy || installing || catalog.loading}
+      <UploadButton accept=".zip,application/zip" loading={installing} disabled={busy || installing || catalog.loading}
         onChange={event => { const file = event.currentTarget.files?.[0]; if (file) void install(file); }}>
         {t(installing ? 'pluginInstalling' : 'pluginInstall')}
       </UploadButton>
