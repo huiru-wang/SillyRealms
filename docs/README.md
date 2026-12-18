@@ -2,6 +2,8 @@
 
 SillyRealms 希望让作者把人物、关系、规则和界面组织成一份可进入的世界，也让用户可以在同一个世界中不断行动、回顾和尝试另一条故事线。Agent 负责理解和调用能力，世界卡决定作品的内容，用户保留对模型、会话和呈现方式的选择。
 
+**核心产品定位**　[产品定位与核心概念](product-positioning.md) 说明已确认的产品方向、各方职责与玩家的选择权，并列出尚待确定的规则。
+
 **当前 V1**　[Agent Runtime](runtime/server-narrative.md) · [定义与上下文](runtime/agent-definitions.md) · [舞台 SDK](sdk/02-session.md) · [世界卡与插件](reference/world-card.md)
 
 ## V2 设计参考
