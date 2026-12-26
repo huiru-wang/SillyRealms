@@ -1,0 +1,56 @@
+import React from 'react';
+import {useSRCapabilities,useSRAssetUrl} from '@sillyrealms/sdk';
+
+export default function SpeechPlayer({settings,text,mouth,manual,onFinish,audioPath}){
+  const caps=useSRCapabilities();
+  const [attempt,retry]=React.useReducer(n=>n+1,0);
+  const [path,setPath]=React.useState(null),[status,setStatus]=React.useState('loading');
+  const src=useSRAssetUrl(audioPath || path),audio=React.useRef(null);
+  const needsAction=['blocked','failed','media-error'].includes(status);
+  React.useLayoutEffect(()=>{
+    if(!manual)return;
+    manual.current=needsAction;
+    return ()=>{manual.current=false;};
+  },[manual,needsAction]);
+  function quiet(element){
+    if(mouth.current===element)mouth.current=null;
+  }
+  React.useEffect(()=>{
+    if(audioPath)return;
+    const controller=new AbortController();
+    const {modelConfigId,voiceId,providerOptions}=settings;
+    const request={modelConfigId,text};
+    if(voiceId)request.voiceId=voiceId;
+    if(providerOptions)request.providerOptions=providerOptions;
+    setPath(null);setStatus('loading');
+    caps.tts(request,{signal:controller.signal}).then(reply=>{
+      if(!controller.signal.aborted)setPath(reply.result.audio);
+    }).catch(()=>{if(!controller.signal.aborted)setStatus('failed');});
+    return ()=>controller.abort();
+  },[caps,settings,text,attempt,audioPath]);
+  function play(element){
+    void element.play().catch(error=>{
+      if(audio.current!==element)return;
+      quiet(element);setStatus(error.name==='NotAllowedError'?'blocked':'media-error');
+    });
+  }
+  React.useEffect(()=>{
+    if(!src)return;
+    const element=audio.current;
+    play(element);
+    return ()=>{quiet(element);element.pause();};
+  },[src]);
+  return <span className="drive-voice-status" aria-live="polite">
+    {src && <audio ref={audio} src={src}
+      onPlaying={e=>{mouth.current=e.currentTarget;setStatus('playing');}}
+      onWaiting={e=>quiet(e.currentTarget)} onSeeking={e=>quiet(e.currentTarget)}
+      onPause={e=>quiet(e.currentTarget)} onEmptied={e=>quiet(e.currentTarget)}
+      onEnded={e=>{quiet(e.currentTarget);setStatus('ended');onFinish?.();}}
+      onError={e=>{quiet(e.currentTarget);setStatus('media-error');}}/>}
+    {status==='loading' && (audioPath?'等待播放…':'正在生成语音…')}
+    {needsAction && <q>{text}</q>}
+    {status==='blocked' && <button type="button" onClick={()=>play(audio.current)}>播放这句</button>}
+    {['failed','media-error'].includes(status) && <>语音暂不可用。<button type="button" onClick={()=>audioPath?play(audio.current):retry()}>重试这句</button></>}
+    {needsAction && onFinish && <button type="button" onClick={onFinish}>跳过这句</button>}
+  </span>;
+}

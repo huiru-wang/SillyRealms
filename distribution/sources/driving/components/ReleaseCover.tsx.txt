@@ -1,0 +1,123 @@
+import React from 'react';
+import VoiceSettings from './VoiceSettings';
+import {useSRStateAPI,useSRAssetUrl} from '@sillyrealms/sdk';
+
+export default function ReleaseCover(){
+  const src=useSRAssetUrl('sr-asset://assets/release.jpg');
+  const api=useSRStateAPI();
+  const [initial,setInitial]=React.useState(null),[draft,setDraft]=React.useState(null);
+  const [message,setMessage]=React.useState(''),[saving,setSaving]=React.useState(false);
+  const [reload,retry]=React.useReducer(n=>n+1,0);
+  React.useEffect(()=>{
+    const ctrl=new AbortController();
+    setMessage('');
+    api.query({scope:'global'},['voiceDefaults'],{signal:ctrl.signal}).then(([row])=>{
+      if(!row)throw Error();
+      if(!ctrl.signal.aborted)setInitial(row.value);
+    }).catch(()=>{if(!ctrl.signal.aborted)setMessage('默认声音读取失败。');});
+    return ()=>ctrl.abort();
+  },[api,reload]);
+  const changeDraft=React.useCallback(value=>{setDraft(value);setMessage('');},[]);
+  async function save(){
+    setSaving(true);setMessage('');
+    try{
+      const [result]=await api.update({scope:'global'},[{path:'voiceDefaults',value:draft}]);
+      if(!result?.success)throw Error();
+      setMessage(draft.enabled?'已保存，新会话将使用这个声音。':'已保存，新会话将只显示字幕。');
+    }catch{setMessage('保存失败，请重试。');}finally{setSaving(false);}
+  }
+  return <><article className="lesson-cover">
+    <style>{`
+      .lesson-cover{overflow:hidden;isolation:isolate;position:relative;display:grid;align-content:end;min-height:clamp(265px,48vw,440px);background:#1e4542;color:#fff1cf;border-radius:12px;font:500 16px/1.6 system-ui,sans-serif}
+      .lesson-cover img{position:absolute;z-index:-2;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 40%}
+      .lesson-cover:before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(0deg,#102c2af5,transparent 80%),linear-gradient(90deg,#193f3d80,transparent 60%)}
+      .lesson-cover header{padding:clamp(20px,5vw,48px)}.lesson-cover h1{font:850 clamp(38px,8vw,80px)/1.03 system-ui,sans-serif;letter-spacing:-.055em;margin:8px 0 14px;color:#fff2cf}.lesson-cover p{margin:0;max-width:32em;color:#fff6df}.lesson-cover small{letter-spacing:.12em;color:#ffdda1}
+    `}</style>
+    <img src={src} alt="副驾望向方向盘旁的小禾"/><header><small>双场景 · 3D 驾驶角色扮演</small>
+      <h1>教妹妹开车</h1><p>你坐副驾，小禾握方向盘。提醒她看一眼后视镜，或是陪她安静地转过第一个弯。</p>
+    </header>
+  </article>
+  <section className="lesson-defaults" aria-labelledby="voice-heading">
+    <style>{`
+      .lesson-defaults{
+        --panel:light-dark(#f8f9f5,#202724);--field:light-dark(#fff,#141b18);
+        --ink:light-dark(#20362f,#f1f5ed);--sub:light-dark(#4e6058,#b7c6bc);
+        --edge:light-dark(#87978c,#73857a);--line:light-dark(#d2dcd1,#3e4a43);
+        --accent:light-dark(#245b4a,#b8e7cc);--on-accent:light-dark(#fff,#153729);
+        margin-top:16px;padding:clamp(16px,3vw,28px);border:1px solid var(--line);border-radius:12px;
+        background:var(--panel);color:var(--ink);font:400 15px/1.5 system-ui,sans-serif;
+      }
+      .lesson-defaults h2{margin:0;color:var(--ink);font-size:20px;font-weight:700}
+      .lesson-defaults .voice-description{margin:4px 0 20px;color:var(--sub);font-size:14px}
+      .lesson-defaults button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+      .lesson-defaults .lesson-guide{display:grid;align-items:center;
+        grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1fr));
+        gap:18px 32px;padding-bottom:22px;margin-bottom:22px;border-bottom:1px solid var(--line)}
+      .lesson-guide p{margin:6px 0 0;font-size:15px;line-height:1.7}
+      .lesson-guide strong{white-space:nowrap;color:var(--accent);font-weight:650}
+      .lesson-guide small{display:block;color:var(--sub);font-size:13px;margin-top:4px}
+      .lesson-guide .lesson-demo{position:relative;min-width:0;background:var(--field);
+        border:1px solid var(--line);padding:14px 14px 9px;border-radius:18px;color:var(--sub);
+        box-shadow:0 3px 9px #12372d0a;user-select:none;pointer-events:none}
+      .lesson-demo .lesson-placeholder{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px}
+      .lesson-demo .lesson-placeholder i{font:500 11px/1.5 system-ui,sans-serif;letter-spacing:.1em;white-space:nowrap}
+      .lesson-demo .lesson-tools{display:flex;align-items:center;gap:12px;margin-top:12px}
+      .lesson-demo .lesson-tools>svg{flex:none}
+      .lesson-demo .lesson-mic{flex:none;display:grid;place-items:center;background:var(--accent);color:var(--on-accent);
+        border-radius:50%;width:36px;height:36px;box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 15%,transparent)}
+      .lesson-demo .lesson-press{display:flex;align-items:center;justify-content:flex-end;gap:5px;margin-left:auto;
+        color:var(--accent);font-size:13px;font-weight:650;white-space:nowrap}
+      .lesson-press svg{flex:none}
+      @media(max-width:345px){.lesson-demo .lesson-tools{gap:8px}.lesson-demo .lesson-tools>svg:first-child{display:none}}
+      .lesson-defaults footer{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:20px;
+        padding-top:16px;border-top:1px solid var(--line)}
+      .lesson-defaults footer button{min-height:44px;padding:9px 16px;border:1px solid var(--edge);border-radius:8px;
+        background:var(--field);color:var(--ink);cursor:pointer;font:inherit;font-weight:600}
+      .lesson-defaults .voice-save{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+      .lesson-defaults footer button:enabled:hover{filter:brightness(.93)}
+      .lesson-defaults footer button:disabled{cursor:default;opacity:.56}
+      .lesson-defaults [role=status]{color:var(--sub);font-size:14px}
+    `}</style>
+    <div className="lesson-guide">
+      <div>
+        <h2>先坐上副驾</h2>
+        <p>进入会话后，在会话侧栏的「组件」中开关<strong>练车界面</strong>。用底部输入框打字或听写。用「标准叙事」或能读取世界书的自定义预设，选好文本模型，再提醒小禾看路。</p>
+        <p>小禾也会主动开口，使用当前会话的模型，可能产生额外费用。</p>
+        <p>可以直接打字，也可以<strong>长按麦克风至少 2 秒</strong>，边按边说。看到「松开发送」后松手即可发送。</p>
+        <small>想先检查文字？短按麦克风听写，再按一次结束。</small>
+      </div>
+      <div className="lesson-demo" aria-hidden="true">
+        <div className="lesson-placeholder">写下你的回应…<i>输入框示意</i></div>
+        <div className="lesson-tools">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <rect x="2.5" y="4.5" width="19" height="15" rx="3"/><path d="M6.5 15.5h5"/>
+          </svg>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="m14 8-4 8"/>
+          </svg>
+          <span className="lesson-press">长按 2 秒
+            <svg width="22" height="16" viewBox="0 0 22 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M1 8h19m-5-5 5 5-5 5"/>
+            </svg>
+          </span>
+          <span className="lesson-mic">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/>
+            </svg>
+          </span>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5 12h14m-7-7 7 7-7 7"/>
+          </svg>
+        </div>
+      </div>
+    </div>
+    <h2 id="voice-heading">小禾的默认声音</h2>
+    <p className="voice-description">新会话使用这里的声音。未配置时，小禾的对话只显示字幕。</p>
+    {initial && <VoiceSettings preview initial={initial} disabled={saving} onReady={changeDraft}/>}
+    <footer>
+      {initial && <button className="voice-save" type="button" disabled={!draft || saving} onClick={save}>{saving?'保存中…':'保存为默认声音'}</button>}
+      {!initial && (message?<button type="button" onClick={retry}>重新读取</button>:<small>正在读取…</small>)}
+      <span role="status">{message}</span>
+    </footer>
+  </section></>;
+}

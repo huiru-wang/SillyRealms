@@ -1,0 +1,63 @@
+/* Field notebook: a quiet paper page, plum dialogue and pencilled marginalia. */
+.sr-markdown {
+  --md-paper: #FFF8E8;
+  --md-ink: #302633;
+  --md-muted: #65574F;
+  --md-plum: #813653;
+  --md-teal: #175E68;
+  --md-rule: #CDBE9F;
+  --md-tint: #F5E8C9;
+  color: var(--md-ink);
+  background-color: var(--md-paper);
+  padding: .5em .75em;
+  font-family: Georgia, "Songti SC", "Noto Serif CJK SC", "Yu Mincho", "Hiragino Mincho ProN", serif;
+  line-height: 1.85;
+}
+.sr-markdown[data-md-role="assistant"] {
+  font-family: Georgia, "Songti SC", "Noto Serif CJK SC", "Yu Mincho", "Hiragino Mincho ProN", serif;
+  padding: .65em .9em;
+}
+.sr-markdown[data-md-role="user"] {
+  color: var(--md-ink);
+  background-color: var(--md-tint);
+  border-inline-start: 3px solid #896229;
+  border-radius: 2px;
+  padding: .45em .8em;
+}
+h1, h2, h3, h4, h5, h6 {
+  font-family: ui-monospace, Menlo, Consolas, "PingFang SC", "Hiragino Kaku Gothic ProN", monospace;
+  font-weight: 700;
+  line-height: 1.4;
+}
+h2 { border-inline-start: 4px solid var(--md-plum); padding-inline-start: .5em; }
+p { margin-block-end: .85em; }
+p:last-child { margin-block-end: 0; }
+q, [data-md-part="quote-mark"], [data-md-part="quote-text"] { color: var(--md-plum); }
+a { color: var(--md-teal); text-decoration: underline; text-underline-offset: .18em; }
+a:focus-visible { outline: 2px solid var(--md-teal); outline-offset: 2px; }
+blockquote {
+  background-color: #EDF1E5;
+  color: #384D46;
+  border-inline-start: 3px solid #55786D;
+  padding: .45em .8em;
+}
+ul { list-style-type: square; }
+[data-md-part="task-marker"] { color: var(--md-teal); }
+mark { color: var(--md-ink); background-color: #F3D38A; }
+pre, [data-md-part="inline-code"], kbd, samp {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  color: #4D3443;
+  background-color: #F1E8D9;
+  border-radius: 2px;
+}
+pre { border: 1px solid var(--md-rule); border-inline-start: 3px solid #806477; }
+[data-md-part="inline-code"], kbd { padding: .08em .28em; }
+kbd { border: 1px solid var(--md-rule); box-shadow: 0 1px 0 var(--md-muted); }
+th { background-color: var(--md-tint); }
+th, td { border-color: var(--md-rule); }
+figcaption, caption { color: var(--md-muted); }
+img { border-radius: 3px; }
+hr { border: 0; border-top: 2px dashed var(--md-rule); }
+@media (max-width: 600px) {
+  .sr-markdown, .sr-markdown[data-md-role="assistant"] { padding: .35em .45em; }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "@sillyrealms/ui-compiler",
+  "version": "0.1.0",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "exports": {
+    "./allowed": {
+      "types": "./src/allowed.ts",
+      "default": "./dist/allowed.js"
+    },
+    "./compiler": {
+      "types": "./src/compiler.ts",
+      "default": "./dist/compiler.js"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  },
+  "dependencies": {
+    "@babel/parser": "7.28.5",
+    "esbuild-wasm": "0.25.12"
+  }
+}

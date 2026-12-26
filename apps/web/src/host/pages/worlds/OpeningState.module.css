@@ -1,0 +1,24 @@
+.fieldRow[data-root]{
+  grid-template-columns:var(--arrow-width) min(7em, 33.333%) minmax(0,1fr);
+  font-weight:var(--weight-regular);
+}
+.fieldRow[data-root=true]{grid-template-columns:var(--arrow-width) minmax(0,1fr) fit-content(48%)}
+.fieldName{
+  grid-column:2;
+  display:flex;
+  align-items:center;
+  gap:var(--space-2);
+  min-width:0;
+  color:var(--text-secondary);
+  white-space:nowrap;
+}
+.label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.fieldRow[data-root=true] .label{font-weight:var(--weight-strong);color:var(--text)}
+.count,.value{grid-column:3;min-width:0}
+.count{color:var(--text-muted);font-size:var(--font-12);white-space:nowrap}
+.value{display:flex;align-items:center;gap:var(--space-1)}
+.fieldRow[data-root=true] .value{justify-content:flex-end}
+.valueText{min-width:0;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+.value button{flex:none}
+.fullText{margin-inline-start:var(--name-inset);white-space:pre-wrap;overflow-wrap:anywhere}
+.more{margin-top:var(--space-2)}

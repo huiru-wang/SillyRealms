@@ -1,0 +1,7 @@
+({
+  async run({item,count},ctx){
+    const prices=JSON.parse(await ctx.resources.readText('assets/prices.json'));
+    if(!Number.isSafeInteger(count)||count<1||!Object.hasOwn(prices,item))return {ok:false,error:'INVALID_ORDER'};
+    return {ok:true,total:prices[item]*count};
+  }
+})

@@ -1,0 +1,138 @@
+{
+  "app_settings": [
+    "cover_mosaic_density",
+    "created_at",
+    "default_agent_id",
+    "default_api_model_config_id",
+    "id",
+    "locale",
+    "proxy_url",
+    "updated_at"
+  ],
+  "world_tags": [
+    "sort_order",
+    "tag_id",
+    "world_id"
+  ],
+  "tags": [
+    "id",
+    "name",
+    "position"
+  ],
+  "plugins": [
+    "deleted",
+    "enabled",
+    "id",
+    "metadata",
+    "source",
+    "version"
+  ],
+  "api_model_configs": [
+    "created_at",
+    "id",
+    "model_id",
+    "name",
+    "provider_id",
+    "task_tags_json",
+    "updated_at",
+    "use_proxy"
+  ],
+  "sessions": [
+    "created_at",
+    "id",
+    "model_ref*",
+    "runtime_config",
+    "title",
+    "updated_at"
+  ],
+  "world_sessions": [
+    "session_id",
+    "state",
+    "world_id"
+  ],
+  "run_data": [
+    "created_at",
+    "key",
+    "namespace",
+    "run_id",
+    "updated_at",
+    "value",
+    "version"
+  ],
+  "worlds": [
+    "characters_json",
+    "cover",
+    "created_at",
+    "extensions_json",
+    "id",
+    "lorebook_json",
+    "name",
+    "openings_json",
+    "presentation_json",
+    "publication_json",
+    "resources_json",
+    "revision",
+    "spec_version",
+    "state",
+    "state_definition_json",
+    "ui_json",
+    "update_source_id",
+    "updated_at"
+  ],
+  "threads": [
+    "created_at",
+    "id",
+    "session_id",
+    "updated_at",
+    "usage"
+  ],
+  "agent_definitions": [
+    "created_at",
+    "document",
+    "id",
+    "revision",
+    "source",
+    "updated_at"
+  ],
+  "entries": [
+    "created_at",
+    "ext_data",
+    "id",
+    "parent_id",
+    "payload",
+    "role",
+    "run_id",
+    "seq",
+    "session_id",
+    "status",
+    "thread_id",
+    "timestamp",
+    "type",
+    "updated_at"
+  ],
+  "plugin_data": [
+    "created_at",
+    "id",
+    "key",
+    "plugin_id",
+    "scope",
+    "scope_id",
+    "sort",
+    "updated_at",
+    "value_json",
+    "version"
+  ],
+  "runs": [
+    "agent_id",
+    "context_checkpoint_json",
+    "created_at",
+    "finished_at",
+    "id",
+    "seq",
+    "session_id",
+    "status",
+    "stop_reason",
+    "thread_id",
+    "usage"
+  ]
+}

@@ -1,0 +1,106 @@
+import React from 'react';
+import {useSRState, useSRUIState} from '@sillyrealms/sdk';
+
+const tabs = ['堂口', '粮柜', '角色'] as const;
+const run = {scope:'run'} as const;
+
+function Orders({rows}: {rows:unknown}) {
+  if (!Array.isArray(rows) || !rows.every(row => typeof row?.table === 'string' &&
+      typeof row.served === 'string' && typeof row.pending === 'string')) {
+    return <p>桌单格式有误，暂时无法查看。</p>;
+  }
+  if (!rows.length) return <p>眼下没有未结的单子。</p>;
+  return <>{rows.map(({table,served,pending},index) =>
+    <section key={index} className="inn-order">
+      <h3>{table}</h3>
+      <dl>
+        <dt>待上</dt><dd>{pending || '已上齐'}</dd>
+        <dt>已上</dt><dd>{served || '尚未上菜'}</dd>
+      </dl>
+    </section>)}</>;
+}
+
+function Inventory({rows}: {rows:unknown}) {
+  if (!Array.isArray(rows) || !rows.every(row => typeof row?.name === 'string' &&
+      typeof row.unit === 'string' && Number.isFinite(row.count) && row.count >= 0)) {
+    return <p>存货格式有误，暂时无法查看。</p>;
+  }
+  if (!rows.length) return <p>粮柜空了，该去早市了。</p>;
+  return <ul>{rows.map(({name,count,unit},index) =>
+    <li key={index}><span>{name}</span><strong>{count === 0 ? '用尽' : count + ' ' + unit}</strong></li>)}</ul>;
+}
+
+export default function InnLedger() {
+  const [page,select] = useSRUIState<typeof tabs[number]>('ledger.tab','堂口');
+  const money = useSRState('money',run);
+  const day = useSRState('businessDay',run);
+  const open = useSRState('isOpen',run);
+  const reputation = useSRState('reputation',run);
+  const orders = useSRState('orders',run);
+  const inventory = useSRState('inventory',run);
+  const fields = [money,day,open,reputation,orders,inventory];
+  const loading = fields.some(field => field.loading);
+  const failed = fields.some(field => field.error);
+  const ready = fields.every(field => field.exists && field.runId === money.runId && field.version === money.version);
+
+  return <section className="inn-paper" aria-label="饭馆账本" aria-busy={loading}>
+    <style>{styles}</style>
+    {failed ? <div role="alert"><p>账本读取失败。</p>
+      <button type="button" onClick={() => fields.forEach(field => void field.refresh())}>重新读取</button>
+    </div> : !ready ? <p role="status">{loading ? '正在翻账…' : '未找到完整账页。'}</p> : <>
+      <header aria-live="polite">
+        <div><h2>饭馆账本</h2><small>开账第 {day.value} 天</small></div>
+        <strong className="inn-stamp">{open.value ? '迎客' : '打烊'}</strong>
+      </header>
+      <dl className="inn-balance">
+        <div><dt>匣中现钱</dt><dd><b>{money.value}</b> 文</dd></div>
+        <div><dt>街坊口碑</dt><dd><b>{reputation.value}</b> / 100</dd></div>
+      </dl>
+    </>}
+    <nav aria-label="账本分栏">
+      {tabs.map(label => <button key={label} type="button" aria-pressed={page === label}
+        onClick={() => select(label)}>{label}</button>)}
+    </nav>
+    {page === '角色' ? <section>
+      <h3>掌柜和姐妹俩</h3>
+      <p>你掌着灶，李鸟儿跑堂招呼客人，李鱼儿管着钱匣和账本。</p>
+      <blockquote>“嫁不出去咱们就养着呗。反正咱们这饭馆也不差那一双筷子。”</blockquote>
+    </section> : ready && !failed &&
+       (page === '粮柜' ? <Inventory rows={inventory.value}/> : <Orders rows={orders.value}/>)}
+  </section>;
+}
+
+const styles = `
+.inn-paper {
+  --ink:var(--sr-story-text,#342d26); --surface:var(--sr-story-surface,#fffdfa);
+  --grain:#8b6648; --seal:#933e2e; --line:color-mix(in srgb,var(--grain) 32%,var(--surface));
+  --paper:color-mix(in srgb,var(--grain) 7%,var(--surface));
+  --muted:color-mix(in srgb,var(--ink) 76%,var(--paper));
+  --serif:"Songti SC","STSong","Noto Serif CJK SC",serif;
+  box-sizing:border-box; width:100%; min-height:0; overflow:auto; overflow-wrap:anywhere;
+  color:var(--ink); background:var(--paper); padding:24px 20px;
+  font:400 15px/1.65 system-ui,sans-serif; font-variant-numeric:tabular-nums;
+}
+:root[data-theme="dark"] .inn-paper {--ink:var(--sr-story-text,#ede6db); --surface:var(--sr-story-surface,#272520); --seal:#e8b6a3}
+.inn-paper header,.inn-paper li,.inn-balance {display:flex; align-items:center; justify-content:space-between; gap:12px}
+.inn-paper header {border-bottom:3px double var(--line); padding-bottom:14px}
+.inn-paper h2,.inn-paper h3 {font:600 20px/1.45 var(--serif); margin:0}
+.inn-paper h2 {font-size:24px; letter-spacing:.12em}
+.inn-paper small,.inn-paper dt {font-size:14px; color:var(--muted)}
+.inn-stamp {flex:none; font:600 17px/1 var(--serif); color:var(--seal); padding:6px; border:3px double; border-radius:4px; transform:rotate(-5deg)}
+.inn-paper dd,.inn-paper ul {margin:0; padding:0}
+.inn-balance {margin:18px 0; align-items:baseline; flex-wrap:wrap}
+.inn-balance dd {display:flex; align-items:baseline; gap:4px; line-height:42px; font-size:14px; color:var(--muted)}
+.inn-balance b {font-size:21px; color:var(--ink); font-weight:600}
+.inn-balance div:first-child b {font-size:30px; color:var(--seal)}
+.inn-balance div:last-child {text-align:right}
+.inn-paper nav {display:grid; grid-template-columns:repeat(3,1fr); border-block:1px solid var(--line); margin-bottom:20px}
+.inn-paper button {min-height:44px; background:transparent; color:var(--muted); border:0; border-bottom:2px solid transparent; font:inherit; cursor:pointer}
+.inn-paper button[aria-pressed="true"] {border-bottom-color:var(--seal); color:var(--seal); font-weight:600}
+.inn-paper button:focus-visible {outline:2px solid var(--sr-story-focus,var(--seal)); outline-offset:2px}
+.inn-order dl {display:grid; grid-template-columns:3em 1fr; row-gap:10px; margin:12px 0 0}
+.inn-order dt:first-child {color:var(--seal); font-weight:600}
+.inn-order+.inn-order {border-top:1px dashed var(--line); margin-top:16px; padding-top:16px}
+.inn-paper li {padding:10px 0; border-bottom:1px solid var(--line)}
+.inn-paper blockquote {margin:20px 0; padding-left:14px; border-left:2px solid var(--line); color:var(--muted); font:16px/1.8 var(--serif)}
+`;

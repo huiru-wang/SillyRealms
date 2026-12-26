@@ -1,0 +1,433 @@
+import React from 'react';
+import {useSRSession,useSRStateAPI,useSRCapabilities,useSRAgent,useSRModels} from '@sillyrealms/sdk';
+import VoiceSettings from './VoiceSettings';
+import SpeechPlayer from './SpeechPlayer';
+import PersonalityPicker from './PersonalityPicker';
+import {nextSilence,beginTurn,personalities,clockText,initial,ingest,maps,mountView,observation,parseLine,restore,step} from '@sr-world/driving-lesson';
+
+function PreviousCard({card,age,label}){
+  const initialAge=React.useRef(age);
+  return <div className="drive-dialog drive-old" style={{animationDelay:-initialAge.current+'s'}}
+    onAnimationEnd={e=>{e.currentTarget.hidden=true;}}>
+    <b>小禾 · {label}</b>{card.speech && <p>{card.speech}</p>}
+  </div>;
+}
+
+const target = {scope:'session'};
+const copy = value => JSON.parse(JSON.stringify(value));
+export default function DrivingStage() {
+  const {runtimeConfig,effectiveAgentId,runs,events,status,latestRunId}=useSRSession(),api=useSRStateAPI(),caps=useSRCapabilities();
+  const agent=useSRAgent(),models=useSRModels();
+  const openingId=runtimeConfig?.provider['sillyrealms/world']?.openingId;
+  const missing=runtimeConfig && (!effectiveAgentId?'请先选择可用的会话预设，再继续练车。':
+    !runtimeConfig.apiModelConfigId?'请先选择文本模型，再继续练车。':'');
+  const selection=runtimeConfig&&!missing
+    ?JSON.stringify([effectiveAgentId,runtimeConfig.apiModelConfigId,runtimeConfig.thinkingLevel]):null;
+  const [brotherCards,setBrotherCards]=React.useState([]);
+  const host=React.useRef(null),game=React.useRef(null);
+  if(!game.current)game.current=initial();
+  const gate=React.useRef(true),choosing=React.useRef(null);
+  const [personality,setPersonality]=React.useState('');
+  const [picker,setPicker]=React.useState(false),[loadFailed,setLoadFailed]=React.useState(false);
+  const [bootKey,retryBoot]=React.useReducer(x=>x+1,0);
+  const voice=React.useRef(VoiceSettings.defaults), activeVoice=React.useRef(null);
+  const settingsWrite=React.useRef(null),voiceRun=React.useRef(null);
+  const [spoken,setSpoken]=React.useState([]),[voiceIssue,setVoiceIssue]=React.useState('');
+  const pending=React.useRef(null),generating=React.useRef(null),audioQueue=React.useRef([]);
+  const mouth=React.useRef(null),manual=React.useRef(false);
+  // Read a copy of the playing stream when supported. Never reroute or mute the speaker.
+  const meter=React.useRef(null);
+  function releaseMeter(){
+    const m=meter.current;
+    if(!m)return;
+    m.src?.disconnect();m.stream?.getTracks().forEach(t=>t.stop());
+    m.ctx?.close().catch(()=>{});meter.current=null;
+  }
+  React.useEffect(()=>()=>releaseMeter(),[]);
+  function mouthOpen(){
+    const audio=mouth.current;
+    if(meter.current && audio!==meter.current.audio)releaseMeter();
+    if(!audio){
+      if(activeVoice.current)return 0;
+      const g=game.current;
+      if(g.gameTick>=g.speechEnd)return 0;
+      const phase=(g.gameTick-g.speechStart)/60;
+      return .48*Math.abs(Math.sin(phase*14.7))*(.78+.22*Math.sin(phase*9));
+    }
+    if(audio.paused||audio.ended||audio.seeking||audio.muted||!audio.volume)return 0;
+    if(!meter.current){
+      const m=meter.current={audio,peak:0};
+      try{
+        if(audio.captureStream && globalThis.AudioContext){
+          m.stream=audio.captureStream();
+          if(m.stream.getAudioTracks().length){
+            m.ctx=new AudioContext();m.src=m.ctx.createMediaStreamSource(m.stream);
+            m.node=m.ctx.createAnalyser();m.node.fftSize=512;
+            m.samples=new Float32Array(512);m.src.connect(m.node);
+          }
+        }
+      }catch{}
+    }
+    const m=meter.current;
+    if(m.samples && m.ctx.state==='running'){
+      m.node.getFloatTimeDomainData(m.samples);
+      let sum=0;for(const v of m.samples)sum+=v*v;
+      const rms=Math.sqrt(sum/m.samples.length);
+      if(rms>.002)m.peak=Math.max(rms,m.peak*.99);
+      if(m.peak>0)return Math.min(1,Math.max(0,(rms-.003)/Math.max(.085,m.peak*.84)));
+    }
+    const t=audio.currentTime;
+    return Math.abs(Math.sin(t*15.7+.6*Math.sin(t*3.9)))*(.61+.24*Math.cos(t*7.6));
+  }
+  async function generateLatest(){
+    if(generating.current || !pending.current)return;
+    const line=pending.current;
+    pending.current=null;
+    const controller=new AbortController();
+    generating.current=controller;
+    setSpoken(rows=>[...rows,{...line,phase:'generating'}]);
+    try{
+      const {modelConfigId,voiceId,providerOptions}=line.settings;
+      const request={modelConfigId,text:line.text};
+      if(voiceId)request.voiceId=voiceId;
+      if(providerOptions)request.providerOptions=providerOptions;
+      const reply=await caps.tts(request,{signal:controller.signal});
+      if(controller.signal.aborted)return;
+      if(pending.current){
+        setSpoken(rows=>rows.map(row=>row.key===line.key?{...row,phase:'skipped'}:row));
+        return;
+      }
+      const path=reply.result.audio;
+      audioQueue.current.push(line.key);
+      setSpoken(rows=>rows.map(row=>row.key===line.key?{...row,path,phase:'ready'}:row));
+    }catch{
+      if(!controller.signal.aborted)setSpoken(rows=>rows.map(row=>row.key===line.key?{...row,phase:'failed'}:row));
+    }finally{
+      if(generating.current===controller){
+        generating.current=null;
+        if(pending.current)void generateLatest();
+      }
+    }
+  }
+  function queueLine(next){
+    // Keep the current speaker; a newer subtitle supersedes any waiting audio.
+    const waiting=audioQueue.current[1];
+    if(waiting){
+      audioQueue.current.length=1;
+      setSpoken(rows=>rows.map(row=>row.key===waiting?{...row,phase:'skipped'}:row));
+    }
+    pending.current=next;
+    void generateLatest();
+  }
+  function finishLine(key){
+    if(audioQueue.current[0]!==key)return;
+    audioQueue.current.shift();
+    setSpoken(rows=>rows.map(row=>row.key===key?{...row,phase:'done'}:row));
+  }
+  function clearLines(){
+    pending.current=null;
+    generating.current?.abort();generating.current=null;
+    audioQueue.current=[];mouth.current=null;manual.current=false;setSpoken([]);
+  }
+  function openPicker(){
+    if(choosing.current)return;
+    gate.current=true;voiceRun.current=null;clearLines();setPicker(true);
+  }
+  function closePicker(){gate.current=false;setPicker(false);}
+  async function saveSettings(choice,draft){
+    if(!settingsWrite.current || !draft)throw Error('请等待设置就绪。');
+    await settingsWrite.current(choice,draft);
+    closePicker();
+  }
+  const syncRef=React.useRef(null);
+  const live=React.useRef({status,latestRunId,selection});live.current={status,latestRunId,selection};
+  const [hud,setHud]=React.useState(()=>copy(game.current));
+  const [dismissed,setDismissed]=React.useState(false);
+  const [notice,setNotice]=React.useState('');
+  React.useEffect(()=>{
+    if (!openingId) return;
+    const node=host.current;
+    let closed=false,ready=false,runId='',base=initial(),body='',uiTime=0,writing=null,saved='',revision=0;
+    let calibratedId=null,storedLesson={},storedPersonality='';
+    const audible=new WeakMap();
+    function ingestOutput(final){
+      const state=game.current,first=state.queue.length;
+      ingest(state,body,final);
+      if(voiceRun.current!==runId || !activeVoice.current)return;
+      for(let i=first;i<state.queue.length;i++){
+        if(state.queue[i].op==='say')audible.set(state.queue[i],runId);
+      }
+    }
+    function stopVoice(){voiceRun.current=null;clearLines();}
+
+    let buffered=[],cancelView=()=>{};
+    const abort=new AbortController();
+    const outputs=new Map();
+    function start(id,text) {
+      const state=game.current;
+      if(state.source===id) return;
+      if(id===runId) game.current=copy(base);
+      else base=copy(state);
+      if(game.current.phase!=='finished')setDismissed(false);
+      beginTurn(game.current,text);calibratedId=null;
+      runId=id;game.current.source=id;game.current.seen=0;outputs.clear();body='';revision++;
+    }
+    async function persistLesson(settings){
+      const current=copy(game.current);
+      const value={...storedLesson,version:3,runId,base:copy(base),current,observed:observation(current),tts:settings};
+      const key=JSON.stringify(value);
+      if(key===saved)return;
+      const [row]=await api.update(target,[{path:'lesson',value}]);
+      if(!row?.success)throw Error(row?.errorCode || '车况未保存');
+      saved=key;
+    }
+    async function save(flush=false){
+      if(writing && flush)await writing;
+      if(closed||!ready||writing||gate.current||live.current.status!=='idle')return false;
+      writing=persistLesson(voice.current).then(()=>true,error=>{
+        if(!closed && error.message!=='STATE_WRITE_LOCKED')setNotice('车况暂未保存');
+        return false;
+      });
+      try{return await writing;}finally{writing=null;}
+    }
+    settingsWrite.current=async(choice,draft)=>{
+      if(writing)await writing;
+      if(closed || !ready || live.current.status!=='idle')throw Error('请等会话空闲后再保存。');
+      try{await persistLesson(draft);}catch{throw Error('声音与车况未保存，请稍后重试。');}
+      if(closed)return;
+      voice.current=draft;activeVoice.current=draft.enabled?draft:null;setVoiceIssue('');
+      if(storedPersonality!==choice){
+        try{
+          const [row]=await api.update(target,[{path:'xiaohePersonality',value:choice}]);
+          if(!row?.success)throw Error();
+        }catch{throw Error('声音已保存，性格未保存，请重试。');}
+        storedPersonality=choice;
+        if(!closed)setPersonality(choice);
+      }
+    };
+    async function requestSilence(prompt){
+      const state=game.current,timer=state.silence,stamp=revision;
+      const {latestRunId:previous,selection:chosen}=live.current;
+      if(!chosen)return;
+      let accepted=null;
+      choosing.current=timer;
+      try{
+        if(!await save(true))throw new Error('驾驶席观察未保存');
+        if(closed || stamp!==revision || state!==game.current || timer!==state.silence ||
+          state.phase!=='playing' || gate.current || previous!==live.current.latestRunId || chosen!==live.current.selection)return;
+        if(live.current.status!=='idle')throw new Error('会话忙');
+        // Only the session stream feeds the simulator, including manual turns.
+        await agent.run({threadId:'main',input:prompt},{
+          signal:abort.signal,
+          onAccepted(id){accepted=id;}
+        });
+      }catch{
+        if(closed)return;
+        if(accepted){
+          if(stamp===revision || runId===accepted)await reconcile(accepted,revision,previous);
+        }else if(stamp===revision && state===game.current && state.silence===timer){
+          timer.paused=true;
+          setNotice('主动回合暂停，哥哥可以继续说话');
+          if(live.current.latestRunId!==previous)sync();
+        }
+      }finally{
+        if(choosing.current===timer)choosing.current=null;
+      }
+    }
+    async function reconcile(id,stamp,previous=null){
+      if(!id)return;
+      try{
+        const run=await runs.get(id,{threadId:'main',signal:abort.signal});
+        const latest=live.current.latestRunId;
+        if(closed || stamp!==revision || (latest && latest!==id && latest!==previous))return;
+        const user=run.messages.find(m=>m.role==='user');
+        if(!user){calibratedId=id;return;}
+        start(id,user.content);
+        const messages=run.messages.filter(m=>m.role==='assistant');
+        if(messages.length){
+          for(const m of messages){
+            if(m.status!=='streaming' || m.content.length>=(outputs.get(m.id)?.length??0))outputs.set(m.id,m.content);
+          }
+          body=[...outputs.values()].join('\n');ingestOutput(run.status==='completed');
+          if(run.status==='completed'&&!body.split('\n').some(line=>parseLine(line)))setNotice('没有识别到驾驶指令。请检查当前预设是否包含世界书，并让小禾按驾驶手册逐行输出 JSON。');
+        }
+        if(run.status==='completed' || run.status==='stopped'){
+          calibratedId=id;
+          if(run.status==='stopped'){game.current.silence.paused=true;stopVoice();}
+        }
+      }catch{if(!closed && stamp===revision)setNotice('等待同步最近一轮');}
+    }
+    function receive(e){
+      if(closed || e.data.threadId!=='main')return;
+      if(!ready){buffered.push(e);return;}
+      const d=e.data;
+      if(e.event==='run.created'){
+        const message=d.messages[0], newTurn=d.runId!==runId;
+        if(newTurn){
+          // A normal next turn may arrive while the previous line is still audible.
+          voiceRun.current=null;
+          if(!gate.current && activeVoice.current)voiceRun.current=d.runId;
+        }
+        start(d.runId,message.content);
+        if(newTurn && !game.current.proactive && message.content.trim()){
+          setBrotherCards(cards=>[...cards.slice(-4),{id:message.id,text:message.content}]);
+        }
+        setNotice('');return;
+      }
+      if(e.event==='run.delta'){
+        if(game.current.source!==d.runId){void reconcile(d.runId,revision);return;}
+        const m=d.messages[0];
+        const previous=outputs.get(d.messageId)??'';
+        if(!m.snapshot && d.offset>previous.length){void reconcile(d.runId,revision);return;}
+        outputs.set(d.messageId,m.snapshot?.content??(previous+m.delta.content.slice(previous.length-d.offset)));
+        body=[...outputs.values()].join('\n');
+        ingestOutput(false);return;
+      }
+      if(e.event==='run.stopped'&&game.current.source===d.runId){game.current.silence.paused=true;stopVoice();}
+      void reconcile(d.runId,revision);
+    }
+    const off=events.subscribe(['run.created','run.delta','run.completed','run.stopped'],receive);
+    const sync=()=>{if(ready && live.current.status!=='unknown')void reconcile(live.current.latestRunId,revision);};
+    syncRef.current=()=>{sync();if(!choosing.current)void save();};
+    const timer=setInterval(()=>{if(!gate.current && !choosing.current && !writing)void save();},500);
+    async function boot(){
+      try {
+        const [field,selected]=await api.query(target,['lesson','xiaohePersonality'],{signal:abort.signal});
+        if(closed)return;
+        if(!field || !selected || !['harbor','s-course'].includes(openingId))throw new Error('无法读取练车存档');
+        const selectedKey=Object.hasOwn(personalities,selected?.value)?selected.value:'';
+        gate.current=!selectedKey;setPersonality(selectedKey);setLoadFailed(false);
+        const lesson=field?.value;
+        storedLesson=lesson??{};storedPersonality=selectedKey;
+        let settings=lesson?.tts;
+        if(settings==null){
+          const [defaults]=await api.query({scope:'global'},['voiceDefaults'],{signal:abort.signal});
+          if(closed)return;
+          if(!defaults)throw Error('无法读取默认声音');
+          settings=defaults.value;
+        }
+        voice.current={...VoiceSettings.defaults,...settings};
+        setPicker(!selectedKey);
+        activeVoice.current=null;voiceRun.current=null;
+        if(voice.current.enabled){
+          const stored=voice.current;
+          models.describe({modelConfigId:stored.modelConfigId,operation:'tts',signal:abort.signal}).then(reply=>{
+            if(!closed && voice.current===stored)activeVoice.current=VoiceSettings.checkSaved(reply.requestSchema,stored);
+          }).catch(()=>{
+            if(!closed && voice.current===stored)setVoiceIssue('语音连接或音色不可用，点击小禾名字重新设置。');
+          });
+        }
+        game.current=restore(lesson?.current,openingId);
+        base=lesson?.base?restore(lesson.base,game.current.scene):copy(game.current);
+        runId=lesson?.runId??'';
+        ready=true;
+        for(const e of buffered)receive(e);buffered=[];
+        sync();setHud(copy(game.current));
+        cancelView=mountView(node,()=>game.current,dt=>{
+          if(gate.current)return;
+          const state=game.current,startTick=state.speechStart;
+          const nextSay=voiceRun.current===state.source && activeVoice.current
+            ?state.queue.find(command=>command.op==='say'):null;
+          step(state,dt);
+          if(nextSay && audible.get(nextSay)===voiceRun.current && state.speechStart!==startTick){
+            queueLine({key:state.source+'/'+state.speechStart,text:state.lastSpoken,start:state.speechStart,mood:state.mood,settings:activeVoice.current});
+          }
+          if((!pending.current && !generating.current && (!audioQueue.current.length || manual.current)) && live.current.status==='idle' && live.current.selection && calibratedId && calibratedId===live.current.latestRunId && !choosing.current){
+            const prompt=nextSilence(game.current);
+            if(prompt)void requestSilence(prompt);
+          }
+          uiTime+=dt;
+          if(uiTime>=.12){uiTime=0;setHud({...game.current});}
+        },mouthOpen);
+      }catch(error){if(!closed){gate.current=true;setLoadFailed(true);setNotice('舞台加载失败 · '+String(error.message??error));}}
+    }
+    void boot();
+    return ()=>{closed=true;choosing.current=null;voiceRun.current=null;clearLines();clearInterval(timer);abort.abort();off();cancelView();syncRef.current=null;settingsWrite.current=null;};
+  },[api,runs,events,bootKey,agent,models,openingId]);
+  React.useEffect(()=>{if(status==='idle')syncRef.current?.();},[status,latestRunId]);
+  const moods={calm:'专注',happy:'开心',angry:'有点气',nervous:'紧张',surprised:'吃惊',hurt:'委屈'};
+  return <section className="drive-stage">
+    <style>{`
+      .drive-stage{position:absolute;inset:0;overflow:hidden;background:#f6ddbb;color:#fff8e6;font:500 14px/1.45 system-ui,sans-serif}
+      .drive-scene{position:absolute;inset:0}.drive-head,.drive-foot{position:absolute;left:18px;right:18px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;pointer-events:none}
+      .drive-head{top:18px}.drive-foot{bottom:calc(var(--sr-composer-inset) + 14px);align-items:flex-end}
+      .drive-tag,.drive-tele,.drive-dialog{background:#203e3deb;box-shadow:0 3px 14px #112b3022;border:1px solid #ffffff36;border-radius:10px}
+      .drive-tag,.drive-tele,.drive-dialog{padding:10px 14px}.drive-tag strong,.drive-dialog b{display:block;color:#ffe0a3}.drive-tag small,.drive-tele small{color:#d1e3d3}
+      .drive-tele{min-width:106px;font-variant-numeric:tabular-nums}.drive-speed{font-size:25px;font-weight:700;line-height:1.1}.drive-tele meter{display:block;width:100%;height:8px;accent-color:#93cbb4}
+      .drive-dialog{max-width:32em;flex:0 1 auto}.drive-dialog p{margin:3px 0 0;color:white}.drive-notice{color:#ffd090}
+      .drive-result{position:absolute;inset:0 0 var(--sr-composer-inset);display:grid;place-items:center;overflow:auto;background:#1028277a}.drive-result article{background:#fff4db;color:#234b49;padding:28px;border-radius:14px;min-width:min(260px,75vw);box-shadow:0 12px 60px #0d282c55}.drive-result h2{margin:.2em 0}.drive-result button{font:inherit;color:#fff8df;background:#255852;border:0;border-radius:6px;padding:8px 16px;cursor:pointer}
+      .drive-stack{display:flex;flex-direction:column;align-items:flex-start;gap:5px;max-height:64vh;overflow:hidden;justify-content:flex-end}
+      .drive-foot .drive-stack{min-width:0;max-width:min(32em,62%);overflow:auto;justify-content:flex-start;pointer-events:auto}
+      .drive-foot .drive-brother-stack{margin-left:auto;align-items:flex-end;max-width:min(30em,38%)}
+      .drive-brother-stack .drive-brother{max-width:100%;margin:0;box-sizing:border-box}
+      .drive-kept{flex-shrink:0}.drive-released{animation:drive-release 18s linear both}
+      @keyframes drive-release{0%,90%{opacity:1}100%{opacity:0}}
+      .drive-name{color:#ffe0a3;background:transparent;border:0;padding:0;font:inherit;font-weight:700;cursor:pointer;pointer-events:auto}
+      .drive-old{animation:drive-fade 18s linear both}.drive-old p{font-size:.94em}@keyframes drive-fade{0%,90%{opacity:.77}100%{opacity:0}}
+      .drive-brother{align-self:flex-end;min-width:0;max-width:min(30em,90%);margin-inline-start:24px;background:#fff0ce;color:#433824;border-inline-start:4px solid #aa722d;animation:drive-brother-rise 18s ease-out both;overflow-wrap:anywhere}
+      .drive-brother b{color:#694516}.drive-brother p{color:inherit;white-space:pre-wrap;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+      @keyframes drive-brother-rise{0%{opacity:0;transform:translateX(12px)}3%,90%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-5px)}}
+      @media(prefers-reduced-motion:reduce){.drive-brother{animation-name:drive-brother-fade}@keyframes drive-brother-fade{0%,90%{opacity:1}100%{opacity:0}}}
+      .drive-dialog button{pointer-events:auto}
+      .drive-settings{position:absolute;inset:0 0 var(--sr-composer-inset);display:flex;align-items:center;justify-content:center;background:#132c2b88}
+      .drive-picker{box-sizing:border-box;width:min(364px,100% - 24px);max-height:calc(100% - 24px);padding:24px;overflow:auto;
+        border:1px solid #a4b7a5;border-radius:18px;color:#213e37;background:#fcf6e8;box-shadow:0 22px 70px #10272555;font:500 15px/1.5 system-ui,sans-serif}
+      .drive-picker-heading{display:flex;align-items:center;gap:14px;margin:0 0 22px;padding-bottom:17px;border-bottom:1px solid #d9decb}
+      .drive-picker-heading img{border-radius:50%;object-fit:cover;border:2px solid #fff;box-shadow:0 0 0 1px #c9d1b9}
+      .drive-picker h2{margin:0;font-size:22px;font-weight:650;line-height:1.25}
+      .drive-picker label{display:block;color:#496054;font-size:13px;font-weight:600}
+      .drive-picker select{display:block;width:100%;box-sizing:border-box;margin:6px 0 0;padding:10px 12px;min-height:44px;border:1px solid #94a99b;border-radius:8px;background:#fffdf7;color:#213e37;line-height:1.4;font-family:inherit;font-size:16px;font-weight:600;cursor:pointer;color-scheme:light}
+      .drive-picker #personality-sample{margin:14px 0 20px;padding:8px 12px;border-inline-start:3px solid #cb9956;background:#f4eddb;color:#44594d;font-size:14px}
+      .drive-picker footer{display:flex;gap:10px}.drive-picker footer button{flex:1;min-height:44px;border:0;border-radius:8px;background:#255852;color:#fffaf0;font:inherit;font-weight:650;cursor:pointer}
+      .drive-picker footer button:hover:enabled{background:#184640}.drive-picker button:disabled{opacity:.55;cursor:default}
+      .drive-picker footer button:first-child:not(:last-child){flex:0 0 28%;background:#e5e8db;color:#314d42}
+      .drive-picker :is(select,button):focus-visible{outline:2px solid #48776a;outline-offset:3px}
+      .drive-picker .drive-voice-fields{margin:0 0 18px;padding:14px 0 0;border-top:1px solid #d9decb;
+        --panel:#fcf6e8;--field:#fffdf7;--ink:#213e37;--sub:#496054;--edge:#94a99b;--line:#d9decb;
+        --accent:#255852;--on-accent:#fffaf0;color-scheme:light}
+      .drive-voice-status button{min-height:32px;padding:4px 10px}
+      .drive-voice-status{display:inline-block;margin-inline:4px;font-size:12px}
+      @media(max-width:590px){.drive-foot,.drive-head{left:8px;right:8px}.drive-dialog{font-size:12px}}
+    `}</style>
+    <div ref={host} className="drive-scene"/>
+    <div className="drive-head"><div className="drive-tag"><strong>{maps[hud.scene].name}</strong><small>{hud.parked?'练习完成':maps[hud.scene].goal} · {clockText(hud.gameTick)}</small></div>
+      <div className="drive-tele"><b className="drive-speed">{Math.round(Math.abs(hud.v)*3.6)}</b> km/h　<b>{hud.gear}</b>
+        <small style={{display:'block'}}>车况 {Math.round(hud.hp)}%</small><meter value={hud.hp} max="100" aria-label="车辆耐久"/></div></div>
+    <div className="drive-foot"><div className="drive-stack">
+      {hud.cards.filter(card=>!card.speech || !spoken.some(row=>row.start===card.speechStart)).map(card=><PreviousCard key={card.id+'-'+card.tick} card={card} age={(hud.gameTick-card.tick)/60} label={moods[card.mood]}/>)}
+      {spoken.map(row=>{
+        const released=row.phase==='done'||row.phase==='failed'||row.phase==='skipped';
+        return <div key={row.key} className={'drive-dialog drive-kept'+(released?' drive-released':'')}
+          onAnimationEnd={()=>{if(released)setSpoken(rows=>rows.filter(item=>item.key!==row.key));}}>
+          <b>小禾 · {moods[row.mood]}</b><p>{row.text}</p>
+          {row.phase==='generating' && <small>正在生成语音…</small>}
+          {row.phase==='failed' && <small>语音生成失败</small>}
+          {row.phase==='ready' && audioQueue.current[0]===row.key &&
+            <SpeechPlayer audioPath={row.path} settings={row.settings} text={row.text} mouth={mouth} manual={manual} onFinish={()=>finishLine(row.key)}/>}
+        </div>;
+      })}
+      <div className="drive-dialog"><button className="drive-name" disabled={!personality || status!=='idle'} onClick={openPicker}>小禾 · {moods[hud.mood]}</button>
+        {hud.speech && hud.gameTick-hud.speechEnd<1080 && !spoken.some(row=>row.start===hud.speechStart) && <p>{hud.speech}</p>}
+        {missing && <small role="status" className="drive-notice">{missing}</small>}
+        {voiceIssue && <small className="drive-notice">{voiceIssue}</small>}
+        {(hud.hit||notice)&&<small className="drive-notice">{notice||hud.hit}</small>}
+        {loadFailed && <button onClick={()=>{setLoadFailed(false);retryBoot();}}>重试</button>}
+      </div>
+    </div><div className="drive-stack drive-brother-stack">
+      {brotherCards.map(card=><div className="drive-dialog drive-brother" key={card.id}
+        onAnimationEnd={()=>setBrotherCards(cards=>cards.filter(item=>item.id!==card.id))}>
+        <b>哥哥 · 副驾</b><p>{card.text}</p>
+      </div>)}
+    </div></div>
+    {picker && <PersonalityPicker current={personality} busy={status!=='idle'} voice={voice.current} onSave={saveSettings} onClose={closePicker}/>}
+    {hud.phase==='finished' && !dismissed && <div className="drive-result">
+      <article role="dialog" aria-labelledby="lesson-result">
+        <small>{maps[hud.scene].name}</small><h2 id="lesson-result">{hud.parked?'练习完成':'事故结算'}</h2>
+        <p>{hud.parked?maps[hud.scene].goal:hud.hit || '车辆损毁'}</p>
+        <p>用时 {clockText(hud.gameTick)}　最终耐久 {Math.round(hud.hp)}%</p>
+        {hud.accident && <p>{hud.accident.belt?'安全带扣住了小禾，她留在车内。':'小禾未系安全带，已从车内弹出。'}</p>}
+        <button onClick={()=>setDismissed(true)}>查看场地</button>
+      </article>
+    </div>}
+  </section>;
+}

@@ -1,0 +1,10 @@
+{
+  "id": "studio/shop",
+  "name": "Skill Demo",
+  "specVersion": "0.1",
+  "version": "1.0.0",
+  "agent": {
+    "id": "story",
+    "path": "agents/story.json"
+  }
+}

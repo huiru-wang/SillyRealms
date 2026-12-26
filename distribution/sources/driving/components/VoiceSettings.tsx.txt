@@ -1,0 +1,166 @@
+import React from 'react';
+import LessonSelect from './LessonSelect';
+import {useSRModels} from '@sillyrealms/sdk';
+
+const defaults={enabled:false,modelConfigId:'',voiceId:''};
+
+function fieldsFor(schema){
+  const branches=schema.anyOf ?? schema.oneOf ?? [schema];
+  const branch=branches.find(item=>item.properties?.voiceId) ?? branches[0];
+  const provider=branch?.properties?.providerOptions;
+  const supported=['style','referenceAudio'];
+  if(!branch?.properties?.text || branch.required?.some(key=>!['text','voiceId','providerOptions'].includes(key)) ||
+     provider?.required?.some(key=>!supported.includes(key)))throw Error('此型号需要当前世界卡尚未支持的参数。');
+  const fields=[];
+  function add(key,label,spec,required){
+    if(spec)fields.push({key,label,spec,required:!!required});
+  }
+  add('voiceId','音色 ID',branch.properties.voiceId,true);
+  add('style','声音风格',provider?.properties?.style,provider?.required?.includes('style'));
+  add('referenceAudio','参考音频资源地址',provider?.properties?.referenceAudio,provider?.required?.includes('referenceAudio'));
+  return fields;
+}
+function valueOf(draft,key){return (key==='voiceId'?draft.voiceId:draft.providerOptions?.[key])??'';}
+function issue(fields,draft){
+  for(const {key,label,spec,required} of fields){
+    const value=valueOf(draft,key);
+    if(typeof value!=='string' || (required && !value.trim()))return '请填写'+label+'。';
+    if(!value)continue;
+    if(spec.enum && !spec.enum.includes(value) || spec.maxLength && value.length>spec.maxLength ||
+      key==='referenceAudio' && !/^sr-asset:\/\/.+/.test(value))return '请检查'+label+'。';
+  }
+  return '';
+}
+function clean(draft,fields){
+  const value={...defaults,enabled:true,modelConfigId:draft.modelConfigId};
+  for(const {key} of fields){
+    const input=valueOf(draft,key).trim();
+    if(!input)continue;
+    if(key==='voiceId')value.voiceId=input;
+    else (value.providerOptions??={})[key]=input;
+  }
+  return value;
+}
+
+export default function VoiceSettings({initial,disabled,onReady,preview=false}){
+  const models=useSRModels();
+  const hint=React.useId();
+  const [draft,setDraft]=React.useState(()=>({...defaults,...initial}));
+  const [items,setItems]=React.useState(null),[listError,setListError]=React.useState('');
+  const [description,setDescription]=React.useState(null),[reload,setReload]=React.useState(0);
+  const id=draft.modelConfigId;
+  React.useEffect(()=>{
+    const controller=new AbortController(),signal=controller.signal;
+    setItems(null);setListError('');
+    (async()=>{
+      const all=[];
+      let cursor;
+      do {
+        const page=await models.list({cursor,signal});
+        if(signal.aborted)return;
+        all.push(...page.items.filter(item=>item.taskTags.includes('text-to-speech')));cursor=page.hasMore?page.nextCursor:null;
+      }while(cursor);
+      setItems(all);
+    })().catch(()=>{if(!signal.aborted)setListError('连接列表读取失败。');});
+    return ()=>controller.abort();
+  },[models,reload]);
+  const available=!!items?.some(item=>item.id===id);
+  React.useEffect(()=>{
+    if(!available)return;
+    const controller=new AbortController();
+    models.describe({modelConfigId:id,operation:'tts',signal:controller.signal}).then(reply=>{
+      if(!controller.signal.aborted)setDescription({id,fields:fieldsFor(reply.requestSchema)});
+    }).catch(error=>{if(!controller.signal.aborted)setDescription({id,error:error.message||'参数读取失败。'});});
+    return ()=>controller.abort();
+  },[models,id,available]);
+  const fields=available && description?.id===id ? description.fields : null;
+  const error=fields?issue(fields,draft):'';
+  const canSpeak=!!fields && !error;
+  const settings=React.useMemo(()=>canSpeak?clean(draft,fields):{...draft,enabled:false},[draft,fields,canSpeak]);
+  const resolving=!!id && ((!items && !listError) || (available && description?.id!==id));
+  React.useLayoutEffect(()=>{onReady(resolving?null:settings);},[resolving,settings,onReady]);
+  function edit(value){
+    setDraft(value);
+    if(value.modelConfigId!==id)setDescription(null);
+  }
+  const connections=[{value:'',label:'未配置'}];
+  if(id && !available)connections.push({value:id,label:items?'原连接不可用':listError?'连接读取失败':'正在读取连接…',disabled:true});
+  for(const item of items??[])connections.push({
+    value:item.id,label:item.name,detail:[item.providerId,item.name!==item.modelId && item.modelId].filter(Boolean).join(' · ')
+  });
+  function field({key,label,spec,required}){
+    const value=valueOf(draft,key);
+    const caption=label+(required?'（必填）':'（可选）');
+    const change=next=>edit(key==='voiceId'?{...draft,voiceId:next}:
+      {...draft,providerOptions:{...draft.providerOptions,[key]:next}});
+    if(spec.enum){
+      const options=[{value:'',label:required?'请选择':'模型默认'},
+        ...spec.enum.filter(v=>v!=='').map(v=>({value:v,label:v}))];
+      return <LessonSelect key={key} label={caption} value={value} options={options}
+        disabled={disabled} onChange={change} describedBy={error?hint:undefined}/>;
+    }
+    return <label key={key} className={key==='referenceAudio'?'lesson-wide':''}>
+      <span className="lesson-label">{caption}</span>
+      <input value={value} onChange={e=>change(e.target.value)} maxLength={spec.maxLength}
+        aria-describedby={error?hint:undefined}
+        placeholder={key==='referenceAudio'?'sr-asset://…':key==='voiceId'?'服务商的音色 ID':'例如：轻快、自然'}/>
+    </label>;
+  }
+  const failure=listError || description?.error;
+  return <fieldset className="drive-voice-fields" disabled={disabled}>
+    {!preview && <legend>小禾的声音</legend>}
+    <style>{`
+      .drive-voice-fields{min-width:0;margin:0;padding:0;border:0;font:400 15px/1.5 system-ui,sans-serif;color:var(--ink)}
+      .drive-voice-fields legend{padding:0;font-weight:650}
+      .drive-voice-fields .lesson-label{display:block;font-size:14px;font-weight:600;color:var(--ink);margin:0 0 6px}
+      .drive-voice-fields .lesson-choice,.drive-voice-fields label{min-width:0;display:block}
+      .drive-voice-fields .lesson-trigger,.drive-voice-fields input{
+        display:flex;align-items:center;gap:10px;justify-content:space-between;width:100%;min-width:0;min-height:44px;
+        box-sizing:border-box;border:1px solid var(--edge);border-radius:8px;padding:9px 12px;background:var(--field);
+        color:var(--ink);font:400 16px/1.45 system-ui,sans-serif;text-align:left;margin:0}
+      .drive-voice-fields input::placeholder{color:var(--sub)}
+      .drive-voice-fields .lesson-trigger{cursor:pointer}
+      .drive-voice-fields .lesson-trigger>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+      .drive-voice-fields .lesson-trigger svg,.lesson-options svg{color:var(--accent);flex:none}
+      .drive-voice-fields .lesson-trigger[aria-expanded=true] svg{transform:rotate(180deg)}
+      .drive-voice-fields .lesson-trigger:is([aria-expanded=true],:enabled:hover){border-color:var(--accent)}
+      @media(forced-colors:none){.drive-voice-fields input:focus{border-color:var(--accent);outline:none}}
+      .drive-voice-fields button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+      .drive-voice-fields :disabled{opacity:.65;cursor:default}
+      .drive-voice-fields .lesson-options{position:fixed;inset:auto;margin:0;box-sizing:border-box;
+        width:max-content;max-width:calc(100vw - 20px);padding:5px;background:var(--field);color:var(--ink);
+        border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px #092d2426,0 2px 5px #092d2414;
+        overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;font:400 13px/1.45 system-ui,sans-serif}
+      .lesson-options [role=option]{display:flex;align-items:center;justify-content:space-between;gap:12px;
+        min-height:34px;box-sizing:border-box;border-radius:7px;padding:7px 10px;cursor:pointer;overflow-wrap:anywhere}
+      .lesson-options [role=option][data-active]{background:color-mix(in srgb,var(--accent) 12%,var(--field))}
+      .lesson-options [role=option][aria-selected=true]{color:var(--accent);font-weight:600}
+      .lesson-options [role=option][aria-disabled=true]{color:var(--sub);cursor:default}
+      .lesson-options [role=option] small{display:block;font-size:12px;font-weight:400;margin-top:2px;color:var(--sub)}
+      .drive-voice-fields .lesson-params{display:grid;gap:16px;margin-top:16px;
+        grid-template-columns:repeat(auto-fit,minmax(min(100%,238px),1fr))}
+      .drive-voice-fields .lesson-wide{grid-column:1/-1}
+      .drive-voice-fields>small{display:block;font-size:13px;margin-top:8px;color:var(--sub);overflow-wrap:anywhere}
+      .drive-voice-fields .lesson-retry{font:inherit;color:var(--accent);border:0;background:none;text-decoration:underline;
+        padding:4px;cursor:pointer}
+      @media(pointer:coarse){.lesson-options [role=option]{min-height:44px}}
+    `}</style>
+    <LessonSelect label="语音配置" value={id || ''} options={connections} disabled={disabled || !items}
+      onChange={modelConfigId=>edit({...defaults,modelConfigId})}/>
+    {!items && !listError && <small role="status">正在读取连接…</small>}
+    {items && !items.length && <small>可在应用的「模型配置」中添加语音连接，也可以直接开始练车。</small>}
+    {items && id && !available && <small>之前的连接已不可用，请重新选择。</small>}
+    {available && !description && <small role="status">正在读取音色参数…</small>}
+    {failure && <small role="alert">{failure} <button type="button" className="lesson-retry"
+      onClick={()=>{setDescription(null);setReload(n=>n+1);}}>重新读取</button></small>}
+    {fields && (fields.length?<div className="lesson-params">{fields.map(field)}</div>:<small>此配置使用模型默认音色。</small>)}
+    {id && !resolving && !canSpeak && <small id={hint} role="status">{error}当前设置仅显示字幕。</small>}
+  </fieldset>;
+}
+VoiceSettings.defaults=defaults;
+VoiceSettings.checkSaved=function(schema,draft){
+  const fields=fieldsFor(schema),message=issue(fields,draft);
+  if(message)throw Error(message);
+  return clean(draft,fields);
+};
+

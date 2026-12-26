@@ -1,0 +1,86 @@
+.page{
+  container-type:inline-size;container-name:world-library;
+  display:flex;flex-direction:column;height:100%;
+  padding:var(--page-header-top) var(--page-inset) 0;
+  transition:padding-left var(--motion-layout) var(--ease-layout),
+    padding-right var(--motion-layout) var(--ease-layout);
+}
+
+.body{
+  display:grid;grid-template-columns:120px minmax(0,1fr);
+  flex:1;min-height:0;grid-template-rows:minmax(0,1fr);column-gap:var(--space-6);
+  transition:column-gap var(--motion-layout) var(--ease-layout);
+}
+.tagBar{display:flex;flex-direction:column;align-items:flex-start;min-height:0;min-width:0}
+.categories{position:relative;display:flex;flex-direction:column;align-items:flex-start;align-self:stretch;gap:var(--space-1);min-width:0;max-width:100%;overflow:auto;padding:var(--space-1)}
+.tagItem{
+  position:relative;display:inline-flex;align-items:stretch;flex:none;min-width:0;max-width:100%;
+  border:1px solid transparent;border-radius:var(--radius-item);color:var(--text-secondary);
+  background:transparent;transition:background-color var(--motion-fast),color var(--motion-fast);
+  box-shadow:none;
+  user-select:none;-webkit-touch-callout:none;
+}
+.tagItem[data-selected]{border-color:var(--selection-border);background:var(--selection-bg);color:var(--selection-fg)}
+.tagItem .tagChip{--button-hover:transparent;--button-pressed:transparent;--button-fg:inherit;min-width:0;max-width:100%;min-height:var(--control-compact-height);padding-inline:var(--space-3);border:0;border-radius:inherit;background:transparent;color:inherit;font-size:var(--font-13)}
+.tagChip :global(.sr-button-label){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tagItem .tagChip[aria-pressed=true]{font-weight:var(--weight-strong)}
+.tagItem:has([aria-haspopup="menu"]) .tagChip{padding-inline-end:var(--space-1)}
+.tagItem:focus-within{z-index:1}
+.tagItem .tagChip:focus-visible{outline-offset:-2px}
+@media(hover:hover){.tagItem:not([data-lifted],[data-selected]):hover{background:var(--surface-hover);color:var(--text)}}
+.categories[data-editing] .tagChip{cursor:grab;touch-action:none}
+.categories[data-editing] .tagChip:active{cursor:grabbing}
+.tagNameInput{box-sizing:border-box;min-width:0;width:12ch;max-width:100%;min-height:var(--control-compact-height);padding:0 var(--space-2);border:0;border-radius:inherit;background:var(--surface);color:var(--text);font:inherit;font-size:var(--font-13);user-select:text}
+@media(forced-colors:none){.tagNameInput:focus{outline:none;border:1px solid var(--focus)}}
+.tagItem[data-lifted]{background:var(--surface);border:1px dashed var(--stroke-strong);box-shadow:none}
+.tagItem[data-lifted]>*{opacity:0}
+.tagItem[data-sort-ghost]{position:fixed;z-index:var(--z-popover);max-width:none;pointer-events:none;box-sizing:border-box;transform-origin:center;box-shadow:inset 0 1px 0 var(--stroke),var(--shadow-popover)}
+.galleryArea{min-width:0;min-height:0;overflow-y:auto;overscroll-behavior-y:contain;padding-bottom:max(var(--space-6),env(safe-area-inset-bottom))}
+.galleryArea button:focus-visible{outline-offset:-3px}
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(224px,calc((100% - var(--space-4)) / 2)),1fr));gap:var(--space-4);max-width:1040px;align-items:start}
+.card{border:1px solid var(--stroke);border-radius:var(--radius-card);position:relative;overflow:hidden;width:100%;min-width:0;aspect-ratio:2 / 3;display:block;padding:0;text-align:left;background:var(--media-bg);isolation:isolate;transition:border-color var(--duration-ui)}
+.card:hover,.card:focus-visible{border-color:var(--stroke-strong);}
+
+.cover{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center}
+.gallery[inert]{opacity:.65}
+@media(prefers-reduced-motion:no-preference){
+ .gallery{transition:opacity var(--motion-fast) var(--ease-standard)}
+ .gallery[inert]{transition-delay:var(--motion-fast)}
+}
+@media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+ .cover{transition:scale 240ms var(--ease-standard)}
+ .card:hover .cover{scale:1.025}
+}
+.cardScrim{position:absolute;inset:0;background:linear-gradient(to bottom,transparent 28%,var(--media-scrim-soft) 44%,var(--media-scrim-mid) 58%,var(--media-scrim-strong) 92%);pointer-events:none}
+.cardText{position:absolute;inset:auto 0 0;display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-1);padding:var(--space-4);color:var(--media-text);line-height:1.23;min-width:0}
+.cardTitle,.cardGenre{display:block;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cardTitle{font-size:var(--font-18);line-height:1.45;font-weight:var(--weight-strong)}
+.cardIdentity{display:flex;align-items:center;max-width:100%;min-width:0}
+.cardGenre{font-size:13px;color:var(--media-muted)}
+.cardCount{display:inline-flex;align-items:center;gap:var(--space-1);font-variant-numeric:tabular-nums;font-size:12px;color:var(--media-muted);white-space:nowrap}
+.empty{min-height:290px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:var(--space-3);color:var(--text-muted);border-radius:var(--radius-panel)}
+.empty strong{color:var(--text);font-size:16px;font-weight:500}
+@container world-library (max-width:630px){
+ .body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+ .tagBar{flex-direction:row;align-items:center}
+ .categories{flex:1;flex-direction:row;align-items:center;scrollbar-width:none;padding:0 0 var(--space-2)}
+ .tagItem{max-width:min(100%,18rem);background:var(--surface)}
+ .categories::-webkit-scrollbar{display:none}
+ .gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ .cardText{padding:var(--space-3)}
+ .cardTitle{font-size:14px}
+ .cardGenre{font-size:12px}
+ .cardCount{font-size:12px}
+ .cardCount svg{width:12px}
+}
+@media(max-width:370px){
+ .gallery{gap:var(--space-2)}
+ .categories .tagItem .tagChip{padding-inline:6px}
+ .cardText{padding-inline:var(--space-2)}
+}
+.loadMore{display:block;margin:24px auto 0}
+.importError{margin-bottom:var(--space-6)}
+.importVersion{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:baseline;column-gap:var(--space-1)}
+.versionBadge{justify-self:start}
+.tagItem :global(.sr-icon-button){align-self:center}
+@media(max-width:760px){.categories .tagItem .tagChip{min-height:40px}}

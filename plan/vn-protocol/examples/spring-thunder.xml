@@ -1,0 +1,123 @@
+<vn version="2" profile="story" title="一碗春雷">
+  <chapter id="eaves" title="檐上来客" time="酉时">
+    <background id="lane-storefront" transition="cut"/>
+    <call fn="light" tone="cool"/>
+    <call fn="weather" type="rain" density="0.78" wind="-0.18"/>
+    <call fn="ambient" id="rain" volume="0.42"/>
+    <show char="li-niaoer" sprite="news" position="right" idle="sway"/>
+    <call fn="camera" shot="near" x="-0.06"/>
+    <char id="li-niaoer" style="whisper">嘘。<call fn="react" type="tilt"/>掌柜的，你听……咱家屋檐上，有人打算盘。</char>
+    <hide char="li-niaoer" exit="to-right"/>
+    <call fn="camera" shot="wide" x="0.08"/>
+    <narration>嗒。<sound id="tick"/>嗒嗒。<sound id="ticks"/>雨点敲在青瓦上，里头夹着一声极细的金石响。</narration>
+    <act>
+      <call fn="flash" tone="blue" strength="0.55"/>
+      <pause ms="80"/>
+      <call fn="shake" strength="0.55"/>
+      <pause ms="40"/>
+      <sound id="thunder"/>
+      <wait/>
+    </act>
+    <show char="li-niaoer" sprite="protective" enter="from-right" position="center"/>
+    <char id="li-niaoer" style="shout">趴下！<call fn="react" type="hop"/><call fn="emote" type="surprise"/>有暗器！</char>
+    <hide char="li-niaoer" exit="to-left"/>
+    <call fn="camera" shot="close"/>
+    <call fn="speed" rate="0.03" duration="700"/>
+    <call fn="prop" op="show" id="coin" asset="coin-face" x="0.5" y="0.4" size="0.28"/>
+    <call fn="focus" target="prop:coin"/>
+    <call fn="cutin" char="keeper" sprite="cooking" crop="eyes"/>
+    <narration>你抬眼。满街的雨，忽然慢了下来。<call fn="pulse" id="coin" type="glow"/><sound id="coin"/>一枚铜钱正劈开雨丝，直奔你的眉心。</narration>
+    <call fn="prop" op="move" id="coin" y="0.46" angle="360" duration="240"/>
+    <call fn="prop" op="hide" id="coin" duration="0"/>
+    <sound id="tick"/>
+    <call fn="prop" op="show" id="caught" asset="caught-sticks" size="0.78" y="0.46" duration="320" wait="true"/>
+    <call fn="pulse" id="caught" type="bounce" duration="280"/>
+    <narration>笃！两根竹筷合拢，正好夹住那枚铜钱。筷尖上，一颗雨珠还没落。</narration>
+    <call fn="prop" op="hide" id="caught"/>
+    <call fn="speed" rate="1"/>
+    <call fn="camera" shot="medium"/>
+    <show char="li-niaoer" position="center" sprite="salty" enter="from-left"/>
+    <char id="li-niaoer">好俊的功夫！<call fn="react" type="nod"/>……等会儿，那是我吃面的筷子！</char>
+  </chapter>
+  <chapter id="ledger" title="一文旧账" time="戌时">
+    <background id="hall-closing" transition="dissolve"/>
+    <call fn="light" tone="warm"/>
+    <call fn="camera" shot="wide"/>
+    <show char="li-niaoer" sprite="default" position="left"/>
+    <show char="li-yuer" sprite="counting" position="right" enter="from-right"/>
+    <char id="li-yuer">瓦匠来过三回，都说梁上没东西。<sound id="ticks"/>原来真藏着钱。</char>
+    <char id="li-niaoer">姐，<show sprite="news"/>瞧这儿。<call fn="react" type="tilt"/>钱眼旁边，刻了条鱼，还有只……老母鸡？</char>
+    <call fn="camera" shot="near" x="-0.08"/>
+    <char id="li-yuer" sprite="refusing">那是只鸟。<call fn="react" type="nod"/>你自个儿刻的。</char>
+    <hide char="li-niaoer" exit="to-left"/>
+    <show char="li-yuer" sprite="concern" position="center"/>
+    <char id="li-yuer">五年前，咱俩在西市捡的那一文钱。<call fn="react" type="tilt"/>掌柜的，您一直留着？</char>
+    <scene id="west-market" transition="iris"/>
+    <call fn="light" tone="sepia"/>
+    <call fn="camera" shot="wide" x="0.12"/>
+    <call fn="caption" text="五年前 · 西市" duration="2400"/>
+    <narration>五年前，西市。两个湿漉漉的小丫头踮着脚，把一文钱推到你面前。</narration>
+    <call fn="camera" shot="near" x="-0.08"/>
+    <narration>「能买一碗饭么？我妹妹怕打雷，嚼点儿脆的，就听不见了。」</narration>
+    <show char="keeper" position="center" sprite="pondering"/>
+    <char id="keeper">一文钱……<call fn="react" type="tilt"/>正好够买一道本店的招牌菜。叫「春雷」。</char>
+    <background id="hall-closing" transition="fade"/>
+    <call fn="light" tone="warm"/>
+    <call fn="camera" shot="reset"/>
+    <show char="keeper" sprite="tea" position="left"/>
+    <show char="li-niaoer" sprite="protective" position="right" enter="from-right"/>
+    <char id="li-niaoer">我才没怕！<call fn="react" type="hop"/>倒是有人说把钱收好了，怎么收到了房梁上？</char>
+    <char id="keeper" sprite="default">江湖上小偷多。你俩给的头一笔饭钱，我想藏个稳妥地方。</char>
+    <char id="li-niaoer" sprite="news">那今儿它自己跑回来……<call fn="react" type="tilt"/>是不是又能买一碗了？<call fn="burst" type="dust"/></char>
+  </chapter>
+  <chapter id="kitchen" title="灶底藏雷" time="戌末">
+    <background id="kitchen-prep" transition="iris"/>
+    <call fn="light" tone="dusk"/>
+    <call fn="ambient" id="hearth" volume="0.3"/>
+    <call fn="camera" shot="near" x="0.06"/>
+    <show char="keeper" sprite="cooking" position="center"/>
+    <narration>你拢起灶火，<call fn="burst" type="spark" target="actor:keeper"/>把锅底那层金黄的饭壳揭下来。咔嚓，掰作三块。</narration>
+    <call fn="camera" shot="wide"/>
+    <call fn="move" char="keeper" position="right"/>
+    <show char="li-niaoer" sprite="serving" position="left" enter="from-left"/>
+    <char id="li-niaoer">锅巴到啦！<call fn="react" type="hop"/>姐，捂好耳朵。咱们也给老天爷打个雷听听！</char>
+    <hide char="li-niaoer" exit="to-left"/>
+    <call fn="camera" shot="close"/>
+    <call fn="move" char="keeper" position="center"/>
+    <char id="keeper">趁热。<call fn="react" type="nod"/>听好了——</char>
+    <show char="keeper" sprite="serving" wait="true"/>
+    <sound id="pour"/>
+    <call fn="burst" type="steam" target="actor:keeper"/>
+    <call fn="caption" text="刺啦！" place="side"/>
+    <call fn="shake" strength="0.3"/>
+    <narration>刺啦——！<call fn="burst" type="spark" target="actor:keeper"/>一阵白雾腾起，满屋子都是焦香。窗外那声雷，硬是没抢过这一声。</narration>
+    <call fn="camera" shot="wide"/>
+    <hide char="keeper" exit="to-right"/>
+    <show char="li-yuer" sprite="windfall" position="left" enter="from-left"/>
+    <show char="li-niaoer" sprite="salty" position="right" enter="from-right"/>
+    <char id="li-niaoer">嘶，好烫！<call fn="react" type="hop"/>姐，怎么又把最大那块夹给我？</char>
+    <char id="li-yuer" sprite="default">嘴里塞满了，就不怕打雷了。<call fn="react" type="tilt"/></char>
+  </chapter>
+  <chapter id="morning" title="明朝开市" time="卯时">
+    <background id="hall-morning" transition="fade"/>
+    <call fn="light" tone="neutral"/>
+    <call fn="weather" type="leaves" density="0.22" wind="0.12"/>
+    <call fn="camera" shot="near" x="0.04"/>
+    <show char="li-yuer" sprite="calligraphy" position="center"/>
+    <narration>第二天一早，雨停了。鱼儿在账本上添了一笔。<sound id="tick"/>「昨夜，春雷一碗，收钱一文。」</narration>
+    <call fn="move" char="li-yuer" position="left"/>
+    <call fn="camera" shot="wide"/>
+    <show char="li-niaoer" sprite="sewing" position="right" enter="from-right"/>
+    <char id="li-niaoer">这回我拿红线穿好了，缝在您围裙里头。<call fn="react" type="nod"/>可别又叫雨给冲跑了。</char>
+    <hide char="li-yuer" exit="to-left"/>
+    <show char="li-niaoer" sprite="default" position="center"/>
+    <call fn="camera" shot="near"/>
+    <char id="li-niaoer">往后每年打头一声春雷，<call fn="react" type="tilt"/>咱仨就拿它来吃饭。说定了？</char>
+    <hide char="li-niaoer" exit="to-right"/>
+    <show char="keeper" sprite="praise" position="center" enter="from-left"/>
+    <char id="keeper">成交。<call fn="react" type="nod"/>不过，下回轮到我吃最大那块了。</char>
+    <hide char="keeper"/>
+    <call fn="camera" shot="wide" x="-0.08"/>
+    <narration>门板卸下两块。晨风一吹，围裙里响了轻轻的<sound id="coin"/>一声。<call fn="burst" type="dust"/></narration>
+  </chapter>
+</vn>

@@ -1,0 +1,18 @@
+<vn version="2" profile="story" title="小饭馆">
+  <chapter id="taste" title="先尝哪样">
+    <scene id="kitchen-prep"/>
+    <show char="li-niaoer" sprite="default" position="right"/>
+    <show char="li-yuer" sprite="default" position="left"/>
+    <wait/>
+    <call fn="move" char="li-niaoer" x="0.68" y="0.94" duration="1200" wait="false"/>
+    <call fn="move" char="li-yuer" x="0.32" y="0.94" duration="800" wait="false"/>
+    <wait/>
+    <narration>灶台上一碗饭，一盅汤。鸟儿左手拿着筷子，右手搭在碗边。</narration>
+    <char id="li-yuer">慢着，<call fn="react" char="li-niaoer" type="tilt"/>上回你把汤往饭里一浇，咸了还赖米。</char>
+    <call fn="camera" shot="near" target="actor:li-niaoer"/>
+    <narration>鸟儿把两只碗往两边分开，空出足足一掌宽。</narration>
+    <char id="li-niaoer">掌柜的，先尝哪样？</char>
+    <suggest>把饭碗推到鸟儿手边，请她先尝饭。</suggest>
+    <suggest>先递汤勺，问她汤里还缺什么。</suggest>
+  </chapter>
+</vn>

@@ -1,0 +1,30 @@
+{
+  "inn": {
+    "status": "restricted",
+    "evidence": "world.json 的 publication.authors 署名 s1nked，creator_notes 说明为整理版本，author_terms 明确禁止商用。未确认改编和随包再发行权，不纳入会员运营。"
+  },
+  "driving": {
+    "status": "pending",
+    "evidence": "world.json 署名 SR 世界创作组。保留 assets 下 THREE、CANNON 许可。待核实原作、图片及 sr-stage-npm.cjs.txt 内各依赖的来源与分发条件。"
+  },
+  "interface-themes/neutral-gray": {
+    "status": "pending",
+    "evidence": "manifest.json 署名 SillyRealms。待明确作者选择的许可和再发行范围。"
+  },
+  "interface-themes/warm-white": {
+    "status": "pending",
+    "evidence": "manifest.json 署名 SillyRealms。待明确作者选择的许可和再发行范围。"
+  },
+  "cream": {
+    "status": "pending",
+    "evidence": "manifest.json 署名 SillyRealms。待核实样式来源和再发行许可。"
+  },
+  "agents/narrative.json": {
+    "status": "pending",
+    "evidence": "标准叙事预设未附独立许可。待核实提示词来源与再发行许可。"
+  },
+  "preinstalled/sillyrealms--action-suggestions.zip": {
+    "status": "pending",
+    "evidence": "0.0.3 归档含编辑器与图标许可，缺少插件整体许可。需确认该快照再发行权或另行更新至附有授权的正式发行版。"
+  }
+}

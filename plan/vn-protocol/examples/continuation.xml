@@ -1,0 +1,11 @@
+<vn version="2" profile="story" title="小饭馆">
+  <chapter id="taste-soup" title="尝汤">
+    <char id="li-niaoer">好，<call fn="react" type="nod"/>我先尝汤。</char>
+    <narration>鸟儿抿了一口，把汤勺递给鱼儿。</narration>
+    <call fn="camera" shot="near" target="actor:li-yuer"/>
+    <char id="li-yuer" sprite="concern">掌柜的，还要再加盐吗？</char>
+    <act>
+      <call fn="focus" target="actor:li-yuer"/>
+    </act>
+  </chapter>
+</vn>

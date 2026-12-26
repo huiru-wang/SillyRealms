@@ -1,0 +1,24 @@
+.theme-dark {
+  --control-border: #626269;
+  --canvas: #161618;
+  --sidebar-bg: #1D1D20;
+  --sidebar-edge: rgba(255,255,255,.07);
+  --surface: #222225;
+  --surface-raised: #2B2B2F;
+  --surface-hover: #323236;
+  --surface-active: #3C3C41;
+  --stroke: rgba(255,255,255,.085);
+  --stroke-strong: rgba(255,255,255,.24);
+  --text: #EFEFF1;
+  --text-secondary: #C5C5CB;
+  --text-muted: #A0A0A8;
+  --accent: #B3B0EB;
+  --focus: #90C9F0;
+  --accent-soft: #292932;
+  --accent-selected: #353440;
+  --selection-bg: #373644;
+  --selection-border: #9996D6;
+  --glass-bg: #2B2B2F;
+  --canvas-glow: rgba(0,0,0,0);
+  --shade: rgba(6,6,9,.60);
+}

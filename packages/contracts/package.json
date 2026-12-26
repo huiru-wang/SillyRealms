@@ -1,0 +1,75 @@
+{
+  "name": "@sillyrealms/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    "./observation": {
+      "types": "./src/observation.ts",
+      "default": "./dist/observation.js"
+    },
+    "./trace": {
+      "types": "./src/trace.ts",
+      "default": "./dist/trace.js"
+    },
+    "./stage": {
+      "types": "./src/stage.ts",
+      "default": "./dist/stage.js"
+    },
+    "./session": {
+      "types": "./src/session.ts",
+      "default": "./dist/session.js"
+    },
+    "./plugin": {
+      "types": "./src/plugin.ts",
+      "default": "./dist/plugin.js"
+    },
+    "./hooks": {
+      "types": "./src/hooks.ts",
+      "default": "./dist/hooks.js"
+    },
+    "./media": {
+      "types": "./src/media.ts",
+      "default": "./dist/media.js"
+    },
+    "./session-events": {
+      "types": "./src/session-events.ts",
+      "default": "./dist/session-events.js"
+    },
+    "./stream": {
+      "types": "./src/stream.ts",
+      "default": "./dist/stream.js"
+    },
+    "./http": {
+      "types": "./src/http.ts",
+      "default": "./dist/http.js"
+    },
+    "./deployment": {
+      "types": "./src/deployment.ts",
+      "default": "./dist/deployment.js"
+    },
+    "./frame": {
+      "types": "./src/frame.ts",
+      "default": "./dist/frame.js"
+    },
+    "./agent-ui": {
+      "types": "./src/agent-ui.ts",
+      "default": "./dist/agent-ui.js"
+    },
+    "./native": {
+      "types": "./src/native.ts",
+      "default": "./dist/native.js"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

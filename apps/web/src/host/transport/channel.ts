@@ -1,0 +1,51 @@
+import {protocol} from '@sillyrealms/contracts/frame';
+type FrameHost = {
+  url: URL;
+  source: () => Window | null | undefined;
+  signal: AbortSignal;
+  onConnect: (port: MessagePort) => void;
+  mismatch?:()=>void;
+  onNavigate: () => void;
+};
+
+/** Install before assigning src. Only the document which created the port can receive init. */
+export function listenForFrame({url, source, signal, onConnect, onNavigate,mismatch}: FrameHost) {
+  let port: MessagePort | undefined;
+  let loaded = false;
+  let closed = signal.aborted;
+  function close() {
+    closed = true;
+    window.removeEventListener('message', accept);
+    if (port) {
+      port.onmessage = null;
+      port.close();
+    }
+  }
+  function navigated() {
+    if (closed) return;
+    close();
+    onNavigate();
+  }
+  function accept(event: MessageEvent) {
+    if (closed || port || !event.source || event.source !== source() || event.origin !== url.origin ||
+        event.data?.type !== 'sr-frame-ready' ||
+        event.data.nonce !== url.hash.slice(1) || event.ports.length !== 1) return;
+    if(event.data.version!==protocol){mismatch?.();return;}
+    window.removeEventListener('message', accept);
+    port = event.ports[0];
+    port!.addEventListener('message', event => {
+      if (event.data?.type === 'frame-leaving') navigated();
+    }, {signal});
+    onConnect(port!);
+    port!.start();
+  }
+  window.addEventListener('message', accept, {signal});
+  signal.addEventListener('abort', close, {once: true});
+  // load observes a subsequent document navigation even if the old frame never connected.
+  return (frame: HTMLIFrameElement) => {
+    if (frame.src !== url.href || frame.contentWindow !== source()) return;
+    if (loaded) navigated();
+    loaded = true;
+  };
+}
+

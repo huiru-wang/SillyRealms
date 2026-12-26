@@ -1,0 +1,119 @@
+import React from 'react';
+
+export default function LessonSelect({label,value,options,disabled,onChange,describedBy}){
+  const id=React.useId(), trigger=React.useRef(null), panel=React.useRef(null);
+  const [open,setOpen]=React.useState(false);
+  const [active,setActive]=React.useState(-1);
+  const search=React.useRef({time:0,text:''});
+  const selected=options.findIndex(o=>o.value===value);
+  const enabled=options.map((o,i)=>o.disabled?-1:i).filter(i=>i>=0);
+  const current=options[selected];
+  const expanded=open && !disabled;
+  const highlight=enabled.includes(active)?active:-1;
+
+  function show(index=selected){
+    setActive(enabled.includes(index)?index:enabled[0]??-1);
+    setOpen(true);
+  }
+  function close(){
+    setOpen(false);
+    search.current.text='';
+  }
+  function choose(index){
+    if(disabled || !enabled.includes(index))return;
+    close();
+    if(index!==selected)onChange(options[index].value);
+  }
+  React.useEffect(()=>{if(disabled)close();},[disabled]);
+  React.useLayoutEffect(()=>{
+    if(!expanded)return;
+    const field=trigger.current, menu=panel.current;
+    function position(){
+      const rect=field.getBoundingClientRect();
+      const width=document.documentElement.clientWidth,height=window.innerHeight;
+      const above=rect.top-14,below=height-rect.bottom-14;
+      const up=below<Math.min(288,menu.scrollHeight+2) && above>below;
+      menu.style.minWidth=Math.min(width-20,Math.max(168,rect.width))+'px';
+      menu.style.maxHeight=Math.max(0,Math.min(288,up?above:below))+'px';
+      menu.style.left=Math.max(10,Math.min(rect.left,width-menu.offsetWidth-10))+'px';
+      menu.style.top=(up?rect.top-menu.offsetHeight-4:rect.bottom+4)+'px';
+    }
+    function outside(e){
+      if(!field.contains(e.target) && !menu.contains(e.target))close();
+    }
+    function scroll(e){if(!menu.contains(e.target))position();}
+    menu.showPopover();
+    position();
+    const observer=new ResizeObserver(position);
+    observer.observe(field);
+    window.addEventListener('resize',position);
+    window.addEventListener('scroll',scroll,true);
+    document.addEventListener('pointerdown',outside,true);
+    window.addEventListener('blur',close);
+    return ()=>{
+      observer.disconnect();
+      window.removeEventListener('resize',position);
+      window.removeEventListener('scroll',scroll,true);
+      document.removeEventListener('pointerdown',outside,true);
+      window.removeEventListener('blur',close);
+      if(menu.matches(':popover-open'))menu.hidePopover();
+    };
+  },[expanded,options.length]);
+  React.useLayoutEffect(()=>{
+    if(!expanded || highlight<0)return;
+    const list=panel.current,item=list.children[highlight];
+    if(item.offsetTop<list.scrollTop)list.scrollTop=item.offsetTop;
+    else if(item.offsetTop+item.offsetHeight>list.scrollTop+list.clientHeight)
+      list.scrollTop=item.offsetTop+item.offsetHeight-list.clientHeight;
+  },[expanded,highlight]);
+  function keyDown(e){
+    if(e.isComposing || e.ctrlKey || e.metaKey || e.altKey)return;
+    const key=e.key;
+    if(key==='Tab'){close();return;}
+    if(key==='Escape' && !expanded)return;
+    if(key==='Escape')close();
+    else if(key==='Enter' || key===' '){
+      if(!expanded)show();
+      else choose(highlight);
+    }else if(key==='Home' || key==='End')show(key==='Home'?enabled[0]:enabled.at(-1));
+    else if(key==='ArrowDown' || key==='ArrowUp'){
+      const step=key==='ArrowDown'?1:-1;
+      const at=enabled.indexOf(highlight);
+      if(!expanded || at<0)show(enabled.includes(selected)?selected:step>0?enabled[0]:enabled.at(-1));
+      else show(enabled[Math.max(0,Math.min(enabled.length-1,at+step))]);
+    }else if(key.length===1){
+      const prev=search.current;
+      const text=(e.timeStamp-prev.time<800?prev.text:'')+key.toLowerCase();
+      search.current={time:e.timeStamp,text};
+      const index=enabled.find(i=>options[i].label.toLowerCase().startsWith(text));
+      if(index!=null)show(index);
+    }else return;
+    e.stopPropagation();
+    e.preventDefault();
+  }
+  return <div className="lesson-choice">
+    <span className="lesson-label" id={id+'-label'}>{label}</span>
+    <button type="button" ref={trigger} role="combobox" className="lesson-trigger"
+      disabled={disabled} aria-labelledby={id+'-label'} aria-describedby={describedBy}
+      aria-expanded={expanded} aria-controls={expanded?id:undefined}
+      aria-activedescendant={expanded && highlight>=0?id+'-'+highlight:undefined}
+      onKeyDown={keyDown} onClick={()=>expanded?close():show()} onBlur={close}>
+      <span title={current?.label || value}>{current?.label || value || '请选择'}</span>
+      <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path d="m5 8 5 5 5-5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+      </svg>
+    </button>
+    {expanded && <div ref={panel} id={id} popover="manual" className="lesson-options" role="listbox"
+      aria-labelledby={id+'-label'} onMouseDown={e=>e.preventDefault()}>
+      {options.map((option,i)=><div key={option.value} role="option" id={id+'-'+i}
+        aria-selected={i===selected} aria-disabled={!!option.disabled} data-active={highlight===i || undefined}
+        onPointerMove={e=>{if(e.pointerType==='mouse' && !option.disabled)setActive(i);}}
+        onClick={()=>choose(i)}>
+        <span>{option.label}{option.detail && <small>{option.detail}</small>}</span>
+        {i===selected && <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path d="m4 10 4 4 8-9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+        </svg>}
+      </div>)}
+    </div>}
+  </div>;
+}

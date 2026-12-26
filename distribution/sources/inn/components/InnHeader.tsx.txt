@@ -1,0 +1,23 @@
+import React from 'react';
+export default function InnHeader() {
+  return <header className="inn-head">
+    <style>{`
+.inn-head {
+  --ink:var(--sr-story-text,#342d26); --surface:var(--sr-story-surface,#fffdfa);
+  --grain:#8b6648; --seal:#933e2e; --line:color-mix(in srgb,var(--grain) 27%,var(--surface));
+  --paper:color-mix(in srgb,var(--grain) 7%,var(--surface));
+  --muted:color-mix(in srgb,var(--ink) 77%,var(--paper));
+  --serif:"Songti SC","STSong","Noto Serif CJK SC",serif;
+  box-sizing:border-box; min-height:0;
+  color:var(--ink); background:var(--surface); font:400 15px/1.55 system-ui,sans-serif;
+}
+:root[data-theme="dark"] .inn-head {--ink:var(--sr-story-text,#ede6db); --surface:var(--sr-story-surface,#272520); --seal:#e8b6a3}
+.inn-head {flex:none; border-top:3px solid var(--grain); border-bottom:1px solid var(--line); background:var(--paper); padding:10px 22px; display:flex; align-items:center; justify-content:space-between; gap:12px}
+.inn-location {display:flex; align-items:baseline; gap:12px; min-width:0; overflow-wrap:anywhere}
+.inn-location strong {font-family:var(--serif); font-weight:600}
+.inn-location strong {font-size:22px; line-height:1.3}
+
+@media(max-width:819px){.inn-location strong {font-size:18px}}`}</style>
+    <span className="inn-location"><strong>小饭馆</strong></span>
+  </header>;
+}

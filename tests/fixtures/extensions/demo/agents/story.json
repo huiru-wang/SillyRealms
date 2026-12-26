@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "id": "story",
+  "name": "Demo · Menu",
+  "instructions": [
+    {
+      "id": "main",
+      "content": "Help the customer place an order. Use the menu to calculate prices."
+    }
+  ],
+  "context": {
+    "maxContextTokens": 65536,
+    "maxOutputTokens": 8192
+  },
+  "plugins": {}
+}

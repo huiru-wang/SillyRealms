@@ -1,0 +1,151 @@
+import {useTranslation} from 'react-i18next';
+import {i18n} from '../../i18n/instance.js';
+import {Children,isValidElement,useId,useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode,type SelectHTMLAttributes,type KeyboardEvent} from 'react';
+import {Check,ChevronDown,X} from 'lucide-react';
+import {IconButton} from './Button.js';
+import {Input} from './Field.js';
+import {useAnchoredPopover} from './use-anchored-popover.js';
+import {matchingOptionIndices} from './select-options.js';
+import styles from './Select.module.css';
+
+type OptionAction = {label:string; icon:ReactNode; run:()=>void};
+type Props=Omit<SelectHTMLAttributes<HTMLSelectElement>,'multiple'|'size'|'defaultValue'> & {value:string|number;'aria-label':string;variant?:'default'|'plain';align?:'start'|'end';valueIcon?:ReactNode;searchable?:boolean;clearLabel?:string;optionAction?:((value:string,label:string)=>OptionAction|undefined)|undefined};
+const text=(node:ReactNode):string=>Children.toArray(node).map(child=>isValidElement<{children?:ReactNode}>(child)?text(child.props.children):String(child)).join('');
+
+/** Themed picker with optional catalog search. The native control retains form/change semantics only. */
+export function Select({children,value,variant='default',align='start',valueIcon,disabled,searchable=false,clearLabel,optionAction,id:providedId,className,'aria-label':label,'aria-labelledby':labelledBy,'aria-describedby':description,...props}:Props){
+  useTranslation();
+ const generated=useId(),id=providedId??generated;
+ const trigger=useRef<HTMLButtonElement>(null),native=useRef<HTMLSelectElement>(null),menu=useRef<HTMLDivElement>(null);
+ const [open,setOpen]=useState(false),[active,setActive]=useState(-1);
+ const [keyboard,setKeyboard]=useState(false);
+ const [actionAt,setActionAt]=useState(-1);
+ const input=useRef<HTMLInputElement>(null);
+ const [query,setQuery]=useState('');
+ const search=useRef({text:'',time:0});
+ const options=useMemo(()=>Children.toArray(children).flatMap(child=>{
+  if(!isValidElement<{value?:string|number;disabled?:boolean;children?:ReactNode;'data-swatch'?:string;'data-swatches'?:readonly (string|undefined)[]}>(child)||child.type!=='option')return [];
+  const label=text(child.props.children);
+  const swatches=(child.props['data-swatches']??[child.props['data-swatch']]).filter((color):color is string=>!!color);
+  const value=String(child.props.value??label);
+  return [{value,label,swatches,disabled:!!child.props.disabled,action:child.props.disabled?undefined:optionAction?.(value,label)}];
+ }),[children,optionAction]);
+ const selected=options.findIndex(option=>option.value===String(value));
+ const emptyOption=clearLabel ? options.findIndex(option=>option.value===''&&!option.disabled) : -1;
+ const canClear=emptyOption>=0&&String(value)!=='';
+ const expanded=open&&!disabled;
+ const filter=expanded?query:'';
+ const visible=useMemo(()=>matchingOptionIndices(options,filter),[options,filter]);
+ const available=visible.filter(index=>!options[index]!.disabled);
+ const highlighted=available.includes(active)?active:available[0]??-1;
+ const actionActive=keyboard&&highlighted===actionAt&&!!options[highlighted]?.action;
+ const activeId=expanded&&keyboard&&highlighted>=0?id+'-option-'+highlighted+(actionActive?'-action':''):undefined;
+ const popupRole=optionAction?'grid':'listbox';
+ useEffect(()=>{if(disabled)setOpen(false);},[disabled]);
+ function show(index=selected,initialQuery='',fromKeyboard=true){
+  if(disabled)return;
+  setActionAt(-1);setKeyboard(fromKeyboard);setQuery(initialQuery);setActive(index);setOpen(true);
+ }
+ function choose(index:number){
+  const option=options[index];if(!option||option.disabled||disabled)return;
+  setOpen(false);
+  if(native.current&&option.value!==String(value)){
+   native.current.value=option.value;
+   native.current.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+ }
+ function runAction(index:number){
+  const action=options[index]?.action;
+  if(!action||disabled)return;
+  setOpen(false);
+  action.run();
+ }
+ function key(event:KeyboardEvent<HTMLButtonElement|HTMLInputElement>){
+  const editing=event.currentTarget===input.current;
+  if(event.isDefaultPrevented()||event.nativeEvent.isComposing||event.nativeEvent.keyCode===229)return;
+  if(event.key==='Escape'&&expanded){event.preventDefault();event.stopPropagation();setOpen(false);return;}
+  if(event.key==='Tab'){if(!searchable||editing||event.shiftKey)setOpen(false);return;}
+  if(expanded&&(!editing||event.altKey)&&optionAction&&(event.key==='ArrowRight'||event.key==='ArrowLeft')){
+   event.preventDefault();setKeyboard(true);
+   setActionAt(event.key==='ArrowRight'&&options[highlighted]?.action?highlighted:-1);return;
+  }
+  if(event.key==='Enter'||(!editing&&event.key===' ')){
+   event.preventDefault();
+   if(!expanded)show();
+   else if(actionActive)runAction(highlighted);
+   else choose(highlighted);
+   return;
+  }
+  if(editing&&(event.key==='Home'||event.key==='End'))return;
+  if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){
+   event.preventDefault();setKeyboard(true);setActionAt(-1);
+   if(event.key==='Home'){show(available[0]);return;}if(event.key==='End'){show(available.at(-1));return;}
+   if(!expanded){show(selected<0&&event.key==='ArrowUp'?available.at(-1):selected);return;}
+   const position=available.indexOf(keyboard?highlighted:active);
+   const next=event.key==='ArrowDown'?Math.min(position+1,available.length-1):position<0?available.length-1:Math.max(0,position-1);
+   setActive(available[next]??-1);return;
+  }
+  if(editing)return;
+  if(event.key.length===1&&!event.ctrlKey&&!event.metaKey&&!event.altKey){
+   event.preventDefault();
+   if(searchable){show(-1,event.key);return;}
+   const now=Date.now(),letter=event.key.toLocaleLowerCase();
+   const prefix=now-search.current.time<700?search.current.text+letter:letter;
+   search.current={text:prefix,time:now};
+   const query=[...prefix].every(char=>char===letter)?letter:prefix;
+   const start=query.length===1?(expanded?active:selected)+1:Math.max(0,active);
+   const ordered=[...options.keys()].slice(start).concat([...options.keys()].slice(0,start));
+   const match=ordered.find(index=>!options[index]!.disabled&&options[index]!.label.toLocaleLowerCase().startsWith(query));
+   if(match!==undefined)show(match);
+  }
+ }
+ useAnchoredPopover(expanded,setOpen,trigger,menu,align,168);
+ useLayoutEffect(()=>{
+  if(!expanded)return;
+  menu.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({block:'nearest'});
+ },[expanded]);
+ // Typing on the trigger starts a search. Opening the picker alone does not.
+ useLayoutEffect(()=>{
+  if(expanded&&query&&document.activeElement===trigger.current)input.current?.focus({preventScroll:true});
+ },[expanded,query]);
+ useLayoutEffect(()=>{if(expanded&&keyboard)menu.current?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView({block:'nearest'});},[expanded,keyboard,highlighted,query]);
+ return <div className={[styles.root,className].filter(Boolean).join(' ')} data-select-root data-selection={value} data-variant={variant} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setOpen(false);}}>
+  <button ref={trigger} id={id} type="button" role={searchable?undefined:"combobox"} aria-label={label} aria-labelledby={labelledBy} aria-describedby={description} aria-required={props.required} aria-invalid={props['aria-invalid']} aria-expanded={expanded} aria-controls={expanded?id+'-list':undefined} aria-haspopup={popupRole} aria-activedescendant={searchable?undefined:activeId} disabled={disabled}
+   className={styles.trigger+' sr-select-trigger'} data-clearable={canClear||undefined} onClick={event=>expanded?setOpen(false):show(selected,'',event.detail===0)} onKeyDown={key}>
+   {valueIcon}<span className={styles.value} title={options[selected]?.label} data-placeholder={selected<0||options[selected]?.value===''}>{options[selected]?.label??i18n.t("common:select")}</span>{variant!=='plain'&&<ChevronDown size={16} className={styles.arrow} aria-hidden="true"/>}
+  </button>
+  {canClear&&<IconButton className={styles.clear} size="compact" inset disabled={disabled} aria-label={clearLabel!}
+   onClick={event=>{event.preventDefault();choose(emptyOption);}}><X size={16} aria-hidden="true"/></IconButton>}
+  <select {...props} ref={native} id={id+'-native'} value={value} disabled={disabled} aria-hidden="true" tabIndex={-1} hidden style={{display:'none'}}>{children}</select>
+  {expanded&&<div ref={menu} popover="manual" className={styles.menu+' sr-flyout sr-select-panel'} data-searchable={searchable||undefined} data-keyboard={keyboard}
+   onPointerMove={event=>{if(event.pointerType!=='touch')setKeyboard(false);}}>
+   {searchable&&<Input ref={input} role="combobox" aria-label={label} aria-labelledby={labelledBy} aria-autocomplete="list" aria-expanded={expanded} aria-controls={id+'-list'} aria-activedescendant={activeId}
+    aria-haspopup={popupRole} autoComplete="off" placeholder={i18n.t('common:searchNameOrId')} value={query} onChange={event=>{setKeyboard(true);setQuery(event.target.value);setActive(-1);}} onKeyDown={key}/>}
+   <div id={id+'-list'} data-select-list role={popupRole} aria-label={label} aria-labelledby={labelledBy} className={styles.list} onPointerLeave={()=>{if(!keyboard)setActive(selected);}} onMouseDown={event=>event.preventDefault()} onClick={event=>{event.preventDefault();event.stopPropagation();}}>
+    {visible.map(index=>{
+     const option=options[index]!;
+     const cellId=id+'-option-'+index;
+     const choice=<div key={option.value} data-option={option.value} id={cellId} role={optionAction?'gridcell':'option'} aria-selected={index===selected} aria-disabled={option.disabled||undefined}
+       data-active={keyboard&&index===highlighted&&!actionActive} className={styles.option+' sr-select-option'}
+       onPointerMove={event=>{if(event.pointerType!=='touch'&&!option.disabled)setActive(index);}} onClick={()=>choose(index)}>
+       <span className={styles.optionLabel} title={option.label}>{option.label}</span>
+       {index===selected&&<Check size={14} aria-hidden="true"/>}
+       {option.swatches.length>0&&<span aria-hidden="true" className={styles.swatches}>
+        {option.swatches.map((color,slot)=><span key={slot} className={styles.swatch} style={{backgroundColor:color}}/>)}
+       </span>}
+      </div>;
+     if(!optionAction)return choice;
+     return <div key={option.value} role="row" className={styles.actionRow} data-with-swatches={option.swatches.length>0||undefined}>
+       {choice}
+       {option.action && <div role="gridcell">
+         <IconButton id={cellId+'-action'} size="compact" intent="danger" tabIndex={-1}
+           aria-label={option.action.label} title={option.action.label} data-active={actionActive&&index===highlighted}
+           onClick={()=>runAction(index)}>{option.action.icon}</IconButton>
+       </div>}
+     </div>;
+    })}
+   </div>
+   {!visible.length&&<div className={styles.empty} role="status">{i18n.t(filter.trim()?'common:noMatches':'common:noOptions')}</div>}
+  </div>}
+ </div>;
+}

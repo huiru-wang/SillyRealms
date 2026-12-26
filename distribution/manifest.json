@@ -1,0 +1,47 @@
+{
+  "worlds": [
+    {
+      "id": "sr-world-xiaofanguan",
+      "file": "小饭馆-SR-1.2.0.zip",
+      "name": "小饭馆",
+      "source": "inn",
+      "version": "1.2.0"
+    },
+    {
+      "id": "sr-world-driving-lesson",
+      "file": "教妹妹开车-1.2.0.zip",
+      "name": "教妹妹开车",
+      "source": "driving",
+      "version": "1.2.0"
+    }
+  ],
+  "interfaceThemes": [
+    "neutral-gray",
+    "warm-white"
+  ],
+  "themes": [
+    {
+      "id": "cream-wild-pixel-classic",
+      "file": "cream-wild-pixel-classic.zip",
+      "source": "cream"
+    }
+  ],
+  "plugins": [],
+  "preinstalledPlugins": [
+    {
+      "repositoryId": "1510235143",
+      "repository": "SillyRealms/action-suggestions",
+      "commit": "66ebfeef15a86dd4676c36fce32c864072e6c9c8",
+      "id": "sillyrealms/action-suggestions",
+      "version": "0.0.3",
+      "file": "sillyrealms--action-suggestions.zip",
+      "sha256": "2934f9a632512cf4990e645491be864faf1aca470febadf2e8cb43f10753e204"
+    }
+  ],
+  "agents": [
+    {
+      "id": "narrative",
+      "file": "narrative.json"
+    }
+  ]
+}

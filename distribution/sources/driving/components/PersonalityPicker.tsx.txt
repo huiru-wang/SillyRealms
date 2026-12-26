@@ -1,0 +1,33 @@
+import React from 'react';
+import {useSRAssetUrl} from '@sillyrealms/sdk';
+
+import VoiceSettings from './VoiceSettings';
+import {personalities} from '@sr-world/driving-lesson';
+
+export default function PersonalityPicker({current,voice,busy,onSave,onClose}){
+  const portrait=useSRAssetUrl('sr-asset://assets/koharu-avatar.jpg');
+  const [choice,setChoice]=React.useState(current || 'stubborn');
+  const [draft,setDraft]=React.useState(null);
+  const [saving,setSaving]=React.useState(false),[error,setError]=React.useState('');
+  async function confirm(){
+    setSaving(true);setError('');
+    try{await onSave(choice,draft);}catch(reason){setError(reason.message);setSaving(false);}
+  }
+  return <div className="drive-settings">
+    <section className="drive-picker" role="dialog" aria-labelledby="personality-title"
+      onKeyDown={e=>{if(e.key==='Escape' && current && !saving){e.stopPropagation();onClose();}}}>
+      <header className="drive-picker-heading">
+        {portrait && <img src={portrait} width="56" height="56" alt=""/>}
+        <h2 id="personality-title">这次练车的小禾</h2>
+      </header>
+      <label>性格<select aria-describedby="personality-sample" disabled={saving} value={choice} onChange={e=>setChoice(e.target.value)}>
+        {Object.entries(personalities).map(([key,[name]])=><option key={key} value={key}>{name}</option>)}
+      </select></label>
+      <p id="personality-sample" aria-live="polite">“{personalities[choice][1]}”</p>
+      <VoiceSettings initial={voice} disabled={saving} onReady={setDraft}/>
+      {error && <p role="alert">{error}</p>}
+      <footer>{current && <button disabled={saving} onClick={onClose}>取消</button>}
+        <button disabled={busy || saving || !draft} onClick={confirm}>{saving?'保存中…':current?'保存':'开始练车'}</button></footer>
+    </section>
+  </div>;
+}

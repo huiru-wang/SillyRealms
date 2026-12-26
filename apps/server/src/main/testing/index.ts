@@ -1,0 +1,25 @@
+// Test composition only. The production compiler excludes this entry.
+export {run,execute} from '../../platform/agent/index.js';
+export {createThreads,schema} from '../../platform/threads/index.js';
+export {openDatabase} from '../../infra/sqlite/connection.js';
+export {createScratch} from '../../infra/files/scratch.js';
+export {createSettings,schema as settingsSchema} from '../../platform/settings/index.js';
+export {createModels,schema as modelsSchema} from '../../platform/models/index.js';
+export {createPresets,schema as presetsSchema} from '../../platform/presets/index.js';
+export {complete} from '../../platform/agent/index.js';
+export {builtinModels} from '@earendil-works/pi-ai/providers/all';
+export {createSessions,schema as sessionSchema} from '../../platform/sessions/index.js';
+export {createSessionRuntime,mainThreadId,type Source,type HookInputs,type Services} from '../../platform/session-runtime/index.js';
+export {createWorldStore,schema as worldSchema} from '../../world/store/index.js';
+export {createRunState,createWorldSessions} from '../../world/sessions/index.js';
+export {groupList} from '../../world/sessions/list.js';
+export {createState} from '../../world/state/index.js';
+export {ImportConfirmation} from '../../world/library/index.js';
+export {createWorldRead} from '../../world/read/index.js';
+export {createFiles,parseCard} from '../../world/content/index.js';
+export {createWorldSource} from '../../world-provider/index.js';
+export {createPlugins,schema as pluginSchema,parseManifest} from '../../platform/plugins/index.js';
+export {createPluginRuntime} from '../../platform/plugin-runtime/index.js';
+export {ZipFile} from 'yazl';
+export {compose} from '../compose.js';
+export {listen} from '../launch.js';

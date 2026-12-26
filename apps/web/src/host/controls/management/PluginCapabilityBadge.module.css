@@ -1,0 +1,13 @@
+.badge[data-kind] {
+  --tone: var(--accent);
+  justify-content: center;
+  padding: 2px var(--space-2);
+  font-weight: 500;
+  color: color-mix(in srgb, var(--tone) 88%, var(--text));
+  background: color-mix(in srgb, var(--tone) 11%, var(--surface-raised));
+}
+.badge[data-kind=context] { --tone: var(--focus); }
+.badge[data-kind=tool] { --tone: var(--success); }
+.badge:is([data-kind=skill],[data-kind=hook]) { --tone: var(--warning); }
+.badge:is([data-kind=component],[data-kind=messageRule]) { --tone: color-mix(in srgb, var(--focus), var(--accent)); }
+.badge:is([data-kind=preset],[data-kind=settings]) { --tone: var(--text-secondary); }

@@ -1,0 +1,127 @@
+/* Warm paper, mulberry ink, a marigold selection and a petrol-blue keyboard ring. */
+.theme-light {
+  --canvas: #FAF1DB;
+  --canvas-glow: rgba(0,0,0,0);
+  --sidebar-bg: #F3E3BD;
+  --sidebar-edge: #CAB58C;
+  --surface: #FFF8E8;
+  --surface-raised: #FFFDF3;
+  --surface-hover: #F2E6CC;
+  --surface-active: #E5D4B0;
+  --stroke: #CDBE9F;
+  --stroke-strong: #706157;
+  --control-border: #87775F;
+  --text: #302633;
+  --text-secondary: #4F4146;
+  --text-muted: #65574F;
+  --accent: #813653;
+  --accent-soft: #F6E4E9;
+  --accent-selected: #F3D38A;
+  --focus: #175E68;
+  --shade: rgba(52,37,46,.46);
+  --action-primary-bg: #813653;
+  --action-primary-fg: #FFF9E9;
+  --action-primary-hover: #702C48;
+  --action-primary-pressed: #5B283F;
+  --selection-bg: #F3D38A;
+  --selection-fg: #422F30;
+  --selection-border: #896229;
+  --danger: #94343D;
+  --danger-bg: #FBE5E1;
+  --danger-action-bg: #94343D;
+  --danger-action-fg: #FFF9E9;
+  --success: #315D43;
+  --success-bg: #E3EDDA;
+  --warning: #77501F;
+  --warning-bg: #F9E8BB;
+  --info: #305B70;
+  --info-bg: #E0EEF0;
+  --glass-bg: #FFF8E8;
+  --glass-fallback: #FFF8E8;
+  --glass-border: #706157;
+  --shadow-color: rgba(73,49,54,.19);
+  --media-bg: #362D39;
+  --media-text: #FFF9E9;
+  --media-muted: #F8ECD1;
+  --media-scrim-soft: rgba(37,26,39,.06);
+  --media-scrim-mid: rgba(37,26,39,.41);
+  --media-scrim-strong: rgba(37,26,39,.93);
+  --reading-speech: #813653;
+  --usage-input: #813653;
+  --usage-cache-read: #315D43;
+  --usage-cache-write: #305B70;
+  --usage-output: #77501F;
+  --usage-ink: #FFF9E9;
+  --radius-control: 3px;
+  --radius-item: 2px;
+  --radius-panel: 4px;
+  --radius-overlay: 3px;
+  --radius-composer: 4px;
+  --radius-card: 3px;
+  --radius-md: 4px;
+  --radius-sm: 2px;
+  --radius-xs: 2px;
+  --composer-material: solid;
+}
+
+/* Printed titles and stamp-like primary buttons. Long labels use the host's normal text size. */
+.sr-page-title, .sr-button[data-variant="primary"], .sr-badge {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+.sr-button[data-variant="primary"]:enabled {
+  border: 1px solid var(--text);
+  box-shadow: 2px 2px 0 var(--text);
+}
+.sr-button[data-variant="primary"]:enabled:active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--text);
+}
+.sr-range { accent-color: var(--accent); }
+.sr-switch-track, .sr-switch-thumb { border-radius: 2px; }
+.sr-badge[data-status="default"] {
+  color: var(--selection-fg);
+  background-color: var(--selection-bg);
+  box-shadow: inset 0 -1px 0 var(--selection-border);
+}
+
+/* Bind the books at the spine. Library rows keep their responsive selection treatment. */
+.sr-world-card {
+  border: 2px solid var(--text);
+  box-shadow: 2px 2px 0 var(--selection-bg), 4px 4px 0 var(--stroke-strong);
+}
+.sr-world-card:focus-visible { border-color: var(--surface-raised); }
+.sr-world-content { background-color: var(--surface); }
+[data-world-viewport] .sr-button[data-variant="tab"][aria-current="page"] {
+  color: var(--accent);
+}
+.sr-workspace-item { border-radius: 2px; }
+.sr-session-row[data-active="true"], .sr-session-row[data-active="true"]:hover {
+  background-color: var(--selection-bg);
+  box-shadow: inset 3px 0 0 var(--selection-border);
+}
+.sr-session-toolbar { border-bottom: 1px solid var(--sidebar-edge); }
+
+/* Panels sit flat. Only floating menus, notifications and the composer cast hard shadows. */
+.sr-panel { border-color: var(--stroke); }
+.sr-dialog, .sr-flyout, .sr-select-panel, .sr-command-menu {
+  background-color: var(--surface-raised);
+  border: 1px solid var(--stroke-strong);
+  box-shadow: 3px 3px 0 var(--stroke-strong);
+}
+.sr-dialog-header { border-bottom: 1px dashed var(--stroke); }
+.sr-dialog-footer { border-top: 1px solid var(--stroke); }
+.sr-toast { border: 1px solid var(--stroke-strong); box-shadow: 2px 2px 0 var(--stroke-strong); }
+.sr-toast[data-error="true"] { border-color: var(--danger); }
+.sr-select-option[data-active="true"] { box-shadow: inset 2px 0 0 var(--focus); }
+.sr-composer { border: 1px solid var(--stroke-strong); box-shadow: 3px 3px 0 var(--stroke-strong); }
+.sr-composer-placeholder { color: var(--text-muted); }
+.sr-composer-button { border-radius: 3px; border: 1px solid var(--control-border); }
+.sr-composer-button[aria-pressed="true"] {
+  color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.sr-command-option[aria-selected="true"] {
+  background-color: var(--selection-bg);
+  color: var(--selection-fg);
+  box-shadow: inset 3px 0 0 var(--selection-border);
+}

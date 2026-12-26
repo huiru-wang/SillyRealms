@@ -1,0 +1,102 @@
+import {test,expect,vi} from 'vitest';
+import {service,platformStream,sse,stream} from './fixtures/server.js';
+import {modelServer} from './fixtures/model-server.js';
+import {local} from './fixtures/world.js';
+import {start} from '@sillyrealms/server';
+test('disconnected accepted run is observable and never repeated',async()=>{
+  const m=await modelServer('hold');
+  const {setup,call,request}=await service(m.url);
+  const {runs,session}=await setup();
+  const job=stream(await request(runs,'POST',{input:'go'},sse));
+  const {runId}=await job.until('accepted');
+  await job.cancel();
+  await vi.waitFor(()=>expect(m.requests.length).toBe(1));
+  const watch=platformStream(await request(session+'/events'));
+  expect((await call(session)).main.activeRun.runId).toBe(runId);
+  m.release();
+  expect((await watch.until('run.completed')).runId).toBe(runId);
+  await watch.cancel();
+  expect((await call(runs)).items[0].status).toBe('completed');
+  expect(m.requests).toHaveLength(1);
+});
+test('stop and shutdown settle in-flight work before restart, no replay',async()=>{
+  const m=await modelServer('delay','delay');
+  const {setup,call,request,server,options}=await service(m.url);
+  const {runs,session}=await setup();
+  const job=stream(await request(runs,'POST',{input:'stop'},sse));
+  const {runId}=await job.until('accepted');
+  await vi.waitFor(()=>expect(m.requests).toHaveLength(1));
+  await call(runs+'/'+runId+'/stop','POST');
+  expect(await job.until('result')).toMatchObject({status:'stopped',runId});
+  const watch=platformStream(await request(session+'/events'));
+  const next=stream(await request(runs,'POST',{input:'close'},sse));
+  const receipt=await next.until('accepted');
+  await vi.waitFor(()=>expect(m.requests).toHaveLength(2));
+  await server.close();
+  await Promise.allSettled([watch.cancel(),next.cancel()]);
+  const again=await start(options);
+  try{
+    const body=JSON.parse(await (await again.fetch(new Request('http://localhost/api/v1'+runs))).text());
+    expect(body.data.items[0]).toMatchObject({id:receipt.runId,status:'stopped'});
+    expect(body.data.activeRunId).toBeNull();
+    expect(m.requests).toHaveLength(2);
+  }finally{await again.close();}
+});
+test('isolate origins, malformed input, per-session policy and direct state independent of world source',async()=>{
+  const denied=new Set<string>();
+  const {setup,request,call,options}=await service(undefined,false,async id=>!denied.has(id));
+  const {session,sessionId,runs}=await setup();
+  expect((await call(session+'/ui/prepare','POST',{})).ui).toEqual({});
+  const watch=platformStream(await request(session+'/events'));
+  const state=session+'/world/state/';
+  await call(state+'update','POST',{target:local,updates:[{path:'hp',value:3}]});
+  expect(await watch.until('state.changed')).toEqual({scope:'session',path:'hp',value:3});
+  expect(await call(state+'query','POST',{target:local,paths:['hp']})).toEqual([{path:'hp',value:3}]);
+  await watch.cancel();
+  for(const Origin of [options.stageOrigin,'https://other.example','null'])
+    expect((await request('/deployment','GET',undefined,{Origin})).status).toBe(403);
+  expect((await request('/deployment')).headers.get('cache-control')).toBe('no-store');
+  expect((await request('/plugins/stage-components')).status).toBe(404);
+  expect((await request('/app-settings','PATCH',{defaultStage:{kind:'plugin'}})).status).toBe(400);
+  expect((await request(runs,'POST',Buffer.from('{'),{'content-type':'application/json'})).status).toBe(400);
+  denied.add(sessionId);
+  for(const path of [session,runs,session+'/events','/world-sessions/'+sessionId])expect((await request(path)).status).toBe(403);
+  for(const path of [runs,session+'/ui/prepare',state+'update',session+'/providers/components',runs+'/a/stop','/agent/execute','/agent/complete'])
+    expect((await request(path,'POST',{sessionId})).status).toBe(403);
+  expect((await call('/world-sessions')).items).toEqual([]);
+});
+test('transport cancellation during credentials or temporary execution never writes a run',async()=>{
+  const mock=await modelServer('delay');
+  const {setup,call,request,options}=await service(mock.url);
+  const {runs,sessionId}=await setup();
+  const original=options.credentials.get.bind(options.credentials);
+  let unblock!:()=>void;
+  const gate=new Promise<void>(resolve=>{unblock=resolve;});
+  let entered=false;
+  options.credentials.get=async key=>{entered=true;await gate;return original(key);};
+  const temp=stream(await request('/agent/execute','POST',{sessionId,agentId:'narrative',input:'问'},sse));
+  await vi.waitFor(()=>expect(entered).toBe(true));
+  await temp.cancel();
+  unblock();
+  await vi.waitFor(async()=>expect((await call(runs)).items).toHaveLength(1));
+  expect((await call(runs)).activeRunId).toBeNull();
+});
+test('failure during admission, silence after execution and storage loss yield no fake completion',async()=>{
+  const m=await modelServer('hold');
+  const {setup,call,request}=await service(m.url);
+  const {runs,session,sessionId}=await setup();
+  const observe=platformStream(await request(session+'/events'));
+  const bad=stream(await request(runs,'POST',{agentId:'not-found',input:'无法开始'},sse));
+  expect((await bad.until('error')).errorCode).toBe('PRESET_MISSING');
+  expect((await call(runs)).items).toHaveLength(1);
+  const job=stream(await request(runs,'POST',{input:'开始'},sse));
+  await job.until('accepted');
+  await observe.until('run.created');
+  await vi.waitFor(()=>expect(m.requests).toHaveLength(1));
+  await call('/world-sessions/'+sessionId,'DELETE');
+  m.release();
+  await job.until('error');
+  expect(job.events.some(v=>v.event==='result')).toBe(false);
+  expect((await request(session)).status).toBe(404);
+  await observe.cancel();
+});

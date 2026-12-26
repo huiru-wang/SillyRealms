@@ -1,0 +1,11 @@
+.source[data-source] {
+  flex: none;
+  font-size: var(--font-11);
+  font-weight: 500;
+  line-height: 18px;
+  padding: 1px 6px;
+  color: var(--text-secondary);
+  background: var(--surface-hover);
+}
+.source[data-source='builtin'] { background: var(--accent-soft); color: var(--accent); }
+.source[data-source='github'] { background: transparent; box-shadow: inset 0 0 0 1px var(--stroke); }
